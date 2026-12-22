@@ -10,13 +10,15 @@ export type Foot =
   /** `topic` was to be a new one and looks like `near`. */
   | { says: 'near'; topic: string; near: NearTopic }
   | { says: 'refused'; refusal: Refusal }
-  /** The words of a draft lie there from an earlier time. */
-  | { says: 'left' }
+  /** The words of a draft lie there from an earlier time. `missing` is what they need, in words. */
+  | { says: 'left'; missing: string | null }
   | { says: 'thrown away' }
   | { says: 'offline' }
   | { says: 'problem'; problem: string }
   /** The server takes none. Her words can go without them. */
   | { says: 'no files'; canPost: boolean }
+  /** A topic is begun, and she has pressed Post. */
+  | { says: 'unfinished'; topic: string }
   | { says: 'no topic' }
   | { says: 'nobody'; names: string[] }
   /** Null: nobody is named, and the page cannot know who is meant. */
@@ -32,16 +34,18 @@ export type Facts = {
   /** Of what is written: its first sentence says it. */
   problem: string | null;
   isFileRefused: boolean;
+  unfinished: string | null;
   topics: number;
   /** As in `Told`. */
   told: string[];
   nobody: string[];
+  missed: string[];
   /** Who wrote the post above, unless it was the reader. */
   above: string | null;
 };
 
 export function footOf(facts: Facts): Foot {
-  const { sent, told, nobody, above } = facts;
+  const { sent, told, nobody, missed, above } = facts;
   switch (sent?.type) {
     // The page of a stored post has no foot. Until it stands there, nothing changes.
     case 'stored':
@@ -58,14 +62,17 @@ export function footOf(facts: Facts): Foot {
         : { says: 'refused', refusal };
     }
   }
-  if (facts.isLeft) return { says: 'left' };
+  if (facts.isLeft)
+    return { says: 'left', missing: facts.problem ?? (facts.topics > 0 ? null : 'Add a topic') };
   if (facts.isThrownAway) return { says: 'thrown away' };
   if (facts.isOffline) return { says: 'offline' };
   if (facts.problem) return { says: 'problem', problem: facts.problem };
+  if (facts.unfinished) return { says: 'unfinished', topic: facts.unfinished };
   if (facts.isFileRefused) return { says: 'no files', canPost: facts.topics > 0 };
   if (facts.topics === 0) return { says: 'no topic' };
   if (nobody.length > 0) return { says: 'nobody', names: nobody };
   if (above && !told.includes(above)) return { says: 'may miss', name: above };
+  if (missed[0]) return { says: 'may miss', name: missed[0] };
   return told.length > 0 ? { says: 'told', names: told } : { says: 'may miss', name: null };
 }
 

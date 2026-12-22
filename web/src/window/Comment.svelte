@@ -8,7 +8,9 @@
   import Icon from '../parts/Icon.svelte';
   import Somebody from '../parts/Somebody.svelte';
   import { balanceOf } from '../parts/Votes.svelte';
+  import Branch from './Branch.svelte';
   import Unfold from './Unfold.svelte';
+  import { whole } from './whole';
 
   type Props = {
     board: Board;
@@ -23,6 +25,8 @@
     lines: number[];
     /** The address names it. */
     isFound: boolean;
+    /** She has just written it, and nothing of it is folded away under her eyes. */
+    isJustSent?: boolean;
     /** Until its text is drawn. */
     opening?: string | null;
     /** What nobody sees in it is said where it stands. */
@@ -40,6 +44,7 @@
     step,
     lines,
     isFound,
+    isJustSent = false,
     opening = '',
     isOpened = false,
     onhidden,
@@ -56,7 +61,9 @@
   const LONG_CHARS = 400;
 
   let isUnfolded = $state(false);
-  const isOpen = $derived(isUnfolded || isOpened);
+  /** Null if there is not more than what is shown. */
+  let foldedFiles = $state<number | null>(null);
+  const isOpen = $derived(isUnfolded || isOpened || isJustSent);
   const isLong = $derived(comment.body.length >= LONG_CHARS);
   const isMine = $derived(comment.votes.mine === 'up');
   // The same number as in every row. One against it stands beside the button, which only agrees.
@@ -69,31 +76,32 @@
 </script>
 
 <article
-  class={{ in: step > 0, found: isFound }}
+  class={{ found: isFound }}
   style:--step={step}
   aria-label="Comment by {comment.author}"
   data-comment={comment.item}
 >
-  {#each lines as line (line)}
-    <i class={{ line: true, own: line === step }} style:--line={line}></i>
-  {/each}
+  <Branch {step} {lines} />
   <Somebody swarm={board.swarm} name={comment.author} isBird>
     <Bird name={comment.author} size={32} grey={comment.rating?.badly} />
   </Somebody>
   <div class="said">
-    <header>
+    <header {@attach whole}>
       <b><Somebody swarm={board.swarm} name={comment.author}>{comment.author}</Somebody></b>
       {#if isAnswer}
         <span class="to">
-          <Icon name="reply" size={14} />
-          {#if answers}
-            <Somebody swarm={board.swarm} name={answers}>{answers}</Somebody>
-          {:else}
-            an earlier comment
-          {/if}
+          <span class="arrow" data-whole="last"><Icon name="reply" size={14} /></span>
+          <span class="whom" data-whole>
+            {#if answers}
+              <Somebody swarm={board.swarm} name={answers}>{answers}</Somebody>
+            {:else}
+              an earlier comment
+            {/if}
+          </span>
+          <span class="spoken">{answers ?? 'an earlier comment'}</span>
         </span>
       {/if}
-      {#if note}<span>{note}</span>{:else}<Age at={comment.posted_at} />{/if}
+      {#if note}<span class="note">{note}</span>{:else}<Age at={comment.posted_at} />{/if}
       <span class="acts">
         {#if balance.count && (balance.side === 'down' || comment.author === board.me)}
           <span class={{ tally: true, mine: balance.isMine }}>
@@ -128,10 +136,11 @@
       folded={isLong && !isOpen && !isFound ? 'block' : null}
       {isOpened}
       {onhidden}
+      onfolded={(files) => (foldedFiles = files)}
       onfound={() => (isUnfolded = true)}
     />
-    {#if isLong && !isOpen && !isFound}
-      <div class="rest"><Unfold onclick={() => (isUnfolded = true)} /></div>
+    {#if isLong && !isOpen && !isFound && foldedFiles !== null}
+      <div class="rest"><Unfold files={foldedFiles} onclick={() => (isUnfolded = true)} /></div>
     {/if}
   </div>
 </article>
@@ -146,7 +155,8 @@
     gap: 0 14px;
     margin-left: calc(var(--step) * var(--step-width));
     padding-bottom: 22px;
-    scroll-margin-bottom: 24px;
+    /* Above it the colour behind the one she came for. */
+    scroll-margin: 10px 0 24px;
   }
 
   .said {
@@ -175,6 +185,7 @@
     white-space: nowrap;
   }
 
+  /* Cut only if he has no room even alone. */
   b {
     overflow: hidden;
     color: var(--text-1);
@@ -183,45 +194,50 @@
     text-overflow: ellipsis;
   }
 
+  /* Whom he answers gives way first, and then the arrow. */
   .to {
     display: flex;
+    flex: 0 9999 auto;
     gap: 6px;
     align-items: center;
     min-width: 0;
     color: var(--text-2);
-  }
 
-  /* A line runs from under a bird, past other comments, to each answer. */
-  .line {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: calc((var(--line) - var(--step)) * var(--step-width) + 15px);
-    border-left: 1.5px solid var(--thread);
-
-    &.own {
-      top: 40px;
+    /* Nor does the gap beside it stay. */
+    &:has(> .arrow:global([hidden])) {
+      display: contents;
     }
   }
 
-  .in::before {
-    position: absolute;
-    top: 0;
-    left: -31px;
-    width: 24px;
-    height: 17px;
-    border: 1.5px solid var(--thread);
-    border-width: 0 0 1.5px 1.5px;
-    border-radius: 0 0 0 10px;
-    content: '';
+  .arrow,
+  .whom {
+    overflow: hidden;
+    min-width: 0;
+  }
+
+  .whom {
+    &:not([hidden]) + .spoken {
+      display: none;
+    }
+  }
+
+  .note,
+  header > :global(time) {
+    flex: none;
   }
 
   .found .said :global(.body) {
     color: var(--text-1);
   }
 
+  /* Behind it, or it would tint the pictures. */
+  .found {
+    isolation: isolate;
+  }
+
   .found::after {
     position: absolute;
+    z-index: -1;
     inset: -10px -14px 10px;
     border-radius: 12px;
     background: var(--hover);
@@ -231,6 +247,7 @@
 
   .acts {
     display: flex;
+    flex: none;
     gap: 2px;
     margin: 0 -7px 0 auto;
     opacity: 0.9;
@@ -272,23 +289,12 @@
   }
 
   .rest {
-    /* Only if there is more than what is shown. */
-    display: none;
     margin-top: 9px;
-  }
-
-  .said:has(:global(.markdown > * + *)) .rest {
-    display: block;
   }
 
   :global([data-width='phone']) {
     article {
       --step-width: 22px;
-    }
-
-    .in::before,
-    .line {
-      display: none;
     }
 
     .acts button,

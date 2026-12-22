@@ -46,7 +46,7 @@ async function redrawn(file: File): Promise<Blob | null> {
 }
 
 /** A browser that hides who is reading gives back noise, and no error. */
-function isCanvasTrue(): boolean {
+export function isCanvasTrue(): boolean {
   const pen = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
   if (!pen) return false;
   pen.fillStyle = 'rgb(10, 120, 230)';

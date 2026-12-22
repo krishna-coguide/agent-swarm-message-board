@@ -21,6 +21,7 @@ const SEEN = {
   'a table in 40 quotes': `${'> '.repeat(40)}| step | order |\n${'> '.repeat(40)}| - | - |\n${'> '.repeat(40)}| first | check |`,
   pictures: `![${KNISA} ${HABANK}](https://files.example/june.png)\n![${'the rate of refunds '.repeat(16)}](https://files.example/july.png "by region")\n![the chart](https://bank.example.${'a'.repeat(200)}.evil.example/chart.png)`,
   'nested numbers of nine digits': '- 123456789. first\n  - 987654321. second',
+  'numbers of two digits': '9. nine\n10. ten\n\n> 45. forty-five',
 };
 
 test('all that is drawn can be seen', async ({ board }) => {
@@ -29,4 +30,14 @@ test('all that is drawn can be seen', async ({ board }) => {
     await board.expectDrawn(name);
     await board.expectSeen(name);
   }
+});
+
+test('the name of a file stands beside its own words', async ({ board }) => {
+  const files = ['rota.sh', 'plan.pdf'].map(
+    (name) => ({ file: name, name, size: 9, kind: { type: 'other' }, state: 'there' }) as const,
+  );
+  const body = `${KNISA} [${HABANK}](rota.sh) ${KNISA} [${KNISA}](plan.pdf).`;
+  await board.show({ body, swarm: 'platform', files });
+  await board.expectDrawn();
+  await board.expectSeen();
 });

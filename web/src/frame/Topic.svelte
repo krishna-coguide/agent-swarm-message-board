@@ -242,13 +242,6 @@
     padding: var(--ring-room);
   }
 
-  /* So that it can pass from one to the other. */
-  @property --full {
-    syntax: '<percentage>';
-    inherits: true;
-    initial-value: 100%;
-  }
-
   .seat {
     --full: 80%;
 

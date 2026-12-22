@@ -6,7 +6,7 @@
   import { stoppedAt } from '../parts/age';
   import { getNow } from '../parts/clock.svelte';
   import Icon from '../parts/Icon.svelte';
-  import { intoWords } from '../parts/intoWords';
+  import { hearPress, intoWords } from '../parts/intoWords';
   import { SEND_KEYS } from '../parts/keys';
   import { splitPieces } from '../parts/fileLine';
   import Outdated from '../parts/Outdated.svelte';
@@ -24,6 +24,8 @@
     people: () => string[];
     /** Somebody else than the author has commented on the post. */
     hasOthers: boolean;
+    /** Who has, as far as it is loaded. */
+    commented: readonly string[];
     /** The comment somebody came for. The reply answers it, if nothing was begun before. */
     came: number | null;
     isPhone: boolean;
@@ -31,7 +33,18 @@
     ontouch: () => void;
     onsent: (sent: Sent) => void;
   };
-  let { board, post, answers, people, hasOthers, came, isPhone, ontouch, onsent }: Props = $props();
+  let {
+    board,
+    post,
+    answers,
+    people,
+    hasOthers,
+    commented,
+    came,
+    isPhone,
+    ontouch,
+    onsent,
+  }: Props = $props();
 
   const now = getNow();
   const draft = $derived(board.draft(post.item));
@@ -61,6 +74,7 @@
   const written = followTold(names, () => ({
     title: '',
     named: field?.named() ?? [],
+    beside: field?.namedBeside() ?? [],
     unfinished: field?.unfinished() ?? null,
   }));
   const told = $derived(
@@ -69,11 +83,18 @@
       (name, index, all) => name !== board.me && all.indexOf(name) === index,
     ),
   );
+  const missed = $derived(
+    written.missed.find((name) => ![board.me, ...told, ...commented].includes(name)),
+  );
   const uploads = $derived(board.uploads(post.item));
   let isFileRefused = $state(false);
   /** Pictures and their words stand here as they will stand there. */
   const isAsSent = $derived(
     uploads.list.length > 0 && splitPieces(draft.body, uploads.names).texts.every((text) => !text),
+  );
+  /** Those of a draft she comes back to are only asked for, which is no way worth a word. */
+  const isComing = $derived(
+    uploads.list.some(({ state }) => state === 'waiting' || state === 'sending'),
   );
   const problem = $derived(
     commentProblem(draft.body) ??
@@ -88,11 +109,27 @@
   let width = $state(Infinity);
   // Below it less than 240 is left beside a picture, and what stands there would lie under the arrow.
   const NARROW_PX = 578;
+  // Of the small line.
+  const ROW_PX = 18;
   const isNarrow = $derived(isPhone || (uploads.list.length > 0 && width < NARROW_PX));
   /** On a phone her words have the whole width, and what she needs stands below them from the first
    * moment on, so that nothing moves while she writes. */
   const isOpen = $derived(isNarrow && (isHere || draft.body !== '' || thrownAway !== null));
   let isScrolled = $state(false);
+
+  let hint = $state<HTMLElement>();
+  /** The names would take a row more than the small line has, and with it everything above it would
+   * move while she writes. */
+  let isTooLong = $state(false);
+  const toldNames = $derived(told.join(' '));
+  $effect(() => {
+    void [toldNames, width];
+    const line = uploads.list.length ? hint : undefined;
+    const most = (isNarrow ? 3 : 2) * ROW_PX;
+    isTooLong = false;
+    // Measured before anybody sees it.
+    if (line) void tick().then(() => (isTooLong = line.clientHeight > most));
+  });
 
   /** A button takes the caret away before its press counts, and what stands there without words
    * would be gone. */
@@ -110,6 +147,11 @@
     isReading = false;
     await tick();
     field?.focus();
+  }
+
+  async function tell(name: string): Promise<void> {
+    if (isReading) await focus();
+    field?.tell(name);
   }
 
   /** It is being written now, and no longer lies there pale. */
@@ -190,6 +232,9 @@
     event.stopPropagation();
   }}
   {@attach !isReading && intoWords(() => field?.focus())}
+  {@attach hearPress(() => {
+    if (left) touch();
+  })}
 >
   <span class="me"><Bird name={board.me} size={isNarrow ? 28 : 26} /></span>
   <div
@@ -205,7 +250,6 @@
       onfiles={addFiles}
       {isOffline}
       isSaidBeside
-      asksWords="{whom}: what does it show?"
       label={whom}
       placeholder={isOpen && draft.to !== null ? 'Reply' : whom}
       note={left}
@@ -227,7 +271,7 @@
       type="button"
       class="close"
       aria-label="Reply to the post instead"
-      onmousedown={keepCaret}
+      onmousedown={(event) => event.preventDefault()}
       onclick={() => (draft.to = null)}
     >
       <Icon name="close" size={isOpen ? 14 : 16} />
@@ -236,13 +280,13 @@
   {#if draft.body && !left && !isAsSent}
     <button
       type="button"
-      class="see"
+      class={{ see: true, lit: isPhone && isReading }}
       aria-label={isReading ? 'Write' : 'Read it'}
       disabled={uploads.adding.length > 0}
       onmousedown={keepCaret}
       onclick={() => (isReading ? focus() : (isReading = true))}
     >
-      <Icon name={isReading ? 'pen' : 'eye'} size={18} />
+      <Icon name={isReading && !isPhone ? 'pen' : 'eye'} size={18} />
     </button>
   {/if}
   {#if board.takesFiles && !left}
@@ -278,6 +322,7 @@
   {#if left}
     <p class="foot">
       <span class={{ spoken: isNoteBehind }}>{left}.</span>
+      {#if problem && !isComing}<b>{problem}</b>{/if}
       Nobody has seen this. {uploads.list.length ? '' : 'Only this browser has it.'}
       <button type="button" class="away" onclick={throwAway}>Throw it away</button>
     </p>
@@ -293,11 +338,13 @@
       {#if board.isOutdated}
         <Outdated unkept={board.unkept} />
       {:else}
-        No connection. What you wrote stays here.
+        No connection. {draft.body
+          ? 'What you wrote stays here.'
+          : 'Go on writing, it is kept here.'}
       {/if}
     </p>
   {:else if draft.body || isOpen || isFileRefused}
-    <div class="hint">
+    <div class="hint" bind:this={hint}>
       <div>
         <p role="status">
           {#if isFileRefused}<b>This server takes no files.</b>{:else}{@render whoIsTold()}{/if}
@@ -316,6 +363,21 @@
 {#snippet whoIsTold()}
   {#if written.nobody.length}
     <b>Nobody here is called {written.nobody.join(', ')}.</b>
+  {:else if missed}
+    <b>{missed} may miss this.</b>
+    <button
+      type="button"
+      class="tell"
+      onmousedown={(event) => event.preventDefault()}
+      onclick={() => tell(missed)}
+    >
+      Tell {missed}
+    </button>
+  {:else if isTooLong}
+    {#each told.slice(0, 2) as name, index (name)}
+      {index ? ', ' : ''}<b>{name}</b>
+    {/each}
+    and others will be told.
   {:else if told.length || hasOthers}
     {#each told as name, index (name)}
       {#if index}{index === told.length - 1 && !hasOthers ? ' and ' : ', '}{/if}<b>{name}</b>
@@ -399,14 +461,20 @@
 
   .see:enabled {
     color: var(--text-2);
+
+    &.lit {
+      background: var(--on);
+      color: var(--text-1);
+    }
   }
 
   /* With files the text has the whole width, as in the comment, and the signs stand beside its end. */
   .holds {
     --picture-width: 260px;
     --picture-height: 180px;
-    --file-above: 0px;
-    --file-below: 8px;
+    --file-above: 12px;
+    --file-below: 12px;
+    --remarks-below: 18px;
     --file-facts: flex-start;
 
     position: relative;
@@ -419,6 +487,16 @@
     .box :global(.empty:not(:focus-within, .held)) {
       height: 0;
       margin: 0;
+
+      /* Nothing stands above that it could keep away from, or the file before it does. */
+      + :global(*) {
+        margin-top: 0;
+      }
+
+      /* The signs stand beside the end of the file. */
+      &:last-child {
+        margin-top: -4px;
+      }
     }
 
     .box :global(.parts > :last-child) {
@@ -440,7 +518,12 @@
     }
 
     .hint {
+      min-height: 36px;
       margin-top: -25px;
+    }
+
+    p.hint {
+      align-items: flex-start;
     }
   }
 
@@ -457,6 +540,8 @@
       background: var(--on);
       color: var(--text-3);
       cursor: default;
+      /* A press goes to what is around it, and leads into the words. */
+      pointer-events: none;
     }
   }
 
@@ -469,11 +554,21 @@
     color: var(--text-3);
     font-size: 12.5px;
     line-height: 18px;
+    text-wrap: pretty;
   }
 
   .hint :global(:is(b, button)) {
     color: var(--text-1);
     font-weight: 600;
+  }
+
+  /* Only what can be pressed is white. */
+  .hint div b {
+    color: var(--text-2);
+  }
+
+  .tell {
+    margin: 0 4px;
   }
 
   .how {
@@ -491,6 +586,7 @@
     font-size: 13px;
     line-height: 18px;
 
+    b,
     button {
       color: var(--text-1);
       font-weight: 500;
@@ -622,6 +718,11 @@
       }
     }
 
+    /* The signs stand right above it. */
+    .tell::after {
+      inset: -7px -8px -19px;
+    }
+
     /* Everything said here has the same height, so that the signs above it stay where they are. */
     .hint,
     .foot {
@@ -641,10 +742,6 @@
 
     .hint {
       align-items: flex-start;
-
-      div :global(b) {
-        color: var(--text-2);
-      }
 
       p {
         display: inline;
@@ -667,6 +764,23 @@
 
     .box :global(:is(figure p, .parts > :last-child)) {
       margin-right: 0;
+    }
+
+    .box :global(.empty:last-child:not(:focus-within, .held)) {
+      margin-top: 0;
+    }
+
+    /* 44 for a finger, between her words beside the picture and those below it. */
+    .box :global(figure) {
+      margin-bottom: 12px;
+    }
+
+    .box :global(.beside) {
+      row-gap: 14px;
+    }
+
+    .box :global(figure button::after) {
+      inset: -14px -8px -12px;
     }
   }
 </style>

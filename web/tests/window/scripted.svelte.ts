@@ -1,8 +1,9 @@
 import { untrack } from 'svelte';
 import { SvelteSet } from 'svelte/reactivity';
+import { apart } from '../../src/board/apart.svelte';
 import type { Board, Draft, Gap, List, Refused, Sent, Thread } from '../../src/board/board';
-import { wordsOf } from '../../src/markdown/plain';
 import { Post } from '../../src/markdown/post';
+import { wordsOf } from '../../src/markdown/words';
 import type {
   Answers,
   Call,
@@ -17,6 +18,8 @@ import type {
 } from '../../src/wire';
 import { readText } from '../../src/writing/marks';
 import data from './data.json';
+import { Kept } from '../../src/board/kept';
+import { Takings } from '../../src/board/takings.svelte';
 import { filesOf, Uplink, Uploads } from '../../src/board/uploads.svelte';
 
 export type Data = {
@@ -84,6 +87,7 @@ export class ScriptedBoard implements Board {
   readonly #answered = Promise.withResolvers<true>();
   #drafts: Record<string, ScriptedDraft> = {};
   readonly uplink: Uplink;
+  readonly takings: Takings;
   #uploads: Record<string, Uploads> = {};
   /** Until it is true nothing has been answered. */
   isAnswered = $state(false);
@@ -96,7 +100,7 @@ export class ScriptedBoard implements Board {
   talksWith = $state.raw<Data['talksWith']>();
 
   /** Set by a test: what becomes of the next things sent. */
-  fate = $state<'stored' | 'silence' | Refusal>('stored');
+  fate = $state<'stored' | 'silence' | 'late' | Refusal>('stored');
   /** Set by a test: what stands in a gap is asked for and does not come. */
   isSlow = $state(false);
 
@@ -104,6 +108,7 @@ export class ScriptedBoard implements Board {
     this.swarm = data.swarm;
     this.me = data.me;
     this.uplink = new Uplink(data.swarm, data.me);
+    this.takings = new Takings(new Kept(data.swarm, data.me), this.ask.bind(this));
     this.items = data.items;
     this.talksWith = data.talksWith;
     this.#waiting = new SvelteSet(data.waiting);
@@ -262,7 +267,7 @@ export class ScriptedBoard implements Board {
   }
 
   uploads(on: number | null): Uploads {
-    return (this.#uploads[String(on)] ??= new Uploads(this.uplink, this.draft(on)));
+    return (this.#uploads[String(on)] ??= apart(() => new Uploads(this.uplink, this.draft(on))));
   }
 
   row(item: number): Row | undefined {
@@ -293,6 +298,19 @@ export class ScriptedBoard implements Board {
           .filter((comment) => comment.item > item.item)
           .sort((a, b) => a.item - b.item);
         return { type: 'read', item, earlier: 0, comments, left: 0, next: null };
+      }
+      case 'take_back': {
+        const mine = this.items.find((one) => one.item === call.item);
+        if (!mine) return { type: 'refused', refusal: { code: 'not_found' } };
+        mine.files = mine.files.map((one) =>
+          one.file === call.file ? { ...one, state: 'taken_back' } : one,
+        );
+        const also_in = this.items
+          .filter(({ files }) =>
+            files.some(({ file, state }) => file === call.file && state === 'there'),
+          )
+          .map(({ item }) => item);
+        return { type: 'taken_back', also_in };
       }
       case 'ranked': {
         const posts = this.#found(call.source, '').filter(({ item }) => !this.#waiting.has(item));
@@ -355,6 +373,8 @@ export class ScriptedBoard implements Board {
   carry(sent: ScriptedSent): void {
     if (this.offlineSince !== null) {
       sent.state = { type: 'waiting' };
+    } else if (this.fate === 'late') {
+      sent.state = { type: 'sending' };
     } else if (this.fate === 'silence') {
       sent.state = { type: 'unconfirmed', refusal: null };
     } else if (this.fate !== 'stored') {
@@ -364,7 +384,7 @@ export class ScriptedBoard implements Board {
     }
   }
 
-  #store({ call, on }: ScriptedSent): Answers['post'] | Answers['comment'] {
+  #store({ call, on, uploads }: ScriptedSent): Answers['post'] | Answers['comment'] {
     const title = call.type === 'post' ? readText(call.title).names : [];
     const named = [...title, ...readText(call.body).names].filter(
       (name, index, all) => all.indexOf(name) === index,
@@ -388,7 +408,8 @@ export class ScriptedBoard implements Board {
     } as const;
     if (call.type === 'post') {
       const kind = { type: 'post', title: call.title } as const;
-      this.items.push({ ...written, mentions, files: [], kind, topics: call.topics });
+      const files = uploads.shown;
+      this.items.push({ ...written, mentions, files, kind, topics: call.topics });
       return { type: 'posted', ...stored, new_topics: [] };
     }
     const post = this.items.find(({ item }) => item === on);
@@ -399,6 +420,7 @@ export class ScriptedBoard implements Board {
       on_title: post.kind.title,
       to: call.to,
     } as const;
+    for (const thread of Object.values(this.#threads)) thread.wrote(stored.item);
     this.items.push({ ...written, mentions, files: [], kind, topics: post.topics });
     return { type: 'commented', ...stored, on: post.item, before: null };
   }
@@ -477,6 +499,8 @@ class ScriptedThread implements Thread {
   /** The gap in which each comment lies that is not shown. */
   #hidden = $state.raw<Record<number, string>>({});
   #reading = $state<Record<string, Gap['reading']>>({});
+  /** What was written above those that are not shown stays there, below the comment named here. */
+  #writtenBelow = $state.raw<Record<number, number>>({});
 
   constructor(
     readonly board: ScriptedBoard,
@@ -513,9 +537,25 @@ class ScriptedThread implements Thread {
   }
 
   get #all(): Item[] {
-    return this.board.items
+    const all = this.board.items
       .filter(({ kind }) => 'on' in kind && kind.on === this.#on)
       .sort((a, b) => a.item - b.item);
+    for (const [written, above] of Object.entries(this.#writtenBelow)) {
+      const own = all.splice(
+        all.findIndex(({ item }) => item === Number(written)),
+        1,
+      );
+      all.splice(all.findIndex(({ item }) => item === above) + 1, 0, ...own);
+    }
+    return all;
+  }
+
+  wrote(item: number): void {
+    const { parts } = this;
+    const last = parts.at(-1);
+    const above = parts.findLast((part): part is Item => !('type' in part));
+    if (last && 'type' in last && above)
+      this.#writtenBelow = { ...this.#writtenBelow, [item]: above.item };
   }
 
   get post(): Item | 'gone' | null {

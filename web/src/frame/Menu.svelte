@@ -55,7 +55,7 @@
   <hr />
   <button onclick={showKeys}><Icon name="keyboard" />Keys<kbd>?</kbd></button>
   <!-- Asked anew each time. -->
-  {#key closings}<SignOut {me} {signOut} hasSign />{/key}
+  {#key closings}<SignOut {me} {signOut} />{/key}
 </div>
 <Ways bind:this={ways} {signOut} />
 

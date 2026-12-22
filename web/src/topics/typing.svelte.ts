@@ -5,6 +5,9 @@ import { found } from './places';
 /** So long nobody has pressed a key: a name is whole then, and only that is asked for. */
 const REST_MS = 300;
 
+/** So many names stand under the field. */
+const SHOWN = 3;
+
 /** What the page shows while somebody types. */
 type Shown = {
   readonly topics: readonly Topic[];
@@ -18,8 +21,8 @@ type Ways = { open: (topic: string) => void; search: (words: string) => void };
 /** The one field "Search" while Topics is open: it finds topics first and posts second. */
 export class Typing {
   words = $state('');
-  /** On the phone: what is found and out of sight, and the way there. */
-  away = $state.raw<{ says: string; show: () => void } | null>(null);
+  /** Where no names stand under the field: what is found and out of sight, and the way there. */
+  away = $state.raw<{ says: string; arrow: '↑' | '↓'; show: () => void } | null>(null);
   /** A topic so old that the server did not send it. */
   private older = $state.raw<string | null>(null);
   private asking = new AbortController();
@@ -33,8 +36,13 @@ export class Typing {
     );
     return this.older === null ? hits : [this.older, ...hits];
   });
-  /** The one that is lit, and that Enter opens. Null if nothing fits or nothing is typed. */
-  readonly best = $derived(this.hits[0] ?? null);
+  readonly under = $derived(this.hits.slice(0, SHOWN));
+  /** With the field at the head of the page: what is found, in the order in which it stands there. */
+  onPage = $state.raw<string[] | null>(null);
+  /** What the arrows have reached. */
+  private reached = $state.raw<{ name: string | null } | null>(null);
+  /** The name that is lit, and that Enter opens. Null if it is "Search posts", or nothing is typed. */
+  readonly best = $derived(this.reached ? this.reached.name : (this.hits[0] ?? null));
   readonly canSearch = $derived.by(() => this.board.offlineSince === null);
 
   constructor(
@@ -45,6 +53,7 @@ export class Typing {
 
   hear(words: string): void {
     this.words = words;
+    this.reached = null;
     this.older = null;
     this.asking.abort();
     this.asking = new AbortController();
@@ -53,11 +62,21 @@ export class Typing {
 
   press(event: KeyboardEvent): void {
     if (event.isComposing) return;
-    if (event.key === 'Enter' && this.words.trim()) this.enter();
+    const by = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    if (by) {
+      event.preventDefault();
+      const ways = this.onPage ?? (this.canSearch ? [...this.under, null] : this.under);
+      const next = ways[ways.indexOf(this.best) + by];
+      if (next !== undefined) this.light(next);
+    } else if (event.key === 'Enter' && this.words.trim()) this.enter();
     else if (event.key === 'Escape') {
       this.hear('');
       if (event.target instanceof HTMLElement) event.target.blur();
     }
+  }
+
+  light(name: string | null): void {
+    this.reached = { name };
   }
 
   open(topic: string): void {

@@ -40,6 +40,7 @@
         topic={page.topic}
         width={room.width}
         onclose={() => go(feed(page.about), 'push')}
+        onfeed={() => go(feed(page.about), 'push')}
         onopen={(item) => go(feed(item), 'push')}
         onsit={(name, topics) => room.moving.sit(name, topics)}
       />

@@ -1,24 +1,16 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { flushSync, type Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
-  import type { Remark } from '../board/place';
   import type { Upload, UploadState } from '../board/uploads.svelte';
-  import { addressOf, sizeOf } from '../files/shown';
+  import { groundOf, onGround } from '../files/ground';
+  import { addressOf, endingOf, isVeryTall, sizeOf } from '../files/shown';
   import type { FileLine } from '../parts/fileLine';
   import Icon from '../parts/Icon.svelte';
-
-  const REMARKS: Record<Remark, string> = {
-    stands_still: 'This will not move once it is posted.',
-    too_large: 'This is too large to show here, so it can only be saved.',
-    only_saved: "This can't be shown here, only saved.",
-    photo_may_tell: 'This photo may say where it was taken.',
-    film_may_tell: 'This film may say where it was taken.',
-    film_lost: 'Without its film.',
-  };
+  import { remarkOn } from './remarks';
 
   type Props = {
     file: FileLine;
-    upload: Pick<Upload, 'size' | 'sent' | 'source' | 'hash' | 'remarks'>;
+    upload: Pick<Upload, 'size' | 'sent' | 'source' | 'hash' | 'kind' | 'remarks'>;
     state: UploadState;
     swarm: string;
     /** It lies in what is selected. */
@@ -47,7 +39,18 @@
   const isOnItsWay = $derived(status === 'waiting' || status === 'sending');
   const isIn = $derived(isOnItsWay || status === 'there');
   const isPicture = $derived(file.words !== null);
-  const size = $derived(isOnItsWay ? sentOf(upload.sent, upload.size) : sizeOf(upload.size));
+  const size = $derived.by(() => {
+    if (isOnItsWay) return sentOf(upload.sent, upload.size);
+    // Beside the limit, or it would read "25 MB is too large. At most 25 MB."
+    if (status === 'too_large')
+      return `${(Math.ceil((upload.size / 1024 ** 2) * 10) / 10).toFixed(1)} MB`;
+    return sizeOf(upload.size);
+  });
+  /** What it is is said by its ending, so a long name is cut off before it. */
+  const ending = $derived(endingOf(file.name));
+  let drawn = $state.raw<{ width: number; height: number } | null>(null);
+  /** Mostly known before it is drawn. */
+  const shape = $derived(drawn ?? (upload.kind?.type === 'picture' ? upload.kind : null));
 
   /** Both in the unit of the whole: 7 of 18 MB. */
   function sentOf(sent: number, size: number): string {
@@ -68,14 +71,14 @@
         (picture) => {
           if (!isGone) {
             const { width, height } = picture;
-            canvas.style.setProperty('--wide', String(width));
-            canvas.style.setProperty('--high', String(height));
+            flushSync(() => (drawn = { width, height }));
             const scale = Math.min(1, (canvas.clientWidth * devicePixelRatio) / width);
             canvas.width = Math.round(width * scale);
             canvas.height = Math.round(height * scale);
             const pen = canvas.getContext('2d');
             if (pen) pen.imageSmoothingQuality = 'high';
             pen?.drawImage(picture, 0, 0, canvas.width, canvas.height);
+            canvas.style.background = groundOf(picture);
           }
           picture.close();
         },
@@ -88,7 +91,9 @@
 </script>
 
 {#snippet facts()}
-  <span class={{ name: true, dim: !isIn || (isOnItsWay && isOffline) }}>{file.name}</span>
+  <span class={{ name: true, dim: !isIn || (isOnItsWay && isOffline) }} title={file.name}>
+    <span>{file.name.slice(0, file.name.length - ending.length)}</span>{ending}
+  </span>
 {/snippet}
 
 {#snippet actions()}
@@ -113,23 +118,31 @@
 {/snippet}
 
 {#snippet remarks()}
-  {#each upload.remarks as remark (remark)}<p>{REMARKS[remark]}</p>{/each}
+  {#each upload.remarks as remark (remark)}<p>{remarkOn(remark)}</p>{/each}
 {/snippet}
 
 {#if isPicture}
   <figure class={{ marked: isMarked }} aria-label={file.name}>
-    <div class="picture">
-      {#if upload.source}
-        <canvas {@attach draw(upload.source)}></canvas>
-      {:else if upload.hash && isIn}
-        <img src={addressOf(swarm, { file: upload.hash })} alt="" />
-      {/if}
-      {@render way()}
-    </div>
+    {#if upload.source || (upload.hash && isIn)}
+      <div
+        class={{ picture: true, begins: shape && isVeryTall(shape) }}
+        style:--wide={shape?.width}
+        style:--high={shape?.height}
+      >
+        {#if upload.source}
+          <canvas {@attach draw(upload.source)}></canvas>
+        {:else if upload.hash}
+          <img src={addressOf(swarm, { file: upload.hash })} alt="" {@attach onGround(file.name)} />
+        {/if}
+        {@render way()}
+      </div>
+    {/if}
     <div class="beside">
       {@render words()}
       <p>
-        <span>{@render facts()}, {size}</span>
+        <span class={{ facts: true, sized: status === 'too_large' }}>
+          {@render facts()}<span class="size">, {size}</span>
+        </span>
         {@render actions()}
       </p>
       {@render remarks()}
@@ -158,25 +171,28 @@
     flex: none;
     align-self: start;
     overflow: hidden;
+    width: var(--print);
+    aspect-ratio: var(--wide, 320) / var(--high, 176);
     border-radius: 8px;
-    box-shadow: 0 0 0 1px var(--edge-strong);
   }
 
   /* As once it is posted. Never larger than it is. */
-  canvas {
-    display: block;
-    width: min(
+  .picture:not(.begins) {
+    --print: min(
       var(--wide, 320) * 1px,
       var(--picture-width, 320px),
       var(--picture-height, 220px) * var(--wide, 320) / var(--high, 176)
     );
-    aspect-ratio: var(--wide, 320) / var(--high, 176);
+
+    box-shadow: 0 0 0 1px var(--edge-strong);
   }
 
+  canvas,
   img {
     display: block;
-    max-width: var(--picture-width, 320px);
-    max-height: var(--picture-height, 220px);
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
   }
 
   .beside {
@@ -192,10 +208,24 @@
       justify-content: var(--file-facts, space-between);
     }
 
-    p > span {
+    /* Where both have no room the size goes to a second line, which nobody sees, before the name gets
+       shorter. Not if it is what is wrong. */
+    .facts {
+      display: flex;
+      flex-wrap: wrap;
+      min-width: 0;
+      height: 18px;
       overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      white-space: pre;
+    }
+
+    .sized {
+      flex-wrap: nowrap;
+    }
+
+    /* On a narrow phone the question takes two lines. */
+    :global(.asks) {
+      white-space: normal;
     }
 
     /* The words at its upper edge, the small line at its lower one. */
@@ -252,14 +282,23 @@
     white-space: nowrap;
 
     .name {
-      overflow: hidden;
       color: var(--text-1);
       font-weight: 500;
-      text-overflow: ellipsis;
     }
 
     .dim {
       color: var(--text-3);
+    }
+  }
+
+  .name {
+    display: flex;
+    min-width: 0;
+    white-space: pre;
+
+    > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
   }
 
@@ -275,8 +314,13 @@
     margin-left: auto;
   }
 
+  /* It belongs to its own row: 6 below that one, 18 above the next. */
   .remarks:not(:empty) {
-    margin: -8px 0 14px;
+    margin: calc(6px - var(--file-below, 14px)) 0 14px;
+
+    &:has(+ :global(.between)) {
+      margin-bottom: var(--remarks-below, 26px);
+    }
   }
 
   .way {

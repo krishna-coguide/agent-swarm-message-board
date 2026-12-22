@@ -73,6 +73,7 @@ const isRemark = wordOf<Remark>({
   stands_still: true,
   only_saved: true,
   too_large: true,
+  far_too_large: true,
 });
 const isFiles = listOf(
   object<DraftFile>({
@@ -113,6 +114,10 @@ const isLetter = object<Letter>({
   refusal: orNull(isRefusal),
 });
 const isMarks = listOf(isMark);
+
+/** A file that its author takes back, as long as it is not over. */
+export type TakingMark = { on: Mark; file: string; taking: 'asked' | 'refused' };
+const isTaking = wordOf<TakingMark['taking']>({ asked: true, refused: true });
 
 /** What this browser keeps for one name in one swarm. Another version of this page may have
  * written it, so whatever does not fit counts as nothing. */
@@ -197,6 +202,24 @@ export class Kept {
     // There may be room for it only now.
     if (this.hasUnkept) this.keepDraft(on, text);
     return text;
+  }
+
+  takings(): TakingMark[] {
+    const start = this.key('taking/');
+    return Object.keys(localStorage)
+      .filter((key) => key.startsWith(start))
+      .flatMap((key) => {
+        const [item, posted_at, file = ''] = key.slice(start.length).split('/');
+        const taking = read(key, isTaking);
+        const on = { item: Number(item), posted_at: Number(posted_at) };
+        return taking ? [{ on, file, taking }] : [];
+      });
+  }
+
+  keepTaking({ item, posted_at }: Mark, file: string, taking: TakingMark['taking'] | null): void {
+    const key = this.key(`taking/${item}/${posted_at}/${file}`);
+    if (taking) this.write(key, taking);
+    else localStorage.removeItem(key);
   }
 
   isRead({ item, posted_at }: Mark): boolean {

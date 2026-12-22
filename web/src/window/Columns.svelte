@@ -4,19 +4,20 @@
 </script>
 
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { type Snippet, untrack } from 'svelte';
   import type { Board } from '../board/board';
   import type { Room } from '../frame/Frame.svelte';
   import { openedAt } from '../files/opened';
   import Opened from '../files/Opened.svelte';
   import { setPlace } from '../files/shown';
   import Icon from '../parts/Icon.svelte';
-  import { isTyping } from '../parts/keys';
+  import { isInSearch, isTyping } from '../parts/keys';
   import Offline from '../parts/Offline.svelte';
   import Outdated from '../parts/Outdated.svelte';
   import { goBackTo, goTo } from '../router';
   import Nowhere from './Nowhere.svelte';
   import Post from './Post.svelte';
+  import { ROWS } from './rows';
 
   type Props = {
     room: Room;
@@ -43,7 +44,12 @@
     /** Whose page the list is. */
     author: string | null;
     newPost: string;
+    /** Opens the first of what is found. */
+    enter?: () => void;
     letIn: () => void;
+    /** How the open post was left when another page came in between: what was unfolded, and how far
+     * it was scrolled. */
+    kept: { whole: string[]; key: string | null; top: number };
   };
   let {
     room,
@@ -59,7 +65,9 @@
     isInbox,
     author,
     newPost,
+    enter = () => {},
     letIn,
+    kept,
   }: Props = $props();
   const { width, isUnfolded, isBehind, covered } = $derived(room);
 
@@ -67,13 +75,18 @@
   const isGone = $derived(open !== null && open.board.thread(open.item).post === 'gone');
   let isTouched = $state(false);
   $effect(() => {
-    void key;
     isTouched = false;
+    fresh = null;
+    if (start?.key !== key) start = null;
   });
 
-  let whole = $state.raw<string[]>([]);
+  let whole = $state.raw(untrack(() => kept.whole));
+  // Only for the post that lay open then, until another one is opened.
+  let start = $state.raw(untrack(() => (kept.key === key ? { key, top: kept.top } : null)));
   // With `j` and `k` the open row is marked well enough without a ring.
   let isStepping = $state(false);
+  // Not state: only the next step looks at it.
+  let fresh: number | null = null;
   let root = $state<HTMLElement>();
   let post = $state<Post>();
   let page = $state<Opened>();
@@ -86,15 +99,27 @@
   setPlace(placeOf);
   const opened = $derived(open?.file ? openedAt(open.board, open.item, open.file) : null);
 
-  function step(by: 1 | -1) {
-    const rows = [...(root?.querySelectorAll<HTMLAnchorElement>('a[data-item]') ?? [])];
-    const at = rows.findIndex((row) => row.ariaCurrent);
-    const next = rows[at < 0 ? 0 : at + by];
+  /** It has just come in, and the next `j` leads to it. */
+  export function showFresh(item: number): void {
+    fresh = item;
+  }
+
+  /** From the row with the focus, or else from the open one. A member among what was found is only
+   * reached: his page would take the place of the list. */
+  function step(by: 1 | -1, isFromField = false) {
+    const rows = [...(root?.querySelectorAll<HTMLAnchorElement>(ROWS) ?? [])];
+    const focused = rows.findIndex((row) => row === document.activeElement);
+    const at = focused < 0 ? rows.findIndex((row) => row.ariaCurrent) : focused;
+    let next = rows[at < 0 || isFromField ? 0 : at + by];
+    if (by === 1 && !isFromField) {
+      next = rows.find((row) => row.dataset.item === String(fresh)) ?? next;
+      fresh = null;
+    }
     if (!next) return;
     isStepping = true;
     next.focus({ preventScroll: true });
     next.scrollIntoView({ block: 'nearest' });
-    goTo(next.href, 'replace');
+    if (next.dataset.item) goTo(next.href, 'replace');
   }
 
   /** One step back. What is being read stays, except on the phone, where it covers the list. */
@@ -109,7 +134,7 @@
   }
 
   function unfold() {
-    if (key !== null) whole = [...whole, key];
+    if (key !== null) whole = kept.whole = [...whole, key];
   }
 
   function press(event: KeyboardEvent) {
@@ -124,6 +149,14 @@
     )
       return;
     if (event.key === 'Escape') return goBack(event);
+    // On the phone Enter closes the keyboard, and the list is in sight.
+    if (isInSearch(event) && width !== 'phone') {
+      if (event.key === 'ArrowDown') step(1, true);
+      else if (event.key === 'Enter' && isSearch) enter();
+      else return;
+      event.preventDefault();
+      return;
+    }
     if (isTyping(event)) return;
     const does = actionOf(event);
     if (!does) return;
@@ -135,6 +168,18 @@
   function touch({ target }: Event) {
     if (target instanceof Element && target.closest('section.post, [data-item][aria-current]'))
       post?.use();
+  }
+
+  let isKept = false;
+  /** Whoever presses a button while she writes goes on writing, unless it leads elsewhere by itself.
+   * Without the caret her next letters would be keys, and vote. Those of the reply know it better. */
+  function keepCaret(event: MouseEvent) {
+    const { target, detail } = event;
+    const button = target instanceof Element && root?.contains(target) && target.closest('button');
+    // The second press of a double one may find something else there.
+    const isPress = button ? !button.form : isKept && detail > 1;
+    isKept = isPress && Boolean(document.activeElement?.matches('textarea'));
+    if (isKept) event.preventDefault();
   }
 
   /** What is read in the place of the post turns its pages, and the keys of the post rest. */
@@ -174,7 +219,13 @@
   }
 </script>
 
-<svelte:window onkeydown={press} onpointerdown={touch} onclick={touch} onwheel={touch} />
+<svelte:window
+  onkeydown={press}
+  onpointerdown={touch}
+  onmousedown={keepCaret}
+  onclick={touch}
+  onwheel={touch}
+/>
 
 <div
   class={{
@@ -218,6 +269,8 @@
             {covered}
             onunfold={unfold}
             ontouch={() => (isTouched = true)}
+            top={start?.key === key ? start.top : 0}
+            onscrolled={(top) => Object.assign(kept, { key, top })}
           />
         </div>
       {/key}

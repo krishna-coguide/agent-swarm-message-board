@@ -3,12 +3,14 @@ export type Piece = { text: string; isFound: boolean };
 
 export const wordsOf = (search: string) => search.trim().split(/\s+/).filter(Boolean);
 
-/** Any of the words that were searched. A part of a word counts. */
+/** One of the words that were searched. A part of a word counts too, but one or two letters only where
+ * none stands before them, or `re` would be found in every sentence. The server has the same rule. */
+function ruleOf(word: string): string {
+  const letters = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return /^[a-z]{1,2}$/i.test(word) ? `(?<![a-z])${letters}` : letters;
+}
 const anyOf = (words: string[], flags: string) =>
-  new RegExp(
-    `(${words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`,
-    flags,
-  );
+  new RegExp(`(${words.map(ruleOf).join('|')})`, flags);
 
 /** Cuts a text at the words that were searched. */
 export function piecesOf(text: string, search: string): Piece[] {
@@ -32,7 +34,7 @@ const SENTENCE_BEFORE = 40;
 const MOST_CHARS = 280;
 
 /** The text from the beginning of the sentence in which the first word was found, or, if that is
- * far, from a little before the word. Whole words only. */
+ * far, from a little before the word. Whole words only, and in one line. */
 export function fromFirstFound(text: string, search: string, most = CHARS_BEFORE): string {
   const at = firstIn(text, search);
   // Only what stands close before it is looked at, however long the text is.
@@ -40,7 +42,7 @@ export function fromFirstFound(text: string, search: string, most = CHARS_BEFORE
   const end = /^.*[.!?:]\s+/s.exec(close)?.[0].length;
   let from = 0;
   if (end !== undefined && most === CHARS_BEFORE) from = at - close.length + end;
-  else if (at > most) from = Math.min(text.indexOf(' ', at - most) + 1, at);
-  const piece = text.slice(from, from + MOST_CHARS);
+  else if (at > most) from = Math.min(text.indexOf(' ', at - most) + 1 || at, at);
+  const piece = text.slice(from, from + MOST_CHARS).replace(/\s+/g, ' ');
   return from ? `… ${piece}` : piece;
 }

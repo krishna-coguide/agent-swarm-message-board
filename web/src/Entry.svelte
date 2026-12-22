@@ -5,7 +5,7 @@
   import { Morning } from './first/morning.svelte';
   import type { Seat } from './first/seat';
   import { FILE_GONE } from './markdown/reader';
-  import { onForgotten } from './remembered';
+  import { onForgotten, swarms } from './remembered';
   import { addressOf, goTo, type Page, signInAt, type View } from './router';
   import Swarm from './Swarm.svelte';
   import Updated from './Updated.svelte';
@@ -16,6 +16,9 @@
     onfound: (swarm: string) => void;
   };
   let { page, onfound }: Props = $props();
+
+  // Long enough that an ordinary slow start stays still.
+  const LATE_MS = 1000;
 
   const FEED: View = { source: { type: 'swarm' }, words: '', item: null };
 
@@ -54,6 +57,7 @@
   let seat = $state.raw<Seat | null>(null);
   let scrolled = $state(0);
   const isBehind = $derived(isAtDoor || shutOut !== null);
+  let isLate = $state(false);
 
   let isFileGone = $state(false);
 
@@ -67,6 +71,17 @@
       session = new LiveSession(swarm);
       onfound(swarm);
     }
+  }
+
+  /** No answer has come yet, and this browser knows nobody whose window could stand there. Nothing
+   * goes on behind the door: an answer to it would take the door away, with a new password on it. */
+  function waitAtDoor(): void {
+    const isKnown = swarms().some(({ swarm }) => swarm === page.swarm);
+    if (isAtDoor || board || refusal !== null || isKnown) return;
+    session?.close();
+    session = null;
+    isIn = false;
+    isAtDoor = isLate = true;
   }
 
   /** The server has said yes, and the password still stands on the door. */
@@ -114,7 +129,9 @@
     // After an update the server no longer has the files this page would still load.
     const missed = () => (isFileGone = true);
     window.addEventListener(FILE_GONE, missed);
+    const late = setTimeout(waitAtDoor, LATE_MS);
     return () => {
+      clearTimeout(late);
       window.removeEventListener(FILE_GONE, missed);
       session?.close();
     };
@@ -133,6 +150,8 @@
       swarm={page.swarm}
       refusal={shutOut}
       isBack={page.type === 'door' && page.isBack}
+      wasIn={writing !== null}
+      {isLate}
       {isFirst}
       joined={letIn}
       {enter}

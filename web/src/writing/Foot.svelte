@@ -24,6 +24,7 @@
     isOutdated: boolean;
     unkept: Unkept;
     reading: boolean;
+    isPhone: boolean;
     /** False while something is still missing in it. */
     canRead: boolean;
     onread: () => void;
@@ -47,6 +48,7 @@
     isOutdated,
     unkept,
     reading,
+    isPhone,
     canRead,
     onread,
     ontell,
@@ -66,6 +68,8 @@
 
   // From the press on nothing of it can be changed, and nobody knows whether others see it already.
   const isGone = $derived(foot.says === 'posting' || foot.says === 'unconfirmed');
+  /** Pressed now, it leads to where she goes on writing. */
+  const leadsBack = $derived(foot.says === 'left' || foot.says === 'unfinished');
   const canRetry = $derived(
     foot.says === 'unconfirmed'
       ? foot.canRetry
@@ -74,7 +78,7 @@
 </script>
 
 <footer data-part="leaves">
-  <div class={{ says: true, left: foot.says === 'left' }}>
+  <div class={{ says: true, one: foot.says === 'left' && !foot.missing }}>
     <p class="first" role="status">
       {#if isOutdated}
         <Outdated {unkept} />
@@ -94,7 +98,7 @@
         {foot.near.posts === 1 ? 'post' : 'posts'}.
       {:else if foot.says === 'refused'}
         <b>Not posted.</b> {reason}
-      {:else if foot.says === 'left'}
+      {:else if foot.says === 'left' && !foot.missing}
         {#if note}{note}.{/if}
         <b>Nobody has seen this.</b>
         {#if !hasFiles}Only this browser has it.{/if}
@@ -102,12 +106,15 @@
         <b>Thrown away.</b>
       {:else if foot.says === 'offline'}
         <b>No connection.</b> Go on writing, it is kept here.
-      {:else if foot.says === 'problem'}
-        {const [what, ...how] = $derived(foot.problem.split(/(?<=\.) /))}
+      {:else if foot.says === 'problem' || foot.says === 'left'}
+        {const problem = $derived(foot.says === 'left' ? foot.missing : foot.problem)}
+        {const [what, ...how] = $derived(problem?.split(/(?<=\.) /) ?? [])}
         <b>{what}</b>
         {how.join(' ')}
       {:else if foot.says === 'no files'}
         <b>This server takes no files.</b>
+      {:else if foot.says === 'unfinished'}
+        <b>Finish #{foot.topic}, or take it out</b>
       {:else if foot.says === 'no topic'}
         <b>Add a topic</b>
       {:else if foot.says === 'nobody'}
@@ -147,7 +154,12 @@
           {foot.canRetry
             ? 'Retrying is safe. It will never be there twice.'
             : 'It goes again by itself. It will never be there twice.'}
-        {:else if !isGone && foot.says !== 'left'}
+        {:else if foot.says === 'left'}
+          {#if foot.missing}
+            {#if note}{note}.{/if}
+            Nobody has seen this. {#if !hasFiles}Only this browser has it.{/if}
+          {/if}
+        {:else if !isGone}
           Only you see this so far. {hasFiles ? 'Words stay' : 'It stays'} for good, so no secrets.
           {#if hasFiles}<br />Files stay while there is room.{/if}
         {/if}
@@ -190,19 +202,20 @@
       <button
         onmousedown={keepFocus}
         type="button"
-        class="read sign"
+        class={{ read: true, sign: true, lit: reading }}
         disabled={!canRead}
         onclick={onread}
       >
-        <Icon name={reading ? 'pen' : 'eye'} size={18} />{reading ? 'Write' : 'Read it'}
+        <!-- On a phone "New post" with its pen stands right below. -->
+        <Icon name={reading && !isPhone ? 'pen' : 'eye'} size={18} />{reading ? 'Write' : 'Read it'}
       </button>
     {/if}
     {const isRetry = $derived(canRetry || foot.says === 'unconfirmed')}
     <button
       onmousedown={keepFocus}
       type="button"
-      class={{ post: true, pale: foot.says === 'left' }}
-      disabled={isRetry ? !canRetry : !hasText || (!canPost(foot) && foot.says !== 'left')}
+      class={{ post: true, pale: leadsBack }}
+      disabled={isRetry ? !canRetry : !hasText || (!canPost(foot) && !leadsBack)}
       onclick={({ detail }) => {
         if (detail < 2) (isRetry ? onretry : onpost)();
       }}
@@ -236,14 +249,15 @@
     font-size: 13px;
     line-height: 18px;
 
-    > :last-child {
+    > p:last-child {
       grid-column: 1 / -1;
       min-height: 18px;
+      text-wrap: balance;
     }
   }
 
-  /* It has no second line, so its button stands beside the others. */
-  .left > p:last-child {
+  /* Without a second line its button stands beside the others. */
+  .one > p:last-child {
     display: none;
   }
 
@@ -360,6 +374,7 @@
 
       > p:last-child {
         display: block;
+        min-height: 21px;
       }
     }
 
@@ -423,7 +438,10 @@
     .sign {
       width: 44px;
       padding: 0 13px;
-      background: none;
+
+      &:not(.lit) {
+        background: none;
+      }
     }
   }
 </style>

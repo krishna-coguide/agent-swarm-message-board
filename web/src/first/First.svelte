@@ -1,11 +1,17 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
+  import type { Attachment } from 'svelte/attachments';
   import { cubicInOut, linear } from 'svelte/easing';
   import { prefersReducedMotion, Tween } from 'svelte/motion';
   import type { Board } from '../board/board';
+  import { setPlace } from '../files/shown';
+  import { followOver } from '../parts/over';
+  import { addressOf } from '../router';
   import Birds from './Birds.svelte';
   import type { Morning } from './morning.svelte';
   import type { Seat } from './seat';
+  import { laidIn } from './laid';
+  import { isStacked, sideOf, type Thing } from './places';
   import { wordsOf } from './words';
   import { syllablesIn } from './syllables';
   import { isOneLine } from './letters';
@@ -25,6 +31,8 @@
     leave?: (post: number) => void;
     /** Somebody has spoken, on these topics. The side seats him there. */
     onsit?: (name: string, topics: readonly string[]) => void;
+    /** Leads to New post, with what is begun there. */
+    onnewpost?: () => void;
   };
   let {
     board,
@@ -35,34 +43,53 @@
     uncover,
     leave,
     onsit,
+    onnewpost,
   }: Props = $props();
 
   // What the table takes of the room, for the birds: they must not move with every line of text.
   const TABLE = { empty: 172, said: 248, phone: 191 };
-  // On the phone that has room for one line of what was said.
-  const SAID_HEIGHT = 85;
+  // That has room for one line of what was said, and one of hers.
+  // On the phone her first line is larger than an answer, and the table as high.
+  const LINE_HEIGHT = $derived(isPhone && morning.on === null ? 72 : 56);
+  const SAID_HEIGHT = $derived(isPhone ? 157 - LINE_HEIGHT : 148);
 
   let room = $state<HTMLElement>();
   let width = $state(0);
   let height = $state(0);
   /** Of what was said, on the table. */
   let above = $state(0);
+  /** And of what she writes. */
+  let below = $state(0);
 
   const taken = $derived.by(() => {
     if (isPhone) return TABLE.phone;
     return morning.speakers.length ? TABLE.said : TABLE.empty;
   });
-  const more = $derived(isPhone ? Math.max(0, above - SAID_HEIGHT) : 0);
+  // A long text is measured once before it is cut, and nobody gets smaller than nothing.
+  const more = $derived.by(() => {
+    const own = morning.holdsFiles ? below - LINE_HEIGHT : 0;
+    return Math.min((height - taken) / 3, Math.max(0, above - SAID_HEIGHT + own));
+  });
   const space = $derived({ width, height, free: height - taken, isPhone, more, covered });
+  const side = $derived(sideOf(space, morning.birds.length));
+  const isGiving = $derived(
+    isPhone || (morning.birds.length > 2 ? side === null : isStacked(space)),
+  );
   /** From three on the table is as long as the room. */
   const isLong = $derived(!isPhone && morning.birds.length > 2);
 
   /** What stands in the line counts for the reader, also on its way, or her beak would say it again
    * when it is stored. */
   function syllablesOf(name: string): number {
-    const own = morning.said.filter(({ author }) => author === name).map(wordsOf);
+    // Whoever only shows something says nothing.
+    const own = morning.heard
+      .filter(({ author }) => author === name)
+      .map((item) => laidIn(item).sentence);
     if (name === board.me) own.push(morning.line);
-    if (name === morning.news?.author) own.push(wordsOf(morning.news));
+    const { news } = morning;
+    // Until its text is there it is only in the list.
+    if (name === news?.author && !morning.heard.some(({ item }) => item === news.item))
+      own.push(wordsOf(news));
     return own.reduce((sum, words) => sum + syllablesIn(words), 0);
   }
 
@@ -82,6 +109,42 @@
     return { tile, at: cubicInOut(Math.min(1, passed.current / GROW_MS)) };
   });
 
+  // Back leads from there to the table.
+  setPlace((item, file) => {
+    const post = addressOf(board.swarm, { source: { type: 'swarm' }, words: '', item });
+    return `${post}&file=${file}`;
+  });
+
+  /** What everybody looks at, where it will lie, and what only she sees so far. */
+  let thing = $state.raw<Thing | null>(null);
+  let hers = $state.raw<Thing | null>(null);
+  const placing =
+    (set: (thing: Thing | null) => void): Attachment<HTMLElement> =>
+    (box) => {
+      const look = () => {
+        const all = [...box.querySelectorAll<HTMLElement>('.print, .picture, .row')];
+        const it = all.find(({ offsetWidth }) => offsetWidth > 0) ?? box;
+        let [left, top] = [0, 0];
+        for (let at: Element | null = it; at instanceof HTMLElement && at !== room;) {
+          left += at.offsetLeft;
+          top += at.offsetTop;
+          at = at.offsetParent;
+        }
+        set({ left, right: left + it.offsetWidth, middle: top + it.offsetHeight / 2 });
+      };
+      const watch = new ResizeObserver(look);
+      // It moves with the table, which grows, and with the sentence.
+      for (const part of [box, box.closest('form'), box.closest('.table')]) {
+        if (part) watch.observe(part);
+      }
+      return () => {
+        watch.disconnect();
+        set(null);
+      };
+    };
+  const lie = placing((it) => (thing = it));
+  const lieHers = placing((it) => (hers = it));
+
   function arrive(delay: number, duration: number): void {
     void passed.set(ARRIVE_MS, { delay, duration }).then(uncover);
   }
@@ -97,25 +160,6 @@
   function hurry(event: KeyboardEvent | PointerEvent): void {
     if (isArriving && !('repeat' in event && event.repeat)) arrive(0, 0);
   }
-
-  // Its title is read before the room goes. The first one says when, or a busy swarm would never leave.
-  // The newest is the one that opens, also if it comes when the time is up. Whoever begins to write
-  // meanwhile keeps the room.
-  const READ_MS = 1300;
-  const isEnding = $derived(morning.end !== null);
-  let isRead = $state(false);
-  $effect(() => {
-    if (!isEnding) return;
-    const timer = setTimeout(() => (isRead = true), prefersReducedMotion.current ? 0 : READ_MS);
-    return () => {
-      clearTimeout(timer);
-      isRead = false;
-    };
-  });
-  $effect(() => {
-    const { end } = morning;
-    if (isRead && end) leave?.(end.item);
-  });
 
   // Two minutes without a key, a pointer or a word, and they fall asleep.
   const PATIENCE_MS = 120_000;
@@ -136,32 +180,50 @@
 
   $effect(() => morning.letIn());
   // Who spoke before she came may have done so yesterday, and the side counts this hour.
-  let counted = untrack(() => morning.said.length);
+  let counted = untrack(() => morning.heard.length);
   $effect(() => {
     const [post] = morning.said;
-    for (const { author } of morning.said.slice(counted)) {
+    for (const { author } of morning.heard.slice(counted)) {
       untrack(() => onsit?.(author, post?.topics ?? []));
     }
-    counted = morning.said.length;
+    counted = morning.heard.length;
   });
 
-  // A sentence stands long enough to be read, from when it is there. And the one she answers stays
-  // as long as something stands in her line.
+  // Every sentence stands long enough to be read, from when it is there, and then the next one comes.
+  // The one she answers stays as long as something stands in her line.
   const APPEAR_MS = 450;
   const READ_LINE_MS = 3000;
-  const latest = $derived(morning.said.at(-1));
+  const latest = $derived(morning.news ?? morning.said.at(-1));
   // By its number: the board makes it anew with each answer, and its time goes on.
   const latestItem = $derived(latest?.item);
   let since = 0;
   $effect(() => {
     if (latestItem) since = performance.now() + APPEAR_MS;
   });
+  function lasts(): number {
+    const isShort = latest && isOneLine(wordsOf(latest), { width, isPhone });
+    return isShort ? READ_LINE_MS : 2 * READ_LINE_MS;
+  }
   $effect(() => {
-    if (!morning.waiting.length || morning.line || morning.end || !latest) return;
-    const lasts = isOneLine(wordsOf(latest), { width, isPhone }) ? READ_LINE_MS : 2 * READ_LINE_MS;
-    const timer = setTimeout(() => morning.hear(), since + lasts - performance.now());
+    const isNext = morning.end ? morning.isEndWaiting : morning.waiting.length > 0;
+    if (!isNext || morning.line || morning.isHeld || !latest) return;
+    const timer = setTimeout(() => morning.hear(), since + lasts() - performance.now());
     return () => clearTimeout(timer);
   });
+
+  // The title that ends the room is the last one, and the post that opens. Whoever begins to write
+  // meanwhile keeps the room, and once the line is empty again it has its whole time.
+  const ending = $derived(morning.isEndWaiting ? undefined : morning.end?.item);
+  $effect(() => {
+    if (ending === undefined) return;
+    const timer = setTimeout(() => leave?.(ending), APPEAR_MS + untrack(lasts));
+    return () => clearTimeout(timer);
+  });
+
+  // A picture that is open large would go with its sentence.
+  $effect(() =>
+    followOver(() => (morning.isHeld = room?.querySelector('dialog[open]') instanceof Element)),
+  );
   // It stands large before her, so it is no news in her inbox. Of a post with a text only the title
   // does, and once the room ends something else.
   $effect(() => {
@@ -198,6 +260,8 @@
       <Birds
         names={morning.birds}
         {space}
+        {thing}
+        {hers}
         speakers={morning.speakers}
         writer={morning.line ? board.me : null}
         {syllablesOf}
@@ -206,7 +270,19 @@
       />
       <div class={{ veil: true, asleep: isAsleep }}></div>
     </div>
-    <Table {board} {morning} {width} {isPhone} bind:above />
+    <Table
+      {board}
+      {morning}
+      {width}
+      {isPhone}
+      {side}
+      {isGiving}
+      {lie}
+      {lieHers}
+      {onnewpost}
+      bind:above
+      bind:below
+    />
   {/if}
 </section>
 

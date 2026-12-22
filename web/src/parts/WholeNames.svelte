@@ -1,8 +1,9 @@
 <script lang="ts">
   let { text }: { text: string } = $props();
 
-  // With what stands directly at it, or a comma could begin the next line.
-  const pieces = $derived(text.split(/(\S*@[a-z\d-]+\S*)/i));
+  // With what stands directly at it, or a comma could begin the next line. Looked for only where a
+  // word begins: at every letter, a long text without a space takes seconds.
+  const pieces = $derived(text.split(/((?<!\S)\S*@[a-z\d-]+\S*)/i));
 </script>
 
 <!-- A browser breaks a name at its hyphen. Only one that is longer than a line may be broken. -->

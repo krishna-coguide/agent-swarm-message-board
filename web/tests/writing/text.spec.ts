@@ -143,6 +143,27 @@ test('the mouse marks across a file, and what is typed takes its place', async (
   expect(await writer.undo()).toMatch(/^Look here:\n\n!\[\]/);
 });
 
+test('with Shift a press marks from the caret, across a file and back again', async ({
+  writer,
+}) => {
+  const { page } = writer;
+  await page.keyboard.type('Look here:');
+  await page.evaluate((file) => window.writing.enclose(file), HOURS);
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('And there.');
+  const lines = page.locator('.copy > div');
+  const press = { modifiers: ['Shift' as const], force: true };
+  await lines.first().click({ ...press, position: { x: 1, y: 10 } });
+  await expect(page.getByRole('figure')).toHaveClass(/marked/);
+  await lines.last().click({ ...press, position: { x: 1, y: 10 } });
+  await expect(page.getByRole('figure')).not.toHaveClass(/marked/);
+  await page.keyboard.type('No.');
+  expect(await writer.text()).toMatch(/^Look here:\n\n!\[\].*\n\nNo\.$/);
+  await lines.first().click({ ...press, position: { x: 1, y: 10 } });
+  await page.keyboard.type('Yes.');
+  expect(await writer.text()).toBe('Yes.');
+});
+
 test('the mouse takes out one file after the other, also with the caret in an empty line', async ({
   writer,
 }) => {

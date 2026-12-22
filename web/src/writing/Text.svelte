@@ -1,14 +1,15 @@
 <script lang="ts">
-  import { flushSync, untrack } from 'svelte';
+  import { flushSync, tick, untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import type { Uploads } from '../board/uploads.svelte';
   import Body from '../parts/Body.svelte';
+  import { setUnsentOwner } from '../files/shown';
   import type { Pieces } from '../parts/fileLine';
   import Enclosure from './Enclosure.svelte';
-  import { endOf, placeNear, pointIn } from './copy';
+  import { endOf, placeNear, pointIn, scrollerOf } from './copy';
   import Field from './Field.svelte';
   import { History, type Kind } from './history';
-  import { breakAt, type Edit, joinAt, type Piece, readText } from './marks';
+  import { breakAt, type Edit, findUnheard, joinAt, type Piece, readText } from './marks';
   import {
     changed,
     enclosed,
@@ -26,7 +27,7 @@
 
   /** Those of a text that was sent can only be shown. */
   type Files = Pick<Uploads, 'names' | 'list' | 'shown'> &
-    Partial<Pick<Uploads, 'keep' | 'add' | 'again'>>;
+    Partial<Pick<Uploads, 'keep' | 'add' | 'again' | 'takeOut'>>;
   type Props = {
     /** The one text that is sent. A file is a line in it, and what is drawn here is read from it. */
     text: string;
@@ -52,9 +53,8 @@
     /** It is on its way, or may be. */
     isLocked?: boolean;
     isOffline: boolean;
-    /** What is written already goes beside the first picture, and what is asked there. */
+    /** What is written already goes beside the first picture. */
     isSaidBeside?: boolean;
-    asksWords?: string;
     /** Whoever is around it shows the offer: see `offered`. */
     isOfferOutside?: boolean;
     ontouch: () => void;
@@ -78,12 +78,13 @@
     isLocked = false,
     isOffline,
     isSaidBeside = false,
-    asksWords = 'What does it show?',
     isOfferOutside,
     ontouch,
     onsend,
     onfiles,
   }: Props = $props();
+
+  setUnsentOwner(() => uploads);
 
   let box: HTMLElement | null;
   let fields = $state<(Field | undefined)[]>([]);
@@ -93,6 +94,8 @@
   const pieces = $derived(splitPieces(text, files));
   const parts = $derived(partsOf(pieces));
   const read = $derived(readText(text));
+  /** WebKit leaves the caret in a field that is hidden, and she would write there unseen. */
+  const isStill = $derived(isLocked || reading);
 
   /** A selection that goes from one field into another, as places in the text. A field knows only
    * its own. The caret stands at `head`, and was put at `put`: from there the browser goes on. */
@@ -108,6 +111,11 @@
   /** Every name in the text once. */
   export function named(): string[] {
     return read.names;
+  }
+
+  /** Those in the words of a picture, who are not told. */
+  export function namedBeside(): string[] {
+    return read.beside;
   }
 
   /** The name at the caret, as far as it is written. It may be going on. */
@@ -138,6 +146,13 @@
       caret.index === spot.index && !caret.isWords && !spot.isWords && caret.offset >= spot.offset;
     const [next] = replaced(pieces, spot, spot, words, files);
     put(next, isMoved ? { ...caret, offset: caret.offset + words.length } : caret);
+  }
+
+  /** So that this one is told. Where the name stands in the text already, only the `@` is missing. */
+  export function tell(name: string): void {
+    const place = findUnheard(text, [name]);
+    if (place && text.startsWith(name, place.start)) insert(place.start, '@');
+    else insert(0, `@${name}, `);
   }
 
   /** Puts files where the caret is, or at a place in the text, and leads to where one goes on. */
@@ -171,8 +186,8 @@
   const areas = () => [...(box?.querySelectorAll('textarea') ?? [])];
   const copyOf = (area: HTMLElement) => area.previousElementSibling as HTMLElement;
 
-  let last = 0;
-  /** The field one writes in, or was writing in. */
+  let last = Infinity;
+  /** The field one writes in, or was writing in. The last one at first. */
   function current(): number {
     const active = areas().findIndex((area) => area === document.activeElement);
     if (active >= 0) last = active;
@@ -255,7 +270,16 @@
   }
 
   function takeOut(index: number): void {
+    const name = pieces.files[index]?.name;
     put(...without(pieces, index));
+    if (name !== undefined) uploads.takeOut?.(name);
+  }
+
+  async function again(name: string, chosen: File): Promise<void> {
+    // A refused text becomes a draft again with this, and has other uploads then.
+    set(text);
+    await tick();
+    await uploads.again?.(name, chosen);
   }
 
   /** A field has changed by itself. */
@@ -391,7 +415,7 @@
   /** From one field into the next. Inside a field all keys are the browser's own. */
   function step(key: string, isShift: boolean): boolean {
     const [part, area] = [parts[current()], areas()[current()]];
-    if (!part || !area || parts.length === 1) return false;
+    if (!part || area !== document.activeElement || parts.length === 1) return false;
     const { selectionStart: start, selectionEnd: end } = area;
     const { index, isWords, text: own } = part;
     if (across && !isShift) {
@@ -550,12 +574,36 @@
   /** Where a press began that may go on into another field. */
   let pressed: Spot | null = null;
 
-  function onpointerdown({ target, pointerType, button }: PointerEvent): void {
-    across = null;
+  function onpointerdown({ target, pointerType, button, shiftKey }: PointerEvent): void {
     pressed = null;
+    // It goes on marking, in `onmousedown`.
+    if (shiftKey) return;
+    across = null;
     const part = parts[areas().findIndex((area) => area === target)];
     if (part && parts.length > 1 && pointerType === 'mouse' && button === 0)
       pressed = { ...part, offset: -1 };
+  }
+
+  /** What stands at this height, which is never the words of a picture. */
+  function textAt(y: number): { over: Part; area: HTMLElement } | null {
+    const all = parts.flatMap((over, index) => {
+      const area = areas()[index];
+      return area && !over.isWords ? [{ over, area }] : [];
+    });
+    return all.find(({ area }) => y < area.getBoundingClientRect().bottom) ?? all.at(-1) ?? null;
+  }
+
+  /** With Shift a press marks from the caret to where it is, also in another field. */
+  function onmousedown(event: MouseEvent): void {
+    const { target, button, shiftKey, clientX: x, clientY: y } = event;
+    const [part, area] = [parts[current()], areas()[current()]];
+    if (!shiftKey || button !== 0 || !part || !area || area !== document.activeElement) return;
+    if (!(target instanceof HTMLTextAreaElement) || (!across && target === area)) return;
+    const found = textAt(y);
+    if (!found) return;
+    event.preventDefault();
+    const offset = placeNear(copyOf(found.area), found.over.text, { x, y });
+    selectTo({ ...part, offset: anchorOf(area) }, { ...found.over, offset });
   }
 
   function onpointermove({ clientX: x, clientY: y, buttons }: PointerEvent): void {
@@ -563,12 +611,9 @@
     const own = areas()[parts.findIndex((part) => pressed && isIn(pressed, part))];
     if (!own) return;
     if (pressed.offset < 0) pressed.offset = anchorOf(own);
-    const all = parts.filter(({ isWords }) => !isWords);
-    const areaOf = (part: Part) => areas()[parts.indexOf(part)];
-    const over =
-      all.find((part) => y < (areaOf(part)?.getBoundingClientRect().bottom ?? 0)) ?? all.at(-1);
-    const area = over && areaOf(over);
-    if (!area) return;
+    const found = textAt(y);
+    if (!found) return;
+    const { over, area } = found;
     const { top, bottom } = own.getBoundingClientRect();
     if (area === own || (pressed.isWords && y >= top && y < bottom)) {
       if (!across) return;
@@ -580,11 +625,11 @@
 
   /** The empty line she was in when the mouse went down, so that nothing moves away under a press. A
    * finger brings the mouse too, and only with that the focus goes. */
-  let held = $state<number | null>(null);
+  let held = $state.raw<Part | null>(null);
+  const isHeld = (part: Part) => held !== null && isIn(held, part);
 
   function hold(): void {
-    const part = parts[areas().findIndex((area) => area === document.activeElement)];
-    held = part && !part.isWords ? part.index : null;
+    held = parts[areas().findIndex((area) => area === document.activeElement)] ?? null;
   }
 
   // The click comes after it.
@@ -599,6 +644,7 @@
     box.addEventListener('cut', oncopy, { signal });
     box.addEventListener('paste', onpaste, { signal });
     box.addEventListener('pointerdown', onpointerdown, { signal });
+    box.addEventListener('mousedown', onmousedown, { signal });
     const area = box.closest<HTMLElement>('[data-drop]') ?? box;
     area.addEventListener('dragover', ondragover, { signal });
     area.addEventListener('drop', ondrop, { signal });
@@ -657,6 +703,14 @@
     return from !== undefined && to !== undefined && (index - from + 0.5) * (index - to + 0.5) < 0;
   }
 
+  /** She reads from the beginning, and goes on where she wrote. */
+  const fromTheTop: Attachment<HTMLElement> = (read) => {
+    const box = scrollerOf(read);
+    const place = box?.scrollTop ?? 0;
+    box?.scrollTo(0, 0);
+    return () => box?.scrollTo(0, place);
+  };
+
   const partOf = (index: number, isWords: boolean) =>
     parts.find((part) => part.index === index && part.isWords === isWords);
 </script>
@@ -678,20 +732,23 @@
         {#snippet words()}
           {const part = $derived(partOf(index - 1, true))}
           {#if part}
-            <Field
-              text={part.text}
-              looks={looksOf(part)}
-              label="What {file.name} shows"
-              placeholder={asksWords}
-              note={null}
-              people={() => []}
-              find={null}
-              known={() => false}
-              {isLocked}
-              onwrite={(words) => typed(part, words)}
-              ontake={() => {}}
-              {onsend}
-            />
+            <div class={{ unsaid: !part.text, held: isHeld(part) }}>
+              <Field
+                text={part.text}
+                looks={looksOf(part)}
+                label="What {file.name} shows"
+                placeholder="What does it show?"
+                isPale={note !== null}
+                note={null}
+                people={() => []}
+                find={null}
+                known={() => false}
+                isLocked={isStill}
+                onwrite={(words) => typed(part, words)}
+                ontake={() => {}}
+                {onsend}
+              />
+            </div>
           {/if}
         {/snippet}
         {const listed = $derived(uploads.list.find(({ upload }) => upload.name === file.name))}
@@ -706,15 +763,16 @@
             {isOffline}
             {words}
             takeOut={() => takeOut(index - 1)}
-            again={(chosen) => uploads.again?.(file.name, chosen)}
+            again={(chosen) => again(file.name, chosen)}
           />
         {/if}
       {/if}
       {#if part}
         <div
           class={{
-            empty: !own && pieces.files.length > 0,
-            held: held === index,
+            // The note needs the whole of the line it stands in.
+            empty: !own && pieces.files.length > 0 && !(note && index === pieces.files.length),
+            held: isHeld(part),
             between: file?.words === null && pieces.files[index]?.words === null,
           }}
         >
@@ -724,6 +782,7 @@
             looks={looksOf(part)}
             label={file ? `${label} below ${file.name}` : label}
             placeholder={pieces.files.length ? '' : placeholder}
+            isPale={note !== null}
             note={index === pieces.files.length ? note : null}
             bind:isNoteBehind={
               () => isNoteBehind,
@@ -735,7 +794,7 @@
             {find}
             {known}
             {isTooMany}
-            {isLocked}
+            isLocked={isStill}
             {isOfferOutside}
             onwrite={(words) => typed(part, words)}
             ontake={(from, to, name) => {
@@ -750,7 +809,7 @@
     {#if landing}<span class="landing" style:top="{landing.y}px"></span>{/if}
   </div>
   {#if reading}
-    <div class="read">
+    <div class="read" {@attach fromTheTop}>
       <Body body={text} mentions={read.names.filter(known)} {swarm} files={uploads.shown} />
     </div>
   {/if}
@@ -806,6 +865,12 @@
   .empty.between:not(:focus-within, .held) {
     height: 6px;
     margin-block: -14px -12px;
+  }
+
+  /* Nobody asks what a picture shows that is not there, until she goes there. */
+  :global(figure:not(:has(.picture))) .unsaid:not(:focus-within, .held) {
+    height: var(--unsaid, 0);
+    overflow: hidden;
   }
 
   .across :global {

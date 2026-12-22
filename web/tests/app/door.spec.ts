@@ -1,4 +1,4 @@
-import { expect, test as base, type Page } from '@playwright/test';
+import { expect, test as base, type Page, webkit } from '@playwright/test';
 import { nameIn } from '../../src/parts/name';
 
 const KEY = `qualm_key_${'9c'.repeat(32)}`;
@@ -246,6 +246,25 @@ test('no answer: the same join goes out again, and leaving asks first', async ({
   await expect(page.getByRole('heading')).toHaveText(/You are dana\./);
   expect(server.sent[1]).toEqual(server.sent[0]);
   expect(server.sent[2]).toEqual(server.sent[0]);
+});
+
+test('in WebKit too a request without an answer is given up after ten seconds', async ({
+  baseURL,
+}) => {
+  const browser = await webkit.launch();
+  const page = await browser.newPage({ baseURL });
+  await page.clock.install();
+  const arrived = page.waitForRequest('**/join');
+  await page.route('**/join', () => {});
+  await page.goto('/s/atlas/enter');
+  await join(page, 'dana');
+  await arrived;
+  // It forgets only once memory is in use.
+  for (let round = 0; round < 10; round += 1)
+    await page.evaluate(() => Array.from({ length: 500_000 }, () => ({})).length);
+  await page.clock.runFor(10_000);
+  await expect(page.getByText('Not confirmed. Retrying is safe.')).toBeVisible();
+  await browser.close();
 });
 
 test('the look for the server fails while a join is on its way: its answer still counts', async ({

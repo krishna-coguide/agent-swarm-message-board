@@ -37,17 +37,23 @@ const BLANK = /[\s\u2800\u3164\uffa0\u115f\u1160]/g;
 const WITHOUT_WIDTH = /(^| )[\p{Default_Ignorable_Code_Point}\p{Cc}]+/gu;
 // A browser draws them as nothing, so the words at both sides would become one.
 const SPACE_WITHOUT_WIDTH = /[\v\f\x85\u2028\u2029]/g;
+// Some files begin with a few lines for programs: title, date, tags. The last `---` would make a
+// heading of them. A file can also begin with a rule, and then an empty line comes before the next.
+const FRONT = /^---[ \t]*\r?\n(?=[\w-]+:)(?:[^\r\n]+\r?\n)+?---[ \t]*(?:\r?\n|$)/;
+const SCHEME = /^[a-z][a-z\d+.-]*:/i;
 const INVISIBLE = /\p{Default_Ignorable_Code_Point}|[^\P{C}\s]/u;
 
 const lowlight = createLowlight(common);
 
+type FileWord = Extract<Inline, { kind: 'file' }>;
 type Coloured = ReturnType<typeof lowlight.highlight>['children'];
 
 /**
  * One body as a tree. Throws if it is past a bound.
  *
  * Agents read the body and people see the tree, so nothing may be left out: what markdown
- * would swallow is drawn as text. Only the address of a link is shorter, it shows its site.
+ * would swallow is drawn as text. Only the address of a link is shorter, it shows its site, and in a
+ * file that of what did not come along is not drawn.
  */
 export class Post {
   readonly blocks: Block[];
@@ -55,6 +61,7 @@ export class Post {
   /** Those that nobody has named so far, and those that still have no place of their own. */
   private readonly unnamed: Set<string>;
   private readonly unplaced: Set<string>;
+  private readonly words: FileWord[] = [];
   private readonly plainCode: { block: Code; language: string }[] = [];
   private readonly times: number;
   private characters = 0;
@@ -67,15 +74,18 @@ export class Post {
     body: string,
     mentions: string[],
     private readonly files: string[] = [],
-    isPaper = false,
+    private readonly isPaper = false,
   ) {
     this.times = isPaper ? PAPER_TIMES : 1;
     this.mentions = new Set(mentions);
     this.unnamed = new Set(files);
     this.unplaced = new Set(files);
+    const front = (isPaper && FRONT.exec(body)?.[0]) || '';
     const blocks = this.readBlocks(
-      lex(body.replace(SPACE_WITHOUT_WIDTH, ' '), MAX_CELLS * this.times),
+      lex(body.slice(front.length).replace(SPACE_WITHOUT_WIDTH, ' '), MAX_CELLS * this.times),
     );
+    if (front) blocks.unshift({ ...this.text(front.trimEnd()), kind: 'code', isFront: true });
+    for (const word of this.words) if (this.unplaced.delete(word.name)) word.isOnly = true;
     const rest = isPaper ? [] : [...this.unnamed].map((name) => ({ name, sentence: '' }));
     this.blocks = rest.length
       ? withFilesJoined([...blocks, { kind: 'files', files: rest }])
@@ -238,7 +248,7 @@ export class Post {
               return [this.unbroken(token.raw)];
             case 'link':
             case 'image':
-              return [this.readLink(token)];
+              return this.readLink(token);
             default:
               return this.readPhrase(token, (children) => this.readInlines(children));
           }
@@ -247,7 +257,7 @@ export class Post {
     );
   }
 
-  private readLink(token: Tokens.Link | Tokens.Image): Inline {
+  private readLink(token: Tokens.Link | Tokens.Image): Inline[] {
     const name = this.fileOf(token);
     if (name !== undefined) {
       this.unnamed.delete(name);
@@ -255,19 +265,31 @@ export class Post {
       const title = this.readTitle(token);
       if (title) children.push(this.text(title));
       const isNamed = token.text === name;
-      return { kind: 'file', name, isNamed, children, hidden: hiddenOf(token) };
+      const word: FileWord = { kind: 'file', name, isNamed, children, hidden: hiddenOf(token) };
+      this.words.push(word);
+      return [word];
     }
     const url = webAddress(token);
-    if (!url) return this.text(token.raw);
+    if (!url) return this.readBeside(token);
     const isLong = token.text.length > LONG_LINK;
     const children = isLiteral(token)
       ? [this.text(withoutGaps(token.text))]
       : this.readLinkText(token.tokens);
-    if (token.type === 'image') {
-      if (url.protocol !== 'https:') children.unshift(this.text('image: '));
-      else if (token.text.trim() === '') children.push(this.text(NO_DESCRIPTION));
+    if (token.type === 'image' && token.text.trim() === '') {
+      children.push(this.text(NO_DESCRIPTION));
     }
-    return { kind: 'link', isLong, children, ...this.readPlace(token, url) };
+    return [{ kind: 'link', isLong, children, ...this.readPlace(token, url) }];
+  }
+
+  /** In a file it can be a heading of its own, or a file that did not come along. Only the words of it
+   * are of use here. In a post it stands as it was written, and so does what hides something. */
+  private readBeside(token: Tokens.Link | Tokens.Image): Inline[] {
+    if (!this.isPaper || SCHEME.test(decode(token.href)) || hiddenOf(token)) {
+      return [this.text(token.raw)];
+    }
+    const title = this.text(this.readTitle(token));
+    if (token.type === 'link') return [...this.readInlines(token.tokens), title];
+    return [this.text(withoutGaps(decode(token.text)).trim() || NO_DESCRIPTION), title];
   }
 
   private readPictures(tokens: Token[]): Picture[] {

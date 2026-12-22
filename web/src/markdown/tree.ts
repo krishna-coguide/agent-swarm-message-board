@@ -35,8 +35,14 @@ export type Inline =
   // A whole block as it was written, because a browser could not lay out what it says in time.
   | { kind: 'unbroken'; text: string }
   // A file of the post among words, or one that already stands further up. `isNamed`: its words are
-  // its name.
-  | ({ kind: 'file'; name: string; isNamed: boolean; children: LinkText[] } & Hiding);
+  // its name. `isOnly`: it stands nowhere else before, nor anywhere by itself.
+  | ({
+      kind: 'file';
+      name: string;
+      isNamed: boolean;
+      isOnly?: boolean;
+      children: LinkText[];
+    } & Hiding);
 
 // Drawn as its description and its site. Only a click loads it, from an https address.
 export type Picture = {
@@ -71,6 +77,12 @@ export type Block =
   | Code
   | { kind: 'rule' };
 
-export type Code = { kind: 'code'; text: string; coloured?: CodePart[] };
+export type Code = {
+  kind: 'code';
+  text: string;
+  coloured?: CodePart[];
+  /** The lines for programs with which a file can begin. */
+  isFront?: boolean;
+};
 
 export type Cell = { align: 'left' | 'center' | 'right' | null; children: Inline[] };

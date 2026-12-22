@@ -146,14 +146,18 @@ const STANCE = [
   { name: 'close', x: -2.6, y: -2.2, scale: 1.13 },
 ] as const;
 
-/** As far as `--full` says the colour itself, the rest its own grey: what `filter: saturate()` does.
+/** As far as `--full` says the colour itself, the rest its own grey, and of that as much as `--clear`
+ * says, the rest `--haze`: what the filters `saturate`, `grayscale`, `contrast` and `brightness` do.
  * But for its first filter a browser without a graphics card has shaders compiled, which takes 2 s. */
 export function muted(colour: string): string {
-  const grey = [0.213, 0.715, 0.072].reduce(
-    (sum, share, at) => sum + share * parseInt(colour.slice(1 + 2 * at, 3 + 2 * at), 16),
-    0,
-  );
-  return `color-mix(in srgb, ${colour} var(--full), rgb(${grey} ${grey} ${grey}))`;
+  const grey = greyOf(colour);
+  const own = `color-mix(in srgb, ${colour} var(--full), rgb(${grey} ${grey} ${grey}))`;
+  return `color-mix(in srgb, ${own} var(--clear), var(--haze))`;
+}
+
+function greyOf(colour: string): number {
+  const [red, green, blue] = channels(colour);
+  return red * 0.213 + green * 0.715 + blue * 0.072;
 }
 
 export const HEAD =

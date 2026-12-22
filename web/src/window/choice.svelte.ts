@@ -31,6 +31,12 @@ export class Choice {
   #members = $state.raw<Record<string, string[]>>({});
   /** How far each list was scrolled when it was left. */
   readonly places: Record<string, number> = {};
+  /** As `Columns` says. */
+  readonly kept: { whole: string[]; key: string | null; top: number } = {
+    whole: [],
+    key: null,
+    top: 0,
+  };
   /** The list whose row in the side was pressed, until it has let in what waits. */
   pressed = $state.raw<string | null>(null);
   /** Changes each time something is let in. */

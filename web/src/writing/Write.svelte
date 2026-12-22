@@ -6,7 +6,8 @@
   import { stoppedAt } from '../parts/age';
   import { getNow } from '../parts/clock.svelte';
   import Icon from '../parts/Icon.svelte';
-  import { intoWords } from '../parts/intoWords';
+  import { hearPress, intoWords } from '../parts/intoWords';
+  import { hasOwnEnter } from '../parts/keys';
   import type { Item } from '../wire';
   import { bodyProblem, namesProblem, titleProblem } from '../parts/limits';
   import { reasonOf } from '../parts/refusal';
@@ -16,7 +17,6 @@
   import { canPost, footOf } from './foot';
   import Foot from './Foot.svelte';
   import { likelyNames } from './likely';
-  import { findUnheard } from './marks';
   import { isPost, type PostSent } from './sent';
   import Title from './Title.svelte';
   import { followTold, Names } from './told.svelte';
@@ -31,12 +31,14 @@
     isPhone: boolean;
     /** The outline of the page on a phone. */
     outline: string;
+    /** She has begun it on another page a moment ago. */
+    goesOn: () => boolean;
     /** Null if there is nothing to close: it stands in the empty topic itself. */
     onclose: (() => void) | null;
-    /** Whom it will tell, and who had asked. */
+    /** And who had asked. */
     onsent: (sent: PostSent, asker: string | null) => void;
   };
-  let { board, about, topic, isPhone, outline, onclose, onsent }: Props = $props();
+  let { board, about, topic, isPhone, outline, goesOn, onclose, onsent }: Props = $props();
 
   const now = getNow();
   const draft = $derived(board.draft(null));
@@ -79,7 +81,7 @@
   // As in Reply.svelte: it lies there pale, and the first press only wakes it.
   let left = $state.raw(
     untrack(() =>
-      !sent && draft.changedAt && (draft.title || draft.body)
+      !goesOn() && !sent && draft.changedAt && (draft.title || draft.body)
         ? stoppedAt(draft.changedAt / 1000, now())
         : null,
     ),
@@ -127,8 +129,11 @@
   const who = followTold(names, () => ({
     title: text.title,
     named: field?.named() ?? [],
+    beside: field?.namedBeside() ?? [],
     unfinished: field?.unfinished() ?? null,
   }));
+  /** Nobody hears of her own words. */
+  const isOther = (name: string) => name !== board.me;
   const people = () => {
     const spoke = (board.topics?.topics ?? []).flatMap(({ recent_authors }) => recent_authors);
     return likelyNames(board, [open?.author], spoke);
@@ -158,7 +163,7 @@
   });
   const reason = $derived.by(() => {
     const refusal = sent && 'refusal' in sent.state ? sent.state.refusal : null;
-    return sent && refusal && reasonOf(refusal, { swarm: board.swarm, by: sent.by, at: sent.at });
+    return sent && refusal && reasonOf(refusal, board.swarm, sent);
   });
   const foot = $derived(
     footOf({
@@ -171,11 +176,16 @@
         bodyProblem(text.body) ??
         namesProblem(who.named.length) ??
         topicProblem ??
-        filesProblem([...uploads.list, ...uploads.adding], board.offlineSince !== null),
+        // Those of a draft she comes back to are only asked for, which is no way worth a word.
+        (left && isComing
+          ? null
+          : filesProblem([...uploads.list, ...uploads.adding], board.offlineSince !== null)),
       isFileRefused,
+      unfinished: topicRow?.unfinished() ?? null,
       topics: chosen.length,
-      told: who.told,
+      told: who.told.filter(isOther),
       nobody: who.nobody,
+      missed: who.missed.filter(isOther),
       above: aboutNow !== null && open && open.author !== board.me ? open.author : null,
     }),
   );
@@ -264,7 +274,10 @@
   async function read(): Promise<void> {
     left = null;
     if (reading) await write();
-    else reading = true;
+    else {
+      topicRow?.rest();
+      reading = true;
+    }
   }
 
   /** The field is there again only after the text that was read has gone. */
@@ -274,18 +287,17 @@
     field?.focus();
   }
 
-  /** Where the name stands in the text already, only the `@` is missing. */
   async function tell(name: string): Promise<void> {
     if (reading) await write();
-    const place = findUnheard(text.body, [name]);
-    if (place && text.body.startsWith(name, place.start)) field?.insert(place.start, '@');
-    else field?.insert(0, `@${name}, `);
+    field?.tell(name);
   }
 
   function send(): void {
     if (left !== null) wake();
     // It cannot be added afterwards, so she says first whether it is one.
     else if (topicRow?.leadsBack()) return;
+    else if (foot.says === 'no topic' || (foot.says === 'no files' && !foot.canPost))
+      topicRow?.focus();
     else if (canPost(foot)) {
       if (draft.title.trim() === '') title?.focus();
       else sendDraft();
@@ -377,7 +389,8 @@
     event.stopPropagation();
   }}
   onkeydown={(event) => {
-    if (reading && isSend(event) && !event.defaultPrevented) send();
+    if (!reading || !isSend(event) || event.defaultPrevented) return;
+    if (!hasOwnEnter(event, '.write')) send();
   }}
 />
 
@@ -405,7 +418,12 @@
       </div>
     </div>
   {/if}
-  <div class="card" data-part="card" {@attach !reading && intoWords(() => field?.focus())}>
+  <div
+    class="card"
+    data-part="card"
+    {@attach !reading && intoWords(() => field?.focus())}
+    {@attach hearPress(() => (left = null))}
+  >
     <div class="top"></div>
     {#if !asked}
       {@render large(board.me)}
@@ -494,6 +512,7 @@
         isOutdated={board.isOutdated}
         unkept={board.unkept}
         {reading}
+        {isPhone}
         canRead={uploads.adding.length === 0}
         onread={read}
         ontell={tell}
@@ -807,14 +826,14 @@
 
     /* Beside her large bird, or beside the small one. */
     .title {
-      width: 236px;
+      margin-right: 34px;
       margin-left: 84px;
       font-size: 24px;
       line-height: 30px;
     }
 
     .asked .title {
-      width: auto;
+      margin-right: 0;
       margin-left: 44px;
     }
 

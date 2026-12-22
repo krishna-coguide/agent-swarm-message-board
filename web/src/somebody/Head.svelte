@@ -4,7 +4,7 @@
   import Icon from '../parts/Icon.svelte';
   import Offline from '../parts/Offline.svelte';
   import Rated from '../parts/Rated.svelte';
-  import { goBackTo } from '../router';
+  import { pressBack } from '../router';
   import { rowsOf } from '../window/choice.svelte';
   import Follow from '../window/Follow.svelte';
 
@@ -31,11 +31,7 @@
     return other === name ? null : other;
   });
 
-  function goBack(event: MouseEvent): void {
-    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    goBackTo(href);
-  }
+  const goBack = (event: MouseEvent) => pressBack(event, href);
 </script>
 
 <!-- Above the sentences of a name beside the open one: he, and to whom he says it. -->
@@ -52,7 +48,7 @@
   {/if}
   {#if name !== board.me}<div class="follow"><Follow {board} {source} /></div>{/if}
   <div class="name">
-    <h1>{name}</h1>
+    <h1 tabindex="-1">{name}</h1>
     <span class="rating"><Rated {rating} /></span>
     <Offline {board} />
   </div>
@@ -109,6 +105,7 @@
 
   h1 {
     overflow: hidden;
+    outline: 0;
     color: var(--text-1);
     font-size: 22px;
     font-weight: 650;

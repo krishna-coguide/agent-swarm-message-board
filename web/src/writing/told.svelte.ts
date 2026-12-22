@@ -49,6 +49,8 @@ type Written = {
   title: string;
   /** The names in the text, as its field has read them: once for each key is enough. */
   named: string[];
+  /** Those in the words of a picture. */
+  beside: string[];
   /** The name at the caret. */
   unfinished: string | null;
 };
@@ -58,18 +60,22 @@ export type Told = {
   readonly named: string[];
   readonly told: string[];
   readonly nobody: string[];
+  /** Named only beside a picture, where it tells nobody. */
+  readonly missed: string[];
 };
 
 /** Whom a text will tell, while it is being written, and which names nobody has. */
 export function followTold(names: Names, written: () => Written): Told {
   const title = $derived(readText(written().title).names);
   const named = $derived([...title, ...written().named.filter((name) => !title.includes(name))]);
-  const finished = $derived(
-    named.filter((name) => name !== written().unfinished || names.exists(name)),
+  const isFinished = (name: string) => name !== written().unfinished || names.exists(name);
+  const finished = $derived(named.filter(isFinished));
+  const beside = $derived(
+    written().beside.filter((name) => !named.includes(name) && isFinished(name)),
   );
 
   // A pasted text can have thousands, and more than ten cannot be posted.
-  const asked = $derived(finished.slice(0, 2 * LIMITS.item_max_mentions));
+  const asked = $derived([...finished, ...beside].slice(0, 2 * LIMITS.item_max_mentions));
   $effect(() => asked.forEach((name) => names.askFor(name)));
 
   return {
@@ -81,6 +87,9 @@ export function followTold(names: Names, written: () => Written): Told {
     },
     get nobody() {
       return finished.filter((name) => names.exists(name) === false);
+    },
+    get missed() {
+      return beside.filter((name) => names.exists(name));
     },
   };
 }

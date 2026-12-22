@@ -20,6 +20,10 @@
     refusal: Turned;
     /** Somebody has just signed out here, and may come back. */
     isBack?: boolean;
+    /** She was in the middle of it when the server turned her away. */
+    wasIn?: boolean;
+    /** The server was asked who is signed in here, and has not answered. */
+    isLate?: boolean;
     /** `seat` is there for the very first one, who sees everybody leave. Then it is called within the
      * press, and this goes on until it is taken away. */
     enter: (swarm: string, seat: Seat | null) => void;
@@ -32,13 +36,15 @@
     swarm,
     refusal,
     isBack: comesBack = false,
+    wasIn = false,
+    isLate = false,
     enter,
     joined = () => {},
     isFirst = false,
   }: Props = $props();
 
   // One person at one door. Another address makes another door.
-  const visit = untrack(() => new Visit(swarm, refusal, comesBack, enter, joined));
+  const visit = untrack(() => new Visit(swarm, refusal, comesBack, wasIn, enter, joined));
   const narrow = new MediaQuery('max-width: 1279px');
 
   const step = $derived(visit.step);
@@ -99,13 +105,15 @@
   // The field that had the focus is gone. From here on it is read out, and Tab goes on.
   const takeFocus = (heading: HTMLElement) => heading.focus();
   onMount(() => {
+    if (isLate) void visit.lookForServer();
     if ('navigation' in window) navigation.addEventListener('navigate', askBeforeBack);
     void typefaceOrOther().then(async () => {
       measure();
       await tick();
       // Not out of the key's field into one where everybody can read it.
       const isFree = document.activeElement === document.body;
-      if (isFree && !narrow.current) (visit.hasNewKey ? keyField : nameField)?.focus();
+      const isKeyNext = visit.hasNewKey || told?.field === 'key';
+      if (isFree && !narrow.current) (isKeyNext ? keyField : nameField)?.focus();
     });
     return () => {
       visit.end();

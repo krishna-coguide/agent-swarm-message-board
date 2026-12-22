@@ -1,6 +1,7 @@
 import { expect, numberOf, test } from './dana';
 
 const CHECKOUT = numberOf('Checkout failed');
+const MARCH = numberOf('Can we promise the export');
 const HALF = 'Half a line, and th';
 
 test('a half written reply stays through all that happens around it', async ({ dana, page }) => {
@@ -100,6 +101,28 @@ test('single keys do nothing while somebody types', async ({ dana, page }) => {
   await expect(good).toHaveAttribute('aria-pressed', 'true');
   await expect(good).toHaveText('15');
   await expect(dana.list.locator('[aria-current] .mine')).toHaveText(/15$/);
+});
+
+test('if the field goes away while she writes, the rest of her word is no single keys', async ({
+  dana,
+  page,
+}) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  const vote = () =>
+    page.evaluate(
+      (item) => window.board.items.find((known) => known.item === item)?.votes.mine,
+      CHECKOUT,
+    );
+  await page.keyboard.press('r');
+  await page.keyboard.type('We a');
+  const address = page.url();
+  await page.evaluate(() => document.activeElement?.remove());
+  await page.keyboard.type('dd the jump due');
+  expect(await vote()).toBe('none');
+  expect(page.url()).toBe(address);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('d');
+  expect(await vote()).toBe('down');
 });
 
 test('a press beside the words, inside the frame of the reply, leads into them', async ({
@@ -225,6 +248,116 @@ test('the rest of a long text cannot be reached before it is opened', async ({ d
   await expect(link).toBeVisible();
 });
 
+test('at 360 the votes keep their distance, and with large numbers only a word gives way', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await dana.open(`?item=${CHECKOUT}`);
+  const numbers = dana.post.locator('.numbers');
+  // Without a split all of it has room in one line.
+  const rest = await dana.post.getByRole('button', { name: 'Read the rest' }).first().boundingBox();
+  const beside = await numbers.boundingBox();
+  expect(rest?.y).toBeLessThan((beside?.y ?? 0) + (beside?.height ?? 0));
+  const look = async (up: number, down: number) => {
+    await page.evaluate(
+      ([item, up, down]) => {
+        const post = window.board.items.find((known) => known.item === item);
+        if (post) post.votes = { up, down, mine: 'none' };
+      },
+      [CHECKOUT, up, down] as const,
+    );
+    await expect(numbers).toContainText(`${up} up, ${down} down`);
+    await expect(numbers).toContainText(/6\s*comments/);
+    return numbers.evaluate((row) => {
+      const [vote, split, count] = [...row.children].map((part) => part.getBoundingClientRect());
+      const word = row.querySelector('.count span');
+      const text = new Range();
+      if (word) text.selectNodeContents(word);
+      return {
+        gaps: [(split?.left ?? 0) - (vote?.right ?? 0), (count?.left ?? 0) - (split?.right ?? 0)],
+        isInside: (count?.right ?? 0) <= row.getBoundingClientRect().right,
+        hasWord: text.getBoundingClientRect().top < (word?.getBoundingClientRect().bottom ?? 0) - 1,
+      };
+    });
+  };
+  expect(await look(22, 1)).toEqual({ gaps: [12, 12], isInside: true, hasWord: true });
+  expect(await look(1214, 338)).toEqual({ gaps: [12, 12], isInside: true, hasWord: false });
+});
+
+test('in a tight head the answered name goes as a whole, and is still read aloud', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 761, height: 900 });
+  await dana.open(`?item=${CHECKOUT}`);
+  const answer = dana.post.getByRole('article', { name: 'Comment by heron-ops' }).nth(1);
+  const head = answer.locator('header');
+  const look = () =>
+    head.evaluate((line) => {
+      const [name, to, age] = [...line.children];
+      const whom = line.querySelector('.whom');
+      return {
+        isWhole: name !== undefined && name.scrollWidth <= name.clientWidth,
+        isWhomSeen: whom?.checkVisibility() && whom.scrollWidth <= whom.clientWidth,
+        isWhomSpoken: line.querySelector('.to .spoken')?.checkVisibility(),
+        gap: (age?.getBoundingClientRect().left ?? 0) - (to?.getBoundingClientRect().right ?? 0),
+      };
+    });
+  await expect(head).toHaveText(/^heron-ops\s+wren-2/);
+  await expect.poll(look).toEqual({ isWhole: true, isWhomSeen: false, isWhomSpoken: true, gap: 8 });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect.poll(look).toEqual({ isWhole: true, isWhomSeen: true, isWhomSpoken: false, gap: 8 });
+});
+
+test('where the author has no room beside the arrow, the arrow goes too', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 761, height: 900 });
+  await dana.open(`?item=${numberOf('The nightly backup')}`);
+  await page.evaluate(() => {
+    for (const item of window.board.items)
+      if (item.kind.type === 'comment') item.votes = { up: 214, down: 3, mine: 'none' };
+  });
+  const head = dana.post.getByRole('article', { name: 'Comment by kestrel-db' }).nth(1);
+  const look = () =>
+    head.locator('header').evaluate((line) => {
+      const name = line.querySelector('b');
+      const age = line.querySelector('time')?.getBoundingClientRect().left ?? 0;
+      return {
+        isWhole: name !== null && name.scrollWidth <= name.clientWidth,
+        hasArrow: line.querySelector('.arrow')?.checkVisibility(),
+        isWhomSpoken: line.querySelector('.to .spoken')?.checkVisibility(),
+        gap: Math.round(age - (name?.getBoundingClientRect().right ?? 0)),
+      };
+    });
+  await expect.poll(look).toEqual({ isWhole: true, hasArrow: false, isWhomSpoken: true, gap: 8 });
+});
+
+test('"Read the rest" stands 12 below the numbers where it has no room beside them', async ({
+  dana,
+  page,
+}) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  await page.evaluate((item) => {
+    const post = window.board.items.find((known) => known.item === item);
+    if (post) post.votes = { up: 214, down: 38, mine: 'none' };
+  }, CHECKOUT);
+  const rest = dana.post.locator('.acts > .unfold button');
+  for (const width of [761, 360]) {
+    await page.setViewportSize({ width, height: 900 });
+    const air = () =>
+      rest.evaluate((button) => {
+        const line = parseFloat(getComputedStyle(button).lineHeight);
+        const { top, height } = button.getBoundingClientRect();
+        const numbers = button.closest('.acts')?.querySelector('.numbers');
+        return top + (height - line) / 2 - (numbers?.getBoundingClientRect().bottom ?? 0);
+      });
+    await expect.poll(air).toBeCloseTo(12, 0);
+  }
+});
+
 test('Space turns the page of the open post without a click first', async ({ dana, page }) => {
   await dana.open(`?item=${CHECKOUT}`);
   const further = dana.post.getByRole('button', { name: 'Read the rest' }).first();
@@ -270,6 +403,15 @@ test('the reply says who will be told, before it is sent', async ({ dana, page }
   await page.keyboard.type(' Or @heron-obs?');
   await expect(status).toContainText('Nobody here is called heron-obs.');
   await expect(send).toBeEnabled();
+  // The words of a picture tell nobody. Whoever has commented hears of it all the same.
+  await dana.post.getByRole('textbox').fill('![@heron-ops and @vole](<hours.png>)');
+  await expect(status).toContainText('vole may miss this.');
+  await dana.post.getByRole('button', { name: 'Tell vole' }).click();
+  await expect(dana.post.getByRole('textbox')).toHaveValue(
+    '@vole, ![@heron-ops and @vole](<hours.png>)',
+  );
+  await expect(status).toContainText('tern-lead, vole and everyone');
+  await expect(status).not.toContainText('may miss');
 
   const names = Array.from({ length: 11 }, (_, index) => `@n${index}`);
   await dana.post.getByRole('textbox').fill(names.join(' '));
@@ -378,6 +520,53 @@ test('a reply with a file at its end goes with one press', async ({ dana, page }
   expect(await page.evaluate(() => window.board.items.at(-1)?.body)).toBe(
     'The hours:\n\n[hours.csv](<hours.csv>)',
   );
+});
+
+test('nobody asks what a picture shows that is not there, and no letter is lost when it goes', async ({
+  dana,
+  page,
+}) => {
+  const answers: (() => void)[] = [];
+  await page.route('**/files/*', (route) =>
+    route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg"/>',
+    }),
+  );
+  await page.routeWebSocket('**/s/platform/socket', (route) => {
+    const say = (message: object) => route.send(JSON.stringify(message));
+    route.onMessage((text) => {
+      const { type, id } = JSON.parse(String(text));
+      if (type === 'hello') {
+        say({ type: 'welcome', swarm: 'platform', name: 'dana', takes_files: true });
+      } else if (type === 'call') {
+        // It has nothing of it any more.
+        answers.push(() => say({ type: 'answer', id, answer: { type: 'has', has: 0 } }));
+      }
+    });
+  });
+  await dana.open(`?item=${CHECKOUT}`);
+  await page.evaluate((on) => {
+    const draft = window.board.draft(on);
+    const kind = { type: 'picture', width: 640, height: 400, moves: false } as const;
+    draft.files = [{ name: 'lost.png', file: 'a'.repeat(64), size: 2048, kind, remarks: [] }];
+    draft.body = 'Here:\n\n![](<lost.png>)';
+  }, CHECKOUT);
+  const words = dana.post.getByRole('textbox', { name: 'What lost.png shows' });
+  const question = dana.post.getByText('What does it show?');
+  const again = dana.post.getByRole('button', { name: 'Add it again' });
+  await words.focus();
+  await expect(question).toBeVisible();
+  await expect.poll(() => answers.length).toBeGreaterThan(0);
+  for (const answer of answers) answer();
+  await expect(again).toBeVisible();
+
+  await page.keyboard.type('u');
+  await expect(words).toHaveValue('u');
+  await page.keyboard.press('Backspace');
+  await expect(words).toBeFocused();
+  await dana.post.getByRole('textbox').first().focus();
+  await expect(words).not.toBeInViewport();
 });
 
 test('where a picture leaves no room, Take out does not lie under the arrow', async ({
@@ -530,4 +719,85 @@ test('"Go to the newest" goes there, and so does the keyboard', async ({ dana })
   await expect(newest).toBeInViewport({ ratio: 1 });
   await expect(newest).toBeFocused();
   await expect(dana.post.getByRole('button', { name: '142 between' })).toBeAttached();
+});
+
+test('the files of a reply that is not posted yet are not those of the post above it', async ({
+  dana,
+  page,
+}) => {
+  await page.route('**/files/*', (route) =>
+    route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg"/>',
+    }),
+  );
+  await dana.open();
+  await page.evaluate((item) => {
+    const { board } = window;
+    const mine = board.items.find((known) => known.item === item);
+    if (!mine) throw new Error('It is not in data.json.');
+    const kind = { type: 'picture', width: 320, height: 200, moves: false } as const;
+    const plot = { name: 'plot.png', file: 'a1', size: 9_000, kind };
+    const report = { name: 'report.md', size: 400, kind: { type: 'markdown' } } as const;
+    mine.files = [plot, { ...report, file: 'b2' }].map((file) => ({ ...file, state: 'there' }));
+    board.fate = 'silence';
+    const files = [plot, { ...report, file: 'c3' }].map((file) => ({ ...file, remarks: [] }));
+    board.send({ type: 'comment', to: item, body: 'The same plot.', files }, item);
+  }, MARCH);
+  await dana.goTo(MARCH);
+  const takeBack = { name: /^Take back/ };
+  const reply = dana.post.getByRole('article', { name: /not posted yet/ });
+  const report = reply.getByRole('link', { name: /report\.md/ });
+  await expect(report).toHaveAttribute('href', /files\/c3$/);
+  await expect(reply.getByRole('button', takeBack)).toHaveCount(0);
+  await expect(dana.post.getByRole('button', takeBack)).toHaveCount(2);
+});
+
+test('once the last of two is taken back, nothing says any more that the swarm still has it', async ({
+  dana,
+  page,
+}) => {
+  await dana.open();
+  await page.evaluate((item) => {
+    const { items } = window.board;
+    const mine = items.find((known) => known.item === item);
+    const below = items.find(({ kind }) => kind.type === 'comment' && kind.on === item);
+    if (!mine || !below) throw new Error('It is not in data.json.');
+    below.author = mine.author;
+    const kind = { type: 'other' } as const;
+    mine.files = [{ name: 'names.csv', file: 'a1', size: 9_000, kind, state: 'there' }];
+    below.files = mine.files;
+  }, MARCH);
+  // Even a server that takes no files any more takes them back.
+  await page.evaluate(() => (window.board.takesFiles = false));
+  await dana.goTo(MARCH);
+  const offers = dana.post.getByRole('button', { name: 'Take back names.csv' });
+  await expect(offers).toHaveCount(2);
+  const takeBack = async () => {
+    await offers.first().click();
+    await dana.post.getByRole('button', { name: 'Take back', exact: true }).click();
+  };
+  await takeBack();
+  const twice = dana.post.getByText('the same file was sent a second time');
+  await expect(twice).toBeVisible();
+  await takeBack();
+  await expect(dana.post.getByText('platform no longer has it.')).toHaveCount(2);
+  await expect(twice).toHaveCount(0);
+});
+
+test('a reply refused because its file is gone does not offer the file', async ({ dana, page }) => {
+  await dana.open(`?item=${MARCH}`);
+  await page.evaluate((item) => {
+    const { board } = window;
+    const kind = { type: 'other' } as const;
+    const files = [{ name: 'names.csv', file: 'a1', size: 9_000, kind, remarks: [] }];
+    board.fate = { code: 'files_missing', files: ['a1'] };
+    const sent = board.send({ type: 'comment', to: item, body: 'All of them.', files }, item);
+    // The server had let it go before the reply came.
+    for (const { upload } of sent.uploads.list) upload.stage = 'gone';
+  }, MARCH);
+  const reply = dana.post.getByRole('article', { name: /not posted yet/ });
+  await expect(reply).toContainText('names.csv is no longer here.');
+  await expect(reply).toContainText('names.csv, 9 KB, no longer kept');
+  await expect(reply.getByRole('link')).toHaveCount(0);
 });

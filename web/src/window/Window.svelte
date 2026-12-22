@@ -21,6 +21,7 @@
   };
   let { board, choice, view, go, room, file, nobody }: Props = $props();
   const { width, moving } = $derived(room);
+  let columns = $state<Columns>();
   let listed = $state<List>();
 
   const FEED = { type: 'swarm' } as const;
@@ -53,7 +54,8 @@
     // Neither does a list that comes while she answers: her next letters would vote on another post.
     if (choice.lastOpen !== null && document.activeElement?.closest('.post form'))
       return choice.lastOpen;
-    if (!isListed) return view.words ? choice.lastOpen : null;
+    // What is open stays until it is known. Beside the Inbox it would count as read.
+    if (!isListed) return isInbox ? null : choice.lastOpen;
     return untrack(() => {
       const rows = rowsOf(shown);
       const numbers = rows.map(({ listed }) => listed.item);
@@ -85,6 +87,9 @@
     const count = choice.letIn(view);
     if (count === 0) return;
     listed?.toTop();
+    const newest = rowsOf(list).find(({ listed }) => listed.author !== board.me);
+    // After too many the list only begins to load.
+    if (newest && count !== 'many') columns?.showFresh(newest.listed.item);
     if (!isFeed) return;
     void moving.again();
     if (count !== 'many' || width === 'phone') return;
@@ -95,6 +100,7 @@
 </script>
 
 <Columns
+  bind:this={columns}
   {room}
   name={nameOf(view)}
   open={open === null ? null : { board, item: open, file }}
@@ -106,8 +112,10 @@
   isUnasked={view.item === null}
   {isInbox}
   author={view.source.type === 'author' && !view.words ? view.source.name : null}
+  enter={() => listed?.enter()}
   newPost={newPostIn(board.swarm, open, topicIn(view))}
   {letIn}
+  kept={choice.kept}
 >
   {#snippet list(isTouched)}
     <List
@@ -117,6 +125,7 @@
       {view}
       {open}
       {isTouched}
+      isPhone={width === 'phone'}
       search={room.search}
       {letIn}
     />

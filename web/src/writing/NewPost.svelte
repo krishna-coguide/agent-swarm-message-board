@@ -26,16 +26,29 @@
     about: number | null;
     /** The topic she stood in. */
     topic: string | null;
-    /** It stands in that topic itself, where there is nothing to go back to. */
-    isInPlace?: boolean;
     width: Width;
-    onclose: () => void;
+    /** She has begun it on another page a moment ago. */
+    goesOn?: () => boolean;
+    /** Back to where she came from. Null where it stands in the topic itself. */
+    onclose: (() => void) | null;
+    /** From the finished post. */
+    onfeed: () => void;
     /** Shows a post or a comment in the window. */
     onopen: (item: number) => void;
     /** Somebody has spoken in these topics, and sits down there in the side. */
     onsit: (name: string, topics: readonly string[]) => void;
   };
-  let { board, about, topic, isInPlace = false, width, onclose, onopen, onsit }: Props = $props();
+  let {
+    board,
+    about,
+    topic,
+    width,
+    goesOn = () => false,
+    onclose,
+    onfeed,
+    onopen,
+    onsit,
+  }: Props = $props();
 
   let areaWidth = $state(0);
   let areaHeight = $state(0);
@@ -122,28 +135,35 @@
   {#if last && answer}
     <Posted
       {board}
-      item={answer.item}
-      told={answer.told}
       sent={{
-        title: last.call.title,
+        item: answer.item,
+        posted_at: answer.posted_at,
+        author: board.me,
+        kind: { type: 'post', title: last.call.title },
         body: last.call.body,
         topics: [...last.call.topics, ...last.call.new_topics],
+        mentions: answer.told,
+        files: last.uploads.shown,
+        rating: null,
+        votes: { up: 0, down: 0, mine: 'none' },
       }}
+      told={answer.told}
       {size}
       asker={lastAsker}
       arrive={stood && arrive}
       {onsit}
-      onfeed={onclose}
+      {onfeed}
       {onopen}
     />
   {:else}
     <Write
+      {goesOn}
       {board}
       {about}
       {topic}
       isPhone={size === 'phone'}
       {outline}
-      onclose={isInPlace ? null : onclose}
+      {onclose}
       onsent={follow}
     />
   {/if}

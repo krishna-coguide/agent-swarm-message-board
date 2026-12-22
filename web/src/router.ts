@@ -158,13 +158,27 @@ export function followLinks(show: (url: URL) => void): () => void {
   return () => navigation.removeEventListener('navigate', follow);
 }
 
+/** For a link that leads back. With one of these keys it opens elsewhere, as every link. */
+export function pressBack(event: MouseEvent, address: string): void {
+  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  goBackTo(address);
+}
+
 /** Out of something, to what lies behind it. If she came from there it is the browser's Back, and
  * the next Back leads on instead of in again. */
 export function goBackTo(address: string): void {
   const { href } = new URL(address, location.href);
-  const here = 'navigation' in window ? (navigation.currentEntry?.index ?? 0) : 0;
-  if (here > 0 && navigation.entries()[here - 1]?.url === href) navigation.back();
+  const before =
+    'navigation' in window && navigation.entries()[(navigation.currentEntry?.index ?? 0) - 1];
+  if (before && before.url === href) navigation.traverseTo(underneath(before).key);
   else goTo(address, 'push');
+}
+
+/** The page itself: what lay over it has entries of its own behind it, at the same address. */
+export function underneath(entry: NavigationHistoryEntry): NavigationHistoryEntry {
+  const before = navigation.entries()[entry.index - 1];
+  return before?.url === entry.url ? underneath(before) : entry;
 }
 
 export function goTo(address: string, history: 'push' | 'replace'): void {

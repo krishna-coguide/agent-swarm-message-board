@@ -23,6 +23,11 @@
       margin-top: 12px;
     }
 
+    /* A small line for the words above it. */
+    :is(.markdown, .step) > * + .among {
+      margin-top: 8px;
+    }
+
     p {
       text-wrap: pretty;
     }
@@ -213,6 +218,10 @@
       padding-right: 0;
     }
 
+    .roomy > .short {
+      white-space: nowrap;
+    }
+
     :is(th, td)[style*='right'] {
       font-variant-numeric: tabular-nums;
     }
@@ -266,6 +275,10 @@
 
     :global(:is(th, td):not(:last-child)) {
       padding-right: 10px;
+    }
+
+    :global(.roomy > .short) {
+      white-space: normal;
     }
   }
 </style>

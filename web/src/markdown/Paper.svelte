@@ -8,9 +8,10 @@
   import { countInTree, mayHide } from './hidden';
   import { type Cutter, cutterOf, type Long } from './pieces';
   import Pieces from './Pieces.svelte';
-  import { wordsOf } from './plain';
   import { read } from './reader';
+  import Safe from './Safe.svelte';
   import type { Block } from './tree';
+  import { wordsOf } from './words';
 
   type Props = {
     text: string;
@@ -89,7 +90,9 @@
     title = heading ? wordsOf([heading]) : null;
     if (mayHide(text)) onhidden?.(countInTree({ blocks }));
     // Said already, as the title.
-    const all = blocks[0] === heading ? blocks.slice(1) : blocks;
+    const isSaid = ({ kind }: Block, at: number) =>
+      kind === 'heading' && (at === 0 || (at === 1 && isFront(blocks[0])));
+    const all = blocks.filter((block, at) => !isSaid(block, at));
 
     let at = 0;
     let size = LEAST_BLOCKS;
@@ -124,6 +127,8 @@
     isWhole = true;
   }
 
+  const isFront = (block?: Block) => block?.kind === 'code' && block.isFront === true;
+
   function show(next: Step[], element: HTMLElement): void {
     flushSync(() => (steps = next));
     // Laid out now, so that the time it takes is known.
@@ -136,7 +141,7 @@
   }
 </script>
 
-<div class="markdown" aria-busy={!isWhole} {@attach drawn}>
+<Safe aria-busy={!isWhole} data-opened={isOpened || null} {@attach drawn}>
   <!-- Each has a box of its own, or a browser lays out all of the text again with every step. -->
   {#each steps as step, at (at)}
     <div class="step">
@@ -147,4 +152,4 @@
       {/if}
     </div>
   {/each}
-</div>
+</Safe>

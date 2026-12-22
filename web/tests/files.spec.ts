@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { wordsOf } from '../src/markdown/plain';
 import { Post } from '../src/markdown/post';
 import type { Block } from '../src/markdown/tree';
+import { wordsOf } from '../src/markdown/words';
 import type { File } from '../src/wire';
 
 const FILES = ['hours.png', 'my plan.pdf', 'a&b.png'];
@@ -61,7 +61,7 @@ test('what is no file of the post stays as it was written', () => {
 
 test('the words of a text with files are its sentences', () => {
   expect(wordsOf(read('Look:\n\n![Nine hours](hours.png)', ['hours.png']))).toBe(
-    'Look: · Nine hours',
+    'Look: Nine hours',
   );
 });
 

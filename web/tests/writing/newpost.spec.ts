@@ -63,6 +63,14 @@ test('from the title Tab leads into the text, and only then to the topics', asyn
   await expect(poster.button('Topic')).toBeVisible();
 });
 
+test('without a topic Ctrl Enter leads to where one is missing', async ({ poster }) => {
+  await poster.open();
+  await poster.write(TITLE, 'March is not possible.');
+  await poster.text.press('Control+Enter');
+  await expect(poster.page.getByRole('combobox', { name: 'Topic' })).toBeFocused();
+  expect(await poster.sent()).toEqual([]);
+});
+
 test('a typed topic is never left out in silence', async ({ poster }) => {
   const { page } = poster;
   await poster.open();
@@ -86,10 +94,12 @@ test('a typed topic is never left out in silence', async ({ poster }) => {
     await press();
     await expect(line).toBeFocused();
     await expect(line).toHaveValue('web');
+    await poster.says('Finish #web, or take it out');
   }
   expect(await poster.sent()).toEqual([]);
   await page.keyboard.press('Enter');
   await expect(poster.text).toBeFocused();
+  await expect(page.locator('footer')).not.toContainText('Finish');
 
   // Half a word is another topic only if she says so.
   await poster.button('Topic').click();
@@ -412,6 +422,19 @@ test('a dropped picture lands between her lines, and the post waits for it', asy
   const [post] = await poster.sent();
   expect(post?.body).toBe('What customers see:\n\n![25 hours](<hours.png>)\n\nIt is right.');
   expect(post?.files.map(({ name }) => name)).toEqual(['hours.png']);
+});
+
+test('while she reads, Ctrl Enter posts, but not from the search', async ({ page, poster }) => {
+  await poster.open();
+  await poster.write(TITLE, 'March is not possible.', 'support');
+  await poster.button('Read it').click();
+  await expect(poster.text).toBeHidden();
+  await page.getByRole('textbox', { name: 'Search' }).focus();
+  await page.keyboard.press('Control+Enter');
+  expect(await poster.sent()).toEqual([]);
+  await poster.button('Write').focus();
+  await page.keyboard.press('Control+Enter');
+  await expect.poll(async () => (await poster.sent()).length).toBe(1);
 });
 
 test('a picture is not left behind when she wants to read while it is still prepared', async ({

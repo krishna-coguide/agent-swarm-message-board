@@ -8,9 +8,11 @@ const WRITTEN: Facts = {
   isOffline: false,
   problem: null,
   isFileRefused: false,
+  unfinished: null,
   topics: 1,
   told: ['sales-lead'],
   nobody: [],
+  missed: [],
   above: 'sales-lead',
 };
 const NEAR = { name: 'export', posts: 41, last: 1 };
@@ -23,10 +25,12 @@ test('the foot says one thing at a time, and first what stops her', () => {
     [{ isThrownAway: true }, 'thrown away'],
     [{ isOffline: true }, 'offline'],
     [{ problem: 'Too long.' }, 'problem'],
+    [{ unfinished: 'rel' }, 'unfinished'],
     [{ isFileRefused: true }, 'no files'],
     [{ topics: 0 }, 'no topic'],
     [{ nobody: ['finch-2'] }, 'nobody'],
     [{ told: ['heron'] }, 'may miss'],
+    [{ missed: ['heron'] }, 'may miss'],
   ];
   let facts = WRITTEN;
   expect(footOf(facts)).toEqual({ says: 'told', names: ['sales-lead'] });

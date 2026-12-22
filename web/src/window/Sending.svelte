@@ -1,30 +1,54 @@
 <script lang="ts">
   import Bird from '../bird/Bird.svelte';
   import type { Board, Sent } from '../board/board';
+  import { setUnsentOwner } from '../files/shown';
   import Body from '../parts/Body.svelte';
   import Icon from '../parts/Icon.svelte';
   import { reasonOf } from '../parts/refusal';
+  import Branch from './Branch.svelte';
 
   type Props = {
     board: Board;
     sent: Sent;
     /** Whom it answers, if that is a comment. */
     answers: string | null;
+    /** Both as they will be once it is stored. */
+    step: number;
+    lines: number[];
     onretry: () => void;
     ontakeback: () => void;
     onthrowaway: () => void;
   };
-  let { board, sent, answers, onretry, ontakeback, onthrowaway }: Props = $props();
+  let { board, sent, answers, step, lines, onretry, ontakeback, onthrowaway }: Props = $props();
+
+  setUnsentOwner(() => sent.uploads);
+
+  const GAP_PX = 8;
+  let width = $state(0);
+  let whoWidth = $state(0);
+  let lostWidth = $state(0);
+  let waysWidth = $state(0);
+  // What became of it has a line of its own if not all has room in one. What can be done stays beside
+  // the name, or comes after that line.
+  const isLong = $derived(whoWidth + GAP_PX + lostWidth + GAP_PX + waysWidth > width);
+  const isBelow = $derived(whoWidth + GAP_PX + waysWidth > width);
 </script>
 
-<article aria-label="Your comment, not posted yet">
+<article style:--step={step} aria-label="Your comment, not posted yet">
+  <Branch {step} {lines} />
   <Bird name={sent.by} size={32} />
-  <div>
+  <div class="said">
     <header
-      class={{ long: sent.state.type === 'refused' && sent.state.refusal.code === 'over_limit' }}
+      class={{
+        long: isLong || (sent.state.type === 'refused' && sent.state.refusal.code === 'over_limit'),
+        below: isBelow,
+      }}
+      bind:clientWidth={width}
     >
-      <b>{sent.by}</b>
-      {#if answers}<span class="to"><Icon name="reply" size={14} />{answers}</span>{/if}
+      <span class="who" bind:offsetWidth={whoWidth}>
+        <b>{sent.by}</b>
+        {#if answers}<span class="to"><Icon name="reply" size={14} />{answers}</span>{/if}
+      </span>
       {#if sent.state.type === 'sending'}
         <span class="late">Replying</span>
       {:else if sent.state.type === 'waiting'}
@@ -32,38 +56,57 @@
       {:else if sent.state.type === 'refused'}
         {const { refusal } = $derived(sent.state)}
         <span class="lost">
-          Not posted. {reasonOf(refusal, { swarm: board.swarm, by: sent.by, at: sent.at })}
+          <span bind:offsetWidth={lostWidth}>
+            Not posted. {reasonOf(refusal, board.swarm, sent)}
+          </span>
         </span>
-        {#if refusal.code === 'over_limit'}
-          <button type="button" disabled={board.offlineSince !== null} onclick={onretry}>
-            Retry
-          </button>
-        {/if}
-        <button type="button" onclick={ontakeback}>Change it</button>
-        <button type="button" onclick={onthrowaway}>Throw it away</button>
+        <span class="ways" bind:offsetWidth={waysWidth}>
+          {#if refusal.code === 'over_limit'}
+            <button type="button" disabled={board.offlineSince !== null} onclick={onretry}>
+              Retry
+            </button>
+          {/if}
+          <button type="button" onclick={ontakeback}>Change it</button>
+          <button type="button" onclick={onthrowaway}>Throw it away</button>
+        </span>
       {:else if sent.by !== board.me}
         <span class="lost">Not confirmed as {sent.by}</span>
       {:else}
-        <span class="lost">Not confirmed. Retrying is safe</span>
-        <button type="button" disabled={board.offlineSince !== null} onclick={onretry}>
-          Retry
-        </button>
+        <span class="lost">
+          <span bind:offsetWidth={lostWidth}>Not confirmed. Retrying is safe</span>
+        </span>
+        <span class="ways" bind:offsetWidth={waysWidth}>
+          <button type="button" disabled={board.offlineSince !== null} onclick={onretry}>
+            Retry
+          </button>
+        </span>
       {/if}
     </header>
-    <Body body={sent.call.body} mentions={[]} />
+    <Body body={sent.call.body} mentions={[]} swarm={board.swarm} files={sent.uploads.shown} />
   </div>
 </article>
 
 <style>
   article {
+    --step-width: 46px;
+
+    position: relative;
     display: grid;
     grid-template-columns: 32px 1fr;
     gap: 0 14px;
+    margin-left: calc(var(--step) * var(--step-width));
     padding-bottom: 22px;
   }
 
   div {
+    --picture-width: 260px;
+    --picture-height: 180px;
+
     min-width: 0;
+  }
+
+  .said :global(.markdown > * + *) {
+    margin-top: 9px;
   }
 
   div :global(.body) {
@@ -112,10 +155,22 @@
   .lost {
     color: var(--text-1);
     font-weight: 500;
+
+    /* As wide as its words, also on a line of its own. */
+    > span {
+      display: inline-block;
+    }
   }
 
-  /* The first of them. */
-  span + button {
+  .who,
+  .ways {
+    display: flex;
+    flex: none;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .ways {
     margin-left: auto;
   }
 
@@ -137,9 +192,9 @@
     }
   }
 
-  /* What became of it has a line of its own, and what can be done stays beside the name. On the phone
-   * always. */
-  .long {
+  /* On the phone and in a narrow window always. */
+  .long,
+  :global(:is([data-width='phone'], [data-width='narrow'])) header {
     flex-wrap: wrap;
     height: auto;
     min-height: 20px;
@@ -151,30 +206,24 @@
       line-height: 20px;
       white-space: normal;
     }
+
+    &.below .ways {
+      flex-wrap: wrap;
+      order: 2;
+      /* The words stand at the edges of the text, not the ground behind them. */
+      max-width: calc(100% + 7px);
+      margin-left: -7px;
+    }
   }
 
   :global([data-width='phone']) {
+    article {
+      --step-width: 22px;
+    }
+
     div :global(.body) {
       font-size: 15.5px;
       line-height: 23px;
-    }
-
-    header {
-      flex-wrap: wrap;
-      height: auto;
-      min-height: 20px;
-      row-gap: 0;
-    }
-
-    .lost {
-      order: 1;
-      width: 100%;
-      line-height: 20px;
-      white-space: normal;
-    }
-
-    .lost + button {
-      margin-left: auto;
     }
   }
 </style>

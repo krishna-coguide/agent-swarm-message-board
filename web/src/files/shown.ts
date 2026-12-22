@@ -1,9 +1,12 @@
 import { getContext, setContext } from 'svelte';
+import type { Taking } from '../board/takings.svelte';
+import type { Uploads } from '../board/uploads.svelte';
 import type { File } from '../wire';
 
 /** A file at its place in a text. */
 export type Shown = {
   file: File;
+  /** Empty for one that has not gone up. */
   address: string;
   /** What is to be seen on it. Empty if nobody has said it. */
   sentence: string;
@@ -11,23 +14,39 @@ export type Shown = {
   waits?: boolean;
 };
 
-export type FileOf<Type extends File['kind']['type']> = File & {
-  kind: { type: Type };
-};
-
 /** The post or comment with the files, if whoever draws it has said so. */
 type Owner = {
   readonly author: string;
+  readonly swarm?: string;
   /** The address where the page shows this file, where there is a place for it. */
   pageOf?: (file: File) => string;
   /** A file that did not come may be gone. A browser does not tell the page that a download broke
    * off, so this is called with every one. */
   readAgain: () => void;
+  /** Its bytes, if this page has them: of a text that is not sent the server may not have it. */
+  sourceOf?: (name: string) => Blob | null;
+  /** Only for the author. */
+  readonly takeBack?: ((file: File) => void) | undefined;
+  /** What became of that. */
+  taking?: (file: File) => Taking | null;
+  /** The one she took back last. The focus goes with it. */
+  pressed?: string;
+  readonly isOffline?: boolean;
 };
 
 const OWNER = Symbol('owner of files');
 export const setOwner = (owner: Owner) => setContext(OWNER, owner);
 export const getOwner = (): Owner | undefined => getContext(OWNER);
+
+/** Of a text that is nobody's post yet, also where it stands below one: nothing can be taken back or
+ * opened there, and what this page has of its files is drawn from here. */
+export const setUnsentOwner = (uploads: () => Pick<Uploads, 'list'>) =>
+  setOwner({
+    author: '',
+    readAgain: () => {},
+    sourceOf: (name) =>
+      uploads().list.find(({ upload }) => upload.name === name)?.upload.source ?? null,
+  });
 
 /** Where a file is read in the place of its post, in the list that is open. */
 type Place = (item: number, file: number) => string;
@@ -41,8 +60,12 @@ const READ_MAX_BYTES = 1024 ** 2;
 export const isReadable = ({ kind, size }: File) =>
   kind.type === 'markdown' && size <= READ_MAX_BYTES;
 
+/** As a whole it would be a strip. So a small one shows its beginning, and a large one is scrolled. */
+export const isVeryTall = ({ width, height }: { width: number; height: number }) =>
+  height > 3 * width;
+
 export function addressOf(swarm: string, { file }: { file: string }): string {
-  return `/s/${swarm}/files/${file}`;
+  return file && `/s/${swarm}/files/${file}`;
 }
 
 // Ten pictures of the largest size take a browser three gigabytes.
@@ -57,6 +80,9 @@ export function comesByItself(files: readonly File[], file: File): boolean {
   }
   return pixels <= PIXELS_AT_ONCE;
 }
+
+/** With its dot, or nothing. */
+export const endingOf = (name: string) => /\.[^.]{1,9}$/.exec(name)?.[0] ?? '';
 
 /** As people say it: 812 B, 240 KB, 3.1 MB. */
 export function sizeOf(bytes: number): string {
@@ -75,19 +101,26 @@ export const lineOf = ({ name, size, state }: File) => `${name}, ${sizeOf(size)}
 type Piece = { first: Shown; small: Shown[] | null };
 
 /** Files directly after one another. The first two pictures stand beside their sentences, the rest
- * small in one line. One that is gone or waits is nothing but its sentence, so it is never small. */
+ * small in one line. One that is gone or waits is nothing but its sentence, so it is never small. One
+ * that was taken back still counts, or a small one would grow, and stands below the line. */
 export function inPieces(run: Shown[]): Piece[] {
   const pieces: Piece[] = [];
   let pictures = 0;
+  let line: Shown[] | null = null;
   for (const shown of run) {
     const { kind, state } = shown.file;
-    const isSeen = kind.type === 'picture' && state === 'there' && !shown.waits;
-    if (kind.type !== 'picture') pictures = 0;
-    else if (isSeen) pictures += 1;
-    const isSmall = isSeen && pictures > 2;
-    const line = pieces.at(-1)?.small;
-    if (isSmall && line) line.push(shown);
-    else pieces.push({ first: shown, small: isSmall ? [shown] : null });
+    const isPicture = kind.type === 'picture';
+    const isSeen = isPicture && state === 'there' && !shown.waits;
+    if (!isPicture) {
+      pictures = 0;
+      line = null;
+    } else if (isSeen || state === 'taken_back') pictures += 1;
+    if (pictures > 2 && !line) {
+      line = [];
+      pieces.push({ first: shown, small: line });
+    }
+    if (isSeen && line) line.push(shown);
+    else pieces.push({ first: shown, small: null });
   }
-  return pieces;
+  return pieces.filter(({ small }) => small?.length !== 0);
 }

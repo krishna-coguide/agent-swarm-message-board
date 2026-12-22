@@ -5,13 +5,27 @@
   import { birdOf } from '../bird/bird';
   import { AT_ONCE_MS } from './atOnce';
   import Expected from './Expected.svelte';
-  import { EXPECTED, GAP, looksOf, type Place, placesOf, RADIUS, type Space } from './places';
+  import {
+    EXPECTED,
+    GAP,
+    lookAt,
+    looksOf,
+    type Place,
+    placesOf,
+    RADIUS,
+    type Space,
+    type Thing,
+  } from './places';
   import type { Seat } from './seat';
   import Sitter from './Sitter.svelte';
 
   type Props = {
     names: string[];
     space: Space;
+    /** Lies on the table, and everybody looks at it. */
+    thing: Thing | null;
+    /** Only she sees it so far, and whoever spoke looks at her. */
+    hers: Thing | null;
     /** Who has spoken, one after the other. The sentence of the last one stands on the table. */
     speakers: string[];
     /** Who looks down at the line. */
@@ -21,7 +35,8 @@
     /** Her small tile in the hall of the door while the room grows out of it, and how far it has. */
     origin: { tile: Seat; at: number } | null;
   };
-  let { names, space, speakers, writer, syllablesOf, isAsleep, origin }: Props = $props();
+  let { names, space, thing, hers, speakers, writer, syllablesOf, isAsleep, origin }: Props =
+    $props();
 
   const speaker = $derived(speakers.at(-1) ?? null);
 
@@ -260,7 +275,11 @@
   /** Two look at each other. More look at whoever speaks. */
   function lookOf(name: string): [number, number] {
     const at = names.indexOf(name);
+    const place = places[at];
+    if (at === 0 && hers && place) return lookAt(place, hers, space.isPhone);
     if (name === writer) return [0.1, 0.95];
+    if (thing && isGreeted && place && !(hers && name === speaker))
+      return lookAt(place, thing, space.isPhone);
     if (isStacked && at === 0) return names.length === 1 ? [0.35, 0.4] : [0.15, 0.5];
     if (isStacked) return [0.2, -0.55];
     if (names.length > 2) return looks[at] ?? [0.45, 0];

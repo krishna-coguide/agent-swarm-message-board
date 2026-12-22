@@ -45,12 +45,14 @@
   import Herself from '../frame/Herself.svelte';
   import InSwarm from '../frame/InSwarm.svelte';
   import Offline from '../parts/Offline.svelte';
+  import { begunIn } from '../parts/said';
   import Head from '../somebody/Head.svelte';
   import Line from '../somebody/Line.svelte';
   import Follow from './Follow.svelte';
   import Fresh from './Fresh.svelte';
   import Near from './Near.svelte';
   import Row from './Row.svelte';
+  import { ROWS } from './rows';
   import Shelf from './Shelf.svelte';
   import { topicsNear } from './slip';
   import { Texts } from './texts.svelte';
@@ -63,10 +65,11 @@
     open: number | null;
     /** The reply to it is being written: there the text stands in its field. */
     isTouched: boolean;
+    isPhone: boolean;
     search: Search;
     letIn: () => void;
   };
-  let { board, choice, view, open, isTouched, search, letIn }: Props = $props();
+  let { board, choice, view, open, isTouched, isPhone, search, letIn }: Props = $props();
 
   const list = $derived(board.list(view.source, view.words));
   const isInbox = $derived(view.source.type === 'inbox' && !view.words);
@@ -82,30 +85,65 @@
   const isLoaded = $derived(list.rows !== null);
 
   // The name of a topic stands whole. When it gets tight, first what is new goes down beside Newest
-  // and Best, then New post becomes its sign, then the name takes two lines, then the word of Follow
-  // goes. Each with the gap before it; "Following" also while she does not follow, or a press on it
-  // would move the others.
+  // and Best, then New post becomes its sign, then the name takes two lines if it has a hyphen, then
+  // the word of Follow goes, and last the word of what is new. Where a single post needs no Newest
+  // and Best, what is new goes down only if a part of the name would break otherwise, and that line
+  // is there also before something new is. On the phone, where New post stands at the bottom, the
+  // word of Follow goes before anything else. Each with the gap before it; "Following" also while she
+  // does not follow, or a press on it would move the others.
   const FOLLOW_PX = 100;
-  const NEW_POST_PX = 112;
-  const SIGN_PX = 37;
-  const freshPx = $derived(list.waiting === 'many' ? 92 : 80);
+  const BELL_PX = 39;
+  const newPostPx = $derived(isPhone ? 0 : 112);
+  const signPx = $derived(isPhone ? 0 : 37);
+  const morePx = $derived(isPhone ? 8 : 0);
+  const arrowPx = $derived(56 + morePx);
+  const newPx = $derived(80 + morePx);
+  const freshPx = $derived(list.waiting === 'many' ? 92 + morePx : newPx);
   let roomWidth = $state(0);
   let nameWidth = $state(0);
   let brokenWidth = $state(0);
   const isTopic = $derived(view.source.type === 'topic' && !view.words);
-  // Nothing is measured on the phone, where New post stands at the bottom.
-  const left = $derived(isTopic && roomWidth ? roomWidth - nameWidth - FOLLOW_PX : Infinity);
-  const isFreshBelow = $derived(hasOrders && left < NEW_POST_PX + freshPx);
-  // Never because something new came: without the line of Newest and Best its place is kept.
-  const isSign = $derived(left < NEW_POST_PX + (isLoaded && !hasOrders ? 80 : 0));
-  const isBroken = $derived(left < SIGN_PX);
-  const hasWord = $derived(!isBroken || roomWidth - brokenWidth - FOLLOW_PX >= SIGN_PX);
+  const left = $derived(
+    isTopic && roomWidth ? roomWidth - nameWidth - (isPhone ? BELL_PX : FOLLOW_PX) : Infinity,
+  );
+  /** Where a name may break. No line ends before a digit. */
+  const hyphensIn = (name: string) => [...name.matchAll(/-(?!\d)/g)].map(({ index }) => index + 1);
+  const canBreak = $derived(view.source.type === 'topic' && hyphensIn(view.source.name).length > 0);
+  const isFreshBelow = $derived.by(() => {
+    if (hasOrders) return left < newPostPx + freshPx;
+    if (left === Infinity || isPhone) return false;
+    const partWidth = canBreak ? brokenWidth : nameWidth;
+    return roomWidth - partWidth - BELL_PX < signPx + arrowPx;
+  });
+  // Never because something new came: where there is no line for it below, its place is kept.
+  const isFreshKept = $derived(isLoaded && !hasOrders && !isFreshBelow);
+  const isSign = $derived(left < newPostPx + (isFreshKept ? newPx : 0));
+  const needed = $derived(signPx + (isFreshKept ? newPx : 0));
+  const least = $derived(signPx + (isFreshKept ? arrowPx : 0));
+  const isBroken = $derived.by(() => {
+    if (left >= needed) return false;
+    return canBreak || (!isPhone && roomWidth - nameWidth - BELL_PX < least);
+  });
+  // Not wider than what stands beside it leaves, also before something new is there.
+  const titleWidth = $derived(
+    left >= needed
+      ? null
+      : Math.min(isBroken ? brokenWidth : nameWidth, roomWidth - BELL_PX - least),
+  );
+  /** Beside the name, on as many lines as it takes. */
+  const beyond = $derived(
+    left === Infinity ? left : roomWidth - (isBroken ? brokenWidth : nameWidth),
+  );
+  const hasWord = $derived(beyond - FOLLOW_PX >= (isPhone ? newPx : needed));
+  const isFreshShort = $derived(isFreshKept && !hasWord && beyond - BELL_PX < needed);
 
-  /** The hyphen nearest to the middle, or the middle. No line ends before a digit. */
+  /** The hyphen nearest to the middle. Only a name without one that is longer than the head breaks in
+   * the middle itself, and on the phone it ends in dots. */
   function halvesOf(name: string): [string, string] {
     const middle = Math.ceil(name.length / 2);
-    const hyphens = [...name.matchAll(/-(?!\d)/g)].map(({ index }) => index + 1);
-    const [at = middle] = hyphens.sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle));
+    const [at = middle] = hyphensIn(name).sort(
+      (a, b) => Math.abs(a - middle) - Math.abs(b - middle),
+    );
     return [name.slice(0, at), name.slice(at)];
   }
   // Changes when the list is opened and when new rows are let in, and only then.
@@ -203,7 +241,45 @@
     }));
   }
 
+  /** The post that lies open, also where she came for a comment on it. Null until that is known. */
+  const openPost = $derived.by(() => {
+    if (open === null) return null;
+    const kind = board.row(open)?.listed.kind;
+    if (kind) return kind.type === 'comment' ? kind.on : open;
+    const { post } = board.thread(open);
+    return post && post !== 'gone' ? post.item : null;
+  });
+  /** One row at most: that of the comment, or else that of its post. */
+  const lit = $derived.by(() => {
+    const items = groups?.flatMap(({ rows }) => rows.map(({ listed }) => listed.item)) ?? [];
+    return [open, openPost].find((item) => item !== null && items.includes(item)) ?? null;
+  });
+
   let shelf = $state<Shelf>();
+
+  /** Enter in the field opens the first of what is found, also if it is still on its way. */
+  let isEntered = $derived.by(() => {
+    void view.words;
+    return false;
+  });
+  export function enter(): void {
+    isEntered = true;
+  }
+  $effect(() => {
+    // Whoever only has such a name comes when typing rests.
+    void rested;
+    if (!isEntered || !groups) return;
+    // By now she does something else.
+    if (!document.activeElement?.matches('search input')) {
+      isEntered = false;
+      return;
+    }
+    const first = document.querySelector<HTMLElement>(`.rows ${ROWS}`);
+    if (!first) return;
+    isEntered = false;
+    first.focus();
+    first.click();
+  });
 
   export function toTop(): void {
     shelf?.toTop();
@@ -213,6 +289,17 @@
   $effect(() => {
     const shown = list;
     if (isLoaded) untrack(() => shown.opened());
+  });
+
+  // Back opens a post whose row has perhaps gone out of sight. Another list stands where she left it.
+  let before = '';
+  $effect(() => {
+    void open;
+    const isSameList = before === key;
+    before = key;
+    if (!isSameList || window.navigation?.transition?.navigationType !== 'traverse') return;
+    const lit = document.querySelector('section.list a[aria-current]');
+    lit?.scrollIntoView({ block: 'nearest' });
   });
 
   const isWaiting = $derived(view.words !== '' && !groups);
@@ -225,12 +312,14 @@
     return isWaiting && rested === view.words ? 'Searching' : nameOf(view);
   });
 
-  /** The list stands at its top then, and the hand stays on the word it has pressed. */
+  /** The list stands at its top then, and the hand stays on the word it has pressed, unless she is
+   * writing. */
   async function choose(isChosen: boolean): Promise<void> {
     if (!best) return;
     choice.places[isChosen ? bestKeyOf(view) : key] = 0;
     best.isChosen = isChosen;
     await tick();
+    if (document.activeElement !== document.body) return;
     const pressed = document.querySelector<HTMLElement>('.order [aria-pressed="true"]');
     pressed?.focus({ preventScroll: true });
   }
@@ -244,7 +333,7 @@
 
 {#snippet fresh()}
   {#if groups && list.waiting && board.offlineSince === null}
-    <Fresh waiting={list.waiting} {letIn} />
+    <Fresh waiting={list.waiting} {letIn} isShort={isFreshShort} />
   {/if}
 {/snippet}
 
@@ -252,7 +341,9 @@
   {#if isFeed || isInbox}<InSwarm />{/if}
   {#if view.source.type === 'topic' && !view.words}
     {const halves = $derived(halvesOf(view.source.name))}
-    <span class={{ bell: !hasWord }}><Follow {board} source={view.source} look="word" /></span>
+    <span class={{ bell: !hasWord }}>
+      <Follow {board} source={view.source} look="word" />
+    </span>
     <div class="room" aria-hidden="true" bind:clientWidth={roomWidth}>
       <b bind:clientWidth={nameWidth}>{view.source.name}</b>
       <b bind:clientWidth={brokenWidth}>{halves[0]}<br />{halves[1]}</b>
@@ -294,7 +385,7 @@
 <Shelf
   bind:this={shelf}
   name={author ?? head}
-  nameWidth={isBroken ? brokenWidth : null}
+  nameWidth={titleWidth}
   head={search.isAtHead ? field : author ? ofAuthor : undefined}
   {beside}
   isSearch={view.words !== ''}
@@ -313,7 +404,9 @@
 {/snippet}
 
 {#snippet orders()}
-  {#if best && hasOrders}
+  {#if !hasOrders && isFreshBelow && groups?.length}
+    <div class="order alone">{@render fresh()}</div>
+  {:else if best && hasOrders}
     <div class="order" role="group" aria-label="Order">
       <button aria-pressed={!isBest} onclick={() => choose(false)}>Newest</button>
       <button aria-pressed={isBest} disabled={!best.items} onclick={() => choose(true)}>
@@ -359,11 +452,18 @@
         <h2>{name}</h2>
       {/if}
       {#each rows as row (row.listed.item)}
+        {const { item } = $derived(row.listed)}
+        {const isOpen = $derived(item === lit)}
+        <!-- While she writes, her words stand in the field. -->
+        {const isInField = $derived(isTouched && (item === open || item === openPost))}
+        {const draft = $derived(isInField ? '' : begunIn(board.draft(item)))}
         {#if author}
           <Line
             {row}
             href={addressOf(board.swarm, { ...view, item: row.listed.item })}
-            isOpen={row.listed.item === open}
+            {isOpen}
+            me={board.me}
+            {draft}
           />
         {:else}
           <Row
@@ -371,8 +471,8 @@
             href={addressOf(board.swarm, { ...view, item: row.listed.item })}
             me={board.me}
             words={apart ? name : view.words}
-            draft={isTouched && row.listed.item === open ? '' : board.draft(row.listed.item).body}
-            isOpen={row.listed.item === open}
+            {draft}
+            {isOpen}
             isUnread={isInbox ? list.isNew(row) : isUnread(board, row)}
             round={choice.round}
             isLead={isFeed && (name === 'For you' || name === 'Most agreed')}
@@ -449,7 +549,12 @@
   }
 
   :global([data-width='phone']) .room {
-    display: none;
+    inset-inline: 18px;
+
+    b {
+      font-size: 24px;
+      letter-spacing: -0.02em;
+    }
   }
 
   /* Its right edge stands under that of New post. The line keeps its height. */
@@ -470,6 +575,16 @@
     /* As the heading whose place it takes. */
     &:not(:first-child) {
       padding-top: 16px;
+    }
+
+    /* What is new stands alone, 8 above the first row, and the line is there before it is. */
+    &.alone {
+      min-height: 31px;
+      padding-bottom: 13px;
+
+      > :global(.fresh) {
+        margin-left: 0;
+      }
     }
 
     button {
@@ -499,5 +614,9 @@
 
   :global([data-width='phone']) .order {
     padding-inline: 18px;
+
+    > :global(.fresh) {
+      margin-block: -9px;
+    }
   }
 </style>

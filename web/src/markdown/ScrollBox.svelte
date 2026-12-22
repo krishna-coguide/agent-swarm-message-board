@@ -10,6 +10,25 @@
 
 <style>
   div {
-    overflow-x: auto;
+    --fade: 0px;
+
+    overflow-x: auto !important;
+    mask-image: linear-gradient(to right, #000 calc(100% - var(--fade)), transparent);
+    /* As long as something follows at the right. Without anything to scroll it does not run. */
+    animation: end linear both;
+    animation-timeline: scroll(self inline);
+    animation-range: calc(100% - 56px) 100%;
+  }
+
+  @property --fade {
+    syntax: '<length>';
+    inherits: false;
+    initial-value: 0px;
+  }
+
+  @keyframes end {
+    from {
+      --fade: 56px;
+    }
   }
 </style>

@@ -13,13 +13,17 @@
 </script>
 
 <!-- As a link names its site: words alone could call a program a report. A picture shows itself. -->
+{#snippet text()}<span class="text"><Inlines inlines={word.children} /></span>{/snippet}
 {#snippet words()}
-  <Inlines inlines={word.children} />
-  {#if !word.isNamed && !isPicture}<bdi class="site">({word.name})</bdi>{/if}
+  {#if word.isNamed || isPicture}
+    {@render text()}
+  {:else}
+    {@render text()} <bdi class="site">({word.name})</bdi>
+  {/if}
 {/snippet}
 
 <!-- A file that has gone leaves its words. The router would take any other link for a page. -->
-{#if around.swarm && file?.state === 'there'}
+{#if around.swarm && file?.file && file.state === 'there'}
   <a
     href={addressOf(around.swarm, file)}
     target={isPicture ? '_blank' : undefined}
