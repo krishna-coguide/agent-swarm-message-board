@@ -3,10 +3,11 @@
   import type { View } from '../router';
   import type { Source } from '../wire';
   import Icon, { type IconName } from '../parts/Icon.svelte';
-  import { leadsIn } from './leads';
+  import { leadsFromAll, leadsIn } from './leads';
 
   type Props = {
     at: Board;
+    isCommon: boolean;
     /** In the Inbox. */
     news: number | 'many';
     view: View | null;
@@ -15,9 +16,9 @@
     /** What is hers lies over the page. */
     isUnfolded: boolean;
   };
-  let { at, news, view, isTopics, isUnfolded }: Props = $props();
+  let { at, isCommon, news, view, isTopics, isUnfolded }: Props = $props();
 
-  const leads = $derived(leadsIn(at.swarm));
+  const leads = $derived(isCommon ? leadsFromAll(at.swarm) : leadsIn(at.swarm));
   const isHere = (type: Source['type']) =>
     !isUnfolded && !view?.words && view?.source.type === type;
 </script>

@@ -23,7 +23,7 @@
   import Word from '../parts/Word.svelte';
   import Find, { type Finding } from './Find.svelte';
   import { followedIn } from './followed';
-  import { leadsIn, leadTo } from './leads';
+  import { leadsFromAll, leadsIn, leadTo } from './leads';
   import Menu from './Menu.svelte';
   import type { Moving } from './moving.svelte';
   import Topic from './Topic.svelte';
@@ -34,8 +34,10 @@
   type Props = {
     /** Whose topics and people stand here. */
     boards: readonly Board[];
-    /** Of the swarm she is in. */
+    /** Of the swarm she is in, or was in last. */
     at: Board;
+    /** She looks at all swarms together, and is in none of them. */
+    isCommon: boolean;
     /** In the Inbox. */
     news: number | 'many';
     moving: Moving;
@@ -48,7 +50,7 @@
     /** Every swarm this browser remembers, the open one among them. */
     swarms: Swarm[];
     signOut: SigningOut;
-    renewing: Renewing;
+    renewing: Renewing | null;
     /** "Keys" in the menu. */
     onkeys: () => void;
     /** On the middle widths the column is a strip until it is unfolded over the list. */
@@ -63,6 +65,7 @@
   let {
     boards,
     at,
+    isCommon,
     news,
     moving,
     view,
@@ -84,7 +87,7 @@
   const newsIn = (board: Board, source: Wire.Source) =>
     isHere(board, source) ? 0 : board.list(source, '').news;
   const followed = $derived(followedIn(boards));
-  const leads = $derived(leadsIn(at.swarm));
+  const leads = $derived(isCommon ? leadsFromAll(at.swarm) : leadsIn(at.swarm));
 
   let lists = $state<HTMLElement>();
   let height = $state(0);
@@ -220,10 +223,11 @@
   name: string,
   icon: IconName | null,
   count: number | 'many',
+  href: string,
 )}
   <a
     class="link"
-    href={leadTo(board.swarm, source)}
+    {href}
     aria-current={isLit(board, source) ? 'page' : undefined}
     onclick={fold}
     aria-label={count ? `${name}, ${amount(count)} new` : name}
@@ -264,8 +268,8 @@
     bind:this={lists}
     bind:clientHeight={height}
   >
-    {@render link(at, { type: 'inbox' }, 'Inbox', 'inbox', news)}
-    {@render link(at, { type: 'swarm' }, 'Feed', 'feed', 0)}
+    {@render link(at, { type: 'inbox' }, 'Inbox', 'inbox', news, leads.inbox)}
+    {@render link(at, { type: 'swarm' }, 'Feed', 'feed', 0, leads.feed)}
     {#if onnewpost}
       <button class="link" onclick={onnewpost}>
         <Icon name="pen" size={18} /><span class="name">New post</span>
@@ -313,14 +317,15 @@
         <h2>Following</h2>
         {#each followed as { board, source } (`${board.swarm} ${source.type} ${source.name}`)}
           {const icon = $derived(source.type === 'topic' ? 'hash' : null)}
-          {@render link(board, source, source.name, icon, newsIn(board, source))}
+          {const href = $derived(leadTo(board.swarm, source))}
+          {@render link(board, source, source.name, icon, newsIn(board, source), href)}
         {/each}
       {/if}
       {#if swarms.length > 0}<h2>Swarms</h2>{/if}
       {#each swarms as { name, news } (name)}
         <a
           class="link"
-          aria-current={name === at.swarm && swarms.length > 1 ? 'true' : undefined}
+          aria-current={!isCommon && name === at.swarm && swarms.length > 1 ? 'true' : undefined}
           aria-label={news ? `${name}, ${amount(news)} new` : name}
           href={leadTo(name, { type: 'swarm' })}
           onclick={fold}
