@@ -7,6 +7,7 @@
   import { flyInto } from './first/flight';
   import Invite from './first/Invite.svelte';
   import Somebody from './somebody/Somebody.svelte';
+  import { wayBack } from './somebody/way';
   import type { Morning } from './first/morning.svelte';
   import type { Seat } from './first/seat';
   import type { Finding } from './frame/Find.svelte';
@@ -150,6 +151,11 @@
   }
   const openInFeed = (item: number | null) =>
     go({ source: { type: 'swarm' }, words: '', item }, 'push');
+  /** As she left it, if she came from there. */
+  function backToFeed(item: number | null): void {
+    if (cameBy?.source.type === 'swarm') wayBack(swarm, null, item).go();
+    else openInFeed(item);
+  }
   const openNewPost = (about: number | null, topic: string | null = null) =>
     goTo(newPostIn(swarm, about, topic), 'push');
 
@@ -255,7 +261,8 @@
                 about={page.about}
                 topic={page.topic}
                 width={room.width}
-                onclose={() => openInFeed(page.about)}
+                onclose={() => wayBack(swarm, null, page.about).go()}
+                onfeed={() => backToFeed(page.about)}
                 onopen={openInFeed}
                 onsit={(name, topics) => room.moving.sit(name, topics)}
               />
