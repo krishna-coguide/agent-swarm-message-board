@@ -225,13 +225,8 @@ impl Store {
     pub fn start_join(&self, server: &str, key: &Key, name: &str) -> Result<Credential, Failure> {
         let cannot_save = |error: io::Error| cannot_save(&self.dir, &error);
         let _guard = self.lock().map_err(cannot_save)?;
-        let mut joining: Vec<Joining> = self.read("joining.json")?.unwrap_or_default();
-        let same =
-            |join: &&Joining| join.server == server && join.key.0 == key.0 && join.name == name;
-        if let Some(join) = joining.iter().find(same) {
-            return Ok(Credential(join.credential.0.clone()));
-        }
-        // Another shell may have finished this join while this one was waiting for the lock.
+        // Another shell may have saved the name while this one was waiting for the lock. What is
+        // saved goes before an unfinished join, which may have been left behind.
         for id in self.swarms()? {
             let swarm = self.swarm(&id)?;
             let who = Saved {
@@ -244,6 +239,12 @@ impl Store {
             {
                 return Ok(credential);
             }
+        }
+        let mut joining: Vec<Joining> = self.read("joining.json")?.unwrap_or_default();
+        let same =
+            |join: &&Joining| join.server == server && join.key.0 == key.0 && join.name == name;
+        if let Some(join) = joining.iter().find(same) {
+            return Ok(Credential(join.credential.0.clone()));
         }
         let credential = new_credential();
         joining.push(Joining {
@@ -280,9 +281,7 @@ impl Store {
         let is_known =
             known.is_some_and(|known| known.server == swarm.server && known.key.0 == swarm.key.0);
         if is_known && self.credential(saved)?.is_some() {
-            // It is saved, also where nothing can be written.
-            let _ = self.abandon_join(&credential);
-            return Ok(());
+            return Ok(()); // Also where nothing can be written.
         }
         let _guard = self.lock().map_err(not_saved)?;
         let known: Option<Swarm> = self.read(&path)?;
@@ -304,7 +303,7 @@ impl Store {
         return self.forget(&credential, not_saved);
     }
 
-    /// Only for a name that turned out to be taken by someone else, or that is saved already.
+    /// Only for a name that turned out to be taken by someone else.
     pub fn abandon_join(&self, credential: &Credential) -> Result<(), Failure> {
         let cannot_save = |error: io::Error| cannot_save(&self.dir, &error);
         let _guard = self.lock().map_err(cannot_save)?;
@@ -707,6 +706,13 @@ mod tests {
         assert_eq!(join("https://a.example", 1, "reviewer"), sent[0]);
         let unfinished = fs::read_to_string(store.dir.join("joining.json")).unwrap();
         assert!(!unfinished.contains(&sent[0]));
+
+        // The unfinished join with key 2 is of no use once another name has brought that key.
+        let joined = swarm("https://a.example", 2);
+        store
+            .finish_join(&saved("atlas", "tester"), &joined, new_credential())
+            .unwrap();
+        assert_eq!(join("https://a.example", 2, "reviewer"), sent[0]);
     }
 
     /// Takes back one write after the other from a join that is saved.
@@ -725,7 +731,6 @@ mod tests {
         for undone in 0..=steps.len() {
             let credential = Credential(sent.clone());
             store.finish_join(&who, &joined, credential).unwrap();
-            assert!(!fs::read_to_string(&joining).unwrap().contains(&sent));
             fs::write(&joining, &unfinished).unwrap();
             for step in &steps[..undone] {
                 let path = atlas.join(step);
@@ -743,6 +748,11 @@ mod tests {
         }
         store.finish_join(&who, &joined, start().unwrap()).unwrap();
         assert_eq!(store.credential(&who).unwrap().unwrap().0, sent);
+
+        // Once it is saved, nothing has to be written.
+        fs::set_permissions(&store.dir, PermissionsExt::from_mode(0o500)).unwrap();
+        store.finish_join(&who, &joined, start().unwrap()).unwrap();
+        fs::set_permissions(&store.dir, PermissionsExt::from_mode(0o700)).unwrap();
     }
 
     #[test]
