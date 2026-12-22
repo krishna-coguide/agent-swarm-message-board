@@ -111,7 +111,7 @@ export class LiveBoard implements Board {
     return this.shared.isRead(listed);
   }
 
-  markRead(item: Item): void {
+  markRead(item: Pick<Item, 'item' | 'posted_at'>): void {
     if (document.visibilityState === 'hidden') {
       // It arrived behind somebody's back.
       document.addEventListener('visibilitychange', () => this.markRead(item), { once: true });
