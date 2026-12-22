@@ -60,7 +60,12 @@
     Sign out{isNamed ? ` of ${which}` : ''}
   </button>
 {:else}
-  <div class="question" role="group" aria-label="Sign out">
+  <div
+    class="question"
+    role="group"
+    aria-label="Sign out"
+    {@attach (question) => question.scrollIntoView({ block: 'nearest' })}
+  >
     <div role="alert">
       {#if stage === 'dropped'}
         <p>You are still in {inWords.format(signOut.swarms)}. The connection dropped.</p>
@@ -77,9 +82,17 @@
     </div>
     <div class="answers">
       {#if stage === 'dropped'}
-        <button onclick={leave} {@attach (button) => button.focus()}>Sign out of {which}</button>
+        <button onclick={leave} {@attach (button) => button.focus({ preventScroll: true })}>
+          Sign out of {which}
+        </button>
       {:else}
-        <button onclick={stay} onkeydown={press} {@attach (button) => button.focus()}>Stay</button>
+        <button
+          onclick={stay}
+          onkeydown={press}
+          {@attach (button) => button.focus({ preventScroll: true })}
+        >
+          Stay
+        </button>
         <button onclick={leave} onkeydown={press}>Sign out</button>
       {/if}
     </div>
@@ -119,6 +132,26 @@
     button:first-child,
     button:hover {
       color: var(--text-1);
+    }
+  }
+
+  :global([data-width='phone']) {
+    .question {
+      padding: 12px 0 0;
+      scroll-margin-bottom: 16px;
+      color: var(--text-1);
+      font-size: 15px;
+      line-height: 22px;
+    }
+
+    .answers {
+      justify-content: start;
+      gap: 28px;
+      margin: 0;
+
+      button {
+        min-height: 44px;
+      }
     }
   }
 </style>

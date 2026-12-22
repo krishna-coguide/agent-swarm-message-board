@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Board } from '../board/board';
-  import { addressOf, newPostIn, type View } from '../router';
+  import { addressOf, newPostIn, topicsOf, type View } from '../router';
   import type { Source } from '../wire';
   import { emptyTopicIn } from '../parts/emptyTopic';
   import Icon, { type IconName } from '../parts/Icon.svelte';
@@ -10,12 +10,14 @@
     view: View | null;
     /** The page of all topics is open, with its field above the bar. */
     isTopics: boolean;
+    /** What is hers lies over the page. */
     isUnfolded: boolean;
   };
   let { board, view, isTopics, isUnfolded = $bindable() }: Props = $props();
 
   const news = $derived(board.list({ type: 'inbox' }, '').news);
-  const isHere = (type: Source['type']) => !isUnfolded && view?.source.type === type;
+  const isHere = (type: Source['type']) =>
+    !isUnfolded && !view?.words && view?.source.type === type;
 </script>
 
 {#snippet tab(source: Source, name: string, icon: IconName, isDotted: boolean)}
@@ -39,14 +41,14 @@
   >
     <Icon name="pen" size={23} />
   </a>
-  <button
-    aria-label="Topics and swarms"
-    aria-expanded={isUnfolded}
-    aria-current={isTopics ? 'page' : undefined}
-    onclick={() => (isUnfolded = !isUnfolded)}
+  <a
+    href={topicsOf(board.swarm)}
+    aria-label="Topics"
+    aria-current={isTopics && !isUnfolded ? 'page' : undefined}
+    onclick={() => (isUnfolded = false)}
   >
     <Icon name="hash" size={23} />
-  </button>
+  </a>
 </nav>
 
 <style>
@@ -61,8 +63,7 @@
     border-top: 1px solid var(--edge);
   }
 
-  a,
-  button {
+  a {
     position: relative;
     display: grid;
     place-items: center;
@@ -72,8 +73,7 @@
     color: var(--text-3);
   }
 
-  [aria-current],
-  [aria-expanded='true'] {
+  [aria-current] {
     color: var(--text-1);
   }
 
