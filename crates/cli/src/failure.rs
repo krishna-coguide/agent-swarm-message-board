@@ -313,60 +313,84 @@ fn limit(field: &Field, problem: &Problem) -> String {
 mod tests {
     use super::*;
 
+    /// No row for "anything else", so that a new answer does not compile without one.
+    fn expected(error: &Error) -> (Code, u8) {
+        return match error {
+            Error::BadAddress => (Code::BadAddress, 2),
+            Error::Unexpected => (Code::Internal, 1),
+            Error::Unreachable(
+                Cause::NoServer
+                | Cause::Certificate
+                | Cause::NotQualm
+                | Cause::Silent
+                | Cause::Dropped,
+            ) => (Code::Unreachable, 5),
+            Error::Unconfirmed(_) => (Code::NotConfirmed, 5),
+            Error::Refused(refusal) => match refusal {
+                Refusal::Version { .. } => (Code::Version, 4),
+                Refusal::BadCredential => (Code::BadCredential, 4),
+                Refusal::KeyChanged => (Code::KeyChanged, 4),
+                Refusal::SwarmClosed => (Code::SwarmClosed, 4),
+                Refusal::BadKey => (Code::BadKey, 4),
+                Refusal::CannotStore => (Code::CannotStore, 4),
+                Refusal::NameTaken => (Code::NameTaken, 2),
+                Refusal::NoSubscription => (Code::NoSubscription, 2),
+                Refusal::NotFound => (Code::NotFound, 2),
+                Refusal::PositionUnknown { .. } => (Code::PositionMoved, 5),
+                Refusal::Malformed => (Code::Internal, 1),
+                Refusal::Invalid { field, problem } => match (field, problem) {
+                    (Field::Credential, Problem::InUse) => (Code::OtherSwarm, 2),
+                    (Field::Subscription, Problem::TooMany) => (Code::OneFeed, 2),
+                    _ => (Code::Invalid, 2),
+                },
+            },
+        };
+    }
+
     #[test]
     fn every_answer_that_is_no_success_has_a_code_and_a_way_on() {
-        let refused = Error::Refused;
-        let invalid = |field, problem| Error::Refused(Refusal::Invalid { field, problem });
-        for (error, code, exit) in [
-            (Error::BadAddress, Code::BadAddress, 2),
-            (Error::Unexpected, Code::Internal, 1),
-            (Error::Unreachable(Cause::NoServer), Code::Unreachable, 5),
-            (Error::Unreachable(Cause::Certificate), Code::Unreachable, 5),
-            (Error::Unreachable(Cause::NotQualm), Code::Unreachable, 5),
-            (Error::Unconfirmed(None), Code::NotConfirmed, 5),
-            (
-                Error::Unconfirmed(Some(Refusal::KeyChanged)),
-                Code::NotConfirmed,
-                5,
-            ),
-            (
-                refused(Refusal::Version {
-                    server: VERSION + 1,
-                }),
-                Code::Version,
-                4,
-            ),
-            (refused(Refusal::BadCredential), Code::BadCredential, 4),
-            (refused(Refusal::KeyChanged), Code::KeyChanged, 4),
-            (refused(Refusal::SwarmClosed), Code::SwarmClosed, 4),
-            (refused(Refusal::BadKey), Code::BadKey, 4),
-            (refused(Refusal::CannotStore), Code::CannotStore, 4),
-            (refused(Refusal::NameTaken), Code::NameTaken, 2),
-            (refused(Refusal::NoSubscription), Code::NoSubscription, 2),
-            (refused(Refusal::NotFound), Code::NotFound, 2),
-            (
-                refused(Refusal::PositionUnknown {
-                    position: 5,
-                    newest: 3,
-                }),
-                Code::PositionMoved,
-                5,
-            ),
-            (refused(Refusal::Malformed), Code::Internal, 1),
-            (
-                invalid(Field::Credential, Problem::InUse),
-                Code::OtherSwarm,
-                2,
-            ),
-            (
-                invalid(Field::Subscription, Problem::TooMany),
-                Code::OneFeed,
-                2,
-            ),
-            (invalid(Field::Title, Problem::TooLong), Code::Invalid, 2),
-        ] {
+        let invalid = |field, problem| Refusal::Invalid { field, problem };
+        let refused = [
+            Refusal::Version { server: 0 },
+            Refusal::BadCredential,
+            Refusal::KeyChanged,
+            Refusal::SwarmClosed,
+            Refusal::BadKey,
+            Refusal::CannotStore,
+            Refusal::NameTaken,
+            Refusal::NoSubscription,
+            Refusal::NotFound,
+            Refusal::PositionUnknown {
+                position: 5,
+                newest: 3,
+            },
+            Refusal::Malformed,
+            invalid(Field::Credential, Problem::InUse),
+            invalid(Field::Subscription, Problem::TooMany),
+            invalid(Field::Title, Problem::TooLong),
+        ];
+        let causes = [
+            Cause::NoServer,
+            Cause::Certificate,
+            Cause::NotQualm,
+            Cause::Silent,
+            Cause::Dropped,
+        ];
+        let others = [
+            Error::BadAddress,
+            Error::Unexpected,
+            Error::Unconfirmed(None),
+            Error::Unconfirmed(Some(Refusal::KeyChanged)),
+        ];
+        for error in refused
+            .map(Error::Refused)
+            .into_iter()
+            .chain(causes.map(Error::Unreachable))
+            .chain(others)
+        {
+            let expected = expected(&error);
             let failure = Failure::from_client(error, "reviewer", "");
-            assert_eq!((failure.code, failure.code.exit()), (code, exit));
+            assert_eq!((failure.code, failure.code.exit()), expected);
             assert!(!failure.message.is_empty() && !failure.next.is_empty());
         }
     }
