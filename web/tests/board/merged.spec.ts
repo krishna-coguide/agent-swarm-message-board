@@ -119,6 +119,10 @@ class History {
   private readonly merger: Merger<Post>;
   /** None was missing since the list began at the top. */
   private isSmooth = false;
+  /** When that was. */
+  private madeAt = 0;
+  /** What was on view since then. */
+  private seen = new Set<Post>();
 
   constructor(seed: number) {
     this.random = randomFrom(seed);
@@ -180,12 +184,15 @@ class History {
     if (isThere && this.list.waiting.length > 0) throw new Error('not let in');
     await this.settle();
     this.expectWhole();
+    this.madeAt = this.clock;
+    this.seen = new Set(this.shown.map(({ post }) => post));
     this.isSmooth = this.swarms.every(({ isAwaited }) => isAwaited);
     if (this.isSmooth && this.list.waiting.length > 0) throw new Error('not let in');
   }
 
   private async step(): Promise<void> {
     const before = this.shown;
+    for (const { post } of before) this.seen.add(post);
     const swarm = this.swarms[this.pick(this.swarms.length)];
     const chance = this.random();
     if (chance < 0.4) {
@@ -193,7 +200,8 @@ class History {
       const waited = this.list.waiting.length;
       this.merger.more();
       await this.settle();
-      if (this.isSmooth && this.list.waiting.length > waited) throw new Error('old ones as new');
+      const isOld = ({ post }: Placed<Post>) => post.posted_at < this.madeAt;
+      if (this.isSmooth && this.list.waiting.some(isOld)) throw new Error('old ones as new');
       const last = before.at(-1);
       const isOlder = ({ posted_at }: Post) => !last || posted_at < last.post.posted_at;
       const isLeft = this.swarms.some((other) => other.isAwaited && other.stored.some(isOlder));
@@ -211,8 +219,11 @@ class History {
       // More than a list goes down for.
       for (let count = 0; count < 25; count += 1) swarm?.store('heron', (this.clock += 1));
     } else if (chance < 0.68) swarm?.drop();
-    else if (chance < 0.7) swarm?.cutPower(this.pick(4));
-    else if (chance < 0.72) swarm?.leave();
+    else if (chance < 0.7) {
+      swarm?.cutPower(this.pick(4));
+      // Nobody could tell two posts apart that have the same number and the same second.
+      this.clock += 1;
+    } else if (chance < 0.72) swarm?.leave();
     else if (chance < 0.74 && swarm) {
       swarm.rename();
       return this.letIn();
@@ -224,6 +235,7 @@ class History {
     this.expectWhole();
     this.expectStill(before, chance < 0.4);
     this.expectStored();
+    if (this.list.waiting.some(({ post }) => this.seen.has(post))) throw new Error('seen, and new');
   }
 
   /** The page does it once for each change, so each time everything has to be right. */
@@ -305,7 +317,9 @@ class History {
     );
     if (!isLeft) throw new Error('left behind');
     const last = this.shown.findLastIndex(({ post }) => known.has(post));
-    const come = this.shown.filter(({ post }) => !known.has(post) && post.author !== US);
+    const come = this.shown.filter(
+      ({ post }) => !known.has(post) && !this.seen.has(post) && post.author !== US,
+    );
     const isBelow = (placed: Placed<Post>) => mayGoOn && this.shown.indexOf(placed) > last;
     if (kept.length > 0 && !come.every(isBelow)) throw new Error('came by itself');
   }

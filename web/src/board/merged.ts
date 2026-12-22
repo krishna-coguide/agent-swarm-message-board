@@ -36,6 +36,9 @@ export class Merger<T extends Named> {
   private isComingAnew = false;
   /** The end of the swarm that was asked for more, so that it is not asked twice. */
   private askedAt = '';
+  /** By their keys, those that were on view since the list began at the top. A swarm can leave the
+   * page for a moment, and what she has seen of it is not new when it is back. */
+  private readonly seen = new Set<string>();
 
   constructor(
     private readonly list: Merged<T>,
@@ -56,9 +59,10 @@ export class Merger<T extends Named> {
   changed(): void {
     const parts = this.parts();
     const kept = kindsOf(this.list.shown ?? [], parts);
-    const ours = kept.above.filter(this.isOurs);
-    this.list.shown = kept.shown.length > 0 ? inOrder([...kept.shown, ...ours]) : goOn([], parts);
-    this.list.waiting = kept.above.filter((placed) => !this.isOurs(placed));
+    const isKnown = (placed: Placed<T>) => this.isOurs(placed) || this.seen.has(keyOf(placed));
+    const known = kept.above.filter(isKnown);
+    this.list.shown = kept.shown.length > 0 ? inOrder([...kept.shown, ...known]) : goOn([], parts);
+    this.list.waiting = kept.above.filter((placed) => !isKnown(placed));
     this.goAhead(parts);
   }
 
@@ -79,6 +83,7 @@ export class Merger<T extends Named> {
   private goAhead(parts: readonly Part<T>[]): void {
     if (this.isComingAnew) this.comeAnew(parts);
     if (this.wantsMore) this.goDown(parts);
+    for (const placed of this.list.shown ?? []) this.seen.add(keyOf(placed));
     this.list.hasMore =
       parts.some(({ isAwaited, hasMore }) => isAwaited && hasMore) ||
       kindsOf(this.list.shown ?? [], parts).below.length > 0;
@@ -89,6 +94,7 @@ export class Merger<T extends Named> {
     if (!anew) return;
     this.list.shown = anew;
     this.list.waiting = [];
+    this.seen.clear();
     this.isComingAnew = false;
   }
 
