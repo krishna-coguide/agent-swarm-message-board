@@ -22,7 +22,7 @@ export function lettersFor(words: string, room: { width: number; isPhone: boolea
   const line = room.isPhone ? room.width - 40 : Math.min(room.width, TABLE_PX) - 64;
   const [small, middle] = sizes.toReversed() as [Letters, Letters];
   const fitting = sizes.slice(0, -1).find((letters) => widthOf(words, letters) <= line);
-  return fitting ?? ([...words].length <= 60 ? middle : small);
+  return fitting ?? ([...words].length <= (room.isPhone ? 120 : 60) ? middle : small);
 }
 
 function widthOf(words: string, { size, track }: Letters): number {

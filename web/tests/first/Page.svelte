@@ -78,6 +78,7 @@
         {board}
         {morning}
         isPhone={room.width === 'phone'}
+        covered={room.covered}
         from={seat}
         uncover={() => (seat = null)}
         {leave}
