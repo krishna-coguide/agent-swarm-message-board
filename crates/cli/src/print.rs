@@ -248,20 +248,21 @@ impl Comment {
 
     pub fn text(&self, flag: &str, now: u64) -> String {
         let Comment { id, on, .. } = self;
-        let missed = missed(&self.unknown_mentions, &self.next);
+        // Also after a repeat, which can be the first answer that arrives.
+        let before = match self.before {
+            Some(before) => format!("{before} came just before yours: qualm read {before}{flag}\n"),
+            None => String::new(),
+        };
+        let rest = before + &missed(&self.unknown_mentions, &self.next);
         if !self.new {
-            return repeated("comment", *id, self.at, now) + &missed;
+            return repeated("comment", *id, self.at, now) + &rest;
         }
         let to = match answered(*on, self.to) {
             to if to.is_empty() => to,
             to => format!("{to},"),
         };
-        let before = match self.before {
-            Some(before) => format!("{before} came just before yours: qualm read {before}{flag}\n"),
-            None => String::new(),
-        };
         return format!(
-            "Commented {id} on {on}{to} as {}.\n{}{before}{missed}",
+            "Commented {id} on {on}{to} as {}.\n{}{rest}",
             self.r#as,
             barred(&self.title)
         );
@@ -280,7 +281,7 @@ fn repeated(what: &str, id: u64, at: u64, now: u64) -> String {
     );
 }
 
-/// Whom the text did not reach. Also after a repeat, which can be the first answer that arrives.
+/// Whom the text did not reach.
 fn missed(mentions: &[String], next: &[String]) -> String {
     if mentions.is_empty() {
         return String::new();
@@ -639,19 +640,22 @@ mod tests {
                 "88 came just before yours: qualm read 88\n",
             ),
         ] {
-            let commented = Commented {
-                item: 91,
-                on: 58,
-                posted_at: 0,
-                new: true,
-                before,
-                unknown_mentions: Vec::new(),
+            let text = |new| {
+                let commented = Commented {
+                    item: 91,
+                    on: 58,
+                    posted_at: 0,
+                    new,
+                    before,
+                    unknown_mentions: Vec::new(),
+                };
+                return Comment::new(commented, &who(), to, "Yes".into(), "").text("", 0);
             };
-            let comment = Comment::new(commented, &who(), to, "Yes".into(), "");
             assert_eq!(
-                comment.text("", 0),
+                text(true),
                 format!("Commented 91 {place} as atlas/reviewer.\n│ Yes\n{line}")
             );
+            assert_eq!(text(false), repeated("comment", 91, 0, 0) + line);
         }
     }
 
