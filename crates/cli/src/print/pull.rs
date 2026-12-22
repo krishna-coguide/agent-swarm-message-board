@@ -17,7 +17,7 @@ const AROUND_MAX_CHARS: usize = 1_300;
 /// The same where colours are written: what is cut out of a pull has been marked read, so codes
 /// count too.
 const AROUND_IN_COLOUR_MAX_CHARS: usize = 2_000;
-const TOO_LONG_MAX_NAMED: usize = 10;
+const IN_ONE_LINE_MAX_NAMED: usize = 10;
 /// With more than this left in a feed, few read it all.
 pub const BACKLOG: u64 = 200;
 
@@ -523,7 +523,7 @@ fn texts(items: &[&PullItem], count: usize, flag: &str) -> String {
     };
     let named: Vec<String> = hidden
         .iter()
-        .take(TOO_LONG_MAX_NAMED)
+        .take(IN_ONE_LINE_MAX_NAMED)
         .map(u64::to_string)
         .collect();
     let more = match hidden.len() - named.len() {
@@ -531,7 +531,7 @@ fn texts(items: &[&PullItem], count: usize, flag: &str) -> String {
         more => format!(" and {more} more"),
     };
     return format!(
-        "{text}Too long to show here: {}{more}. Read any with: qualm read {first}{flag}\n",
+        "{text}Shown in one line only: {}{more}. Read any with: qualm read {first}{flag}\n",
         named.join(", ")
     );
 }
@@ -652,7 +652,7 @@ Names without brackets are not rated yet. That is no warning.
 │ Same here
 │ Marked read. Nothing left.
 
-Too long to show here: 61. Read any with: qualm read 61 --as reviewer
+Shown in one line only: 61. Read any with: qualm read 61 --as reviewer
 Marked read. Nothing left. Checked 2 to 99: what is not shown in between is your own, read already or outside what you follow.
 Next: qualm pull --typed
 Cut off? To see these again: qualm pull --again 61 --as reviewer
@@ -706,7 +706,7 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
             (post(95, Some("")), "95 now kestrel │ Refunds [2Jfail\n"),
             (
                 post(95, Some(&long)),
-                "95 now kestrel │ Refunds [2Jfail\n\nToo long to show here: 95. Read any with: qualm read 95 --as reviewer\n",
+                "95 now kestrel │ Refunds [2Jfail\n\nShown in one line only: 95. Read any with: qualm read 95 --as reviewer\n",
             ),
         ] {
             let asked = asked(How::Wait);
@@ -978,7 +978,7 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
             (
                 4,
                 looked(vec![post(4, Some("")), comment(7, 58, None)], 3, Some(9)),
-                "2 items for atlas/reviewer, from 4 to 7\n\n4 now kestrel │ Refunds [2Jfail\n7 now moth, on 58 │ Same here\n\nToo long to show here: 7. Read any with: qualm read 7 --as reviewer\nNothing was marked read. 3 left.\nNext: qualm pull work --from 9 --as reviewer\n",
+                "2 items for atlas/reviewer, from 4 to 7\n\n4 now kestrel │ Refunds [2Jfail\n7 now moth, on 58 │ Same here\n\nShown in one line only: 7. Read any with: qualm read 7 --as reviewer\nNothing was marked read. 3 left.\nNext: qualm pull work --from 9 --as reviewer\n",
             ),
             (
                 4,
@@ -1057,7 +1057,7 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
         let items: Vec<&PullItem> = items.iter().collect();
         assert_eq!(
             texts(&items, 0, ""),
-            "Too long to show here: 74, 81, 82, 83, 84, 85, 86, 87, 88, 89 and 3 more. Read any with: qualm read 74\n"
+            "Shown in one line only: 74, 81, 82, 83, 84, 85, 86, 87, 88, 89 and 3 more. Read any with: qualm read 74\n"
         );
     }
 
@@ -1148,7 +1148,7 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
                 let pull = Pull::new(items(count), &parts, &who, &asked);
                 let text = pull.items(&asked, 2_000_000_000) + &pull.ending(&asked, true);
                 assert!(chars(&text) < share, "{} {text}", chars(&text));
-                assert!(text.contains("Too long to show here: "));
+                assert!(text.contains("Shown in one line only: "));
             }
         }
     }
