@@ -184,6 +184,11 @@ async fn a_door_opens_only_for_the_name_and_swarm_that_were_meant() {
         dana.post("/s/atlas/return", &foreign).await,
         Refusal::BadKey,
     );
+    // Without a cookie no key helps, so nobody is sent to look for the right one.
+    assert_refused(
+        anyone.post("/s/atlas/return", &foreign).await,
+        Refusal::BadCredential,
+    );
     let lark = dana.post("/sign-in", &sign_in("lark", 4)).await;
     assert_refused(lark, Refusal::BadCredential);
 
