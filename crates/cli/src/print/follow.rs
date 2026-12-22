@@ -336,6 +336,7 @@ mod tests {
             follows,
             position,
             unread: 0,
+            held: 0,
         };
         return Subscriptions {
             run: 7,
