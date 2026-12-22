@@ -98,6 +98,7 @@ export class Visit {
     readonly swarm: string | null,
     refusal: Turned,
     comesBack: boolean,
+    wasIn: boolean,
     readonly enter: (swarm: string, seat: Seat | null) => void,
     readonly joined: (swarm: string) => void,
   ) {
@@ -113,8 +114,8 @@ export class Visit {
       return;
     }
     this.as = meaning === 'key_changed' ? 'known by cookie' : 'back';
-    // Nobody has typed a password yet, so there is nothing to turn down.
-    if (meaning !== 'key_changed' && meaning !== 'bad_password')
+    // On opening the page nobody has a password that could be turned down.
+    if (meaning !== 'key_changed' && (meaning !== 'bad_password' || wasIn))
       this.step = { at: 'form', trouble: meaning };
     this.name = this.#called = this.#rested = known;
     this.#awake = known !== '';

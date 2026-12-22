@@ -186,6 +186,14 @@ test('without a cookie the door stands there at once, and says welcome back only
   await page.reload();
   await expect(page.getByRole('heading')).toHaveText(/^Welcome back\.\s*What is your name\?$/);
   await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('dana');
+  // Nothing is turned down: nobody has typed a password yet.
+  await expect(page.getByRole('status')).toHaveText('Is that you, dana?');
+
+  server.refusal = null;
+  await page.goto('/s/atlas/?item=1');
+  await expect(title(page)).toBeVisible();
+  server.turnOut({ code: 'bad_credential' });
+  await expect(page.getByRole('status')).toHaveText('I cannot see that it is you.');
 });
 
 test('a slow server: the window stands there, still, and fills', async ({ page, server }) => {

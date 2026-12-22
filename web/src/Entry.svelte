@@ -133,6 +133,7 @@
       swarm={page.swarm}
       refusal={shutOut}
       isBack={page.type === 'door' && page.isBack}
+      wasIn={writing !== null}
       {isFirst}
       joined={letIn}
       {enter}
