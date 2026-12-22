@@ -44,6 +44,39 @@ const fill = (page: Page) =>
     };
   });
 
+/** Before this page writes a New post without a swarm once, `act` is done. */
+async function meanwhile(page: Page, act: () => Promise<unknown>): Promise<void> {
+  await page.route('**/meanwhile', async (route) => {
+    await act();
+    await route.fulfill();
+  });
+  await page.evaluate(() => {
+    const { setItem } = Storage.prototype;
+    Storage.prototype.setItem = function (key: string, value: string) {
+      if (key.startsWith('anywhere/')) {
+        Storage.prototype.setItem = setItem;
+        const request = new XMLHttpRequest();
+        // Nothing else happens on the page until the answer is there.
+        request.open('GET', '/meanwhile', false);
+        request.send();
+      }
+      setItem.call(this, key, value);
+    };
+  });
+}
+
+/** Everything that one tab has written until now has come to the other. */
+async function hasHeard(from: Page, to: Page): Promise<void> {
+  const mark = crypto.randomUUID();
+  await to.evaluate(() =>
+    window.addEventListener('storage', ({ key, newValue }) => {
+      if (key === 'mark') document.title = newValue ?? '';
+    }),
+  );
+  await from.evaluate((mark) => localStorage.setItem('mark', mark), mark);
+  await expect(to).toHaveTitle(mark);
+}
+
 /** What New post shows while no swarm is open. */
 const shown = (page: Page) =>
   page.evaluate(() => {
@@ -1066,6 +1099,176 @@ test.describe('its files', () => {
     await expect.poll(() => states(page)).toBe('there');
     expect(await homes({})).toEqual({ other: ['platform'], [HASH]: ['support'] });
   });
+
+  for (const last of ['the hash', 'her words'])
+    test(`two tabs write at the same moment, ${last} last: her later words, their place, and every swarm that has the file`, async ({
+      page,
+      swarms,
+    }) => {
+      const other = await another(page, swarms);
+      const gone = Promise.withResolvers<boolean>();
+      swarms.support.onCall = ({ type }) => type !== 'send_part' || gone.promise;
+      await add(page);
+      await choose(page, 'support', 'release');
+      await expect.poll(() => states(page)).toBe('sending');
+      await expect.poll(async () => (await shown(other)).place).toBe('support');
+      const later = () =>
+        other.evaluate(() => {
+          const { draft } = window.together;
+          draft.choose('platform', ['later'], []);
+          draft.title = 'Later';
+        });
+      const homes = () =>
+        page.evaluate(() => {
+          const [key = ''] = Object.keys(localStorage).filter((key) => key.startsWith('anywhere/'));
+          return JSON.parse(localStorage.getItem(key) ?? '').homes;
+        });
+      if (last === 'the hash') {
+        await meanwhile(page, later);
+        gone.resolve(true);
+      } else {
+        await meanwhile(other, async () => {
+          gone.resolve(true);
+          await expect.poll(homes).toEqual({ [HASH]: ['support'] });
+        });
+        await later();
+      }
+      for (const tab of [page, other]) {
+        await expect.poll(() => shown(tab)).toMatchObject({ title: 'Later', place: 'platform' });
+        expect((await shown(tab)).topics).toEqual(['later']);
+        await expect.poll(() => states(tab)).toBe('there');
+      }
+      await expect.poll(async () => (await homes())[HASH].sort()).toEqual(['platform', 'support']);
+      await other.close();
+      await page.reload();
+      await expect.poll(() => states(page)).toBe('there');
+    });
+
+  test('a tab writes an older text and closes: hers is there again, and where its file is', async ({
+    page,
+    swarms,
+  }) => {
+    await add(page);
+    await choose(page, 'support', 'release');
+    await expect.poll(() => states(page)).toBe('there');
+    const begun = () =>
+      page.evaluate(() => {
+        const [key = ''] = Object.keys(localStorage).filter((key) => key.startsWith('anywhere/'));
+        return { key, ...JSON.parse(localStorage.getItem(key) ?? '') };
+      });
+    const { key, ...older } = await begun();
+    const other = await another(page, swarms);
+    await write(page, { title: 'Later' });
+    const slow = JSON.stringify({ ...older, homes: {} });
+    await other.evaluate(([key, slow]) => localStorage.setItem(key, slow), [key, slow] as const);
+    await other.close();
+    await expect.poll(async () => (await begun()).text.title).toBe('Later');
+    expect((await begun()).homes).toEqual({ [HASH]: ['support'] });
+  });
+
+  test('each tab has another text: what one of them writes stays out of the other', async ({
+    page,
+    swarms,
+  }) => {
+    const gone = Promise.withResolvers<boolean>();
+    swarms.support.onCall = ({ type }) => type !== 'send_part' || gone.promise;
+    await add(page);
+    await choose(page, 'support', 'release');
+    await expect.poll(() => states(page)).toBe('sending');
+    // Its file has the same name, and is another one.
+    await page.evaluate(() => {
+      const [key = ''] = Object.keys(localStorage).filter((key) => key.startsWith('anywhere/'));
+      const { owner, text } = JSON.parse(localStorage.getItem(key) ?? '');
+      const files = text.files.map((file: object) => ({ ...file, file: '' }));
+      const second = { ...text, title: 'Second', topics: [], files, changedAt: text.changedAt + 5 };
+      localStorage.setItem('anywhere/second', JSON.stringify({ owner, place: null, text: second }));
+    });
+    const other = await another(page, swarms);
+    const kept = () =>
+      page.evaluate(() => {
+        const keys = Object.keys(localStorage).filter((key) => key.startsWith('anywhere/'));
+        const all = keys.map((key) => JSON.parse(localStorage.getItem(key) ?? ''));
+        return all
+          .map(({ place, homes, text: { title, topics, files } }) => {
+            const hashes = files.map(({ file }: { file: string }) => file);
+            return {
+              title,
+              topics,
+              place: place?.swarm ?? null,
+              homes: Object.keys(homes),
+              hashes,
+            };
+          })
+          .sort((a, b) => a.title.localeCompare(b.title));
+      });
+    await write(page, { title: 'First, longer' });
+    await write(other, { title: 'Second, longer' });
+    const first = { body: 'See\n\n[hours.txt](<hours.txt>)', title: 'First, longer' };
+    const second = { ...first, title: 'Second, longer', place: null, topics: [] };
+    gone.resolve(true);
+    await expect.poll(() => states(page)).toBe('there');
+    for (const [from, to] of [
+      [page, other],
+      [other, page],
+    ] as const)
+      await hasHeard(from, to);
+    expect(await shown(page)).toEqual({ ...first, place: 'support', topics: ['release'] });
+    expect(await shown(other)).toEqual(second);
+    expect(await kept()).toEqual([
+      {
+        title: 'First, longer',
+        topics: ['release'],
+        place: 'support',
+        homes: [HASH],
+        hashes: [HASH],
+      },
+      { title: 'Second, longer', topics: [], place: null, homes: [], hashes: [''] },
+    ]);
+  });
+
+  for (const isHeard of [true, false])
+    test(`a file is still being read, and another tab throws the text away, ${isHeard ? 'heard' : 'not heard'} of: it goes into none that lies there`, async ({
+      page,
+      swarms,
+    }) => {
+      await write(page, { body: 'Another one' });
+      await page.evaluate(() => {
+        const [key = ''] = Object.keys(localStorage).filter((key) => key.startsWith('anywhere/'));
+        localStorage.setItem('anywhere/other', localStorage.getItem(key) ?? '');
+      });
+      await write(page, RELEASE_WORDS);
+      const other = await another(page, swarms);
+      expect((await shown(other)).title).toBe('Release');
+      const chosen = await page.evaluateHandle((isHeard) => {
+        const { draft, uploads } = window.together;
+        const { slice } = Blob.prototype;
+        const read = Promise.withResolvers<null>();
+        if (!isHeard) window.addEventListener('storage', (e) => e.stopImmediatePropagation(), true);
+        Blob.prototype.slice = function (...part) {
+          const some = slice.apply(this, part);
+          some.arrayBuffer = () => read.promise.then(() => new ArrayBuffer());
+          return some;
+        };
+        const done = uploads.add([new File(['b'], 'b.txt')]).then(() => {
+          draft.body += '[b.txt](<b.txt>)';
+          uploads.keep(['b.txt']);
+        });
+        return { read, done };
+      }, isHeard);
+      await write(other, { title: '', body: '' });
+      if (isHeard) await expect.poll(() => shown(page)).toEqual(EMPTY);
+      await chosen.evaluate(({ read, done }) => {
+        read.resolve(null);
+        return done;
+      });
+      expect((await shown(page)).body).toBe('[b.txt](<b.txt>)');
+      const bodies = await page.evaluate(() =>
+        Object.keys(localStorage)
+          .filter((key) => key.startsWith('anywhere/'))
+          .map((key) => JSON.parse(localStorage.getItem(key) ?? '').text.body),
+      );
+      expect(bodies.sort()).toEqual(['Another one', '[b.txt](<b.txt>)']);
+    });
 
   test('one is gone, another is still to go up: both are said', async ({ page }) => {
     await add(page);

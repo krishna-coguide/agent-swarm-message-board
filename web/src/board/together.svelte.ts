@@ -88,7 +88,11 @@ export class LiveTogether implements Together {
       if (swarm !== null && !isIn && name !== null) this.anywhere.handOn({ swarm, name });
     });
     const { signal } = this.closed;
-    window.addEventListener('storage', () => this.look(), { signal });
+    const hear = (event: StorageEvent) => {
+      this.look();
+      this.draft.crossed(event);
+    };
+    window.addEventListener('storage', hear, { signal });
     // One that slept may not have heard of it.
     window.addEventListener('focus', () => this.look(), { signal });
     document.addEventListener('visibilitychange', () => this.look(), { signal });
@@ -295,7 +299,9 @@ export class LiveTogether implements Together {
 
   /** Another tab may have written it, posted it, or signed out. */
   private look(): void {
-    this.draft.look();
+    // The lines of files that are still being read may not go into another text of hers.
+    if (this.uploads.adding.length > 0) this.draft.catchUp();
+    else this.draft.look();
     this.bringFiles();
   }
 

@@ -297,13 +297,14 @@
     const { body } = changed;
     if (!isBlank) awaited = draft.awaitsPlace;
     // As in Reply.svelte. A topic she has chosen would be gone if the other words came back.
-    if (Object.values(changed).some((part) => typeof part !== 'string' || part.trim()))
+    if (Object.values(changed).some((part) => typeof part !== 'string' || part.trim())) {
       thrown = null;
+      if (desk.placeless) comesNext(null);
+    }
     if (carried !== null) changed = { topics: [...text.topics], ...changed };
     carried = null;
     stopped = null;
     isFileRefused = false;
-    comesNext(null);
     if (sent) {
       isBehind = isTwo;
       const hers = sent.call;
