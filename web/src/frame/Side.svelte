@@ -21,7 +21,8 @@
   import Icon, { type IconName } from '../parts/Icon.svelte';
   import Word from '../parts/Word.svelte';
   import Menu from './Menu.svelte';
-  import { type Moving, voicesOf } from './moving.svelte';
+  import type { Moving } from './moving.svelte';
+  import { voicesOf } from './voices';
   import type { Width } from './width';
 
   type Props = {
