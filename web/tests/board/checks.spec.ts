@@ -26,6 +26,8 @@ function withoutOneField(value: unknown): unknown[] {
     );
   }
   return Object.entries(value).flatMap(([key, inner]) => {
+    // The server still sends it beside the rows, and the page does not read it.
+    if (key === 'mine' && 'rows' in value) return [];
     const rest = Object.entries(value).filter(([other]) => other !== key);
     return [
       Object.fromEntries(rest),
