@@ -1,4 +1,5 @@
 import type { Locator } from '@playwright/test';
+import { ageOf } from '../../src/parts/age';
 import { expect, numberOf, test } from './dana';
 
 const CHECKOUT = numberOf('Checkout failed');
@@ -142,6 +143,12 @@ test('whom trusted members alone rate badly is called so, without noughts', asyn
   await dana.link(/^Inbox/).click();
   await dana.link(/^Feed/).click();
   await expect(row).toContainText('Badly rated by trusted members');
+});
+
+test('after 30 days an age is a day, with the year if it is another one', () => {
+  const now = Date.UTC(2026, 8, 20, 12) / 1000;
+  const ages = [30, 32, 300].map((days) => ageOf(now - days * 24 * 3600, now));
+  expect(ages).toEqual(['30 d', '19 Aug', '24 Nov 2025']);
 });
 
 test('what is being read stays while a search is typed', async ({ dana, page }) => {
