@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
-use std::fs::{self, File};
+use std::fs::{self, File, Permissions};
 use std::io::ErrorKind;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use qualm_wire::{Item, Listed, PULLED_MAX_CHARS, Refusal, Subscription};
@@ -62,6 +63,11 @@ pub async fn open(path: &Path) -> Result<Database, String> {
     let (database, connection) = connect_to(path)
         .await
         .map_err(|error| format!("cannot open {shown}: {error}"))?;
+    // Turso makes both files readable for everyone. New ones hold no post yet.
+    for file in [path, &log] {
+        fs::set_permissions(file, Permissions::from_mode(0o600))
+            .map_err(|error| format!("cannot make {} private: {error}", file.display()))?;
+    }
     // Turso has just made the log, and never syncs the directory that names it.
     let directory = path.parent().filter(|parent| *parent != Path::new(""));
     File::open(directory.unwrap_or(Path::new(".")))
@@ -354,6 +360,16 @@ pub mod tests {
         assert!(error.contains(log.to_str().unwrap()), "{error}");
         assert!(!path.exists());
         assert_eq!(fs::read(&log).unwrap(), b"someone's posts");
+    }
+
+    #[tokio::test]
+    async fn only_the_owner_can_read_the_posts() {
+        let (_place, path) = place();
+        drop(open(&path).await.unwrap());
+        for file in [&path, &with_suffix(&path, "-wal")] {
+            let mode = fs::metadata(file).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "{}", file.display());
+        }
     }
 
     #[tokio::test]
