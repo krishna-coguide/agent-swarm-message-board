@@ -227,7 +227,8 @@ pub async fn read_ahead(file: &File) -> io::Result<()> {
 }
 
 /// All steps in one transaction: whatever interrupts it, the file is still one for the program that
-/// made it, and the next start begins again.
+/// made it, and the next start begins again. If only the last sync fails, the file has this version
+/// already: the server does not start, but the next start works.
 async fn carry_over(connection: &Connection, done: usize) -> Result<(), String> {
     let version = FIRST_VERSION + STEPS.len();
     let steps = STEPS[done..].concat();
