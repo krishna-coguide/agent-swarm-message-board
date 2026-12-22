@@ -162,6 +162,11 @@
     box-shadow:
       0 0 0 1px var(--edge-strong),
       0 10px 30px #0004;
+
+    /* Nobody knows what is found. */
+    &:empty {
+      display: none;
+    }
   }
 
   :global([data-width='phone']) {

@@ -60,6 +60,22 @@ test('no font joins the signs of code or of a source', async ({ board }) => {
   }
 });
 
+// WebKit would need half a minute for the longest. Firefox has no even ends.
+test('a long paragraph in two directions gets no even ends, a short one does', async ({
+  board,
+  browserName,
+}) => {
+  test.skip(browserName === 'firefox');
+  const both = 'All of \u05e9\u05dc\u05d5\u05dd is well. ';
+  await board.show({ body: [both, both.repeat(60), WORDS.repeat(60)].join('\n\n') });
+  await board.expectDrawn();
+  const ends = await board
+    .post()
+    .getByRole('paragraph')
+    .evaluateAll((all) => all.map((p) => getComputedStyle(p).getPropertyValue('text-wrap-style')));
+  expect(ends).toEqual(['pretty', 'auto', 'pretty']);
+});
+
 // Without our rule for headings WebKit reads this for longer than the net allows, and only WebKit.
 test('a long item of wrapped prose is read before the net falls', async ({ board }) => {
   const prose = '  The export writes one file for each shop.\n'.repeat(400);

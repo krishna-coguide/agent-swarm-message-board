@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import { notAtOnce } from '../parts/double';
 
   type Props = {
     /** The row whose place it takes. */
@@ -18,7 +19,7 @@
   {@attach (question) => question.scrollIntoView({ block: 'nearest' })}
 >
   <div role="alert">{@render children()}</div>
-  <div class="answers">{@render answers()}</div>
+  <div class="answers" {@attach notAtOnce}>{@render answers()}</div>
 </div>
 
 <style>
