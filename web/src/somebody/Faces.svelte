@@ -19,8 +19,9 @@
 
 <!-- Everybody looks at him. -->
 <div role="group" aria-label="Members around this name" bind:this={group}>
-  {#each faces as { name, x, y, size, light }, at (name)}
+  {#each faces as { name, x, y, size, far }, at (name)}
     <a
+      class={{ far }}
       href={addressOf(swarm, { source: { type: 'author', name }, words: '', item: null })}
       title={name}
       aria-label={name}
@@ -28,7 +29,9 @@
       style:left="{x - size / 2}px"
       style:top="{y - size / 2}px"
       style:border-radius="{size / 4}px"
-      style:--light={light}
+      style:--light={far?.light}
+      style:--day-shift={far && `${far.dayShift}px`}
+      style:--day-scale={far?.dayScale}
       onfocus={() => (current = at)}
       onkeydown={step}
     >
@@ -38,20 +41,8 @@
 </div>
 
 <style>
-  /* The middle of his tile. */
-  div {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-  }
-
   a {
     position: absolute;
-    opacity: var(--light);
-
-    &:is(:hover, :focus-visible) {
-      opacity: 1;
-    }
   }
 
   span {
@@ -60,5 +51,27 @@
 
   .turned {
     transform: scaleX(-1);
+  }
+
+  .far {
+    opacity: var(--light);
+
+    &:is(:hover, :focus-visible) {
+      opacity: 1;
+    }
+  }
+
+  @media (prefers-color-scheme: light) {
+    :global(:root:not([data-look='dark'])) .far {
+      opacity: 1;
+      scale: var(--day-scale);
+      translate: var(--day-shift);
+    }
+  }
+
+  :global(:root[data-look='light']) .far {
+    opacity: 1;
+    scale: var(--day-scale);
+    translate: var(--day-shift);
   }
 </style>

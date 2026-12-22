@@ -3,16 +3,16 @@
   import type { Attachment } from 'svelte/attachments';
   import type { Board } from '../board/board';
   import type { Room } from '../frame/Frame.svelte';
-  import { getNow } from '../parts/clock.svelte';
   import Icon from '../parts/Icon.svelte';
   import { isTyping } from '../parts/keys';
   import { addressOf, goTo, newPostIn } from '../router';
   import { type Choice, rowsOf } from '../window/choice.svelte';
   import type { Row } from '../wire';
-  import { type Company, companyOf, NOBODY } from './company';
-  import Head from './Head.svelte';
+  import { type Around, NOBODY, speakingWith } from './company';
+  import Portrait from './Portrait.svelte';
   import { Heard } from './heard.svelte';
   import Said from './Said.svelte';
+  import Way from './Way.svelte';
 
   type Props = {
     board: Board;
@@ -23,7 +23,6 @@
   };
   let { board, choice, name, room }: Props = $props();
 
-  const openedAt = untrack(getNow());
   const source = $derived({ type: 'author', name } as const);
   const list = $derived(board.list(source, ''));
   const rows = $derived(rowsOf(list));
@@ -36,27 +35,23 @@
 
   let round = $state(0);
   const isKnown = $derived(isLoaded && room.moving.answer !== null);
-  // Chosen when both are there and when new ones are let in. Until then nobody comes or goes.
-  const company = $derived.by(() => {
+  // Taken when both are there and when new ones are let in. Until then nobody comes or goes.
+  const around = $derived.by(() => {
     void round;
-    return isKnown ? untrack(choose) : NOBODY;
+    return isKnown ? untrack(gather) : null;
   });
 
-  /** Nobody is drawn yet round somebody badly rated, nor on the reader's own page. */
-  function choose(): Company {
-    const rating = rows[0]?.listed.rating ?? null;
-    if (name === board.me || rating?.badly) return NOBODY;
-    return companyOf(
-      name,
-      list.talksWith ?? NOBODY.talksWith,
-      rows,
-      room.moving.answer?.topics ?? [],
-      rating,
-    );
+  function gather(): Around {
+    return {
+      talksWith: list.talksWith ?? NOBODY,
+      speaking: speakingWith(name, rows, room.moving.answer?.topics ?? []),
+      rating: rows[0]?.listed.rating ?? null,
+    };
   }
 
   /** The sentence whose two sides are shown. Whoever comes back finds the one she had opened. */
   let held = $state(untrack(() => choice.lastOpen));
+  let isNameSeen = $state(true);
   let page = $state<HTMLElement>();
   let words = $state<HTMLElement>();
   /** On the phone all of the page scrolls, else the sentences alone. */
@@ -179,8 +174,17 @@
 <svelte:window onkeydown={press} />
 
 <div class={{ somebody: true, silent: isSilent }} bind:this={page}>
+  {#if isPhone}
+    <Way
+      {board}
+      {name}
+      isBadly={rows[0]?.listed.rating?.badly ?? false}
+      isNamed={!isNameSeen}
+      onup={() => page?.scrollTo(0, 0)}
+    />
+  {/if}
   <div class="wall">
-    <Head {board} {name} company={isPhone || list.rows === 'gone' ? null : company} />
+    <Portrait {board} {name} {around} {isPhone} onseen={(isSeen) => (isNameSeen = isSeen)} />
   </div>
   {#if !isSilent}
     <section
@@ -212,7 +216,6 @@
           {rows}
           href={addressOf(board.swarm, { source, words: '', item: row.listed.item })}
           isHeld={held === row.listed.item}
-          {openedAt}
           {vote}
         />
       {/each}
@@ -305,11 +308,9 @@
     }
 
     .wall {
-      position: sticky;
-      z-index: 2;
-      top: 0;
+      position: static;
       width: 100%;
-      box-shadow: inset 0 -1px var(--edge);
+      box-shadow: none;
     }
 
     .words {
@@ -320,7 +321,7 @@
     }
 
     .fresh {
-      top: 108px;
+      top: 56px;
       height: 34px;
       margin: 8px auto -42px;
       padding: 0 14px 0 10px;

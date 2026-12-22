@@ -284,6 +284,7 @@ const TALKS_WITH: Data['talksWith'] = {
     total: 7,
   },
   ibis: { names: ['teal-334'], total: 1 },
+  rook: { names: ['pip', 'amber', 'heron', 'moss'], total: 4 },
 };
 
 /** The window's own data, with these people in it instead of what it has of them. */

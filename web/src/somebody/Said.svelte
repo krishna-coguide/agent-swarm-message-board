@@ -20,11 +20,9 @@
     href: string;
     /** Both sides of its votes are shown. */
     isHeld: boolean;
-    /** When the page was opened, in Unix seconds. */
-    openedAt: number;
     vote: (row: Row, side: 'up' | 'down') => void;
   };
-  let { board, heard, row, rows, href, isHeld, openedAt, vote }: Props = $props();
+  let { board, heard, row, rows, href, isHeld, vote }: Props = $props();
 
   const listed = $derived(row.listed);
   const { up, down } = $derived(listed.votes);
@@ -135,7 +133,7 @@
     <p class="text" {@attach !isCut && read(listed)}>{parts[1]}</p>
   {/if}
   {#if last !== 'nobody'}
-    <LastWord word={lastWord} {isLarge} {openedAt} {read} />
+    <LastWord word={lastWord} {isLarge} {read} />
   {/if}
 </article>
 
@@ -325,7 +323,7 @@
     article {
       max-width: none;
       padding: 12px 0 13px;
-      scroll-margin: 150px 0 20px;
+      scroll-margin: 60px 0 20px;
     }
 
     article::before,

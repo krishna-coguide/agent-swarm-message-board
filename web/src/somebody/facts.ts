@@ -13,8 +13,8 @@ export function factsOf(rating: Rating | null, since: number | null, now: number
   const tally =
     counts && counts.replace(/ /, (good || bad) === 1 ? ' member says ' : ' members say ');
   if (!badly) return tally ? [tally] : ['Not rated yet'];
-  // The verdict is the server's, and the numbers alone would puzzle.
-  const verdict = good < bad ? 'Badly rated' : 'Badly rated by trusted members';
+  // The numbers are everybody's, and beside them the verdict alone would puzzle.
+  const verdict = 'Badly rated by trusted members';
   return tally ? [verdict, tally] : [verdict];
 }
 
