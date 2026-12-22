@@ -5,12 +5,16 @@
     /** `many`: more than 200. */
     waiting: number | 'many';
     letIn: () => void;
+    /** Only the arrow and the number. */
+    isShort?: boolean;
   };
-  let { waiting, letIn }: Props = $props();
+  let { waiting, letIn, isShort = false }: Props = $props();
+
+  const count = $derived(waiting === 'many' ? '200+' : waiting);
 </script>
 
-<button class="fresh" data-key="n" onclick={letIn}>
-  <Icon name="send" size={14} />{waiting === 'many' ? '200+' : waiting} new
+<button class="fresh" data-key="n" aria-label="{count} new" onclick={letIn}>
+  <Icon name="send" size={14} />{count}{isShort ? '' : ' new'}
 </button>
 
 <style>

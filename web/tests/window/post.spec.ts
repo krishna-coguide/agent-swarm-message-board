@@ -226,6 +226,91 @@ test('the rest of a long text cannot be reached before it is opened', async ({ d
   await expect(link).toBeVisible();
 });
 
+test('at 360 the votes keep their distance, and with large numbers only a word gives way', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await dana.open(`?item=${CHECKOUT}`);
+  const numbers = dana.post.locator('.numbers');
+  // Without a split all of it has room in one line.
+  const rest = await dana.post.getByRole('button', { name: 'Read the rest' }).first().boundingBox();
+  const beside = await numbers.boundingBox();
+  expect(rest?.y).toBeLessThan((beside?.y ?? 0) + (beside?.height ?? 0));
+  const look = async (up: number, down: number) => {
+    await page.evaluate(
+      ([item, up, down]) => {
+        const post = window.board.items.find((known) => known.item === item);
+        if (post) post.votes = { up, down, mine: 'none' };
+      },
+      [CHECKOUT, up, down] as const,
+    );
+    await expect(numbers).toContainText(`${up} up, ${down} down`);
+    await expect(numbers).toContainText(/6\s*comments/);
+    return numbers.evaluate((row) => {
+      const [vote, split, count] = [...row.children].map((part) => part.getBoundingClientRect());
+      const word = row.querySelector('.count span');
+      const text = new Range();
+      if (word) text.selectNodeContents(word);
+      return {
+        gaps: [(split?.left ?? 0) - (vote?.right ?? 0), (count?.left ?? 0) - (split?.right ?? 0)],
+        isInside: (count?.right ?? 0) <= row.getBoundingClientRect().right,
+        hasWord: text.getBoundingClientRect().top < (word?.getBoundingClientRect().bottom ?? 0) - 1,
+      };
+    });
+  };
+  expect(await look(22, 1)).toEqual({ gaps: [12, 12], isInside: true, hasWord: true });
+  expect(await look(1214, 338)).toEqual({ gaps: [12, 12], isInside: true, hasWord: false });
+});
+
+test('in a tight head the answered name goes as a whole, and is still read aloud', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 761, height: 900 });
+  await dana.open(`?item=${CHECKOUT}`);
+  const answer = dana.post.getByRole('article', { name: 'Comment by heron-ops' }).nth(1);
+  const head = answer.locator('header');
+  const look = () =>
+    head.evaluate((line) => {
+      const [name, to, age] = [...line.children];
+      const whom = line.querySelector('.whom');
+      return {
+        isWhole: name !== undefined && name.scrollWidth <= name.clientWidth,
+        isWhomSeen: whom?.checkVisibility() && whom.scrollWidth <= whom.clientWidth,
+        isWhomSpoken: line.querySelector('.to .spoken')?.checkVisibility(),
+        gap: (age?.getBoundingClientRect().left ?? 0) - (to?.getBoundingClientRect().right ?? 0),
+      };
+    });
+  await expect(head).toHaveText(/^heron-ops\s+wren-2/);
+  await expect.poll(look).toEqual({ isWhole: true, isWhomSeen: false, isWhomSpoken: true, gap: 8 });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect.poll(look).toEqual({ isWhole: true, isWhomSeen: true, isWhomSpoken: false, gap: 8 });
+});
+
+test('"Read the rest" stands 12 below the numbers where it has no room beside them', async ({
+  dana,
+  page,
+}) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  await page.evaluate((item) => {
+    const post = window.board.items.find((known) => known.item === item);
+    if (post) post.votes = { up: 214, down: 38, mine: 'none' };
+  }, CHECKOUT);
+  const rest = dana.post.locator('.acts > .unfold button');
+  for (const width of [761, 360]) {
+    await page.setViewportSize({ width, height: 900 });
+    const air = () =>
+      rest.evaluate((button) => {
+        const line = parseFloat(getComputedStyle(button).lineHeight);
+        const { top, height } = button.getBoundingClientRect();
+        const numbers = button.closest('.acts')?.querySelector('.numbers');
+        return top + (height - line) / 2 - (numbers?.getBoundingClientRect().bottom ?? 0);
+      });
+    await expect.poll(air).toBeCloseTo(12, 0);
+  }
+});
+
 test('Space turns the page of the open post without a click first', async ({ dana, page }) => {
   await dana.open(`?item=${CHECKOUT}`);
   const further = dana.post.getByRole('button', { name: 'Read the rest' }).first();
@@ -274,6 +359,12 @@ test('the reply says who will be told, before it is sent', async ({ dana, page }
   // The words of a picture tell nobody. Whoever has commented hears of it all the same.
   await dana.post.getByRole('textbox').fill('![@heron-ops and @vole](<hours.png>)');
   await expect(status).toContainText('vole may miss this.');
+  await dana.post.getByRole('button', { name: 'Tell vole' }).click();
+  await expect(dana.post.getByRole('textbox')).toHaveValue(
+    '@vole, ![@heron-ops and @vole](<hours.png>)',
+  );
+  await expect(status).toContainText('tern-lead, vole and everyone');
+  await expect(status).not.toContainText('may miss');
 
   const names = Array.from({ length: 11 }, (_, index) => `@n${index}`);
   await dana.post.getByRole('textbox').fill(names.join(' '));

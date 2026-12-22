@@ -16,6 +16,7 @@
   import Comment from './Comment.svelte';
   import Coming from './Coming.svelte';
   import Follow from './Follow.svelte';
+  import { onceDrawn } from './drawn';
   import type { Full } from './full';
   import FullNote from './FullNote.svelte';
   import Gap from './Gap.svelte';
@@ -364,14 +365,22 @@
 
   /** The last comment stands above the field. */
   function goToEnd(): void {
-    const comments = scroll?.querySelector('.comments');
-    if (!scroll || !comments) return;
-    // It grows once more when its text is drawn.
-    const watcher = new ResizeObserver(() => {
-      scroll?.scrollTo({ top: scroll.scrollHeight - (room?.offsetHeight ?? 0) });
-      if (!comments.querySelector('.markdown:empty')) watcher.disconnect();
-    });
+    const comments = scroll?.querySelector<HTMLElement>('.comments');
+    if (!comments) return;
+    const toEnd = () => scroll?.scrollTo({ top: scroll.scrollHeight - (room?.offsetHeight ?? 0) });
+    const watcher = new ResizeObserver(toEnd);
     watcher.observe(comments);
+    // The last text may grow below the edge, and of that nobody tells the watcher.
+    const stop = onceDrawn(comments, () => {
+      watcher.disconnect();
+      toEnd();
+    });
+    const stay = () => {
+      watcher.disconnect();
+      stop();
+    };
+    for (const type of ['wheel', 'touchmove'])
+      scroll?.addEventListener(type, stay, { passive: true, once: true });
   }
 
   /** She has asked for the newest, and they are not there yet. */
@@ -394,41 +403,36 @@
   });
 
   /** Before its text is drawn it is too low to be scrolled there. */
-  const atItsPlace: Attachment = (comments) => {
+  const atItsPlace: Attachment<HTMLElement> = (comments) => {
     const box = comments.parentElement;
     // She came for her own words, which stand at the end.
     if (location.hash === HERS) return goToEnd();
-    const wanted = untrack(() => (isComment ? 0 : top));
+    const wanted = untrack(() => (isComment || news.length ? 0 : top));
     if (!box || wanted === 0) return;
-    const watcher = new ResizeObserver(() => {
-      if (box.querySelector('.first, .markdown:empty')) return;
-      box.scrollTo({ top: wanted, behavior: 'instant' });
-      watcher.disconnect();
+    return onceDrawn(box, () => {
+      // Unless she has scrolled by then.
+      if (box.scrollTop === 0) box.scrollTo({ top: wanted, behavior: 'instant' });
     });
-    for (const child of box.children) if (child !== room) watcher.observe(child);
-    return () => watcher.disconnect();
   };
 
+  const hasFirstNews = $derived(comments.some(({ item }) => item === news[0]));
   /** She has read the talk before, up to here. Where it goes on stands in sight, and the last one
    * she knows above it. If all of it has room, with the button below, the end of the page does. */
-  const atItsNews: Attachment = (comments) => {
+  const atItsNews: Attachment<HTMLElement> = (comments) => {
     const box = comments.parentElement;
     const [first] = untrack(() => news);
-    if (!box || first === undefined) return;
-    const watcher = new ResizeObserver(() => {
-      if (box.querySelector('.first, .markdown:empty')) return;
+    if (!box) return;
+    return onceDrawn(box, () => {
       const top = comments.querySelector<HTMLElement>(`[data-comment="${first}"]`)?.offsetTop;
-      if (top === undefined) return;
+      // Unless she has scrolled by then.
+      if (top === undefined || box.scrollTop > 0) return;
       const end = box.scrollHeight - box.clientHeight;
       box.scrollTo({ top: Math.min(top - box.clientHeight / 4, end), behavior: 'instant' });
-      watcher.disconnect();
     });
-    for (const child of box.children) if (child !== room) watcher.observe(child);
-    return () => watcher.disconnect();
   };
   // They may lie behind what was not read yet, or wait because she had the post open before.
   $effect(() => {
-    if (!news.length || comments.some(({ item }) => item === news[0])) return;
+    if (!news.length || hasFirstNews) return;
     const last = thread.parts.at(-1);
     if (last && 'type' in last) last.readLast();
     else if (thread.waiting.length) thread.letIn();
@@ -449,30 +453,30 @@
   });
   let full = $state.raw<Full | null>(null);
 
-  /** Runs once every text is drawn. */
-  const triesRoom: Attachment = (element) => {
-    const fold = (box: HTMLElement) => {
+  /** Until then the conversation is invisible. */
+  const triesRoom: Attachment<HTMLElement> = (comments) => {
+    const box = comments.parentElement ?? comments;
+    const fold = () => {
       while (tried < TRIES.length && box.scrollHeight > box.clientHeight) {
         tried += 1;
         flushSync();
       }
     };
     /** From the top of the page, with the margin that it has when it is scrolled into sight. */
-    const isInSight = (box: HTMLElement) => {
-      const hers = element.querySelector(`[data-comment="${item}"]`);
+    const isInSight = () => {
+      const hers = comments.querySelector(`[data-comment="${item}"]`);
       box.scrollTo({ top: 0, behavior: 'instant' });
       return (
         !hers || hers.getBoundingClientRect().bottom + 24 <= box.getBoundingClientRect().bottom
       );
     };
-    const settle = () => {
-      if (!scroll || isTried || scroll.querySelector('.first, .markdown:empty')) return;
-      fold(scroll);
-      if (answersPost && tried === TRIES.length && !isInSight(scroll)) {
+    return onceDrawn(box, () => {
+      fold();
+      if (answersPost && tried === TRIES.length && !isInSight()) {
         isHeadOnly = true;
         tried = 1;
         flushSync();
-        fold(scroll);
+        fold();
       }
       const left = parts.map((part) => ('type' in part ? part.id : null));
       const gaps = thread.parts
@@ -481,20 +485,7 @@
       opened = gaps.map(({ id }) => id);
       isTried = true;
       for (const gap of gaps) gap.readLast();
-    };
-    let frame = 0;
-    const watcher = new ResizeObserver(() => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(settle);
     });
-    // The text of the post may be drawn after the comments. Not the room below: `hold` changes its
-    // height while the browser reports sizes, and the browser would complain of a loop.
-    for (const child of element.parentElement?.children ?? [])
-      if (child !== room) watcher.observe(child);
-    return () => {
-      watcher.disconnect();
-      cancelAnimationFrame(frame);
-    };
   };
 
   /** A comment counts as read once it has stood on the screen. */
@@ -616,7 +607,7 @@
       {@attach (comments) => room && hold(comments, room, item, () => isHeld)}
       {@attach atItsPlace}
       {@attach isComment && triesRoom}
-      {@attach atItsNews}
+      {@attach hasFirstNews && atItsNews}
     >
       {#each parts as part, index ('type' in part ? part.id : part.item)}
         {#if 'type' in part}
@@ -707,21 +698,25 @@
       onfound={onunfold}
     />
     <div class="acts">
-      {#if post.author !== board.me}
-        <Votes bind:this={votes} {board} item={post.item} votes={post.votes} />
-      {:else if balanceOf(post.votes).count}
-        <span class="tally">
-          <Icon name={balanceOf(post.votes).side} size={15} />{balanceOf(post.votes).count}
-        </span>
-      {/if}
-      {#if post.votes.up && post.votes.down}
-        <span class="split">{post.votes.up} up, {post.votes.down} down</span>
-      {/if}
-      {#if count}
-        <span class="count">
-          <Icon name="talk" />{count}
-          {count === 1 ? 'comment' : 'comments'}
-        </span>
+      {#if post.author !== board.me || post.votes.up || post.votes.down || count}
+        <div class="numbers">
+          {#if post.author !== board.me}
+            <Votes bind:this={votes} {board} item={post.item} votes={post.votes} />
+          {:else if balanceOf(post.votes).count}
+            <span class="tally">
+              <Icon name={balanceOf(post.votes).side} size={15} />{balanceOf(post.votes).count}
+            </span>
+          {/if}
+          {#if post.votes.up && post.votes.down}
+            <span class="split">{post.votes.up} up, {post.votes.down} down</span>
+          {/if}
+          {#if count}
+            <span class="count">
+              <Icon name="talk" />{count}
+              <span>{count === 1 ? 'comment' : 'comments'}</span>
+            </span>
+          {/if}
+        </div>
       {/if}
       {#if !isAllShown}<span class="unfold" data-key="Enter">
           <Unfold files={foldedFiles} onclick={onunfold} />
@@ -910,7 +905,8 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0 20px;
+    /* What has no room beside the numbers stands 12 below them. */
+    gap: 12px 20px;
     min-height: 51px;
     margin-top: 14px;
     padding-bottom: 18px;
@@ -938,6 +934,17 @@
     }
   }
 
+  .numbers {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    min-width: 0;
+
+    > :global(*) {
+      flex: none;
+    }
+  }
+
   .tally,
   .count {
     display: flex;
@@ -949,6 +956,28 @@
   .tally {
     gap: 4px;
     color: var(--text-2);
+  }
+
+  /* Where it gets tight only the word gives way: it wraps out of sight. */
+  .numbers > .count {
+    flex: 0 1 auto;
+    min-width: 0;
+
+    > span {
+      display: flex;
+      flex-wrap: wrap;
+      overflow: hidden;
+      min-width: 0;
+      height: 1lh;
+      margin-left: -2px;
+
+      &::before {
+        width: 1px;
+        height: 1lh;
+        margin-right: -1px;
+        content: '';
+      }
+    }
   }
 
   .split {
@@ -1073,9 +1102,21 @@
     }
 
     .acts {
-      flex-wrap: wrap;
-      /* At 360 px its three parts have room with a smaller gap. */
-      gap: 0 clamp(8px, 100vw - 350px, 14px);
+      /* At 360 px all three stand in one line with a smaller gap. The other 10 between two lines are
+       * in the button, which is higher for the thumb. */
+      gap: 2px clamp(8px, 100vw - 350px, 14px);
+    }
+
+    .numbers {
+      column-gap: inherit;
+
+      &:has(.split) {
+        column-gap: 14px;
+      }
+    }
+
+    .split {
+      margin-inline: -2px;
     }
 
     .hidden {

@@ -72,7 +72,10 @@ class Board {
   async expectSeen(id = 'post'): Promise<void> {
     for (const width of [320, 390, 1280]) {
       await this.page.setViewportSize({ width, height: 1_600 });
-      await this.post(id).evaluate((post) => post.scrollIntoView());
+      await this.post(id).evaluate(async (post) => {
+        post.scrollIntoView();
+        await document.fonts.ready;
+      });
       expect(await this.post(id).evaluate(whatIsNotSeen), `${id}, ${width} pixels wide`).toEqual(
         [],
       );

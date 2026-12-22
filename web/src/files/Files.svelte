@@ -16,14 +16,14 @@
   const takingOf = (file?: File) => (file && owner?.taking?.(file)) ?? null;
   /** It stays, even if it goes while somebody looks at it. But what the server says when she takes it
    * back stands in the post, so then it closes. */
-  let opened = $state.raw<{ name: string; taking: Became | null } | null>(null);
+  let opened = $state.raw<{ name: string; taking: Became | null; at: number } | null>(null);
   const large = $derived.by(() => {
     const found = shown.find(({ file }) => file.name === opened?.name);
     return [null, 'asked', opened?.taking].includes(takingOf(found?.file)) ? found : undefined;
   });
 
-  function open({ file }: Shown): void {
-    opened = { name: file.name, taking: takingOf(file) };
+  function open({ file }: Shown, at = 0): void {
+    opened = { name: file.name, taking: takingOf(file), at };
   }
 
   function step(by: 1 | -1) {
@@ -35,8 +35,11 @@
 
   const motions: Record<string, Motion> = {};
   function motionOf({ file, address }: Shown): Motion | null {
-    if (file.kind.type !== 'picture' || !file.kind.moves) return null;
-    return (motions[file.name] ??= new Motion(address, () => owner?.readAgain()));
+    if (file.kind.type !== 'picture') return null;
+    // Whatever runs needs its address.
+    const source = file.kind.moves && address ? null : (owner?.sourceOf?.(file.name) ?? null);
+    if (!file.kind.moves && !source) return null;
+    return (motions[file.name] ??= new Motion(address, () => owner?.readAgain(), source));
   }
   onDestroy(() => Object.values(motions).forEach((motion) => motion.stop()));
 </script>
@@ -58,7 +61,7 @@
       {isSmall}
       waits={it.waits}
       motion={motionOf(it)}
-      onlarge={() => open(it)}
+      onlarge={(at) => open(it, at)}
     />
   {:else}
     {#if it.sentence}<p class="above">{it.sentence}</p>{/if}
@@ -96,6 +99,7 @@
       {step}
       author={owner?.author}
       readAgain={owner?.readAgain}
+      at={opened?.at ?? 0}
       onclose={() => (opened = null)}
     />
   {/if}

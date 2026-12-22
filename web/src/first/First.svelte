@@ -26,6 +26,8 @@
     leave?: (post: number) => void;
     /** Somebody has spoken, on these topics. The side seats him there. */
     onsit?: (name: string, topics: readonly string[]) => void;
+    /** Leads to New post, with what is begun there. */
+    onnewpost?: () => void;
   };
   let {
     board,
@@ -36,24 +38,30 @@
     uncover,
     leave,
     onsit,
+    onnewpost,
   }: Props = $props();
 
   // What the table takes of the room, for the birds: they must not move with every line of text.
   const TABLE = { empty: 172, said: 248, phone: 191 };
   // On the phone that has room for one line of what was said.
   const SAID_HEIGHT = 85;
+  const LINE_HEIGHT = 72;
 
   let room = $state<HTMLElement>();
   let width = $state(0);
   let height = $state(0);
   /** Of what was said, on the table. */
   let above = $state(0);
+  /** And of what she writes. */
+  let below = $state(0);
 
   const taken = $derived.by(() => {
     if (isPhone) return TABLE.phone;
     return morning.speakers.length ? TABLE.said : TABLE.empty;
   });
-  const more = $derived(isPhone ? Math.max(0, above - SAID_HEIGHT) : 0);
+  const more = $derived(
+    isPhone ? Math.max(0, above - SAID_HEIGHT + (morning.holdsFiles ? below - LINE_HEIGHT : 0)) : 0,
+  );
   const space = $derived({ width, height, free: height - taken, isPhone, more, covered });
   /** From three on the table is as long as the room. */
   const isLong = $derived(!isPhone && morning.birds.length > 2);
@@ -212,7 +220,7 @@
       />
       <div class={{ veil: true, asleep: isAsleep }}></div>
     </div>
-    <Table {board} {morning} {width} {isPhone} bind:above />
+    <Table {board} {morning} {width} {isPhone} {onnewpost} bind:above bind:below />
   {/if}
 </section>
 

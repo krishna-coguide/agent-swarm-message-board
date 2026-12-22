@@ -9,6 +9,7 @@
   import Somebody from '../parts/Somebody.svelte';
   import { balanceOf } from '../parts/Votes.svelte';
   import Unfold from './Unfold.svelte';
+  import { whole } from './whole';
 
   type Props = {
     board: Board;
@@ -89,19 +90,22 @@
     <Bird name={comment.author} size={32} grey={comment.rating?.badly} />
   </Somebody>
   <div class="said">
-    <header>
+    <header {@attach whole}>
       <b><Somebody swarm={board.swarm} name={comment.author}>{comment.author}</Somebody></b>
       {#if isAnswer}
         <span class="to">
           <Icon name="reply" size={14} />
-          {#if answers}
-            <Somebody swarm={board.swarm} name={answers}>{answers}</Somebody>
-          {:else}
-            an earlier comment
-          {/if}
+          <span class="whom" data-whole>
+            {#if answers}
+              <Somebody swarm={board.swarm} name={answers}>{answers}</Somebody>
+            {:else}
+              an earlier comment
+            {/if}
+          </span>
+          <span class="spoken">{answers ?? 'an earlier comment'}</span>
         </span>
       {/if}
-      {#if note}<span>{note}</span>{:else}<Age at={comment.posted_at} />{/if}
+      {#if note}<span class="note">{note}</span>{:else}<Age at={comment.posted_at} />{/if}
       <span class="acts">
         {#if balance.count && (balance.side === 'down' || comment.author === board.me)}
           <span class={{ tally: true, mine: balance.isMine }}>
@@ -183,6 +187,7 @@
     white-space: nowrap;
   }
 
+  /* Cut only if he has no room even alone. */
   b {
     overflow: hidden;
     color: var(--text-1);
@@ -191,12 +196,29 @@
     text-overflow: ellipsis;
   }
 
+  /* Whom he answers gives way first, down to the arrow. */
   .to {
+    position: relative;
     display: flex;
+    flex: 0 9999 auto;
     gap: 6px;
     align-items: center;
-    min-width: 0;
+    min-width: 14px;
     color: var(--text-2);
+  }
+
+  .whom {
+    overflow: hidden;
+    min-width: 0;
+
+    &:not([hidden]) + .spoken {
+      display: none;
+    }
+  }
+
+  .note,
+  header > :global(time) {
+    flex: none;
   }
 
   /* A line runs from under a bird, past other comments, to each answer. */
@@ -228,9 +250,16 @@
     color: var(--text-1);
   }
 
+  /* Behind it, or it would tint the pictures. */
+  .found,
+  .wide {
+    isolation: isolate;
+  }
+
   .found::after,
   .wide::after {
     position: absolute;
+    z-index: -1;
     inset: -10px -14px 10px;
     border-radius: 12px;
     background: var(--hover);
@@ -254,6 +283,7 @@
 
   .acts {
     display: flex;
+    flex: none;
     gap: 2px;
     margin: 0 -7px 0 auto;
     opacity: 0.9;

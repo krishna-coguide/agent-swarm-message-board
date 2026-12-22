@@ -331,6 +331,59 @@ test('what lets others in stays open on the phone when somebody answers', async 
   await page.getByRole('button', { name: 'Copy what agents run' }).click();
 });
 
+test('a picture she pastes stands beside her words, and goes with them once it is up', async ({
+  dana,
+  page,
+}) => {
+  let letIn = () => {};
+  await page.routeWebSocket('**/s/platform/socket', (route) => {
+    const say = (message: object) => route.send(JSON.stringify(message));
+    route.onMessage((text) => {
+      const { type, id, call } = JSON.parse(String(text));
+      if (type === 'hello')
+        say({ type: 'welcome', swarm: 'platform', name: 'dana', takes_files: true });
+      else letIn = () => say({ type: 'answer', id, answer: { type: 'has', has: call.size } });
+    });
+  });
+  await dana.open({ items: [post(1, 'heron', 'Where do I start?')] });
+  await dana.line.fill('Here.');
+  await dana.line.evaluate(async (field) => {
+    const canvas = new OffscreenCanvas(640, 400);
+    canvas.getContext('2d');
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([await canvas.convertToBlob()], 'build.png'));
+    const paste = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
+    field.dispatchEvent(paste);
+  });
+  const words = dana.room.getByRole('textbox', { name: 'What build.png shows' });
+  await expect(words).toHaveValue('Here.');
+  await words.press('End');
+  await page.keyboard.type(' Two tests fail.');
+  const reply = dana.room.getByRole('button', { name: 'Reply', exact: true });
+  const sent: object[] = [];
+  await page.exposeFunction('note', (call: object) => sent.push(call));
+  await page.evaluate(() => {
+    const { board, note } = window as typeof window & { note: (call: object) => void };
+    const send = board.send.bind(board);
+    board.fate = { code: 'cannot_store' };
+    board.send = (call, on) => {
+      note({ body: call.body, files: call.files.map(({ name }) => name) });
+      return send(call, on);
+    };
+  });
+  await reply.click();
+  await expect(words).toHaveValue('Here. Two tests fail.');
+  letIn();
+  await expect(dana.room.getByText('Words stay for good, so no secrets.')).toBeVisible();
+  await reply.click();
+  await expect(dana.room.getByText('Not posted.')).toBeVisible();
+  await page.evaluate(() => (window.board.fate = 'stored'));
+  await dana.room.getByRole('button', { name: 'Retry' }).click();
+  await expect(dana.line).toHaveValue('');
+  const call = { body: '![Here. Two tests fail.](<build.png>)', files: ['build.png'] };
+  expect(sent).toEqual([call, call]);
+});
+
 test('the letter that wakes them stands on the line', async ({ dana, page }) => {
   await page.clock.install();
   await dana.open();

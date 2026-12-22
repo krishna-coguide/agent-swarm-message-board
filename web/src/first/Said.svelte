@@ -27,6 +27,8 @@
     isUngreeted: boolean;
     /** Somebody else stands up with each sentence. */
     isSeated: boolean;
+    /** Only the sentence, because a picture of hers has the room below it. */
+    isBrief: boolean;
     /** Of the room. */
     width: number;
     isPhone: boolean;
@@ -41,6 +43,7 @@
     joined,
     isUngreeted,
     isSeated,
+    isBrief,
     width,
     isPhone,
   }: Props = $props();
@@ -55,7 +58,7 @@
   const words = $derived(wordsOf(now));
   const pictures = $derived('mentions' in now ? now.files.length : 0);
   const isLong = $derived(
-    [...words].length > SENTENCE_CHARS || words.includes('\n') || pictures > 0,
+    isBrief || [...words].length > SENTENCE_CHARS || words.includes('\n') || pictures > 0,
   );
   // Its first paragraph, without the marks nobody sees: they would make it look longer.
   const first = $derived(
@@ -69,10 +72,11 @@
   const letters = $derived(lettersFor(first, roomFor(now)));
   // With more the table would cut off the beaks. On the phone whoever speaks makes room for the rest.
   const most = $derived.by(() => {
+    if (isBrief) return 2 * letters.line;
     if (isPhone) return 3 * letters.line + (pictures ? PICTURE_PHONE + 10 : 0);
     return pictures ? 178 : 174;
   });
-  const mostCut = $derived(isPhone ? most : most - REST_HEIGHT);
+  const mostCut = $derived(isPhone || isBrief ? most : most - REST_HEIGHT);
   const rest = $derived(
     addressOf(board.swarm, { source: { type: 'swarm' }, words: '', item: now.item }),
   );
@@ -180,7 +184,7 @@
       </p>
       <!-- A link that is cut off comes into sight with the focus, and goes with it. -->
       <div
-        class={{ words: true, alone: !before || isLong }}
+        class={{ words: true, alone: !before || isLong, brief: isBrief }}
         style:max-height={cut && `${cut}px`}
         onfocusout={({ currentTarget }) => (currentTarget.scrollTop = 0)}
       >
@@ -258,6 +262,14 @@
 
     &.alone {
       margin-top: 4px;
+    }
+
+    &.brief {
+      margin-top: 0;
+
+      :global(.markdown > p:first-child ~ *) {
+        display: none;
+      }
     }
 
     > div > p,

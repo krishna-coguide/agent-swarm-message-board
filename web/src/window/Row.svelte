@@ -166,7 +166,7 @@
           {/if}
         </span>
         {#if !sought}
-          {#if lift === 'author'}<span>you follow</span>{/if}
+          {#if lift === 'author'}<span class="topic" data-whole>you follow</span>{/if}
           {#if typeof lift === 'object' && lift}
             <span class="topic" data-whole>you follow {lift.topic}</span>
           {:else if hasTopic && listed.topics[0]}
@@ -179,17 +179,19 @@
           {/if}
         {/if}
         {#if balance || row.comments}
-          <span class={{ count: true, mine: listed.votes.mine === side }}>
-            {#if balance}
-              <Icon name={side} size={15} /><span class="spoken">{side}</span>{Math.abs(balance)}
-            {/if}
-          </span>
-          <span class="count">
-            {#if row.comments}
-              <Icon name="talk" size={15} />{row.comments}<span class="spoken">
-                {row.comments === 1 ? 'comment' : 'comments'}
-              </span>
-            {/if}
+          <span class="counts">
+            <span class={{ count: true, mine: listed.votes.mine === side }}>
+              {#if balance}
+                <Icon name={side} size={15} /><span class="spoken">{side}</span>{Math.abs(balance)}
+              {/if}
+            </span>
+            <span class="count">
+              {#if row.comments}
+                <Icon name="talk" size={15} />{row.comments}<span class="spoken">
+                  {row.comments === 1 ? 'comment' : 'comments'}
+                </span>
+              {/if}
+            </span>
           </span>
         {/if}
       {/if}
@@ -318,11 +320,19 @@
     white-space: nowrap;
   }
 
-  .facts:has(:global(.long)) {
+  /* Beside a rating every name stands whole, and what has no room goes to the next line. */
+  .facts:has(:global(.badly)) {
     flex-wrap: wrap;
+
+    > .counts {
+      display: flex;
+      gap: var(--gap);
+      margin-left: auto;
+    }
   }
 
-  .who {
+  .who,
+  .counts {
     display: contents;
   }
 
@@ -427,10 +437,6 @@
     .count + .count {
       min-width: 30px;
       margin-left: 2px;
-    }
-
-    .facts:has(:global(.badly)) {
-      flex-wrap: wrap;
     }
   }
 

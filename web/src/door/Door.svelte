@@ -7,6 +7,7 @@
   import type { Seat } from '../first/seat';
   import Icon from '../parts/Icon.svelte';
   import { namesOnly } from '../parts/name';
+  import { followTypeface, typefaceOrOther } from '../parts/typeface';
   import Word from '../parts/Word.svelte';
   import Room from './Room.svelte';
   import Silhouette from './Silhouette.svelte';
@@ -77,7 +78,7 @@
     return `${isBack ? 'Sign in to' : 'Join'} ${swarm === null ? 'a swarm' : `the ${swarm} swarm`}`;
   });
 
-  let win: HTMLElement;
+  let win: HTMLElement | undefined;
   let room = $state<Room>();
   let nameField = $state<HTMLInputElement>();
   let keyField = $state<HTMLInputElement>();
@@ -88,6 +89,8 @@
   // The door in the wall stands beside a field, so the typeface has to be there first.
   let level = $state<number | null>(null);
   function measure() {
+    // Somebody can have gone in before the typeface came.
+    if (!win) return;
     const field = visit.hasNewKey ? keyField : (nameField ?? ownField);
     const room = win.getBoundingClientRect();
     const box = field?.parentElement?.getBoundingClientRect();
@@ -95,6 +98,12 @@
     const above = step.at === 'closed' ? 73 : 65;
     level = (box ? box.top + box.height / 2 : room.top + room.height / 2 - above) - room.top;
   }
+  $effect(() => {
+    followTypeface();
+    untrack(() => {
+      if (level !== null) measure();
+    });
+  });
   // Back inside the app takes the page away without `beforeunload`.
   function askBeforeBack(event: NavigateEvent) {
     if (event.navigationType !== 'reload' && event.cancelable && !visit.mayGo())
@@ -105,11 +114,13 @@
   onMount(() => {
     if (isLate) void visit.lookForServer();
     if ('navigation' in window) navigation.addEventListener('navigate', askBeforeBack);
-    void Promise.allSettled([document.fonts.load('500 16px "Hanken Grotesk"')]).then(async () => {
+    void typefaceOrOther().then(async () => {
       measure();
       await tick();
+      // Not out of the key's field into one where everybody can read it.
+      const isFree = document.activeElement === document.body;
       const isKeyNext = visit.hasNewKey || told?.field === 'key';
-      if (!narrow.current) (isKeyNext ? keyField : nameField)?.focus();
+      if (isFree && !narrow.current) (isKeyNext ? keyField : nameField)?.focus();
     });
     return () => {
       visit.end();

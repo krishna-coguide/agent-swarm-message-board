@@ -148,7 +148,8 @@
   article {
     flex: 1;
     min-height: 0;
-    padding: 36px 56px 28px;
+    /* A line is as long as in the post it came from. */
+    padding: 36px max(56px, 50% - 340px) 28px;
     overflow: auto;
     scrollbar-width: none;
   }
@@ -289,9 +290,8 @@
     }
   }
 
-  /* As the post it came from. */
   :global([data-width='middle']) article {
-    padding: 32px 32px 28px;
+    padding: 32px max(32px, 50% - 340px) 28px;
   }
 
   :global([data-width='narrow']) article {

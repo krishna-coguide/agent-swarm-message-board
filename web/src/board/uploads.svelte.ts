@@ -276,7 +276,7 @@ export class Uploads {
   /** Nothing is on its way or in the way: it can be posted. */
   readonly isReady = $derived.by(() => this.list.every(({ state }) => state === 'there'));
 
-  /** Those that can be shown as the others will see them. */
+  /** As the others will see them, also what is not there yet. */
   get shown(): Kept[] {
     return shownOf(this.list);
   }
@@ -391,9 +391,12 @@ export function filesOf(files: readonly DraftFile[], uplink: Uplink): SentUpload
 }
 
 const shownOf = (list: readonly { upload: Upload; state: UploadState }[]): Kept[] =>
-  list.flatMap(({ upload: { name, size, hash, kind }, state }) =>
-    hash && kind && state === 'there' ? [{ name, size, file: hash, kind, state }] : [],
-  );
+  list.flatMap(({ upload: { name, size, hash, kind, source }, state }) => {
+    if (!kind) return [];
+    // Only what the server has got leads anywhere. The rest this page draws itself, if it can.
+    const file = state === 'there' && hash ? hash : '';
+    return [{ name, size, file, kind, state: state === 'gone' && !source ? 'expired' : 'there' }];
+  });
 
 function stageOf(size: number): Upload['stage'] {
   if (size === 0) return 'empty';

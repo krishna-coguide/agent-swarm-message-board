@@ -1,4 +1,4 @@
-import { createSubscriber } from 'svelte/reactivity';
+import { followTypeface } from '../parts/typeface';
 
 type Room = {
   width: number;
@@ -22,12 +22,6 @@ const PHONE: Letters[] = [
 
 /** The widest the table gets in a window. */
 const TABLE_PX = 640;
-
-/** Until its own typeface is there a sentence is measured in another one. */
-const followTypeface = createSubscriber((update) => {
-  document.fonts.addEventListener('loadingdone', update);
-  return () => document.fonts.removeEventListener('loadingdone', update);
-});
 
 /** How large a sentence stands on the table: as large as it stays on one line. One that has to break
  * is smaller, and a very long one the smallest. */
