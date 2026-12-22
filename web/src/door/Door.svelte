@@ -44,7 +44,7 @@
   const told = $derived(trouble && TROUBLES[trouble]);
   const isOutside = $derived(scene.guest.is === 'outside');
   const aboutTrouble = $derived(
-    `${isOutside ? 'Your password is good. ' : ''}${told?.text(visit.name, visit.hasNewKey) ?? ''}`,
+    `${isOutside ? 'Your password is good. ' : ''}${told?.text(visit) ?? ''}`,
   );
   const isShape = $derived(isBack && step.at !== 'returned' && !isOutside);
   const size = $derived(narrow.current ? 32 : 30);
@@ -358,10 +358,10 @@
               Not confirmed. Retrying is safe.
             {:else if step.at === 'joined' && step.kept === 'foreign'}
               <span class="strong">
-                Your password is good. {TROUBLES.in_the_way.text(visit.name, false)}
+                Your password is good. {TROUBLES.in_the_way.text(visit)}
               </span>
             {:else if step.at === 'joined' && step.kept === 'no'}
-              {TROUBLES.not_kept.text(visit.name, false)}
+              {TROUBLES.not_kept.text(visit)}
             {:else if step.at === 'joined' && step.kept === 'old page'}
               This page is older than the server. Load it again.
               {#if visit.saved}Nothing you wrote is lost.{/if}

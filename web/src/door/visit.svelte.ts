@@ -1,6 +1,7 @@
 import { limits } from '../../../crates/wire/examples.json';
 import type { Seat } from '../first/seat';
 import { openedLast, remember, swarms } from '../remembered';
+import { untilOf } from '../parts/refusal';
 import type { Refusal } from '../wire';
 import {
   isReachable,
@@ -60,6 +61,8 @@ export class Visit {
   /** A letter was typed that no name has. */
   odd = $state(false);
   saved = $state(false);
+  /** When the swarm takes new names again. */
+  until = $state('');
   askedToSave = $state(false);
   dark = $state(false);
 
@@ -128,7 +131,8 @@ export class Visit {
   readonly canSend = $derived(
     this.step.at === 'form' &&
       !this.isDark &&
-      (this.trouble === null || this.trouble === 'our_fault' || this.trouble === 'in_the_way') &&
+      (this.trouble === null ||
+        ['our_fault', 'no_new_names', 'in_the_way'].includes(this.trouble)) &&
       this.secret !== '' &&
       (this.name !== '' || this.as === 'known by cookie'),
   );
@@ -416,6 +420,8 @@ export class Visit {
         await this.#letIn(reply);
         break;
       case 'refused':
+        if (reply.refusal.code === 'over_limit')
+          this.until = untilOf(Date.now(), reply.refusal.seconds);
         this.#turnAway(meaningOf(reply.refusal));
         break;
       case 'lost':

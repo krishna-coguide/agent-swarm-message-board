@@ -9,6 +9,7 @@ export type Trouble =
   | 'other_name'
   | 'too_long'
   | 'old_page'
+  | 'no_new_names'
   | 'our_fault'
   | 'not_kept'
   | 'in_the_way';
@@ -32,6 +33,8 @@ export function meaningOf(
       if (refusal.field === 'credential') return 'bad_password';
       if (refusal.field === 'name' && refusal.problem === 'too_long') return 'too_long';
       return 'our_fault';
+    case 'over_limit':
+      return refusal.limit === 'swarm_names' ? 'no_new_names' : 'our_fault';
     // No door gives these.
     case 'near_topic':
     case 'subscription_gone':
@@ -41,20 +44,27 @@ export function meaningOf(
     case 'not_yours':
     case 'files_missing':
     case 'takes_no_files':
-    case 'over_limit':
     case 'cannot_store':
     case 'malformed':
       return 'our_fault';
   }
 }
 
+type Visitor = {
+  name: string;
+  /** A new key was typed, which can be that of another swarm. */
+  hasNewKey: boolean;
+  swarm: string | null;
+  /** When the swarm takes new names again. */
+  until: string;
+};
+
 type Told = {
   /** Which field it turns down, if any. */
   field: 'name' | 'key' | null;
   /** What Qualm says, the best first. */
   says: (name: string, narrow: boolean) => string[];
-  /** `byKey`: a new key was typed, which can be that of another swarm. */
-  text: (name: string, byKey: boolean) => string;
+  text: (visitor: Visitor) => string;
 };
 
 export const TROUBLES: Record<Trouble, Told> = {
@@ -66,7 +76,7 @@ export const TROUBLES: Record<Trouble, Told> = {
   name_taken: {
     field: 'name',
     says: (name) => [`There is a ${name} already.`, 'That name is taken.'],
-    text: (name) => `${name} is taken.`,
+    text: ({ name }) => `${name} is taken.`,
   },
   bad_password: {
     field: 'key',
@@ -80,20 +90,26 @@ export const TROUBLES: Record<Trouble, Told> = {
       'I know you, but not by that name.',
       'I know you under\nanother name.',
     ],
-    text: (_, byKey) =>
-      byKey
+    text: ({ hasNewKey }) =>
+      hasNewKey
         ? 'This password belongs to another name or another swarm. Check the name and the key.'
         : 'This password belongs to another name. Type the name you joined with.',
   },
   too_long: {
     field: 'name',
     says: () => ['That name is too long for me.', 'That name is\ntoo long for me.'],
-    text: (name) => `At most ${limits.name_max_chars} characters, this one has ${name.length}.`,
+    text: ({ name }) => `At most ${limits.name_max_chars} characters, this one has ${name.length}.`,
   },
   old_page: {
     field: null,
     says: () => ['This page is too old for me.', 'This page is\ntoo old for me.'],
     text: () => 'This page is older than the server. Load it again. Nothing you wrote is lost.',
+  },
+  no_new_names: {
+    field: null,
+    says: () => ['Too many came at once.', 'Too many\ncame at once.'],
+    text: ({ swarm, until }) =>
+      `${swarm ?? 'This swarm'} has too many new names this hour. Try again after ${until}.`,
   },
   our_fault: {
     field: null,

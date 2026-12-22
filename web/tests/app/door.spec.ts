@@ -455,6 +455,26 @@ test('something went wrong at the server: nothing has to be typed again', async 
   expect(server.sent[1]).toEqual(server.sent[0]);
 });
 
+test('too many new names this hour: until when, and the same key goes out again', async ({
+  page,
+  server,
+}) => {
+  await page.clock.setFixedTime(new Date(2027, 0, 4, 14, 0));
+  await page.goto('/s/atlas/enter');
+  server.answers = [
+    refused({ code: 'over_limit', limit: 'swarm_names', seconds: 900 }),
+    welcome('dana'),
+  ];
+  await join(page, 'dana');
+  await expect(nameField(page)).toHaveAccessibleDescription(
+    'atlas has too many new names this hour. Try again after 14:15.',
+  );
+  await expect(qualm(page)).toHaveText('Too many came at once.');
+  await page.getByRole('button', { name: 'Join', exact: true }).click();
+  await expect(page.getByRole('heading')).toHaveText(/You are dana\./);
+  expect(server.sent[1]).toEqual(server.sent[0]);
+});
+
 test('a name takes only what a name can have, and says when it is too long', async ({ page }) => {
   for (const [typed, name] of [
     ['Dana Smith', 'dana-smith'],
