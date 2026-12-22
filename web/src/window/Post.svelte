@@ -77,7 +77,7 @@
     if (!known) return '';
     return known.type === 'post' ? known.title : known.on_title;
   });
-  const topics = $derived(post?.topics ?? row?.topics ?? []);
+  const topics = $derived(post?.topics ?? row?.listed.topics ?? []);
 
   // Whoever comes for a comment sees all of it if it has room. That is tried out of sight: first the
   // post is folded, then what came later, then what came earlier.
@@ -420,7 +420,7 @@
               note={noteOn(part)}
               onreply={() => answer(part)}
             />
-            <Told mentions={part.mentions} unknown={answerTo(part)?.unknown_mentions} />
+            <Told answer={answerTo(part)} />
           </div>
         {/if}
       {/each}

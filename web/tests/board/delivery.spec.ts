@@ -22,6 +22,7 @@ const HOURS = { name: 'hours.png', file: 'a'.repeat(64), size: 9 };
 /** A server that keeps what it is sent, and a line that can lose a call or its answer. */
 class Server {
   readonly items: Item[] = [];
+  readonly lacks = new Set<string>();
   readonly calls = new Calls();
   private losing: 'call' | 'answer' | null = null;
 
@@ -72,6 +73,8 @@ class Server {
     const now = Date.now() / 1_000;
     switch (call.type) {
       case 'post': {
+        const files = call.files.map(({ file }) => file).filter((file) => this.lacks.has(file));
+        if (files.length) return { type: 'refused', refusal: { code: 'files_missing', files } };
         const last = this.items.at(-1);
         const isNew = !last || now - last.posted_at >= 10 * MINUTE;
         const { item, posted_at } = isNew ? this.store(now, call.files) : last;
@@ -81,13 +84,13 @@ class Server {
           posted_at,
           new: isNew,
           new_topics: [],
+          told: [],
           unknown_mentions: [],
         };
       }
       case 'feed': {
         const rows = [...this.items].reverse().map((item) => ({
           listed: { ...item, opening: null, body: null, files: 0 },
-          topics: item.topics,
           on_author: null,
           to_author: null,
           comments: 0,
@@ -108,7 +111,10 @@ class Server {
 
 test.afterEach(() => mock.timers.reset());
 
-function send(server: Server) {
+function send(
+  server: Server,
+  bring: (files: readonly string[]) => Promise<boolean> = () => Promise.resolve(false),
+) {
   const states: Sent['state'][] = [];
   const letter = {
     call: { ...POST, topics: [...POST.topics], new_topics: [], files: [HOURS] },
@@ -119,6 +125,7 @@ function send(server: Server) {
     server.calls,
     examples.limits,
     () => server.items.length,
+    bring,
     (state) => states.push(state),
   );
   return { delivery, sent: delivery.start(), last: () => states.at(-1) };
@@ -208,11 +215,36 @@ test('a text the server refused is not sent again, also not by a later page', as
   };
   const states: Sent['state'][] = [];
   const newest = () => server.items.length;
-  const delivery = new Delivery(letter, server.calls, examples.limits, newest, (state) =>
-    states.push(state),
+  const delivery = new Delivery(
+    letter,
+    server.calls,
+    examples.limits,
+    newest,
+    () => Promise.resolve(false),
+    (state) => states.push(state),
   );
   server.connect();
   await delivery.start();
   expect(states).toEqual([{ type: 'refused', refusal: { code: 'cannot_store' } }]);
   expect(server.items).toHaveLength(1);
+});
+
+test('a file the server lacks is brought once, and then the person decides', async () => {
+  for (const comes of [true, false]) {
+    const server = new Server();
+    server.lacks.add(HOURS.file);
+    server.connect();
+    let times = 0;
+    const { sent, last } = send(server, ([file]) => {
+      times += 1;
+      if (comes) server.lacks.delete(file ?? '');
+      return Promise.resolve(true);
+    });
+    await sent;
+    expect(times).toBe(1);
+    if (comes) expect(last()).toEqual(stored(true));
+    else expect(last()).toMatchObject({ type: 'refused', refusal: { code: 'files_missing' } });
+    expect(server.items).toHaveLength(comes ? 2 : 1);
+    mock.timers.reset();
+  }
 });

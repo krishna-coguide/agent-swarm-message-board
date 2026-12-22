@@ -28,7 +28,7 @@
 
 <p role="status">
   {session.refusal ? JSON.stringify(session.refusal) : (board?.me ?? 'nobody')}
-  {session.offlineSince === null ? 'online' : 'offline'}
+  {board?.offlineSince === null ? 'online' : 'offline'}
 </p>
 {#if !board && session.writing}
   <p>Something of hers: {session.writing.hasUnkept ? 'not kept' : 'kept'}</p>

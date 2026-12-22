@@ -282,7 +282,7 @@ impl Board {
             _ => None,
         };
         let before = before.unwrap_or(u64::MAX);
-        let mut numbers: Vec<u64> = match within {
+        let numbers = match within {
             Within::Swarm => {
                 let earlier = self.posts.range(..before).rev();
                 earlier
@@ -307,13 +307,22 @@ impl Board {
                 earlier.take(FEED_MAX_ROWS + 1).collect()
             }
         };
+        return Page {
+            talks_with,
+            ..self.page_of(numbers)
+        };
+    }
+
+    /// A page of these items, the newest first. One more than a page holds means that there is a next
+    /// one.
+    pub fn page_of(&self, mut numbers: Vec<u64>) -> Page {
         let more = numbers.len() > FEED_MAX_ROWS;
         numbers.truncate(FEED_MAX_ROWS);
         let next = numbers.last().copied().filter(|_| more);
         return Page {
             items: numbers.into_iter().map(|item| self.on_page(item)).collect(),
             next,
-            talks_with,
+            talks_with: None,
         };
     }
 

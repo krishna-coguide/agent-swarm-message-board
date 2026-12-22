@@ -8,7 +8,6 @@
     [3, 2],
     [3, 1],
     [3, 0],
-    [2, 0],
   ] as const;
 </script>
 
@@ -66,7 +65,9 @@
   }: Props = $props();
 
   const isStrip = $derived((width === 'middle' || width === 'narrow') && !isUnfolded && !invite);
-  const newsIn = (source: Wire.Source) => board.list(source, '').news;
+  /** What she is looking at has no number, but what is addressed to her has one until it is read. */
+  const newsIn = (source: Wire.Source) =>
+    isHere(source) && source.type !== 'inbox' ? 0 : board.list(source, '').news;
   const inbox: Wire.Source = { type: 'inbox' };
   const followed = $derived([
     ...(board.following?.topics ?? []).map((name): Wire.Source => ({ type: 'topic', name })),
@@ -86,7 +87,7 @@
     if (lists.scrollHeight > lists.clientHeight) fit = { step: fit.step + 1 };
   });
   const topics = $derived.by(() => {
-    const [most, crowds] = STEPS[fit.step] ?? [2, 0];
+    const [most, crowds] = STEPS[fit.step] ?? [3, 0];
     return moving.topics.slice(0, most).map((topic, index) => ({
       topic,
       ...crowdOf(topic, index < crowds),
@@ -578,6 +579,7 @@
     /* Only as many topics as fit whole: the rest wraps into a second column that is not shown. */
     .lists > .moving {
       display: flex;
+      flex: 0 1 auto;
       flex-flow: column wrap;
       gap: 6px;
       align-content: flex-start;

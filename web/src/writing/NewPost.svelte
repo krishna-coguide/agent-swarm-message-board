@@ -40,14 +40,12 @@
 
   /** What this page has shown on its way, also from before a crash. */
   let last = $state.raw(untrack(() => board.unsettled.find(isPost)));
-  /** Whom it was to tell when it was sent. */
-  let lastTold = $state.raw<string[]>([]);
   let lastAsker = $state.raw<string | null>(null);
-  const posted = $derived(last?.state.type === 'stored' ? last.state.answer.item : null);
+  const answer = $derived(last?.state.type === 'stored' ? last.state.answer : null);
+  const posted = $derived(answer?.item ?? null);
 
-  function follow(sent: PostSent, told: string[], asker: string | null): void {
+  function follow(sent: PostSent, asker: string | null): void {
     last = sent;
-    lastTold = told;
     lastAsker = asker;
   }
 
@@ -115,15 +113,15 @@
       <path d={opening ?? outline} />
     </svg>
   {/if}
-  {#if last && posted !== null}
+  {#if last && answer}
     <Posted
       {board}
-      item={posted}
+      item={answer.item}
+      told={answer.told}
       sent={{
         title: last.call.title,
         body: last.call.body,
         topics: [...last.call.topics, ...last.call.new_topics],
-        mentions: lastTold,
       }}
       {size}
       asker={lastAsker}

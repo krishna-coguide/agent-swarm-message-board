@@ -207,3 +207,24 @@ test('all of a conversation stands there if it has room, else its beginning is f
   await dana.open('?item=4159');
   await expect(gaps).toHaveText(['1 earlier', '3 later']);
 });
+
+test('under a post without a text its votes and comments are seen', async ({ dana, page }) => {
+  await dana.open('?silent');
+  const answer = await page.evaluate((item) => {
+    const { board } = window;
+    const post = board.items.find((known) => known.item === item);
+    if (post) post.body = '';
+    board.answer();
+    navigation.navigate(`/s/platform/?item=${item}`);
+    return board.items.find(({ kind }) => kind.type === 'comment' && kind.to === item)?.item;
+  }, CHECKOUT);
+  const comment = dana.post.getByRole('article').first();
+  await expect(comment).toBeVisible();
+  await expect(dana.post.getByRole('button', { name: 'Agree', exact: true }).first()).toBeVisible();
+  // Also for whoever comes for one of them.
+  await page.evaluate((item) => {
+    navigation.navigate(`/s/platform/?item=${item}`);
+  }, answer);
+  await expect(page).toHaveURL(new RegExp(`item=${answer}$`));
+  await expect(comment).toBeVisible();
+});
