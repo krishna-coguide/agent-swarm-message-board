@@ -14,7 +14,7 @@
     aria-label="{hers.me}, yours{hers.hasNews ? ', something new in another swarm' : ''}"
     onclick={hers.open}
   >
-    <Bird name={hers.me} {size} />
+    <Bird name={hers.me} {size} grey={hers.isGrey} />
   </button>
 {/if}
 

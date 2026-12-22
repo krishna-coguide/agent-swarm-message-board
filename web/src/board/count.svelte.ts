@@ -18,11 +18,12 @@ export class LiveCount {
   private counted = $state.raw<{ shared: Shared; list: LiveList } | null>(null);
   private readonly connection: Connection;
   private readonly stopListening: () => void;
+  private readonly watchKept: () => void;
 
   constructor({ swarm, name }: Remembered) {
     const kept = new Kept(swarm, name);
     // Another tab may have it open.
-    const watchKept = createSubscriber((update) => {
+    this.watchKept = createSubscriber((update) => {
       const hear = () => {
         kept.readMarks();
         this.counted?.list.readOpened();
@@ -32,7 +33,7 @@ export class LiveCount {
       return () => window.removeEventListener('storage', hear);
     });
     const shared = new Shared(this.calls, new Items(), kept, name, (item) => {
-      watchKept();
+      this.watchKept();
       return kept.isRead(item);
     });
     this.counted = { shared, list: apart(() => new LiveList(SWARM, '', shared)) };
@@ -52,6 +53,8 @@ export class LiveCount {
 
   /** 0 also while nothing is known, and when the server lets nobody in. */
   get news(): number | 'many' {
+    // Also while there is no number: what is read elsewhere is not to come back as new here.
+    this.watchKept();
     return this.counted?.list.news ?? 0;
   }
 

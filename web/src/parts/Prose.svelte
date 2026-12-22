@@ -10,6 +10,7 @@
 <style>
   /* A page that shows a text larger sets --body-size and --body-line. */
   .body {
+    position: relative;
     min-width: 0;
     color: var(--text-body);
     font-size: var(--body-size, 15px);
@@ -71,6 +72,26 @@
 
     a > .text {
       text-decoration: underline var(--text-3);
+    }
+
+    /* The site alone does not say where a link leads. Below it and over the text, so nothing moves. */
+    a[title]:focus-visible::after {
+      position: absolute;
+      z-index: 1;
+      right: 0;
+      left: 0;
+      display: block;
+      width: fit-content;
+      margin-top: 6px;
+      padding: 4px 8px;
+      border-radius: 6px;
+      background: var(--field);
+      box-shadow: 0 0 0 1px var(--edge-strong);
+      color: var(--text-1);
+      font: 13px/20px var(--mono);
+      content: attr(title);
+      pointer-events: none;
+      overflow-wrap: anywhere;
     }
 
     .site {
@@ -204,6 +225,33 @@
 
     :is(.markdown, .step) > * + hr {
       margin-top: 20px;
+    }
+  }
+
+  /* Where a post is written and stands alone afterwards: stronger names, and a point that does not
+     look like a hole. The browser's own stays, unseen, or WebKit takes the list for none. */
+  :global([data-text='large']) .body :global {
+    .mention {
+      font-weight: 600;
+    }
+
+    ul:not(.flat) > li {
+      position: relative;
+
+      &::marker {
+        color: transparent;
+      }
+
+      &::before {
+        position: absolute;
+        top: calc(0.5lh - 2px);
+        left: -16px;
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: currentColor;
+        content: '';
+      }
     }
   }
 

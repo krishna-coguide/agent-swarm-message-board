@@ -49,6 +49,7 @@
   }}
   isBare={isRoom}
   invite={isRoom ? invite : undefined}
+  onnewpost={isRoom && morning.said.length ? () => {} : undefined}
 >
   {#snippet children(room)}
     {#if isRoom}

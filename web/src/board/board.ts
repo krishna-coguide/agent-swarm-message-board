@@ -39,6 +39,8 @@ export type Board = {
   /** The discussion that a post or a comment belongs to. */
   thread(item: number): Thread;
   row(item: number): Row | undefined;
+  /** Whether trusted members rate the reader badly, by the last of her own that was loaded. */
+  readonly isBadlyRated: boolean;
 
   /** Asked by the board itself while the page is visible, `topics` once a minute. As long as there
    * are fewer than two posts both are asked every five seconds, `busy` only then. Null at first. */
@@ -129,6 +131,8 @@ export type Gap = {
   /** The same as long as the gap is there, however it shrinks. */
   readonly id: string;
   readonly count: number;
+  /** All that is in it, if it is loaded and one press would show it. */
+  readonly items: readonly Item[] | null;
   /** Of the last gap, if a comment is the address: how many in it answer that comment. `show`
    * brings only these, each to its place. Null if there are none or if not everything was there at
    * once: then it does not come afterwards, and new ones do not raise it. */

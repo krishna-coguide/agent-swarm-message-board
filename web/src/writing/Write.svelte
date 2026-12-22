@@ -280,6 +280,9 @@
     }
   }
 
+  const isSend = ({ key, ctrlKey, metaKey }: KeyboardEvent) =>
+    key === 'Enter' && (ctrlKey || metaKey);
+
   function sendOut(call: PostSent['call']): void {
     const sent = board.send(call, null);
     if (isPost(sent)) onsent(sent, asked?.author ?? null);
@@ -349,11 +352,16 @@
   <span class="word" data-part={asked ? 'asker' : 'me'}><Bird {name} size={148} {grey} /></span>
 {/snippet}
 
-<!-- While she reads there is no field that hears it. -->
+<!-- While she reads there is no field that hears it. A key that is held down is one press: the first
+  one may only take a topic. -->
 <svelte:window
+  onkeydowncapture={(event) => {
+    if (!isSend(event) || !event.repeat) return;
+    event.preventDefault();
+    event.stopPropagation();
+  }}
   onkeydown={(event) => {
-    const isSend = event.key === 'Enter' && (event.ctrlKey || event.metaKey);
-    if (reading && isSend && !event.defaultPrevented) send();
+    if (reading && isSend(event) && !event.defaultPrevented) send();
   }}
 />
 
@@ -416,7 +424,7 @@
           onsend={send}
         />
       </div>
-      <div class="text">
+      <div class="text" data-text="large">
         <Text
           bind:this={field}
           bind:text={() => text.body, (body) => change({ body })}
@@ -611,7 +619,7 @@
     display: flex;
     justify-self: end;
     align-items: center;
-    gap: 12px;
+    gap: 16px;
     margin: 14px 24px 0 0;
     color: var(--text-3);
     font-size: 13px;
@@ -755,6 +763,18 @@
 
       &.asked {
         padding-top: 20px;
+
+        /* What scrolls up fades out below the question. */
+        &::before {
+          position: sticky;
+          z-index: 1;
+          top: -20px;
+          height: 28px;
+          margin: -20px -18px -8px;
+          background: linear-gradient(var(--sheet), transparent);
+          pointer-events: none;
+          content: '';
+        }
       }
 
       /* Below the step. */

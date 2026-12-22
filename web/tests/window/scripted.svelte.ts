@@ -61,6 +61,7 @@ export class ScriptedBoard implements Board {
   readonly me: string;
   offlineSince = $state<number | null>(null);
   isOutdated = $state(false);
+  isBadlyRated = $state(false);
   hasUnkept = $state(false);
   takesFiles = $state(true);
   topics = $state<Answers['topics'] | null>(null);
@@ -532,6 +533,7 @@ class ScriptedThread implements Thread {
       type: 'gap',
       id,
       count: inside.length + (isLast ? this.#heldHere.length : 0),
+      items: inside.length > GAP_STEP ? null : inside,
       reading: this.#reading[id] ?? null,
       answers: answers.length ? { count: answers.length, show: () => this.#split(inside) } : null,
       readFirst: () => show('first', inside.slice(0, GAP_STEP)),

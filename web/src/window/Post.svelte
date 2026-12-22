@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { tick, untrack } from 'svelte';
+  import { flushSync, tick, untrack } from 'svelte';
+  import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
-  import type { Board, Sent } from '../board/board';
+  import type { Board, Gap as Unshown, Sent } from '../board/board';
   import { addressOf } from '../router';
   import type { Item } from '../wire';
   import { timeOf } from '../parts/age';
@@ -69,6 +70,7 @@
   // A row brings the title and the first words before the text is here.
   const row = $derived(board.row(item));
   const kind = $derived(row?.listed.kind);
+  const isComment = $derived(kind?.type === 'comment' || (post !== null && post.item !== item));
   const head = $derived(post ?? (kind?.type === 'post' ? row?.listed : null));
   const title = $derived.by(() => {
     const known = post?.kind ?? kind;
@@ -77,7 +79,24 @@
   });
   const topics = $derived(post?.topics ?? row?.listed.topics ?? []);
 
-  const parts = $derived(thread.parts);
+  // Whoever comes for a comment sees all of it if it has room. That is tried out of sight: first the
+  // post is folded, then what came later, then what came earlier.
+  const FOLDED = { post: 1, later: 2, earlier: 3 };
+  let folding = $state(0);
+  let isTried = $state(false);
+  /** The gaps that have room, until the board has opened them. */
+  let opened = $state.raw<string[]>([]);
+  const parts = $derived.by(() => {
+    const { parts } = thread;
+    return parts.flatMap((part, index): readonly (Item | Unshown)[] => {
+      if (!('type' in part) || !part.items) return [part];
+      const isTrying =
+        isComment &&
+        !isTried &&
+        folding < (index === parts.length - 1 ? FOLDED.later : FOLDED.earlier);
+      return isTrying || opened.includes(part.id) ? part.items : [part];
+    });
+  });
   const comments = $derived(parts.filter((part): part is Item => !('type' in part)));
   const steps = $derived(stepsOf(parts));
   const count = $derived(
@@ -102,13 +121,13 @@
   // Somebody came for a comment. If it answers another one, the post is only a line on top; if it
   // answers the post, the post stands above it with its beginning.
   const found = $derived(comments.find((comment) => comment.item === item));
-  const isComment = $derived(kind?.type === 'comment' || found !== undefined);
   const answersPost = $derived.by(() => {
     const known = found?.kind ?? kind;
     return known?.type === 'comment' && known.to === known.on;
   });
   let isPostShown = $state(false);
   const isHeld = $derived(isComment && !isPostShown && !isWhole);
+  const isAllShown = $derived(isWhole || (answersPost && folding < FOLDED.post));
   const isLine = $derived(isComment && !answersPost && !isPostShown);
 
   const now = getNow();
@@ -247,6 +266,35 @@
     if (scroll) scroll.scrollTo({ top: scroll.scrollHeight - (room?.offsetHeight ?? 0) });
   }
 
+  /** Runs once every text is drawn. */
+  const triesRoom: Attachment = (element) => {
+    const settle = () => {
+      if (!scroll || isTried || scroll.querySelector('.first, .markdown:empty')) return;
+      while (folding < FOLDED.earlier && scroll.scrollHeight > scroll.clientHeight) {
+        folding += 1;
+        flushSync();
+      }
+      const left = parts.map((part) => ('type' in part ? part.id : null));
+      const gaps = thread.parts
+        .filter((part) => 'type' in part)
+        .filter(({ id }) => !left.includes(id));
+      opened = gaps.map(({ id }) => id);
+      isTried = true;
+      for (const gap of gaps) gap.readLast();
+    };
+    let frame = 0;
+    const watcher = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(settle);
+    });
+    // The text of the post may be drawn after the comments.
+    for (const child of element.parentElement?.children ?? []) watcher.observe(child);
+    return () => {
+      watcher.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  };
+
   /** A comment counts as read once it has stood on the screen. */
   const readOnceSeen = (comment: Item) => (element: HTMLElement) => {
     const watcher = new IntersectionObserver(([entry]) => {
@@ -281,7 +329,7 @@
 {/if}
 <div
   data-key="Space"
-  class={{ scroll: true, under: isLine, held: isHeld }}
+  class={{ scroll: true, under: isLine, held: isHeld, trying: isComment && !isTried }}
   bind:this={scroll}
   onscroll={() => (scrolled = scroll?.scrollTop ?? 0)}
 >
@@ -345,7 +393,11 @@
     {/if}
   {/if}
   {#if post}
-    <div class="comments" {@attach (comments) => room && hold(comments, room, item, () => isHeld)}>
+    <div
+      class="comments"
+      {@attach (comments) => room && hold(comments, room, item, () => isHeld)}
+      {@attach isComment && triesRoom}
+    >
       {#each parts as part, index ('type' in part ? part.id : part.item)}
         {#if 'type' in part}
           {#if index === parts.length - 1}{@render sending()}{/if}
@@ -356,7 +408,7 @@
             lines={linesAt(steps, index)}
           />
         {:else}
-          <div {@attach readOnceSeen(part)}>
+          <div {@attach (!isComment || isTried) && readOnceSeen(part)}>
             <Comment
               {board}
               comment={part}
@@ -395,14 +447,14 @@
 {/if}
 
 {#snippet text(post: Item)}
-  <div class={['text', { beginning: isComment && !isPostShown && !isWhole }]}>
+  <div class={['text', { beginning: isComment && !isPostShown && !isAllShown }]}>
     <Body
       body={post.body}
       mentions={post.mentions}
       swarm={board.swarm}
       files={post.files}
       opening={(row?.listed.kind.type === 'post' && row.listed.opening) || ''}
-      folded={isWhole ? null : isComment && !isPostShown ? 'block' : 'section'}
+      folded={isAllShown ? null : isComment && !isPostShown ? 'block' : 'section'}
       onfound={onunfold}
     />
     <div class="acts">
@@ -422,7 +474,9 @@
           {count === 1 ? 'comment' : 'comments'}
         </span>
       {/if}
-      {#if !isWhole}<span class="unfold" data-key="Enter"><Unfold onclick={onunfold} /></span>{/if}
+      {#if !isAllShown}<span class="unfold" data-key="Enter">
+          <Unfold onclick={onunfold} />
+        </span>{/if}
     </div>
   </div>
 {/snippet}
@@ -524,7 +578,16 @@
     visibility: hidden;
   }
 
+  .behind {
+    display: flex;
+    flex: 1 1 17px;
+    min-width: 17px;
+    max-width: max-content;
+  }
+
   .behind :global(button) {
+    flex: 0 1 auto;
+    min-width: 0;
     margin: 0 0 0 2px;
     color: var(--text-2);
     font-size: 14px;
@@ -575,6 +638,10 @@
     ~ * {
       visibility: hidden;
     }
+  }
+
+  .trying > :is(.text, .comments) {
+    visibility: hidden;
   }
 
   .acts {

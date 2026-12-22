@@ -85,6 +85,15 @@
     const birds = (page?.talking ?? []).map(({ topic }) => birdSize(voicesOf(topic), isPhone));
     return Math.max(isPhone ? 36 : 40, ...birds);
   });
+  const REST_MS = 500;
+  /** For a screen reader, once typing rests. */
+  let found = $state('');
+  $effect(() => {
+    const { length } = typing.hits;
+    const says = `${length || 'No'} ${length === 1 ? 'topic' : 'topics'}`;
+    const timer = setTimeout(() => (found = isTyped ? says : ''), REST_MS);
+    return () => clearTimeout(timer);
+  });
   const hrefOf = (name: string) =>
     addressOf(board.swarm, { source: { type: 'topic', name }, words: '', item: null });
   const ageAt = ({ topic }: Said) => ageOf(topic.last, now());
@@ -93,6 +102,8 @@
   let isArriving = $state(untrack(() => topics.arrive()));
   const arrived = () => (isArriving = false);
   const atItsPlace: Attachment<HTMLElement> = (box) => {
+    // Made anew it begins at the top.
+    void topics.page;
     box.scrollTop = untrack(() => topics.place);
     // What is typed moves the page, and Back should not find that.
     const keep = () => {
@@ -105,7 +116,6 @@
   async function again(): Promise<void> {
     arrived();
     await topics.again(room.moving);
-    box?.scrollTo(0, 0);
   }
 
   function press(event: KeyboardEvent): void {
@@ -185,6 +195,7 @@
         {isTyped ? `${typing.hits.length} of ${page.answer.total}` : page.answer.total}
       </span>
     {/if}
+    <p role="status">{found}</p>
     {#if topics.spoken && board.offlineSince === null}
       <button class="fresh" onclick={again}>
         <Icon name="send" size={14} />{topics.spoken} spoke
@@ -311,6 +322,14 @@
     font-variant-numeric: tabular-nums;
     font-weight: 500;
     white-space: nowrap;
+  }
+
+  p {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
   }
 
   .fresh {
