@@ -1,0 +1,49 @@
+/** Brings one comment into sight and, once the reader has done something, keeps it where it stands
+ * on the screen, whatever comes in above it or is drawn late. A browser does so only once the
+ * page is scrolled. `room` lies below the comments: without it the page could not scroll far enough
+ * when little stands under the comment. */
+export function hold(comments: HTMLElement, room: HTMLElement, item: number, isOn: () => boolean) {
+  const box = comments.parentElement;
+  if (!box) return;
+  const leaving = new AbortController();
+  const { signal } = leaving;
+  let isOpening = true;
+  // Where it stands in the page and on the screen.
+  let top = 0;
+  let place = 0;
+
+  const find = () =>
+    isOn() ? comments.querySelector<HTMLElement>(`[data-comment="${item}"]`) : null;
+
+  for (const type of ['pointerdown', 'keydown', 'wheel'])
+    addEventListener(type, () => (isOpening = false), { capture: true, passive: true, signal });
+
+  // If the comment stands elsewhere in the page than before, something came in and the browser cut
+  // the scrolling short. That was not the reader, and it is put right below.
+  const follow = () => {
+    if (find()?.offsetTop === top) place = top - box.scrollTop;
+  };
+  box.addEventListener('scroll', follow, { passive: true, signal });
+
+  const watcher = new ResizeObserver(() => {
+    const held = find();
+    if (!held) return;
+    if (isOpening) {
+      held.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    } else {
+      const wanted = held.offsetTop - place;
+      const most = box.scrollHeight - room.offsetHeight - box.clientHeight;
+      room.style.height = `${Math.max(wanted - most, 0)}px`;
+      // What comes in below moves nothing, and must not stop a scrolling that is under way.
+      if (held.offsetTop !== top) box.scrollTo({ top: wanted, behavior: 'instant' });
+    }
+    top = held.offsetTop;
+    place = top - box.scrollTop;
+  });
+  watcher.observe(comments);
+
+  return () => {
+    leaving.abort();
+    watcher.disconnect();
+  };
+}

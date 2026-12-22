@@ -41,39 +41,51 @@ const PLUMAGE = [
   ['#4d7f5c', '#f1e4c4', '#efb545'],
 ] as const;
 
-// The shape, and the line at which it opens: from inside the head to the tip.
+// `reach` is the way from the eye to the tip. `opens` is the line at which the beak opens: from
+// inside the head to the tip.
 const BEAK = [
-  { name: 'cone', shape: 'M27 14.5 L36.5 20.5 L27 26.5Z', opens: 'M14 20.5 L36.5 20.5' },
-  { name: 'dagger', shape: 'M27 16 L42 20.8 L27 24.5Z', opens: 'M14 20.5 L27 20.6 L42 20.8' },
+  { name: 'cone', reach: 15, shape: 'M27 14.5 L36.5 20.5 L27 26.5Z', opens: 'M14 20.5 L36.5 20.5' },
+  {
+    name: 'dagger',
+    reach: 20.5,
+    shape: 'M27 16 L42 20.8 L27 24.5Z',
+    opens: 'M14 20.5 L27 20.6 L42 20.8',
+  },
   {
     name: 'hook',
+    reach: 14.31,
     shape: 'M26 14 C33 13.5 37 17 35.5 25.5 C33.5 22.5 31 23.5 26 25Z',
     opens: 'M14 20.8 L60 21',
   },
-  { name: 'needle', shape: 'M27 18.3 L38 20.3 L27 22.5Z', opens: 'M14 20.3 L38 20.3' },
+  { name: 'needle', reach: 16.5, shape: 'M27 18.3 L38 20.3 L27 22.5Z', opens: 'M14 20.3 L38 20.3' },
   {
     name: 'spoon',
+    reach: 17.9,
     shape: 'M26 18 C31 18.5 33 18 36 18 A3.4 3.4 0 0 1 36 24.8 C32 25 30 25 26 25.5Z',
     opens: 'M14 21.3 L60 21.3',
   },
   {
     name: 'curlew',
+    reach: 17.5,
     shape: 'M26 15.5 C34 16 39 20 39 30 C36 24.5 32 23 26 23.5Z',
     opens: 'M14 19 L26 19.3 C33 19.6 37.5 23.5 39 30',
   },
   {
     name: 'puffin',
+    reach: 16,
     shape: 'M26 11 C33 11.5 37.5 17 37.5 22.5 C34 26.5 30 28 26 28.5Z',
     opens: 'M14 21 L60 20.8',
   },
-  { name: 'stub', shape: 'M27 17 L33 20.5 L27 24Z', opens: 'M14 20.5 L33 20.5' },
+  { name: 'stub', reach: 11.5, shape: 'M27 17 L33 20.5 L27 24Z', opens: 'M14 20.5 L33 20.5' },
   {
     name: 'avocet',
+    reach: 19.5,
     shape: 'M26 18 C32 20 37 18 41 12.5 C39.5 20.5 34 25 26 25Z',
     opens: 'M14 21.5 L26 21.8 C33 22.6 37.8 19 41 12.5',
   },
   {
     name: 'parrot',
+    reach: 15.27,
     shape: 'M25 12 C33 10 38 15 36.5 22 C36 27 33.5 29.5 31.5 30 C32 26.5 30 25.5 26 27Z',
     opens: 'M14 21 L26 21 C31 20.5 35 21.5 36.8 23.5',
   },
@@ -124,15 +136,56 @@ const STANCE = [
 
 export const HEAD =
   'M29 20.5 A11 11 0 1 0 8 24.5 C9.5 29 8 34 3 41 V64 H27 V41 C25.5 36 25.5 32 26.5 28 A11 11 0 0 0 29 20.5Z';
-// Three shapes have an edge that shows only when the bird is large: the step where throat and
-// neck meet, the foot of the helmet, and the end of the front.
+// The same for a bird that stands large and without a tile: edges that nobody sees when it is small,
+// and a neck that goes on into its shoulders.
 export const HEAD_LARGE =
-  'M29 20.5 A11 11 0 1 0 8 24.5 C9.5 29 8 34 3 41 V64 H27 V41 C25.5 36 25.5 32 26.456 27 A11 11 0 0 0 29 20.5Z';
+  'M29 20.5 A11 11 0 1 0 8 24.5 C9.5 29 8 34 3 41 C-1 46.6 -3 55 -3 66 V90 H29 V62 C29 54 28.5 46 27 41 C25.5 36 25.5 32 26.456 27 A11 11 0 0 0 29 20.5Z';
 export const HELMET_LARGE = 'M27 15 V13 C27 6 20 3.5 13 5 C8 6 5.5 10 7.3 18.5Z';
-export const FRONT_LARGE = 'M20 6 H34 V64 H17 C22.5 52 23.5 41 21.5 31 C17 26 16 14 20 6Z';
+export const PATCH_LARGE: Partial<Record<(typeof PATCH)[number]['name'], string>> = {
+  bib: 'M30 25 C22 25 17 30 16 42 C15.2 51.6 15 60 15 70 V90 H40Z',
+  nape: 'M-2 6 H14 C10.5 16 11 28 17 42 C20 49 21 58 21 70 V90 H-9Z',
+  front: 'M20 6 H34 V90 H13 C13 78 14.5 69.5 17 64 C22.5 52 23.5 41 21.5 31 C17 26 16 14 20 6Z',
+  hood: 'M-9 25.5 C8 23.5 20 26 34 25.5 V90 H-9Z',
+};
 export const RING = { cx: 21.5, cy: 19.5, r: 6.2 };
 export const INK = '#121214';
 export const WHITE = '#fbf6ea';
+
+// Large and without a tile a bird stands on the ground of the page. By night its dark feathers would
+// sink into that and by day its pale ones, and by night the palest would outshine the words. So
+// these colours have another shade there: by day, by night.
+const ON_PAGE: Record<string, [day: string, night: string]> = {
+  '#2b2b2e': ['#2b2b2e', '#4d4a47'],
+  '#22304f': ['#22304f', '#304873'],
+  '#26305e': ['#26305e', '#384789'],
+  '#5d2230': ['#5d2230', '#682636'],
+  '#1b4350': ['#1b4350', '#235766'],
+  '#34401f': ['#34401f', '#48582b'],
+  '#3a2a26': ['#3a2a26', '#6e4a35'],
+  '#26283a': ['#26283a', '#5c5f70'],
+  '#2d1b18': ['#2d1b18', '#48291f'],
+  '#1c2438': ['#1c2438', '#2e3d61'],
+  '#3a1f22': ['#3a1f22', '#55292e'],
+  '#1f2d3a': ['#1f2d3a', '#2f4558'],
+  '#f0ede4': ['#ebe8df', '#dedacf'],
+  '#f1e6cf': ['#e8d8b4', '#dfd4bc'],
+  '#f7f0df': ['#f0e8d2', '#e4ddcb'],
+  '#f0c9a0': ['#ebbb88', '#dfb78e'],
+  '#f5ead2': ['#dcc698', '#f5ead2'],
+};
+
+/** The colour as it is on the ground of the page. */
+export function onPage(colour: string): string {
+  const [day, night] = ON_PAGE[colour] ?? [colour, colour];
+  return `light-dark(${day}, ${night})`;
+}
+
+/** Somebody who has not come yet: a shape in the colours of nobody. */
+export const EXPECTED = {
+  head: 'light-dark(#e4e6ee, #2b2b32)',
+  beak: 'light-dark(#d8dbe6, #3b3b44)',
+  lowerBeak: 'light-dark(#c6cad8, #32323a)',
+};
 
 const channels = (colour: string) =>
   [1, 3, 5].map((at) => parseInt(colour.slice(at, at + 2), 16)) as [number, number, number];

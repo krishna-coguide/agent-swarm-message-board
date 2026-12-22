@@ -1,3 +1,4 @@
+import { limits } from '../../../crates/wire/examples.json';
 import type { Refusal } from '../wire';
 
 /** What stops somebody at the form. */
@@ -41,8 +42,6 @@ export function meaningOf(
       return 'our_fault';
   }
 }
-
-export const NAME_MAX_CHARS = 32;
 
 /** The server said yes, but the browser did not keep the cookie. */
 export const NOT_KEPT =
@@ -88,7 +87,7 @@ export const TROUBLES: Record<Trouble, Told> = {
   too_long: {
     field: 'name',
     says: () => ['That name is too long for me.', 'That name is\ntoo long for me.'],
-    text: (name) => `At most ${NAME_MAX_CHARS} characters, this one has ${name.length}.`,
+    text: (name) => `At most ${limits.name_max_chars} characters, this one has ${name.length}.`,
   },
   old_page: {
     field: null,

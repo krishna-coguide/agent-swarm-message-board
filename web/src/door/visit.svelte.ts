@@ -1,8 +1,9 @@
+import { limits } from '../../../crates/wire/examples.json';
 import { openedLast, remember, swarms } from '../remembered';
 import type { Refusal } from '../wire';
 import { isReachable, knock, newCredential, whoIsHere, type Reply } from './doors';
 import type { Guest, Scene } from './scene';
-import { meaningOf, NAME_MAX_CHARS, SAYS, TROUBLES, type Trouble } from './words';
+import { meaningOf, SAYS, TROUBLES, type Trouble } from './words';
 
 const ASK_AGAIN_MS = 3_000;
 // A quick answer comes first, so that the form does not flicker at every wrong key.
@@ -64,7 +65,7 @@ export class Visit {
   /** Once there is a connection, what stands in the form is sent again by itself. */
   #sendAgain = false;
   /** The name of a join that may have gone through. Its password belongs to it alone. */
-  #unconfirmed = '';
+  #unconfirmed = $state('');
   /** Typed at sign-in, before the new key was asked for. */
   #password = '';
   /** Said once that whoever is signed in here may lose the place. */
@@ -90,7 +91,7 @@ export class Visit {
     this.#awake = known !== '';
   }
 
-  readonly isTooLong = $derived(this.name.length > NAME_MAX_CHARS);
+  readonly isTooLong = $derived(this.name.length > limits.name_max_chars);
   readonly hasNewKey = $derived(this.as === 'known by cookie' || this.as === 'known by password');
   readonly trouble = $derived.by((): Trouble | null => {
     if (this.step.at !== 'form') return null;
@@ -112,7 +113,7 @@ export class Visit {
     this.as === 'new' &&
       !this.saved &&
       !this.#leaving &&
-      ['sending', 'unanswered', 'joined'].includes(this.step.at),
+      (this.#unconfirmed !== '' || ['sending', 'unanswered', 'joined'].includes(this.step.at)),
   );
 
   scene(narrow: boolean): Scene {
@@ -272,6 +273,13 @@ export class Visit {
   mayGo(): boolean {
     if (!this.isUnsaved || this.askedToSave) return true;
     this.askedToSave = true;
+    if (this.step.at === 'form') {
+      // Turned away on a second try. The password of the first is shown once more.
+      this.name = this.#called = this.#rested = this.#unconfirmed;
+      this.#awake = true;
+      this.#sent = this.secret;
+      this.step = { at: 'unanswered' };
+    }
     return false;
   }
 
@@ -355,7 +363,7 @@ export class Visit {
     if (this.#gone) return;
     switch (reply.type) {
       case 'welcome':
-        this.#sent = '';
+        this.#sent = this.#unconfirmed = '';
         await this.#letIn(reply);
         break;
       case 'refused':
@@ -386,7 +394,7 @@ export class Visit {
     switch (this.as) {
       case 'new': {
         if (this.#unconfirmed !== '' && this.#unconfirmed !== name) {
-          this.credential = '';
+          this.credential = this.#unconfirmed = '';
           this.saved = false;
         }
         const credential = (this.credential ||= newCredential());
@@ -406,9 +414,10 @@ export class Visit {
   #turnAway(meaning: ReturnType<typeof meaningOf>): void {
     const sent = this.#sent;
     this.#sent = '';
-    this.#unconfirmed = '';
+    // The one refusal that also answers the first try: with its password the name would be ours.
+    if (meaning === 'name_taken') this.#unconfirmed = '';
     if (meaning === 'swarm_closed') {
-      this.secret = this.credential = this.#password = '';
+      this.secret = this.credential = this.#password = this.#unconfirmed = '';
       this.step = { at: 'closed' };
       return;
     }
