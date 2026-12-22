@@ -120,10 +120,15 @@ export function spokenSince(then: readonly Topic[], now: readonly Topic[], me: s
   }).length;
 }
 
-/** Whole hours since anybody said anything. Null if nobody ever did. */
-export function silentHours(topics: readonly Topic[], now: number): number | null {
+/** For how long nobody has said anything, in words. Null within the first hour, and if nobody ever
+ * did. */
+export function silenceOf(topics: readonly Topic[], now: number): string | null {
   if (topics.length === 0) return null;
-  return Math.max(0, Math.floor((now - Math.max(...topics.map(({ last }) => last))) / 3_600));
+  const hours = Math.floor((now - Math.max(...topics.map(({ last }) => last))) / 3_600);
+  if (hours < 1) return null;
+  const days = Math.floor(hours / 24);
+  if (days < 1) return hours === 1 ? 'an hour' : `${hours} hours`;
+  return days === 1 ? 'a day' : `${days} days`;
 }
 
 /** All of them from A to Z, by their first letter. */

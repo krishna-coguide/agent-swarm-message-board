@@ -16,7 +16,7 @@
   import { Going } from './going.svelte';
   import type { Said, Topics } from './made.svelte';
   import Piece from './Piece.svelte';
-  import { birdSize, silentHours } from './places';
+  import { birdSize, silenceOf } from './places';
   import Register from './Register.svelte';
   import Speaking from './Speaking.svelte';
   import Title from './Title.svelte';
@@ -74,7 +74,11 @@
       ? 'Nothing new since you were here'
       : 'New since you were here';
   });
-  const hours = $derived(silentHours(page?.answer.topics ?? [], now()) ?? 0);
+  /** By the latest answer, and not by the page, which stays as it was made. Without a connection
+   * nobody knows. */
+  const silence = $derived(
+    board.offlineSince === null ? silenceOf(board.topics?.topics ?? [], now()) : null,
+  );
 
   const axis = $derived.by(() => {
     if (isQuiet) return isPhone ? 64 : 76;
@@ -207,10 +211,8 @@
           {#if isPhone}<Herself size={axis} />{:else}<Bird name={board.me} size={axis} />{/if}
           <div>
             <h2>{sentence}</h2>
-            {#if !page.talking.length && hours > 0}
-              <div class="silence">
-                Nobody has spoken for {hours === 1 ? 'an hour' : `${hours} hours`}
-              </div>
+            {#if !page.talking.length && silence}
+              <div class="silence">Nobody has spoken for {silence}</div>
             {/if}
           </div>
         </div>
