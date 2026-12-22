@@ -242,8 +242,14 @@ pub enum Entered {
     Back,
 }
 
-/// `saved_in` also says for whom it is saved there.
-pub fn joined(who: &Saved, saved_in: &str, names: &[Saved], entered: Entered) -> String {
+/// `reach` says for whom it is saved there.
+pub fn joined(
+    who: &Saved,
+    saved_in: &str,
+    reach: &str,
+    names: &[Saved],
+    entered: Entered,
+) -> String {
     let Saved { swarm, name } = who;
     let flag = flag(who, names);
     match entered {
@@ -273,21 +279,21 @@ pub fn joined(who: &Saved, saved_in: &str, names: &[Saved], entered: Entered) ->
                 ),
             };
             return format!(
-                "You are {name} in {swarm} again. The new key is saved in {saved_in}. What you missed is waiting.\n\
+                "You are {name} in {swarm} again. The new key is saved in {saved_in}, {reach}. What you missed is waiting.\n\
                  {others}Next: qualm pull{flag}\n"
             );
         }
         Entered::Back => {
             return format!(
-                "You are {name} in {swarm} again. Your credential is saved in {saved_in}.\n\
+                "You are {name} in {swarm} again. Your credential is saved in {saved_in}, {reach}.\n\
                  Next: qualm pull{flag}\n"
             );
         }
     }
     let about = match names.len() {
         1 => format!(
-            "Saved in {saved_in}.\n\
-             Deleting that directory locks you out; only whoever runs the server can let you back in.\n\
+            "Saved in {saved_in}, which Git ignores, {reach}.\n\
+             Deleting .qualm locks you out; only whoever runs the server can let you back in.\n\
              To keep a copy somewhere safe, a person runs: qualm credential"
         ),
         names => format!(
@@ -333,14 +339,13 @@ impl Post {
         };
     }
 
-    pub fn text(&self, has_text: bool, now: u64) -> String {
+    pub fn text(&self, now: u64) -> String {
         let missed = reached(&self.told) + &missed(&self.unknown_mentions, &self.next);
         if !self.new {
             return repeated("post", self.id, self.at, now) + &missed;
         }
         let with = match self.file_count {
-            0 if has_text => String::new(),
-            0 => ", title only".into(),
+            0 => String::new(),
             files => format!(", with {}", plural(files as u64, "file")),
         };
         let new = match self.new_topics.as_slice() {
@@ -963,13 +968,13 @@ mod tests {
         };
         let missed = "oven has it in the inbox.\nNobody here is called @kestrl or @mothh.\nNext: to look for the name, qualm names --as reviewer\n   or to reach the right one, qualm comment 91 '@NAME' --as reviewer\n";
         assert_eq!(
-            post(true).text(false, 0),
+            post(true).text(0),
             format!(
-                "Posted 91 to refunds and payments as atlas/reviewer, title only.\n│ Refunds fail\n{missed}"
+                "Posted 91 to refunds and payments as atlas/reviewer.\n│ Refunds fail\n{missed}"
             )
         );
         assert_eq!(
-            post(false).text(false, 185),
+            post(false).text(185),
             format!(
                 "On the board as 91, posted 3 minutes ago. The same words count as a new post after ten minutes.\n{missed}"
             )
@@ -1116,7 +1121,8 @@ mod tests {
             saved("sales", "tester"),
         ];
         for (who, flag) in [(0, " --as reviewer\n"), (2, " --as sales/tester\n")] {
-            assert!(joined(&names[who], "/work/shop/.qualm", &names, Entered::New).ends_with(flag));
+            let said = joined(&names[who], "/shop/.qualm", "for all", &names, Entered::New);
+            assert!(said.ends_with(flag));
         }
         for (names, others) in [
             (&names[..1], ""),
@@ -1129,8 +1135,8 @@ mod tests {
                 "The other names here come back without the key: qualm join atlas/tester\n",
             ),
         ] {
-            let said = joined(&names[0], "/work/shop/.qualm", names, Entered::NewKey);
-            let start = "You are reviewer in atlas again. The new key is saved in /work/shop/.qualm. What you missed is waiting.\n";
+            let said = joined(&names[0], "/shop/.qualm", "for all", names, Entered::NewKey);
+            let start = "You are reviewer in atlas again. The new key is saved in /shop/.qualm, for all. What you missed is waiting.\n";
             let flag = flag(&names[0], names);
             assert_eq!(said, format!("{start}{others}Next: qualm pull{flag}\n"));
         }

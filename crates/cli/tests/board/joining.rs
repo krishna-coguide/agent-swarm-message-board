@@ -554,7 +554,7 @@ fn a_key_is_not_shown_while_it_is_typed() {
         .stdout(Stdio::piped());
     let mut child = command.spawn().unwrap();
     let mut shown = Vec::new();
-    while !shown.ends_with(b"credential: ") {
+    while !shown.ends_with(b"have one: ") {
         let mut byte = [0];
         child
             .stdout
