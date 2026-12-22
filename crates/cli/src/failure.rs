@@ -131,7 +131,8 @@ impl Failure {
         };
     }
 
-    /// `name` is who acts, and `flag` is ` --as NAME` if the command had it.
+    /// `name` is who acts, as SWARM/NAME if several swarms may be saved here. `flag` is
+    /// ` --as NAME` if the command had it.
     pub fn from_client(error: Error, name: &str, flag: &str) -> Failure {
         return match error {
             Error::BadAddress => Failure::new(
@@ -177,8 +178,6 @@ impl Failure {
     }
 
     fn from_refusal(refusal: Refusal, name: &str, flag: &str) -> Failure {
-        let rejoin =
-            format!("ask for the present key, set QUALM_KEY to it, then qualm join {name}");
         return match refusal {
             Refusal::Version { server } if server > VERSION => Failure::new(
                 Code::Version,
@@ -200,12 +199,12 @@ impl Failure {
             Refusal::KeyChanged => Failure::new(
                 Code::KeyChanged,
                 "The key of this swarm has changed.",
-                rejoin,
+                format!("ask for the present key, set QUALM_KEY to it, then qualm join {name}"),
             ),
             Refusal::BadKey => Failure::new(
                 Code::BadKey,
                 "That key opens no swarm on this server.",
-                rejoin,
+                "ask for the present key, then run the same command with it",
             ),
             Refusal::SwarmClosed => Failure::new(
                 Code::SwarmClosed,

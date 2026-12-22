@@ -186,12 +186,13 @@ pub fn count_names(count: usize) -> String {
     };
 }
 
-pub fn joined(who: &Saved, saved_in: &str, names: usize, is_new: bool) -> String {
+pub fn joined(who: &Saved, saved_in: &str, names: &[Saved], is_new: bool) -> String {
     let Saved { swarm, name } = who;
-    let flag = if names > 1 {
-        format!(" --as {name}")
-    } else {
-        String::new()
+    let is_shared = |other: &Saved| other.name == *name && other.swarm != *swarm;
+    let flag = match names {
+        [_] => String::new(),
+        names if names.iter().any(is_shared) => format!(" --as {who}"),
+        _ => format!(" --as {name}"),
     };
     if !is_new {
         return format!(
@@ -199,7 +200,7 @@ pub fn joined(who: &Saved, saved_in: &str, names: usize, is_new: bool) -> String
              Next: qualm pull{flag}\n"
         );
     }
-    let about = match names {
+    let about = match names.len() {
         1 => format!(
             "Saved in {saved_in}, for this directory and everything below it.\n\
              Deleting that directory loses the name for good."
@@ -745,6 +746,22 @@ mod tests {
             }
             let pull = pull(&["text"][..bodies], left);
             assert_eq!(pull.ending(&asked, confirmed), expected);
+        }
+    }
+
+    #[test]
+    fn a_name_that_two_swarms_know_is_given_with_its_swarm() {
+        let saved = |swarm: &str, name: &str| Saved {
+            swarm: swarm.into(),
+            name: name.into(),
+        };
+        let names = [
+            saved("atlas", "reviewer"),
+            saved("atlas", "tester"),
+            saved("sales", "tester"),
+        ];
+        for (who, flag) in [(0, " --as reviewer\n"), (2, " --as sales/tester\n")] {
+            assert!(joined(&names[who], "/work/shop/.qualm", &names, true).ends_with(flag));
         }
     }
 

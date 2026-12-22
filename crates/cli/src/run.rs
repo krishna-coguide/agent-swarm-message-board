@@ -127,7 +127,7 @@ impl Agent {
         let who = choose(store.names()?, name.as_deref(), &typed)?;
         let swarm = store.swarm(&who.swarm)?;
         let server = Address::parse(&swarm.server)
-            .map_err(|error| Failure::from_client(error, &who.name, &flag))?;
+            .map_err(|error| Failure::from_client(error, &who.to_string(), &flag))?;
         let Some(credential) = store.credential(&who)? else {
             return Err(nobody_here());
         };
@@ -141,7 +141,7 @@ impl Agent {
     }
 
     fn failed(&self, error: Error) -> Failure {
-        return Failure::from_client(error, &self.who.name, &self.flag);
+        return Failure::from_client(error, &self.who.to_string(), &self.flag);
     }
 }
 
@@ -238,7 +238,7 @@ async fn join(json: bool, typed: &str, server: Option<&str>, prompt: bool) -> Re
             ));
         }
     };
-    let names = store.names()?.len();
+    let names = store.names()?;
     let saved_in = store.dir().display().to_string();
     return say(&if json {
         print::json(&print::Joined {
@@ -247,7 +247,7 @@ async fn join(json: bool, typed: &str, server: Option<&str>, prompt: bool) -> Re
             saved_in,
         })
     } else {
-        print::joined(&who, &saved_in, names, is_new)
+        print::joined(&who, &saved_in, &names, is_new)
     });
 }
 
