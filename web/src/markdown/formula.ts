@@ -312,6 +312,7 @@ function looksOf({ type, attributes = {}, classes = [], style = {} }: Node): Loo
   }
   // `\cancelto`, and `\boxed` with its kin.
   if (classes.includes('menclose')) looks.push('strike-up');
+  if (style.mathDepth === '0') looks.push('accent');
   if (style.border) looks.push('box');
   if (style.textAlign === 'left') looks.push('tml-left');
   return looks;

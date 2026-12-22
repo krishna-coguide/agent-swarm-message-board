@@ -25,6 +25,11 @@
   text-align: right;
 }
 
+/* An accent is no exponent. Made smaller, a hat over an x reads as a dot. */
+.formula .accent {
+  font-size: 1em;
+}
+
 .formula :is(mfrac > :nth-child(2), msqrt, mover > :first-child) {
   math-shift: compact;
 }

@@ -84,7 +84,9 @@
       font-feature-settings: 'dtls' off;
     }
 
-    :is(mn, mtext) {
+    /* The arrow of a vector is not in that font. If it asked for it, WebKit would draw every
+       bracket behind it in the wrong one. */
+    :is(mn, mtext, .accent[stretchy='false']) {
       font-family: 'Hanken Grotesk', 'Latin Modern Math', math;
       font-variant-numeric: tabular-nums;
     }

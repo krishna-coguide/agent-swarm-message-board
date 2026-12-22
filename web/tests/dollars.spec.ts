@@ -178,6 +178,12 @@ test('what is empty moves nothing to the place of another', () => {
   expect(wrong).toEqual([]);
 });
 
+test('an accent is as large as its letter, and what else stands above one is not', () => {
+  const accents = (tex: string) => JSON.stringify(signsOf(tex, false)).match(/"accent"/g)?.length;
+  expect(accents('\\hat x + \\dot k + \\tilde a + \\ddot\\beta + \\bar{ab}')).toBe(5);
+  expect(accents('\\overset{!}{=} + \\vec x + x^{*}')).toBeUndefined();
+});
+
 test('an arrow keeps the length that Temml gives it', () => {
   expect(JSON.stringify(signsOf('\\xrightarrow{f}', true))).toContain('"width":"3.5em"');
 });

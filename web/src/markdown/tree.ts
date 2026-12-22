@@ -165,6 +165,7 @@ export type SignStyle =
 
 /** Classes, for what browsers draw differently. Those with a prefix are Temml's own. */
 export type Look =
+  | 'accent'
   | 'box'
   | 'least'
   | 'strike'
