@@ -309,15 +309,22 @@ function rows(names: string[], space: Space): Place[] {
       const name = names[seat] ?? EXPECTED;
       const crest = birdOf(name).crest.name;
       const [reach, crestHeight] = [reachOf(name), CREST_HEIGHT[crest]];
+      const isFirst = seat === 0;
+      // With three the first one keeps the size she had with two.
+      const [sharing, spare] = !isThree
+        ? [seen, 11.4]
+        : isFirst
+          ? [(room - GAP) / 2, 7.2]
+          : [seen, 7.8];
       // Nobody is larger than the first one.
       const unit =
         Math.min(
           places[0]?.unit ?? Infinity,
           (tileWidth - (isAlone ? 40 : 18)) / (reach + (isAlone ? 10.8 : 14.8)),
-          seen / ((crestHeight ?? 19.3) + (isThree ? 7.8 : 11.4)),
+          sharing / ((crestHeight ?? 19.3) + spare),
         ) * (!isAlone && crest === 'tuft' ? 0.94 : 1);
       const tip = isAlone
-        ? Math.max(20, (tileWidth - (reach + 11) * unit) / 2 - (seat === 0 ? 10 : 0))
+        ? Math.max(20, (tileWidth - (reach + 11) * unit) / 2 - (isFirst ? 10 : 0))
         : (tileWidth - (reach + 14.6) * unit) / 2;
       const toEye = tileWidth - tip - (reach + napeOf(name)) * unit;
       const toCrest = crestHeight ?? CREST_HEIGHT_OTHERS;
@@ -332,17 +339,16 @@ function rows(names: string[], space: Space): Place[] {
         unit,
         eyeX: facing === 'right' ? toEye : tileWidth - toEye,
         eyeY: isThree
-          ? Math.min(seen - 7.2 * unit, Math.max(19.4, toCrest + 0.6) * unit)
+          ? Math.min(seen - 7.2 * unit, Math.max(19.4, isFirst ? toCrest : toCrest + 0.6) * unit)
           : seen - 7.6 * unit - 0.4 * Math.max(0, seen - (toCrest + 7.6) * unit),
         facing,
       };
     }
     y += seen + GAP;
   }
-  if (isThree && places[0]) {
-    // She stands where she stood with two.
-    const place = (isPhone ? onPhone : above)(names[0] ?? '', 0, space);
-    places[0] = { ...place, height: places[0].height };
+  if (isThree && !isPhone && places[0]) {
+    // In a window she also stands where she stood with two.
+    places[0] = { ...above(names[0] ?? '', 0, space), height: places[0].height };
   }
   return places;
 }
