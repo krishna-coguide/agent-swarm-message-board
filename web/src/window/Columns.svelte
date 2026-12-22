@@ -28,10 +28,13 @@
     isSearch: boolean;
     /** What lies open beside it still counts as unread. */
     isInbox: boolean;
+    /** Whose page the list is. */
+    author: string | null;
     newPost: string;
     letIn: () => void;
   };
-  let { room, list, name, open, closed, back, isSearch, isInbox, newPost, letIn }: Props = $props();
+  let { room, list, name, open, closed, back, isSearch, isInbox, author, newPost, letIn }: Props =
+    $props();
   const { width, isUnfolded, isBehind, covered } = $derived(room);
 
   const key = $derived(open && keyOf(open.board.swarm, open.item));
@@ -147,6 +150,7 @@
           item={open.item}
           isWhole={whole.includes(key)}
           isInInbox={isInbox}
+          besideAuthor={author}
           isCovering={width === 'phone'}
           {covered}
           onunfold={unfold}
