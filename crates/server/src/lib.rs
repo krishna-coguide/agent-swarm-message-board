@@ -5,7 +5,9 @@ mod admin;
 mod board;
 mod calls;
 mod file;
+mod files;
 mod fill;
+mod kinds;
 mod limits;
 mod pull;
 mod rank;
@@ -40,9 +42,10 @@ use admin::Admin;
 pub use admin::{backup, replace_credential, restore, status};
 use file::Swarms;
 pub use file::{SwarmsFile, check};
+use files::Files;
 use rooms::{Room, Rooms, follow_file};
 use socket::{Context, dispatch, upgrade};
-use web::{doors, pages, read_pages, with_rules};
+use web::{doors, files_door, pages, read_pages, with_rules};
 use writer::{Write, write};
 
 /// Writes, and new connections, that may wait their turn. Whoever brings one more waits for room.
@@ -69,7 +72,9 @@ pub async fn run(
     let database_file = File::open(&file.database)
         .map_err(|error| format!("cannot read {}: {error}", file.database.display()))?;
     let database_file = Arc::new(database_file);
-    let open = |(swarm, key): (&String, &String)| (swarm.clone(), Arc::new(Room::new(key)));
+    let open = |(swarm, key): (&String, &String)| {
+        return (swarm.clone(), Arc::new(Room::new(swarm, key, &file)));
+    };
     let rooms: Rooms = file.keys.iter().map(open).collect();
     let mut boards = HashMap::new();
     for (swarm, room) in &rooms {
@@ -78,6 +83,9 @@ pub async fn run(
             .map_err(|error| format!("cannot start from {}: {error}", file.database.display()))?;
         boards.insert(swarm.clone(), board);
     }
+    let files = Files::open(&database, &file.database, file.files_gib)
+        .await
+        .map_err(|error| format!("cannot start with the files: {error}"))?;
     let listener = TcpListener::bind(file.listen)
         .await
         .map_err(|error| format!("cannot listen on {}: {error}", file.listen))?;
@@ -102,6 +110,8 @@ pub async fn run(
         .merge(doors(context.clone(), sockets))
         .merge(page.map_or_else(Router::new, pages))
         .layer(map_response(with_rules));
+    // In this order, or what no address leads to would be answered with the rules of files.
+    let router = files_door(context.clone()).merge(router);
 
     if ready.send(address).is_err() {
         error!("nobody asked for the address");
@@ -121,6 +131,7 @@ pub async fn run(
             database,
             store::directory_of(&file.database),
             boards,
+            files,
             queued,
         )
         .await;
@@ -140,6 +151,9 @@ pub async fn run(
 
 /// 64 lowercase hex characters, as the swarms file has them.
 pub fn sha256_hex(text: &str) -> String {
-    let digest = Sha256::digest(text);
+    return hex(&Sha256::digest(text));
+}
+
+fn hex(digest: &[u8]) -> String {
     return digest.iter().map(|byte| format!("{byte:02x}")).collect();
 }

@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::io;
 use std::net::IpAddr;
 use std::path::Path;
 use std::sync::Arc;
@@ -7,8 +8,9 @@ use axum::body::{Body, Bytes, to_bytes};
 use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::{Path as Address, Request, State};
 use axum::http::header::{
-    CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE, COOKIE, HOST, HeaderName, ORIGIN,
-    REFERRER_POLICY, SET_COOKIE, X_CONTENT_TYPE_OPTIONS, X_DNS_PREFETCH_CONTROL,
+    CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_SECURITY_POLICY, CONTENT_TYPE,
+    COOKIE, ETAG, HOST, HeaderName, IF_NONE_MATCH, ORIGIN, REFERRER_POLICY, SET_COOKIE,
+    X_CONTENT_TYPE_OPTIONS, X_DNS_PREFETCH_CONTROL,
 };
 use axum::http::uri::Authority;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri};
@@ -16,18 +18,28 @@ use axum::middleware::{Next, from_fn, map_response};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
 use axum::{Extension, Json, Router};
-use qualm_wire::{Credential, Refusal, Return, ServerMessage, SignIn, SignInAs, name_problem};
+use qualm_wire::{
+    Credential, FileKind, Refusal, Return, ServerMessage, SignIn, SignInAs, name_problem,
+};
 use serde::de::DeserializeOwned;
+use tokio::fs::File;
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio::sync::mpsc;
 use tokio::time::timeout;
+use tokio_util::io::ReaderStream;
 use tracing::warn;
 
 use crate::accept::{Place, REQUEST_MAX};
+use crate::files::{Fetched, unreadable};
+use crate::kinds::picture_type;
 use crate::socket::{Browser, Context, Member, Opened, hand_over, join, known, sign_in};
 use crate::store::Fault;
+use crate::writer::{Write, written};
 
 /// Bytes. The longest body, a join, takes about 250.
 const BODY_MAX: usize = 4 * 1024;
+/// Bytes of a file that are read at once.
+const PIECE: usize = 64 * 1024;
 /// 400 days. Browsers keep no cookie longer.
 const COOKIE_MAX_SECONDS: u32 = 400 * 24 * 60 * 60;
 
@@ -142,7 +154,7 @@ fn welcome(member: Member) -> Json<ServerMessage> {
     return Json(ServerMessage::Welcome {
         swarm: member.swarm,
         name: member.name,
-        takes_files: false,
+        takes_files: member.room.takes_files,
     });
 }
 
@@ -259,6 +271,91 @@ async fn socket_door(
         Some(Browser { swarm, cookie }),
         place,
     );
+}
+
+/// Where a browser gets the files that came with posts. It sends no `Origin` with a picture, so none
+/// is asked. All refusals are the same, and have the same rules: the cookie also comes with what a
+/// page on another port of this host asks for, and it must not learn whether a file is there.
+pub fn files_door(context: Context) -> Router {
+    return Router::new()
+        .route("/s/{swarm}/files/{sha256}", get(file))
+        .layer(map_response(with_rules_of_files))
+        .with_state(context);
+}
+
+async fn file(
+    State(context): State<Context>,
+    Address((swarm, sha256)): Address<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Response, StatusCode> {
+    // Any page can ask for a download in a frame, and see whether an error came instead.
+    let from = headers.get("sec-fetch-site");
+    if from.is_some_and(|from| *from != "same-origin" && *from != "none") {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    let credential = cookie(&headers).ok_or(StatusCode::NOT_FOUND)?;
+    let member = sign_in(&context, &credential, Some(&swarm), None).await;
+    let member = member.map_err(no_file)?;
+    let fetched = written(&context.writes, |reply| Write::FetchFile {
+        member,
+        sha256: sha256.clone(),
+        opens: true,
+        reply,
+    });
+    let Fetched { file, size, kind } = fetched.await.map_err(no_file)?;
+    let tag = [(ETAG, format!("\"{sha256}\""))];
+    // The browser asks each time, so looking again counts as opening.
+    if single(&headers, IF_NONE_MATCH).is_some_and(|kept| kept.contains(&sha256)) {
+        return Ok((StatusCode::NOT_MODIFIED, tag).into_response());
+    }
+    let mut file = File::from_std(file);
+    let (content_type, disposition) = match kind {
+        FileKind::Picture { .. } => {
+            let first = first_byte(&mut file).await;
+            let first = first.map_err(|error| no_file(unreadable(error)))?;
+            (picture_type(first), "inline")
+        }
+        FileKind::TooLarge | FileKind::Markdown | FileKind::Other => {
+            ("application/octet-stream", "attachment")
+        }
+    };
+    let about = [
+        (CONTENT_LENGTH, size.to_string()),
+        (CONTENT_TYPE, content_type.into()),
+        (CONTENT_DISPOSITION, disposition.into()),
+    ];
+    let body = Body::from_stream(ReaderStream::with_capacity(file, PIECE));
+    return Ok((tag, about, body).into_response());
+}
+
+fn no_file(fault: Fault) -> StatusCode {
+    return match fault {
+        Fault::Refused(_) => StatusCode::NOT_FOUND,
+        Fault::Unanswered | Fault::Unknown => StatusCode::SERVICE_UNAVAILABLE,
+    };
+}
+
+async fn first_byte(file: &mut File) -> io::Result<u8> {
+    let first = file.read_u8().await?;
+    file.rewind().await?;
+    return Ok(first);
+}
+
+/// They are a stranger's bytes: they run nothing, and no other page may use them.
+async fn with_rules_of_files(response: Response) -> impl IntoResponse {
+    let rules = [
+        (
+            CONTENT_SECURITY_POLICY,
+            "default-src 'none'; sandbox; frame-ancestors 'none'",
+        ),
+        (X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (
+            HeaderName::from_static("cross-origin-resource-policy"),
+            "same-origin",
+        ),
+        (CACHE_CONTROL, "private, no-cache"),
+    ];
+    return (rules, response);
 }
 
 /// Reads all files once, so no address can reach the disk later.

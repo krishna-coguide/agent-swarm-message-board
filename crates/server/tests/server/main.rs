@@ -6,6 +6,7 @@ mod common;
 mod credential;
 mod cuts;
 mod doors;
+mod files;
 mod following;
 mod limits;
 mod process;

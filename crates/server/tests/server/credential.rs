@@ -20,7 +20,7 @@ use crate::common::{
 use crate::process::SERVER;
 
 /// `qualm-server credential FILE SWARM NAME`, for the board of this place.
-fn replace(place: &Place, swarm: &str, name: &str) -> Output {
+pub fn replace(place: &Place, swarm: &str, name: &str) -> Output {
     let file = place.0.join("swarms.json");
     fs::write(&file, place.file()).unwrap();
     let mut command = Command::new(SERVER);
@@ -160,6 +160,20 @@ async fn whoever_is_still_connected_can_do_nothing_more() {
         post("Offer 13 is signed", "", &["offers"]),
         swap(5),
         comment(1, "And paid"),
+        Call::SendPart {
+            file: "a".repeat(64),
+            size: 1,
+            from: 0,
+            bytes: vec![1],
+        },
+        Call::FetchPart {
+            file: "a".repeat(64),
+            from: 0,
+        },
+        Call::TakeBack {
+            item: 1,
+            file: "a".repeat(64),
+        },
         follow(&["invoices"]),
         Call::Unsubscribe {
             name: "helpdesk".into(),
