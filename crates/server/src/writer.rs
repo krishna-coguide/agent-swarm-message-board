@@ -718,7 +718,7 @@ async fn unsubscribe(
 
 /// Moves the positions of all parts or of none. Refuses whatever would pass items that were never
 /// handed over: numbers from before a restart may belong to other items since, and a part that
-/// starts further on leaves a gap.
+/// starts further on leaves a gap. Keeps the parts for `again` if they had items.
 async fn confirm(
     database: &Database,
     member: &Member,
@@ -729,11 +729,13 @@ async fn confirm(
     let present = subscriptions(&connection, member.agent).await?;
     let newest = newest(&connection, &member.swarm).await?;
     let mut further = Vec::new();
+    let mut known = false;
     for part in parts {
         // One that is gone has no position left to protect.
         let Some(present) = present.iter().find(|one| one.name == part.subscription) else {
             continue;
         };
+        known = true;
         let position = present.position;
         if !same_run || position < part.from || newest < part.to {
             return Err(Fault::Refused(Refusal::PositionUnknown {
@@ -746,7 +748,9 @@ async fn confirm(
             further.push(part);
         }
     }
-    if further.is_empty() {
+    // Without a subscription nothing shows that these numbers are still the same items.
+    let kept = known && parts.iter().any(|part| !part.items.is_empty());
+    if further.is_empty() && !kept {
         return Ok(());
     }
     for part in further {
@@ -756,6 +760,11 @@ async fn confirm(
             (to_sql(part.to), member.agent, part.subscription.as_str()),
         )
         .await?;
+    }
+    if kept {
+        let parts = serde_json::to_string(parts).expect("wire types are always JSON");
+        let sql = "UPDATE agents SET last_return = ?1 WHERE id = ?2";
+        change(&connection, sql, (parts, member.agent)).await?;
     }
     return commit(connection).await;
 }

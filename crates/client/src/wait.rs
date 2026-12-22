@@ -27,7 +27,7 @@ impl Client {
         let mut pins = None;
         let waiting = self.wait_for(Wait::Unread, reading, &mut pins, &mut link);
         let Ok(first) = timeout(limit, waiting).await else {
-            return self.pull(reading, pins.unwrap_or_default()).await;
+            return self.pull_after(reading, pins.unwrap_or_default()).await;
         };
         let first = first?;
         let Some(collect) = collect else {
@@ -37,7 +37,7 @@ impl Client {
         let waiting = self.wait_for(Wait::Direct, reading, &mut pins, &mut link);
         let all = match timeout(rest, waiting).await {
             Ok(all) => all,
-            Err(_) => self.pull(reading, pins.unwrap_or_default()).await,
+            Err(_) => self.pull_after(reading, pins.unwrap_or_default()).await,
         };
         // Known news goes before any error, which the next call meets again. It keeps its own
         // `run`: if the server has lost data since, confirming it is refused and skips nothing.

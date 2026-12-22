@@ -4,7 +4,9 @@ use std::io::{self, ErrorKind, Read, Seek};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
-use qualm_wire::{COMMENT_OPENING_MAX_CHARS, Follows, INBOX, Item, Kind, Listed, Refusal, Votes};
+use qualm_wire::{
+    COMMENT_OPENING_MAX_CHARS, Follows, INBOX, Item, Kind, Listed, Part, Refusal, Votes,
+};
 use tokio::task::yield_now;
 use tracing::error;
 use turso::{Builder, Connection, Database, Error, IntoParams, Row};
@@ -489,6 +491,17 @@ pub async fn direct(
                WHERE agent = ?1 AND number > ?2 AND number <= ?3 AND direct = 1";
     let params = (agent, to_sql(after), to_sql(newest));
     return all(connection, sql, params, |row| number(row, 0)).await;
+}
+
+/// The parts of the last confirmed return that had items.
+pub async fn last_return(connection: &Connection, agent: i64) -> Result<Vec<Part>, Fault> {
+    let sql = "SELECT last_return FROM agents WHERE id = ?1";
+    let kept = one(connection, sql, (agent,), |row| {
+        let kept: Option<String> = row.get(0)?;
+        return serde_json::from_str(kept.as_deref().unwrap_or("[]"))
+            .map_err(|error| Error::ConversionFailure(error.to_string()));
+    });
+    return Ok(kept.await?.unwrap_or_default());
 }
 
 /// Items after `after` and up to `newest` that others stored and this subscription brings, one

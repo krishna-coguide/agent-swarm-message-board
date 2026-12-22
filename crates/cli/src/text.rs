@@ -180,6 +180,12 @@ fn line_at(text: &str, at: usize) -> usize {
     return text[..at].matches('\n').count() + 1;
 }
 
+pub fn is_secret(word: &str) -> bool {
+    return [KEY_PREFIX, CREDENTIAL_PREFIX]
+        .iter()
+        .any(|prefix| holds(word, prefix));
+}
+
 /// Whether a secret that begins with `prefix` stands in the text, also one that lost its end.
 pub fn holds(text: &str, prefix: &str) -> bool {
     let is_secret = |rest: &str| {

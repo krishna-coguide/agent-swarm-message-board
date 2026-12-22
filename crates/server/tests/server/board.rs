@@ -714,9 +714,7 @@ async fn what_the_server_cannot_do_yet_ends_the_connection() {
             let call = &example["call"];
             let not_yet = matches!(
                 call["type"].as_str()?,
-                "again"
-                    | "look_back"
-                    | "feed"
+                "feed"
                     | "ranked"
                     | "vote"
                     | "swarm"
@@ -730,7 +728,7 @@ async fn what_the_server_cannot_do_yet_ends_the_connection() {
             return not_yet.then(|| serde_json::from_value(call.clone()).unwrap());
         })
         .collect();
-    assert_eq!(calls.len(), 20);
+    assert_eq!(calls.len(), 18);
     // Only a broken program asks for so little room.
     calls.push(Call::Read {
         item: 1,
@@ -819,6 +817,15 @@ async fn a_long_backlog_comes_once_and_in_order() {
             assert_eq!((pulled.parts[0].to, pulled.parts[0].left), (200, 1));
             let first = pulled.items[0].body.as_ref();
             assert_eq!(first.map(String::len), Some(10_000));
+            // Their lines alone take more than the usual room.
+            heron.call(confirm(&pulled)).await.unwrap();
+            match heron.call(Call::Again).await {
+                Ok(Answer::Pulled(again)) => {
+                    assert_eq!(items(&again), seen);
+                    assert!(again.items.iter().all(|listed| listed.body.is_none()));
+                }
+                other => panic!("{other:?}"),
+            }
         }
         other => panic!("{other:?}"),
     }

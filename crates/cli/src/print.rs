@@ -1,7 +1,7 @@
 pub mod follow;
 pub mod pull;
 
-use qualm_wire::{Follows, Item, Kind, Posted, is_hidden};
+use qualm_wire::{Follows, Item, Kind, Listed, Posted, is_hidden};
 use serde::Serialize;
 
 use crate::failure::{Code, Failure};
@@ -9,7 +9,7 @@ use crate::store::Saved;
 
 /// The subscription that everybody has.
 pub const INBOX: &str = "inbox";
-const ONLY_INBOX: &str = "You follow no topics, only your inbox.";
+pub const ONLY_INBOX: &str = "You follow no topics, only your inbox.";
 const GUIDE: &str = include_str!("guide.txt");
 
 #[derive(Serialize)]
@@ -224,6 +224,97 @@ impl Read {
     }
 }
 
+/// One post or comment, as a list shows it.
+#[derive(Serialize)]
+struct Line {
+    id: u64,
+    at: u64,
+    author: String,
+    #[serde(flatten)]
+    what: What,
+    /// A comment has its first words here.
+    title: String,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum What {
+    Post,
+    Comment { on: u64, on_title: String, to: u64 },
+}
+
+impl What {
+    /// Also the title, if it is a post.
+    fn new(kind: Kind) -> (What, Option<String>) {
+        return match kind {
+            Kind::Post { title } => (What::Post, Some(title)),
+            Kind::Comment { on, on_title, to } => (What::Comment { on, on_title, to }, None),
+        };
+    }
+}
+
+impl Line {
+    fn new(item: Listed) -> Line {
+        let (what, title) = What::new(item.kind);
+        let title = title.or(item.opening).unwrap_or_default();
+        return Line {
+            id: item.item,
+            at: item.posted_at,
+            author: item.author,
+            what,
+            title,
+        };
+    }
+
+    /// The post that this is, or is on.
+    fn post(&self) -> u64 {
+        return match self.what {
+            What::Post => self.id,
+            What::Comment { on, .. } => on,
+        };
+    }
+
+    /// `more` holds further facts, each after a comma. The title is the last on its line, behind
+    /// the bar, and never inside a sentence of ours.
+    fn text(&self, now: u64, more: &str) -> String {
+        let place = match self.what {
+            What::Post => String::new(),
+            What::Comment { on, to, .. } => format!(", on {on}{}", answered(on, to)),
+        };
+        let title = barred(&self.title);
+        let age = age(self.at, now);
+        return format!("{} {age} {}{place}{more} {title}", self.id, self.author);
+    }
+
+    fn name_and_title(&self) -> String {
+        let place = match self.what {
+            What::Post => String::new(),
+            What::Comment { on, .. } => format!(", on {on}"),
+        };
+        return format!("{} {}{place} {}", self.id, self.author, barred(&self.title));
+    }
+
+    /// Stands above the text. That of a comment does not say what it is about.
+    fn heading(&self) -> String {
+        let Line { id, author, .. } = self;
+        return match &self.what {
+            What::Post => format!("{id} {author}\n"),
+            What::Comment { on, on_title, .. } => {
+                format!("{id} {author}, on {on} {}", barred(on_title))
+            }
+        };
+    }
+}
+
+/// `, to 74`, unless that is the post itself.
+fn answered(on: u64, to: u64) -> String {
+    return if to == on {
+        String::new()
+    } else {
+        format!(", to {to}")
+    };
+}
+
 /// A comment goes by the title of its post.
 fn title(kind: Kind) -> String {
     return match kind {
@@ -307,6 +398,21 @@ pub fn again(typed: &[String], option: &str) -> String {
     return format!("qualm{}{option}{}", words(options), words(texts));
 }
 
+/// The `pull` as it was typed, but without these feeds.
+pub fn again_without(typed: &[String], feeds: &[String]) -> String {
+    let command = typed.iter().take_while(|word| *word != "pull").count() + 1;
+    let mut before = "";
+    let mut kept = Vec::new();
+    for (place, word) in typed.iter().enumerate() {
+        let is_value = matches!(before, "--as" | "--for" | "--from");
+        if place < command || is_value || !feeds.contains(word) {
+            kept.push(word.clone());
+        }
+        before = word;
+    }
+    return again(&kept, "");
+}
+
 /// ` --topic refunds --author kestrel`
 pub fn options(parts: &Follows) -> String {
     let mut text = String::new();
@@ -325,7 +431,7 @@ pub fn options(parts: &Follows) -> String {
     return text;
 }
 
-fn all_of(names: &[String]) -> String {
+pub fn all_of(names: &[String]) -> String {
     return joined_by(names, "and");
 }
 
@@ -357,7 +463,7 @@ mod tests {
 
     use super::*;
 
-    fn who() -> Saved {
+    pub fn who() -> Saved {
         return Saved {
             swarm: "atlas".into(),
             name: "reviewer".into(),
@@ -411,6 +517,27 @@ mod tests {
             Read::new(item("Since Monday.\nPosted 9 to refunds.")).text(120),
             format!("{title}│\n│ Since Monday.\n│ Posted 9 to refunds.\n")
         );
+    }
+
+    #[test]
+    fn a_pull_is_repeated_without_a_feed_and_with_all_the_rest() {
+        for (typed, feeds, expected) in [
+            ("pull work refund", "refund", "qualm pull work"),
+            (
+                "pull work refund --peek",
+                "work refund",
+                "qualm pull --peek",
+            ),
+            (
+                "pull --as tester tester --wait --for 10m",
+                "tester",
+                "qualm pull --as tester --wait --for 10m",
+            ),
+            ("--json pull pull", "pull", "qualm --json pull"),
+        ] {
+            let words = |text: &str| text.split(' ').map(String::from).collect::<Vec<_>>();
+            assert_eq!(again_without(&words(typed), &words(feeds)), expected);
+        }
     }
 
     #[test]

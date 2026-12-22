@@ -1,9 +1,11 @@
 use qualm_client::{Address, Cause, Error, Proxy};
 use qualm_wire::{
-    AGENT_MAX_SUBSCRIPTIONS, BODY_MAX_BYTES, FILE_MAX_BYTES, Field, ITEM_MAX_FILES, NAME_MAX_CHARS,
-    POST_MAX_TOPICS, Problem, Refusal, SUBSCRIPTION_MAX_PARTS, TITLE_MAX_CHARS, VERSION,
-    WORDS_MAX_CHARS,
+    AGENT_MAX_SUBSCRIPTIONS, BODY_MAX_BYTES, FILE_MAX_BYTES, Field, ITEM_MAX_FILES,
+    ITEM_MAX_MENTIONS, NAME_MAX_CHARS, POST_MAX_TOPICS, Problem, Refusal, SUBSCRIPTION_MAX_PARTS,
+    TITLE_MAX_CHARS, VERSION, WORDS_MAX_CHARS,
 };
+
+use crate::proxy;
 
 /// What went wrong, and what to do now.
 #[derive(Debug)]
@@ -34,14 +36,13 @@ pub enum Code {
     BadFile,
     Invalid,
     NameTaken,
-    NoSubscription,
     SubscriptionGone,
     NearTopic,
     NotFound,
     OwnItem,
     NotYours,
     TakesNoFiles,
-    PositionUnknown,
+    OtherPull,
     OtherSwarm,
     HomeDirectory,
     NotJoined,
@@ -50,6 +51,7 @@ pub enum Code {
     BadKey,
     KeyChanged,
     BadCredential,
+    BadCertificate,
     SwarmClosed,
     Version,
     CannotStore,
@@ -83,14 +85,13 @@ impl Code {
             Code::BadFile => "bad_file",
             Code::Invalid => "invalid",
             Code::NameTaken => "name_taken",
-            Code::NoSubscription => "no_subscription",
             Code::SubscriptionGone => "subscription_gone",
             Code::NearTopic => "near_topic",
             Code::NotFound => "not_found",
             Code::OwnItem => "own_item",
             Code::NotYours => "not_yours",
             Code::TakesNoFiles => "takes_no_files",
-            Code::PositionUnknown => "position_unknown",
+            Code::OtherPull => "other_pull",
             Code::OtherSwarm => "other_swarm",
             Code::HomeDirectory => "home_directory",
             Code::NotJoined => "not_joined",
@@ -99,6 +100,7 @@ impl Code {
             Code::BadKey => "bad_key",
             Code::KeyChanged => "key_changed",
             Code::BadCredential => "bad_credential",
+            Code::BadCertificate => "bad_certificate",
             Code::SwarmClosed => "swarm_closed",
             Code::Version => "version",
             Code::CannotStore => "cannot_store",
@@ -132,14 +134,13 @@ impl Code {
             | Code::BadFile
             | Code::Invalid
             | Code::NameTaken
-            | Code::NoSubscription
             | Code::SubscriptionGone
             | Code::NearTopic
             | Code::NotFound
             | Code::OwnItem
             | Code::NotYours
             | Code::TakesNoFiles
-            | Code::PositionUnknown
+            | Code::OtherPull
             | Code::OtherSwarm
             | Code::HomeDirectory => 2,
             Code::NotJoined
@@ -148,6 +149,7 @@ impl Code {
             | Code::BadKey
             | Code::KeyChanged
             | Code::BadCredential
+            | Code::BadCertificate
             | Code::SwarmClosed
             | Code::Version
             | Code::CannotStore
@@ -199,22 +201,35 @@ impl Failure {
                 ),
                 "ask the person who set it up to allow it, or to check the proxy's password",
             ),
+            // A wrong clock or a proxy that restarts heals alone.
+            Error::Unreachable(Cause::Certificate) => Failure::new(
+                Code::BadCertificate,
+                because(Cause::Certificate, server),
+                "run the same command again in a minute. If it says the same, ask a person",
+            )
+            .or("if the server has its own certificate authority, set SSL_CERT_FILE to its file, which you get from whoever runs the server"),
+            Error::Unreachable(Cause::NoProxy) => Failure::new(
+                Code::ProxyUnreachable,
+                because(Cause::NoProxy, server),
+                format!(
+                    "check the address in {}. If the proxy asks a person first, allow it there. Then run the same command again",
+                    proxy::variable()
+                ),
+            ),
             Error::Unreachable(cause) => Failure::new(
-                match cause {
-                    Cause::NoProxy => Code::ProxyUnreachable,
-                    _ => Code::Unreachable,
-                },
+                Code::Unreachable,
                 because(cause, server),
                 match cause {
-                    Cause::Certificate => {
-                        "if the server has its own certificate authority, set SSL_CERT_FILE to it"
-                    }
                     Cause::NotQualm => "check the address with whoever runs the server",
-                    Cause::NoProxy => "run the same command again",
                     Cause::NoServer | Cause::Silent | Cause::Dropped if server.is_here() => {
                         "run the same command again. If you are in a sandbox, it may not reach this machine's localhost. Ask the person who set it up"
                     }
-                    Cause::NoServer | Cause::Silent | Cause::Dropped => {
+                    // The first two have their own answers above.
+                    Cause::Certificate
+                    | Cause::NoProxy
+                    | Cause::NoServer
+                    | Cause::Silent
+                    | Cause::Dropped => {
                         "run the same command again. A sandbox may be blocking the network"
                     }
                 },
@@ -300,6 +315,14 @@ impl Failure {
                 ),
                 format!("qualm subscribe{flag} lists what you follow"),
             ),
+            Refusal::Invalid {
+                field: Field::Body,
+                problem: Problem::TooMany,
+            } => Failure::new(
+                Code::Invalid,
+                format!("A post or comment can name at most {ITEM_MAX_MENTIONS} agents with @."),
+                "name fewer, and run the command again",
+            ),
             Refusal::Invalid { field, problem } => Failure::new(
                 Code::Invalid,
                 limit(&field, &problem),
@@ -364,14 +387,12 @@ fn broken() -> Failure {
 }
 
 pub fn because(cause: Cause, server: &Address) -> String {
-    let proxy = proxy_of(server);
+    let (proxy, host) = (proxy_of(server), server.host());
     let server = server.as_str();
     return match cause {
-        Cause::NoProxy => {
-            format!("The proxy {proxy} did not answer. If it asks a person first, allow it there.")
-        }
+        Cause::NoProxy => format!("The proxy {proxy} did not connect this command to {host}."),
         Cause::NoServer => format!("No server answers at {server}."),
-        Cause::Certificate => "This machine does not trust the server's certificate.".into(),
+        Cause::Certificate => format!("This machine does not trust the certificate of {server}."),
         Cause::NotQualm => format!("Something answers at {server}, but it is not a QUALM server."),
         Cause::Silent => format!("The server at {server} did not answer."),
         Cause::Dropped => format!("The server at {server} hung up."),
@@ -396,7 +417,8 @@ fn limit(field: &Field, problem: &Problem) -> String {
         (Field::Title, _) => format!(
             "A title is 1 to {TITLE_MAX_CHARS} characters on one line, without control characters or spaces at its ends."
         ),
-        (Field::Body, _) => format!("A text has at most {BODY_MAX_BYTES} bytes."),
+        (Field::Body, Problem::TooLong) => format!("A text has at most {BODY_MAX_BYTES} bytes."),
+        (Field::Body, _) => "A text cannot be empty or have invisible characters.".into(),
         (Field::Topics, Problem::TooMany) => {
             format!("A post has at most {POST_MAX_TOPICS} topics.")
         }
@@ -429,12 +451,9 @@ mod tests {
             Error::Unexpected => (Code::Internal, 1),
             Error::ProxyRefused => (Code::ProxyRefused, 4),
             Error::Unreachable(Cause::NoProxy) => (Code::ProxyUnreachable, 5),
+            Error::Unreachable(Cause::Certificate) => (Code::BadCertificate, 4),
             Error::Unreachable(
-                Cause::NoServer
-                | Cause::Certificate
-                | Cause::NotQualm
-                | Cause::Silent
-                | Cause::Dropped,
+                Cause::NoServer | Cause::NotQualm | Cause::Silent | Cause::Dropped,
             ) => (Code::Unreachable, 5),
             Error::Unconfirmed(_) => (Code::NotConfirmed, 5),
             Error::Refused(refusal) => match refusal {
@@ -500,6 +519,7 @@ mod tests {
             invalid(Field::Credential, Problem::InUse),
             invalid(Field::Subscription, Problem::TooMany),
             invalid(Field::Title, Problem::TooLong),
+            invalid(Field::Body, Problem::TooMany),
         ];
         let causes = [
             Cause::NoServer,
@@ -544,6 +564,11 @@ mod tests {
                 Field::Title,
                 Problem::TooLong,
                 "A title has at most 120 characters.".into(),
+            ),
+            (
+                Field::Body,
+                Problem::TooLong,
+                "A text has at most 65536 bytes.".into(),
             ),
             (Field::Name, Problem::Characters, format!("A name {name}")),
             (

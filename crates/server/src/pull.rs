@@ -1,14 +1,18 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use qualm_wire::{INBOX, Listed, Part, Pulled, Refusal, Subscription, Subscriptions, Wait};
+use qualm_wire::{
+    INBOX, Listed, LookedBack, Part, Pulled, ROOM_DEFAULT_CHARS, Refusal, Subscription,
+    Subscriptions, Wait,
+};
 use tokio::sync::broadcast::{Receiver, error::RecvError};
 use tokio::task::yield_now;
 use turso::{Connection, Database};
 
-use crate::fill::{Filling, add_body};
+use crate::fill::{Filling, add_body, room_left};
 use crate::socket::Member;
 use crate::store::{
-    Fault, Follow, Followed, connect, direct, listed, newest, subscriptions, unanswered, unread,
+    Fault, Follow, Followed, connect, direct, last_return, listed, newest, subscriptions,
+    unanswered, unread,
 };
 use crate::writer::News;
 
@@ -80,6 +84,55 @@ pub async fn pull(
         drop(moment);
         concerned(&mut news, member, &look, asked.wait).await?;
     }
+}
+
+/// Lists the last confirmed items once more and moves nothing.
+pub async fn again(database: &Database, member: &Member, run: u32) -> Result<Pulled, Fault> {
+    let moment = one_moment(database).await?;
+    let parts = last_return(&moment, member.agent).await?;
+    let mut items: Vec<Listed> = Vec::new();
+    for number in parts.iter().flat_map(|part| &part.items) {
+        if items.iter().any(|line| line.item == *number) {
+            continue;
+        }
+        // The numbers came from a client, so there may be no such item.
+        items.extend(read_one(&moment, member, *number, 0).await?);
+    }
+    let room = room_left(&items, ROOM_DEFAULT_CHARS);
+    add_bodies(&moment, member, &mut items, room).await?;
+    return Ok(Pulled { run, parts, items });
+}
+
+/// Lists all items from a number on, read or not, in one order for all subscriptions together. With
+/// a cut for each of them no single number could say where to go on.
+pub async fn look_back(
+    database: &Database,
+    member: &Member,
+    only: Option<Vec<String>>,
+    from: u64,
+    room: u32,
+) -> Result<LookedBack, Fault> {
+    let moment = one_moment(database).await?;
+    let newest = newest(&moment, &member.swarm).await?;
+    let after = from.saturating_sub(1);
+    let mut numbers = BTreeSet::new();
+    for followed in chosen(&moment, member, only.as_deref(), &BTreeMap::new()).await? {
+        numbers.extend(unread(&moment, member, &followed, after, newest).await?);
+    }
+    let all_together = Part {
+        subscription: String::new(),
+        from: after,
+        to: newest,
+        left: 0,
+        items: Vec::new(),
+    };
+    let parts = vec![(all_together, numbers.clone())];
+    let (parts, items) = fill(&moment, member, parts, room).await?;
+    return Ok(LookedBack {
+        left: parts[0].left,
+        next: numbers.into_iter().nth(items.len()),
+        items,
+    });
 }
 
 /// What an agent follows, and how much of it is unread.
@@ -156,16 +209,27 @@ async fn one_moment(database: &Database) -> Result<Connection, Fault> {
     return Ok(connection);
 }
 
-async fn look(moment: &Connection, member: &Member, asked: &mut Asked) -> Result<Look, Fault> {
+/// The subscriptions in `only`, or all.
+async fn chosen(
+    moment: &Connection,
+    member: &Member,
+    only: Option<&[String]>,
+    pins: &BTreeMap<String, u64>,
+) -> Result<Vec<Followed>, Fault> {
     let mut present = subscriptions(moment, member.agent).await?;
-    let mut named = asked.only.iter().flatten().chain(asked.pins.keys());
+    let mut named = only.into_iter().flatten().chain(pins.keys());
     if let Some(gone) = named.find(|name| present.iter().all(|one| one.name != **name)) {
         let name = gone.clone();
         return Err(Fault::Refused(Refusal::SubscriptionGone { name }));
     }
-    if let Some(only) = &asked.only {
+    if let Some(only) = only {
         present.retain(|one| only.contains(&one.name));
     }
+    return Ok(present);
+}
+
+async fn look(moment: &Connection, member: &Member, asked: &mut Asked) -> Result<Look, Fault> {
+    let present = chosen(moment, member, asked.only.as_deref(), &asked.pins).await?;
     let newest = newest(moment, &member.swarm).await?;
     let mut read = Vec::new();
     for followed in present {
@@ -191,29 +255,46 @@ async fn look(moment: &Connection, member: &Member, asked: &mut Asked) -> Result
     return Ok(Look { newest, read });
 }
 
-/// Lists what fits of these unread numbers, reading one item at a time.
+/// Lists what fits of these unread numbers.
 async fn fill(
     moment: &Connection,
     member: &Member,
     parts: Vec<(Part, BTreeSet<u64>)>,
     room: u32,
 ) -> Result<(Vec<Part>, Vec<Listed>), Fault> {
-    let whole = async |number, longest| {
-        // Hundreds of short reads in a row are one long one.
-        yield_now().await;
-        let found = listed(moment, &member.swarm, number, longest).await?;
-        return Ok(found.expect("what is unread at this moment is there"));
-    };
     let mut filling = Filling::new(parts, room);
     while let Some((place, number)) = filling.next() {
-        filling.list(place, whole(number, 0).await?);
+        let line = read_one(moment, member, number, 0).await?;
+        filling.list(place, line.expect("what is unread at this moment is there"));
     }
-    let (parts, mut items, mut room) = filling.finish();
-    for line in &mut items {
-        // Its quotes are two characters shorter than the `null` that they replace.
-        room = add_body(line, whole(line.item, room + 2).await?, room);
-    }
+    let (parts, mut items, room) = filling.finish();
+    add_bodies(moment, member, &mut items, room).await?;
     return Ok((parts, items));
+}
+
+async fn add_bodies(
+    moment: &Connection,
+    member: &Member,
+    items: &mut [Listed],
+    mut room: u32,
+) -> Result<(), Fault> {
+    for line in items {
+        // Its quotes are two characters shorter than the `null` that they replace.
+        let whole = read_one(moment, member, line.item, room + 2).await?;
+        room = add_body(line, whole.expect("its line was read at this moment"), room);
+    }
+    return Ok(());
+}
+
+async fn read_one(
+    moment: &Connection,
+    member: &Member,
+    number: u64,
+    longest_body: u32,
+) -> Result<Option<Listed>, Fault> {
+    // Hundreds of short reads in a row are one long one.
+    yield_now().await;
+    return listed(moment, &member.swarm, number, longest_body).await;
 }
 
 #[cfg(test)]
@@ -221,7 +302,7 @@ mod tests {
     use std::collections::{BTreeSet, HashMap};
     use std::time::Duration;
 
-    use qualm_wire::{Follows, ROOM_DEFAULT_CHARS};
+    use qualm_wire::Follows;
     use tokio::join;
     use tokio::sync::{broadcast, mpsc};
     use tokio::time::timeout;

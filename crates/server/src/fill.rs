@@ -116,6 +116,12 @@ pub fn add_body(line: &mut Listed, whole: Listed, room: u32) -> u32 {
     return free - size;
 }
 
+/// The room for bodies behind lines that are all listed, whether they fit or not.
+pub fn room_left(lines: &[Listed], room: u32) -> u32 {
+    let used: u32 = lines.iter().map(|line| chars(line) + 1).sum();
+    return room.saturating_sub(2 + used);
+}
+
 fn chars(value: &Listed) -> u32 {
     let json = serde_json::to_string(value).expect("wire types are always JSON");
     return u32::try_from(json.chars().count()).expect("an item is shorter");

@@ -3,8 +3,8 @@
 use std::time::Duration;
 
 use qualm_wire::{
-    Answer, Call, Field, Follows, Pin, Problem, Pulled, Refusal, Remove, Subscribed, UnusedTopic,
-    Wait,
+    Answer, Call, Field, Follows, Pin, Problem, Pulled, ROOM_MIN_CHARS, Refusal, Remove,
+    Subscribed, UnusedTopic, Wait,
 };
 use tokio::time::timeout;
 
@@ -329,5 +329,134 @@ async fn a_direct_wait_ends_with_what_is_meant_for_the_agent() {
         assert_eq!(pulled(&mut heron, wait).await.unwrap(), ended);
         heron.call(confirm(&ended)).await.unwrap();
     }
+
+    // What only the inbox has does not end a wait that leaves the inbox out.
+    moth.post("@heron who has the key?", "", &["keys"]).await;
+    let work = Call::Pull {
+        only: Some(vec!["work".into()]),
+        after: Vec::new(),
+        wait: Wait::Direct,
+        room: None,
+    };
+    let wait = heron.ask(work).await;
+    let both = moth.post("@heron the lift again", "", &["repairs"]).await;
+    let ended = pulled(&mut heron, wait).await.unwrap();
+    assert_eq!(items(&ended), [both.item]);
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn again_gives_the_last_return_that_had_items() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 2).await;
+    for (name, topic) in [("days", "shifts"), ("work", "repairs")] {
+        let add = subscribe(name, follows(&[topic], &[]));
+        heron.call(add).await.unwrap();
+    }
+    let again = async |heron: &mut Peer| {
+        let id = heron.ask(Call::Again).await;
+        return pulled(heron, id).await.unwrap();
+    };
+    let nothing = again(&mut heron).await;
+    assert!(nothing.parts.is_empty() && nothing.items.is_empty());
+
+    let both = &["repairs", "shifts"];
+    moth.post("The night shift found a leak", "", both).await;
+    moth.post("Lift 3 runs again", "", &["repairs"]).await;
+    moth.post("@heron can you take Friday?", "", &["shifts"])
+        .await;
+    let id = heron.ask(pull(Wait::No)).await;
+    let first = pulled(&mut heron, id).await.unwrap();
+    assert_eq!(again(&mut heron).await, nothing);
+    heron.call(confirm(&first)).await.unwrap();
+    let kept = again(&mut heron).await;
+    assert_eq!(kept.parts, first.parts);
+    // Part by part, each item once: the inbox has 3, days 1 and 3, work 1 and 2.
+    assert_eq!(items(&kept), [3, 1, 2]);
+    assert!(kept.items.iter().all(|listed| listed.body.is_some()));
+
+    // None of these is a return that had items and can be trusted.
+    moth.post("The leak is closed", "", both).await;
+    let id = heron.ask(pull(Wait::No)).await;
+    let second = pulled(&mut heron, id).await.unwrap();
+    let mut elsewhere = second.parts.clone();
+    elsewhere.retain(|part| part.subscription == "work");
+    elsewhere[0].subscription = "gone".into();
+    let mut skipped = second.parts.clone();
+    skipped.iter_mut().for_each(|part| part.items.clear());
+    let run = second.run;
+    for (run, parts, accepted) in [
+        (run ^ 1, second.parts.clone(), false),
+        (run ^ 1, first.parts, false),
+        (run, elsewhere, true),
+        (run, skipped, true),
+    ] {
+        let confirmed = heron.call(Call::Confirm { run, parts }).await;
+        assert_eq!(confirmed.is_ok(), accepted);
+        assert_eq!(again(&mut heron).await, kept);
+    }
+
+    // It is a client that says what it was given.
+    let mut parts = second.parts;
+    parts[0].items = vec![1, 99, u64::MAX];
+    let run = second.run;
+    heron.call(Call::Confirm { run, parts }).await.unwrap();
+    assert_eq!(items(&again(&mut heron).await), [1, 4]);
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn looking_back_page_by_page_shows_each_item_once() {
+    let place = Place::new();
+    let server = Server::start(&place.file()).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 2).await;
+    for (name, topics) in [("days", &["shifts"][..]), ("work", &["repairs", "shifts"])] {
+        heron
+            .call(subscribe(name, follows(topics, &[])))
+            .await
+            .unwrap();
+    }
+    for floor in 1..=40 {
+        let title = format!("Floor {floor} is done, @heron");
+        let topic = ["shifts", "repairs", "keys"][floor % 3];
+        moth.post(&title, &"b".repeat(floor * 20), &[topic]).await;
+    }
+    heron.post("My own", "", &["shifts"]).await;
+    let id = heron.ask(pull(Wait::No)).await;
+    let first = pulled(&mut heron, id).await.unwrap();
+    heron.call(confirm(&first)).await.unwrap();
+
+    let look_back = |only: Option<&str>, from| Call::LookBack {
+        only: only.map(|name| vec![name.into()]),
+        from,
+        room: Some(ROOM_MIN_CHARS),
+    };
+    for (only, from, expected) in [
+        (None, 0, (1..=40).collect::<Vec<u64>>()),
+        (
+            Some("days"),
+            4,
+            (4..=40).filter(|item| item % 3 == 0).collect(),
+        ),
+        (None, 42, Vec::new()),
+    ] {
+        let mut seen: Vec<u64> = Vec::new();
+        let mut next = Some(from);
+        while let Some(from) = next {
+            let Ok(Answer::LookedBack(page)) = heron.call(look_back(only, from)).await else {
+                panic!("it cannot look back");
+            };
+            seen.extend(page.items.iter().map(|listed| listed.item));
+            assert_eq!(page.left, (expected.len() - seen.len()) as u64);
+            next = page.next;
+        }
+        assert_eq!(seen, expected);
+    }
+    let name = "sales".into();
+    let gone = Err(Refusal::SubscriptionGone { name });
+    assert_eq!(heron.call(look_back(Some("sales"), 1)).await, gone);
     server.stop().await;
 }
