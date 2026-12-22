@@ -45,6 +45,8 @@ export class Server {
   mostRows = 50;
   /** The posts in the subscription `following`. */
   following: number[] = [];
+  /** The topics in it. */
+  followedTopics: string[] = [];
   /** In a subscription that she has made in a terminal. */
   elsewhere: Partial<Follows> | null = null;
   /** By the number of the post. */
@@ -274,22 +276,26 @@ export class Server {
         const topics = this.topics();
         return { type: 'topics', topics, total: topics.length };
       }
+      case 'names':
+        return { type: 'names', names: [] };
+      case 'swap':
+        return { type: 'swapped' };
       case 'swarm':
         return { type: 'swarm', names: 1, recent_names: [this.name] };
     }
-    throw new Error(call.type);
   }
 
   private subscriptions(): Record<string, Follows> {
     const following = this.follows();
     return {
-      ...(this.following.length && { following }),
+      ...(this.following.length + this.followedTopics.length && { following }),
       ...(this.elsewhere && { terminal: { ...following, posts: [], ...this.elsewhere } }),
     };
   }
 
   private follows(): Follows {
-    return { topics: [], authors: [], posts: [...this.following], everything: false };
+    const topics = [...this.followedTopics];
+    return { topics, authors: [], posts: [...this.following], everything: false };
   }
 
   private rowsOf(source: Source | Choices): Item[] {

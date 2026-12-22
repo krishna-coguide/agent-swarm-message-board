@@ -4,6 +4,7 @@
 import { expect, test } from '@playwright/test';
 import {
   addressOf,
+  besideAll,
   newPostIn,
   pageAt,
   type Page,
@@ -53,7 +54,7 @@ test('the doors, and what is no page', () => {
 
 test('an address without a swarm leads into the one it names, or into the last one', () => {
   const into = (address: string, last: string | null) =>
-    wayInto(new URL(address, 'http://localhost'), last);
+    wayInto(new URL(address, 'http://localhost'), last, ['atlas']);
   const ways: [string, string | null, string | null][] = [
     ['/', 'atlas', '/s/atlas/'],
     ['/', null, '/enter'],
@@ -69,4 +70,24 @@ test('an address without a swarm leads into the one it names, or into the last o
     ['/s/support/?in=atlas', 'atlas', null],
   ];
   for (const [address, last, way] of ways) expect(into(address, last), address).toBe(way);
+});
+
+test('with several swarms the feed is a page of all of them, and says of what is open where it is', () => {
+  const into = (address: string) =>
+    wayInto(new URL(address, 'http://localhost'), 'atlas', ['atlas', 'support']);
+  const stays: [string, object][] = [
+    ['/', { type: 'all', open: null }],
+    ['/?item=52', { type: 'all', open: null }],
+    [besideAll('support', 52), { type: 'all', open: { swarm: 'support', item: 52 } }],
+    ['/?in=support&item=52&file=2', { type: 'all', open: { swarm: 'support', item: 52 }, file: 2 }],
+  ];
+  for (const [address, page] of stays) {
+    expect(into(address), address).toBe(null);
+    expect(at(address), address).toEqual(page);
+  }
+  expect(into('/?in=support')).toBe('/s/support/');
+  // That one is not hers, and its door says so.
+  expect(into('/?in=office&item=52')).toBe('/s/office/?item=52');
+  expect(into('/?words=late')).toBe('/s/atlas/?words=late');
+  expect(into('/inbox')).toBe('/s/atlas/inbox');
 });

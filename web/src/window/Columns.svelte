@@ -37,6 +37,8 @@
     nobody?: string;
     /** The same list without the open post, for the phone, where the post covers it. */
     closed: string;
+    /** That list with the swarm of the open post, to which the number of an item is added. */
+    beside: string;
     /** Where Escape leads. Null where there is nothing behind. */
     back: string | null;
     isSearch: boolean;
@@ -44,6 +46,8 @@
     isUnasked: boolean;
     /** What lies open beside it still counts as unread. */
     isInbox: boolean;
+    /** Rows of several swarms stand together, so the open post says its own where its row is out of sight. */
+    isSeveral?: boolean;
     /** Whose page the list is. */
     author: string | null;
     newPost: string;
@@ -62,10 +66,12 @@
     lost,
     nobody,
     closed,
+    beside,
     back,
     isSearch,
     isUnasked,
     isInbox,
+    isSeveral = false,
     author,
     newPost,
     enter = () => {},
@@ -74,10 +80,11 @@
   }: Props = $props();
   const { width, isUnfolded, isBehind, covered } = $derived(room);
 
+  const board = $derived(open?.board);
   const key = $derived(open && keyOf(open.board.swarm, open.item));
   /** What has come on a post she follows, as it was when she opened it: read, nothing of it is new. */
   const news = $derived.by(() => {
-    void key;
+    void [board, key];
     return untrack(() => open?.board.newsAround(open.item)) ?? [];
   });
   /** Then the post stands there with all of it, and not only the comment that the list shows. */
@@ -91,6 +98,7 @@
   );
   let isTouched = $state(false);
   $effect(() => {
+    void board;
     isTouched = false;
     fresh = null;
     if (start?.key !== key) start = null;
@@ -102,7 +110,7 @@
   // With `j` and `k` the open row is marked well enough without a ring.
   let isStepping = $state(false);
   // Not state: only the next step looks at it.
-  let fresh: number | null = null;
+  let fresh: string | null = null;
   let root = $state<HTMLElement>();
   let post = $state<Post>();
   let page = $state<Opened>();
@@ -110,14 +118,14 @@
   /** The address of an item in this list, or of a file that goes with it. */
   function placeOf(item: number, file?: number): string {
     const query = new URLSearchParams({ item: String(item), ...(file && { file: String(file) }) });
-    return `${closed}${closed.includes('?') ? '&' : '?'}${query}`;
+    return `${beside}${beside.includes('?') ? '&' : '?'}${query}`;
   }
   setPlace(placeOf);
   const opened = $derived(open?.file ? openedAt(open.board, open.item, open.file) : null);
 
   /** It has just come in, and the next `j` leads to it. */
-  export function showFresh(item: number): void {
-    fresh = item;
+  export function showFresh(address: string): void {
+    fresh = address;
   }
 
   /** From the row with the focus, or else from the open one. A member among what was found is only
@@ -128,7 +136,8 @@
     const at = focused < 0 ? rows.findIndex((row) => row.ariaCurrent) : focused;
     let next = rows[at < 0 || isFromField ? 0 : at + by];
     if (by === 1 && !isFromField) {
-      next = rows.find((row) => row.dataset.item === String(fresh)) ?? next;
+      // The number alone could be that of another swarm.
+      next = rows.find((row) => row.getAttribute('href') === fresh) ?? next;
       fresh = null;
     }
     if (!next) return;
@@ -258,7 +267,15 @@
       <button type="button" class="back" onclick={() => goBackTo(closed)}>
         <Icon name="back" size={20} />{name}
       </button>
-      {#if open}<span class="offline"><Offline board={open.board} /></span>{/if}
+      {#if open}
+        <span class="offline">
+          {#if isSeveral && open.board.offlineSince === null}
+            <span class="swarm"><Icon name="swarm" size={13} />{open.board.swarm}</span>
+          {:else}
+            <Offline board={open.board} />
+          {/if}
+        </span>
+      {/if}
       {#if open?.board.isOutdated}
         <p class="outdated"><Outdated unkept={open.board.unkept} isApart /></p>
       {/if}
@@ -270,26 +287,30 @@
     {:else if isGone}
       <Nowhere address={location.host + location.pathname + location.search} post={open?.item} />
     {:else if open && key !== null && item !== null}
-      {#key key}
-        <!-- It stays as it is while a file is read in its place. -->
-        <div class={{ whole: true, under: opened }} inert={opened !== null}>
-          <Post
-            bind:this={post}
-            board={open.board}
-            {item}
-            {news}
-            isWhole={whole.includes(key)}
-            {isUnasked}
-            isInInbox={isInbox}
-            besideAuthor={author}
-            isCovering={width === 'phone'}
-            {covered}
-            onunfold={unfold}
-            ontouch={() => (isTouched = true)}
-            top={start?.key === key ? start.top : 0}
-            onscrolled={(top) => Object.assign(kept, { key, top })}
-          />
-        </div>
+      <!-- Another name can have come in there meanwhile, and what is begun is not his. -->
+      {#key board}
+        {#key key}
+          <!-- It stays as it is while a file is read in its place. -->
+          <div class={{ whole: true, under: opened }} inert={opened !== null}>
+            <Post
+              bind:this={post}
+              board={open.board}
+              {item}
+              {news}
+              isWhole={whole.includes(key)}
+              {isUnasked}
+              isInInbox={isInbox}
+              {isSeveral}
+              besideAuthor={author}
+              isCovering={width === 'phone'}
+              {covered}
+              onunfold={unfold}
+              ontouch={() => (isTouched = true)}
+              top={start?.key === key ? start.top : 0}
+              onscrolled={(top) => Object.assign(kept, { key, top })}
+            />
+          </div>
+        {/key}
       {/key}
       {#if opened}
         {#key `${open.item} ${opened.file.name}`}
@@ -352,6 +373,15 @@
     position: absolute;
     top: 11px;
     right: 18px;
+  }
+
+  .swarm {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 26px;
+    color: var(--text-3);
+    font-size: 13px;
   }
 
   /* The strip at the foot of the list is covered. */

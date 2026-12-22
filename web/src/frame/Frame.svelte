@@ -51,8 +51,10 @@
   type Props = {
     /** Whose topics and people stand in the side. */
     boards: readonly Board[];
-    /** Of the swarm she is in. */
+    /** Of the swarm she is in, or was in last. */
     at: Board;
+    /** She looks at all swarms together, and is in none of them. */
+    isCommon?: boolean;
     /** The list whose row is lit in the side. Null if there is none, as beside a new post. */
     view: View | null;
     /** There the row stays lit that she came by. */
@@ -64,7 +66,8 @@
     swarms: Swarm[];
     /** Whether it is done. */
     signOut: SigningOut;
-    renewing: Renewing;
+    /** Null where she is in no single swarm. */
+    renewing: Renewing | null;
     /** The door stands before it. It hears no keys then. */
     isBehind?: boolean;
     /** Both only beside the first morning: see Side. */
@@ -82,6 +85,7 @@
   let {
     boards,
     at,
+    isCommon = false,
     view,
     cameBy = null,
     go,
@@ -106,6 +110,7 @@
   const keyboard = $derived(width === 'phone' ? currentKeyboard() : null);
   const moving = new Moving(() => boards);
   $effect(() => moving.follow());
+  $effect(() => () => moving.close());
   const isFeed = $derived(view?.source.type === 'swarm' && !view.words);
   const isFinding = $derived(Boolean(view?.words));
   const news = $derived(at.list({ type: 'inbox' }, '').news);
@@ -179,8 +184,8 @@
   const hers = $derived({
     me: at.me,
     isGrey: at.isBadlyRated,
-    swarm: swarms.length > 1 ? at.swarm : null,
-    hasNews: swarms.some(({ name, news }) => name !== at.swarm && news !== 0),
+    swarm: swarms.length > 1 && !isCommon ? at.swarm : null,
+    hasNews: !isCommon && swarms.some(({ name, news }) => name !== at.swarm && news !== 0),
     open: () => {
       isUnfolded = true;
       layOver('hers');
@@ -270,12 +275,13 @@
   style:transform={keyboard && `translateY(${keyboard.top}px)`}
 >
   {#if width === 'phone' && isUnfolded}
-    <Mine {boards} {at} {swarms} {signOut} {renewing} />
+    <Mine {boards} {at} {isCommon} {swarms} {signOut} {renewing} />
   {:else if width !== 'phone' || isFinding}
     <Side
       bind:this={side}
       {boards}
       {at}
+      {isCommon}
       {news}
       {moving}
       view={view ?? cameBy}
@@ -322,7 +328,7 @@
     {/if}
     <!-- The keyboard needs the room while somebody types. -->
     {#if !keyboard && (isUnfolded || !finding?.words)}
-      <Tabs {at} {news} {view} isTopics={finding !== undefined} {isUnfolded} />
+      <Tabs {at} {isCommon} {news} {view} isTopics={finding !== undefined} {isUnfolded} />
     {/if}
   {/if}
   <Keys

@@ -1,0 +1,402 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { expect, type Page } from '@playwright/test';
+import type { Server } from '../board/server';
+import { press, T, test, waitOnce } from '../board/swarms';
+
+const store = (server: Server, title: string, at: number, up = 0) => {
+  const item = server.store('heron', null, title, ['talk'], T + at);
+  item.votes = { up, down: 0, mine: 'none' };
+  server.ranks.set(item.item, up);
+  return item.item;
+};
+const post = (page: Page) => page.getByRole('region', { name: 'Open post' });
+const title = (page: Page) => post(page).getByRole('heading', { level: 1 });
+const lists = (page: Page) => page.getByRole('navigation', { name: 'Lists' });
+const row = (page: Page, name: string) => page.locator('section.list').getByRole('link', { name });
+const reply = (page: Page) => page.getByRole('textbox', { name: /^Reply/ });
+const said = ({ calls }: Server) => calls.filter(({ type }) => type === 'comment');
+
+test('two posts with one number: each opens, and is answered, in its own swarm', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  store(platform, 'Refunds fail', 1);
+  store(support, 'Promises', 2);
+  await page.goto('/');
+  await expect(title(page)).toHaveText('Promises');
+  await expect(page).toHaveURL('/');
+  await row(page, 'Refunds fail').click();
+  await expect(page).toHaveURL('/?in=platform&item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  await row(page, 'Promises').click();
+  await expect(page).toHaveURL('/?in=support&item=1');
+  await expect(page.getByRole('textbox', { name: 'Reply to heron in support' })).toBeVisible();
+  await reply(page).fill('I can call them');
+  await reply(page).press('Control+Enter');
+  await expect.poll(() => said(support).length).toBe(1);
+  expect(said(platform)).toEqual([]);
+});
+
+test('replies begun on both stand each in its own row, and go each to its own swarm', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  store(platform, 'Refunds fail', 1);
+  store(support, 'Promises', 2);
+  await page.goto('/?in=support&item=1');
+  await reply(page).fill('For support');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('j');
+  await expect(title(page)).toHaveText('Refunds fail');
+  await expect(reply(page)).toHaveValue('');
+  await expect(row(page, 'Promises')).toContainText('For support');
+  await expect(row(page, 'Refunds fail')).not.toContainText('For support');
+  await reply(page).fill('For platform');
+  await reply(page).press('Control+Enter');
+  await expect.poll(() => said(platform)).toMatchObject([{ body: 'For platform' }]);
+  await row(page, 'Promises').click();
+  await expect(reply(page)).toHaveValue('For support');
+  await reply(page).press('Control+Enter');
+  await reply(page).press('Control+Enter');
+  await expect.poll(() => said(support)).toMatchObject([{ body: 'For support' }]);
+  expect(said(platform)).toHaveLength(1);
+});
+
+test('while the swarm of the address is late nothing else opens in its place', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  store(platform, 'Refunds fail', 1);
+  store(support, 'Promises', 2);
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  support.onHello = () => promise;
+  await page.goto('/?in=support&item=1');
+  await expect(async () => {
+    await waitOnce(page);
+    await expect(row(page, 'Refunds fail')).toBeVisible({ timeout: 100 });
+  }).toPass();
+  await expect(title(page)).toHaveCount(0);
+  resolve(true);
+  await expect(title(page)).toHaveText('Promises');
+});
+
+test('her name and New post are of the swarm she was in last here, whatever another tab opens', async ({
+  page,
+  swarms: { support },
+}) => {
+  support.name = 'dana-2';
+  await page.addInitScript(() => localStorage.setItem('name/support', 'dana-2'));
+  await page.goto('/');
+  const newPost = page.getByRole('link', { name: 'New post' });
+  await expect(newPost).toHaveAttribute('href', '/s/platform/new');
+  await lists(page).getByRole('link', { name: 'platform' }).click();
+  await expect(page).toHaveURL('/s/platform/');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('last'))).toBe('platform');
+  await page.evaluate(() => localStorage.setItem('last', 'support'));
+  await page.goBack();
+  await expect(page).toHaveURL('/');
+  await expect(newPost).toHaveAttribute('href', '/s/platform/new');
+  await expect(lists(page).getByRole('link', { name: 'dana', exact: true })).toBeVisible();
+  await page.evaluate(() => void navigation.navigate('/?words=late'));
+  await expect(page).toHaveURL('/s/platform/?words=late');
+});
+
+test('the feed is lit and no swarm, and New post begins without the open post', async ({
+  page,
+  swarms: { support },
+}) => {
+  store(support, 'Promises', 2);
+  await page.goto('/?in=support&item=1');
+  await expect(title(page)).toHaveText('Promises');
+  await expect(lists(page).locator('[aria-current]')).toHaveText(['Feed']);
+  await expect(lists(page).getByRole('link', { name: 'Feed' })).toHaveAttribute('href', '/');
+  await expect(page.getByRole('link', { name: 'New post' })).toHaveAttribute(
+    'href',
+    '/s/platform/new',
+  );
+  await lists(page).getByRole('button', { name: 'Settings' }).click();
+  await expect(page.getByRole('button', { name: 'Sign out of both' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^New password/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('c');
+  await expect(page).toHaveURL('/s/platform/new');
+});
+
+test('the open post stays while the list grows, and `j` leads to the new one of that swarm', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  store(platform, 'Refunds fail', 1);
+  store(support, 'Promises', 3);
+  await page.goto('/');
+  await expect(title(page)).toHaveText('Promises');
+  store(platform, 'Between', 2);
+  store(support, 'Newest of all', 4);
+  await expect(page.getByRole('button', { name: '2 new' })).toBeVisible();
+  await page.keyboard.press('n');
+  await expect(row(page, 'Newest of all')).toBeVisible();
+  await expect(title(page)).toHaveText('Promises');
+  await page.keyboard.press('j');
+  await expect(page).toHaveURL('/?in=support&item=2');
+  await expect(title(page)).toHaveText('Newest of all');
+});
+
+test('back from a swarm: the same rows, the same post, and how far she had read', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  for (let at = 1; at <= 30; at += 1) store(at % 2 ? platform : support, `Post ${at}`, at);
+  await page.goto('/');
+  await row(page, 'Post 12').click();
+  await expect(title(page)).toHaveText('Post 12');
+  const box = page.locator('section.list .rows');
+  const top = await box.evaluate((rows) => rows.scrollTop);
+  expect(top).toBeGreaterThan(0);
+  const before = await box
+    .getByRole('link')
+    .evaluateAll((rows) => rows.map((one) => one.textContent));
+  await lists(page).getByRole('link', { name: 'support' }).click();
+  await expect(page).toHaveURL('/s/support/');
+  await expect(row(page, 'Post 30')).toBeVisible();
+  store(support, 'Meanwhile', 40);
+  await page.goBack();
+  await expect(title(page)).toHaveText('Post 12');
+  expect(await box.evaluate((rows) => rows.scrollTop)).toBe(top);
+  await expect(page.getByRole('button', { name: '1 new' })).toBeVisible();
+  expect(
+    await box.getByRole('link').evaluateAll((rows) => rows.map((one) => one.textContent)),
+  ).toEqual(before);
+  await press(page, '1 new');
+  await expect(row(page, 'Meanwhile')).toBeVisible();
+  await expect(title(page)).toHaveText('Post 12');
+});
+
+test('a swarm refuses her: no door stands before the others, and no other post opens by itself', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  store(platform, 'Refunds fail', 1);
+  store(support, 'Promises', 2);
+  await page.goto('/');
+  await expect(title(page)).toHaveText('Promises');
+  support.turnOut({ code: 'key_changed' });
+  await expect(row(page, 'Promises')).toHaveCount(0);
+  await expect(title(page)).toHaveCount(0);
+  await expect(row(page, 'Refunds fail')).toBeVisible();
+  await page.keyboard.press('u');
+  await row(page, 'Refunds fail').click();
+  await expect(title(page)).toHaveText('Refunds fail');
+  expect(platform.calls.filter(({ type }) => type === 'vote')).toEqual([]);
+});
+
+test('turned out and let in again: the posts of that swarm stand among the others again', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  store(platform, 'Refunds fail', 1);
+  store(support, 'Promises', 2);
+  await page.route('**/s/support/return', (route) => {
+    support.refusal = null;
+    const json = { type: 'welcome', swarm: 'support', name: 'dana', takes_files: true };
+    return route.fulfill({ json });
+  });
+  await page.goto('/');
+  await expect(title(page)).toHaveText('Promises');
+  support.turnOut({ code: 'key_changed' });
+  await expect(row(page, 'Promises')).toHaveCount(0);
+  await lists(page).getByRole('link', { name: 'support' }).click();
+  await page.getByLabel('The new key').fill(`qualm_key_${'9c'.repeat(32)}`);
+  await page.getByLabel('The new key').press('Enter');
+  await expect(async () => {
+    await waitOnce(page);
+    await expect(title(page)).toHaveText('Promises', { timeout: 100 });
+  }).toPass();
+  await page.goBack();
+  await expect(page).toHaveURL('/');
+  await expect(row(page, 'Refunds fail')).toBeVisible();
+  await expect(row(page, 'Promises')).toBeVisible();
+});
+
+test('the swarm she was in last refuses her from the start: the page stands there all the same', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  platform.refusal = { code: 'key_changed' };
+  store(support, 'Promises', 2);
+  await page.goto('/');
+  await expect(title(page)).toHaveText('Promises');
+  await expect(lists(page).getByRole('link', { name: 'dana' })).toBeVisible();
+});
+
+test('somebody else signs in there: what she has thrown away under the open post is not his', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  store(platform, 'Refunds fail', 1);
+  store(support, 'Promises', 2);
+  await page.goto('/?in=support&item=1');
+  await reply(page).fill('Mine, and not yet sent');
+  await row(page, 'Refunds fail').click();
+  await expect(title(page)).toHaveText('Refunds fail');
+  await row(page, 'Promises').click();
+  await press(page, 'Throw it away');
+  await expect(page.getByRole('button', { name: 'Bring it back' })).toBeVisible();
+  support.name = 'moss';
+  await page.evaluate(() => localStorage.setItem('name/support', 'moss'));
+  await support.cut();
+  await expect(async () => {
+    await waitOnce(page);
+    expect(support.visitors).toBe(1);
+  }).toPass();
+  await expect(title(page)).toHaveText('Promises');
+  await expect(page.getByRole('button', { name: 'Bring it back' })).toHaveCount(0);
+});
+
+test('with the phone nothing opens by itself, and the open post says its swarm', async ({
+  page,
+  swarms: { support },
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  store(support, 'Promises', 2);
+  await page.goto('/');
+  await expect(row(page, 'Promises')).toBeVisible();
+  await expect(title(page)).toHaveCount(0);
+  await row(page, 'Promises').click();
+  await expect(post(page).getByText('support', { exact: true })).toBeVisible();
+  await press(page, 'Feed');
+  await expect(page).toHaveURL('/');
+  await expect(title(page)).toHaveCount(0);
+});
+
+test('a password that may be nowhere else: the page waits for nobody, and once she is in there it is asked for', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  store(platform, 'Refunds fail', 1);
+  await page.addInitScript(() => localStorage.setItem('of/support/dana/unsaved', ''));
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  support.onHello = () => promise;
+  await page.goto('/');
+  await expect(async () => {
+    await waitOnce(page);
+    await expect(title(page)).toHaveText('Refunds fail', { timeout: 100 });
+  }).toPass();
+  resolve(true);
+  await expect(page.getByText('Did you save your password?')).toBeVisible();
+  await expect(title(page)).toHaveCount(0);
+  await press(page, 'It is saved, go in');
+  // The door takes a moment to go.
+  await waitOnce(page);
+  await expect(title(page)).toHaveText('Refunds fail');
+  await expect(page).toHaveURL('/');
+});
+
+test('a new password made at that question stays until she goes on, also if the swarm refuses her then', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  store(platform, 'Refunds fail', 1);
+  await page.addInitScript(() => localStorage.setItem('of/support/dana/unsaved', ''));
+  await page.goto('/');
+  await press(page, 'Make a new one');
+  const made = page.getByLabel('Your new password');
+  await expect(made).toBeVisible();
+  const password = await made.inputValue();
+  support.turnOut({ code: 'key_changed' });
+  for (let seconds = 0; seconds < 5; seconds += 1) {
+    await waitOnce(page);
+    await expect(made).toHaveValue(password);
+  }
+  await expect(title(page)).toHaveCount(0);
+});
+
+test('closing the page asks for words that are kept nowhere, and otherwise not', async ({
+  page,
+  swarms: { support },
+}) => {
+  store(support, 'Promises', 2);
+  await page.goto('/?in=support&item=1');
+  await expect(title(page)).toHaveText('Promises');
+  const asks = () =>
+    page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+  expect(await asks()).toBe(false);
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException('full', 'QuotaExceededError');
+    };
+  });
+  await reply(page).fill('Kept nowhere');
+  await expect.poll(asks).toBe(true);
+});
+
+test('nothing can be reached: the head says since when', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  for (const server of [platform, support]) server.onHello = () => false;
+  await page.goto('/');
+  await expect(page.getByText(/^No connection since/)).toBeVisible();
+});
+
+test('nobody has posted: said only if every swarm lets her look', async ({
+  page,
+  swarms: { support },
+}) => {
+  const isEmpty = page.getByText('Nobody has posted here yet');
+  await page.goto('/');
+  await expect(isEmpty).toBeVisible();
+  support.turnOut({ code: 'key_changed' });
+  await expect(isEmpty).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'New post' })).toBeVisible();
+});
+
+test('signed out of one she stays, and out of the last one the door comes', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  store(platform, 'Refunds fail', 1);
+  store(support, 'Promises', 2);
+  await page.goto('/');
+  await expect(title(page)).toHaveText('Promises');
+  const signOutElsewhere = (swarm: string) =>
+    page.evaluate((swarm) => {
+      localStorage.removeItem(`name/${swarm}`);
+      const key = `name/${swarm}`;
+      window.dispatchEvent(new StorageEvent('storage', { key, oldValue: 'dana', newValue: null }));
+    }, swarm);
+  await signOutElsewhere('support');
+  await expect(row(page, 'Promises')).toHaveCount(0);
+  await expect(row(page, 'Refunds fail')).toBeVisible();
+  await expect(page).toHaveURL('/');
+  await signOutElsewhere('platform');
+  await expect(page).toHaveURL('/s/platform/enter?back');
+});
+
+test('out of the first and not out of the second: that one is named, and what she began there stays', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  store(platform, 'Refunds fail', 1);
+  store(support, 'Promises', 2);
+  await page.route('**/s/platform/sign-out', (route) => route.fulfill({ status: 204 }));
+  await page.route('**/s/support/sign-out', (route) => route.abort());
+  await page.goto('/?in=platform&item=1');
+  await reply(page).fill('Goes');
+  await row(page, 'Promises').click();
+  await expect(title(page)).toHaveText('Promises');
+  await reply(page).fill('Stays');
+  await lists(page).getByRole('button', { name: 'Settings' }).click();
+  await press(page, 'Sign out of both');
+  await press(page, 'Sign out');
+  await expect(page.getByRole('alert')).toHaveText(
+    'You are still in support. The connection dropped.',
+  );
+  await expect(row(page, 'Refunds fail')).toHaveCount(0);
+  await expect(reply(page)).toHaveValue('Stays');
+  await expect(page).toHaveURL('/?in=support&item=1');
+  const kept = await page.evaluate(() => Object.keys(localStorage).join());
+  expect(kept).toContain('of/support/dana/');
+  expect(kept).not.toContain('of/platform/dana/');
+});

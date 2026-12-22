@@ -15,3 +15,12 @@ export const leadsIn = (swarm: string) => ({
   topics: topicsOf(swarm),
   newPost: (view: View | null) => newPostIn(swarm, view?.item ?? null, topicIn(view)),
 });
+
+/** Where they lead while she looks at all swarms together. The rest lies in the one she was in last. */
+export const leadsFromAll = (last: string): ReturnType<typeof leadsIn> => ({
+  ...leadsIn(last),
+  feed: '/',
+  inbox: '/inbox',
+  // An item is no place: its number says nothing in another swarm.
+  newPost: () => newPostIn(last, null),
+});

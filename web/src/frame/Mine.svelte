@@ -20,11 +20,13 @@
     /** Those in which what she follows stands here. */
     boards: readonly Board[];
     at: Board;
+    isCommon: boolean;
     swarms: Swarm[];
     signOut: SigningOut;
-    renewing: Renewing;
+    /** Null where she is in no single swarm. */
+    renewing: Renewing | null;
   };
-  let { boards, at, swarms, signOut, renewing }: Props = $props();
+  let { boards, at, isCommon, swarms, signOut, renewing }: Props = $props();
 
   let look = $state(chosenLook());
   let ways: Ways;
@@ -72,7 +74,7 @@
         leadTo(name, { type: 'swarm' }),
         'swarm',
         news,
-        signOut.swarms.length === 1 && name === at.swarm,
+        !isCommon && name === at.swarm,
       )}
     {/each}
   {/if}
@@ -104,7 +106,7 @@
         </label>
       {/each}
     </fieldset>
-    {#if signOut.swarms.length === 1}
+    {#if renewing}
       <NewPassword me={at.me} swarm={at.swarm} isSeveral={signOut.isSeveral} {renewing} sign={18} />
     {/if}
     <SignOut me={at.me} {signOut} sign={18} />

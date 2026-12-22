@@ -15,7 +15,7 @@ import { Kept } from './kept';
 import type { LiveList } from './list.svelte';
 import { type Merged, Merger, type Part, type Placed } from './merged';
 import { isInside, Presence } from './presence.svelte';
-import { LiveSession, unkeptIn } from './session.svelte';
+import { isTooOld, LiveSession, unkeptIn } from './session.svelte';
 import { Registry } from './shared';
 import { type Stake, stakeIn } from './stake';
 import { Uploads } from './uploads.svelte';
@@ -56,6 +56,7 @@ export class LiveTogether implements Together {
   );
   private readonly inside = $derived(this.known.filter(isInside));
   readonly boards = $derived(this.known.flatMap(({ board }) => board ?? []));
+  readonly isTooOld = $derived(this.known.some(({ refusal }) => isTooOld(refusal)));
   readonly silent = $derived.by(() => {
     // Whoever comes in at the door is remembered from then on.
     void this.boards;

@@ -1,15 +1,10 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { untrack } from 'svelte';
 import type { Board } from '../board/board';
+import { FromEach } from '../board/fromEach.svelte';
 import type { Answers } from '../wire';
 import { liveliestOf } from './voices';
-
-/** The others are not held up for longer by a swarm that does not answer. */
-const PATIENCE_MS = 1_000;
-
-type Answered = { readonly board: Board; readonly answer: Answers['topics'] };
 
 type Joined = { readonly board: Board; readonly topic: string; readonly name: string };
 
@@ -18,68 +13,55 @@ type Joined = { readonly board: Board; readonly topic: string; readonly name: st
  * under the hand of somebody who reads. */
 export class Moving {
   readonly #boards: () => readonly Board[];
-  /** Of those that have answered. */
-  #shown = $state.raw<readonly Answered[]>([]);
-  readonly topics = $derived.by(() => {
-    const boards = this.#boards();
-    const here = this.#shown.filter(({ board }) => boards.includes(board));
-    return liveliestOf(
-      here.flatMap(({ board, answer }) => answer.topics.map((topic) => ({ board, topic }))),
-    );
-  });
-
+  readonly #answers: FromEach<Answers['topics']>;
+  readonly topics = $derived.by(() =>
+    liveliestOf(
+      this.#answers.all.flatMap(({ board, answer }) =>
+        answer.topics.map((topic) => ({ board, topic })),
+      ),
+    ),
+  );
   /** Who has spoken in a topic since. */
   #joined = $state.raw<readonly Joined[]>([]);
 
-  /** Not state: it is only looked at when it is to be shown. */
-  #prepared: readonly Answered[] = [];
-  #asked: readonly Board[] = [];
-  readonly #begun = Date.now();
-
   constructor(boards: () => readonly Board[]) {
     this.#boards = boards;
-    // What a board looks at while it asks must not make this anew.
-    untrack(() => void this.again());
+    this.#answers = new FromEach(
+      boards,
+      async (board) => {
+        const answer = await board.ask({ type: 'topics' });
+        return answer.type === 'topics' ? answer : null;
+      },
+      () => this.topics.length === 0,
+      (changed) => {
+        this.#joined = this.#joined.filter(({ board }) => !changed.includes(board));
+      },
+    );
+    void this.again();
   }
 
-  async again(): Promise<void> {
-    const { asked, enough } = this.#askAll();
-    await enough;
-    this.showPrepared();
-    for (const one of asked) void one.then(() => this.#showIfEmpty());
+  again(): Promise<void> {
+    return this.#answers.again();
   }
 
   /** Asks already now, for a moment at which nobody can wait any more. */
-  async prepare(): Promise<void> {
-    await this.#askAll().enough;
+  prepare(): Promise<void> {
+    return this.#answers.prepare();
   }
 
   /** What has not come yet stays as it is. */
   showPrepared(): void {
-    if (this.#prepared.length > 0) this.#take(this.#prepared);
+    this.#answers.showPrepared();
   }
 
-  /** Called when a swarm has come or gone. In the first moment each finds its place, and after that
-   * nothing moves for one that is late. */
+  /** Called when a swarm has come or gone. */
   follow(): void {
-    const boards = this.#boards();
-    const isHere = ({ board }: { board: Board }) => boards.includes(board);
-    this.#asked = this.#asked.filter((board) => boards.includes(board));
-    this.#prepared = this.#prepared.filter(isHere);
-    // Nothing of a swarm that lets her in no more stays in the page.
-    untrack(() => {
-      if (this.#shown.every(isHere)) return;
-      this.#shown = this.#shown.filter(isHere);
-      this.#joined = this.#joined.filter(isHere);
-    });
-    const late = boards.filter((board) => !this.#asked.includes(board));
-    if (late.length === 0) return;
-    const show = () => {
-      const isOpening = Date.now() - this.#begun < PATIENCE_MS;
-      if (isOpening) this.showPrepared();
-      else this.#showIfEmpty();
-    };
-    for (const one of untrack(() => this.#ask(late))) void one.then(show);
+    this.#answers.follow();
+  }
+
+  /** The page is left. */
+  close(): void {
+    this.#answers.close();
   }
 
   /** In a new swarm the first topic is seen as soon as it is there. */
@@ -87,13 +69,13 @@ export class Moving {
     for (const board of this.#boards()) {
       if (this.answerOf(board)?.total !== 0) continue;
       const { topics: known } = board;
-      if (known && known.total > 0) this.#take([{ board, answer: known }]);
+      if (known && known.total > 0) this.#answers.take([{ board, answer: known }]);
     }
   }
 
   /** What stands here comes from it. Null at first. */
   answerOf(board: Board): Answers['topics'] | null {
-    return this.#shown.find((shown) => shown.board === board)?.answer ?? null;
+    return this.#answers.of(board);
   }
 
   /** What somebody has just written is seen at once, and nothing else moves for it. */
@@ -106,39 +88,5 @@ export class Moving {
     return this.#joined
       .filter((joined) => joined.board === board && joined.topic === topic)
       .map(({ name }) => name);
-  }
-
-  #askAll(): { asked: Promise<void>[]; enough: Promise<unknown> } {
-    return untrack(() => {
-      this.#prepared = [];
-      const boards = this.#boards();
-      const asked = this.#ask(boards);
-      const reached = asked.filter((_, at) => boards[at]?.offlineSince === null);
-      const patience = new Promise((done) => setTimeout(done, PATIENCE_MS));
-      const all = Promise.all(reached.length > 0 ? reached : asked);
-      return { asked, enough: Promise.race([all, patience.then(() => Promise.any(asked))]) };
-    });
-  }
-
-  #ask(boards: readonly Board[]): Promise<void>[] {
-    this.#asked = [...this.#asked.filter((board) => !boards.includes(board)), ...boards];
-    return boards.map(async (board) => {
-      const answer = await board.ask({ type: 'topics' });
-      if (answer.type !== 'topics' || !this.#asked.includes(board)) return;
-      const others = this.#prepared.filter((prepared) => prepared.board !== board);
-      this.#prepared = [...others, { board, answer }];
-    });
-  }
-
-  #showIfEmpty(): void {
-    if (this.topics.length === 0) this.showPrepared();
-  }
-
-  #take(answered: readonly Answered[]): void {
-    const isOther = ({ board }: { board: Board }) =>
-      answered.every((other) => other.board !== board);
-    this.#shown = [...this.#shown.filter(isOther), ...answered];
-    this.#joined = this.#joined.filter(isOther);
-    this.#prepared = this.#prepared.filter(isOther);
   }
 }

@@ -13,6 +13,10 @@ export const test = base.extend<{ swarms: Swarms }>({
     async ({ page }, use) => {
       const problems: string[] = [];
       page.on('pageerror', (error) => problems.push(error.message));
+      // What Svelte warns of stands still or is made twice, and nobody sees it at once.
+      page.on('console', (message) => {
+        if (message.text().includes('svelte.dev/e/')) problems.push(message.text());
+      });
       const swarms = { platform: new Server('platform'), support: new Server('support') };
       for (const server of Object.values(swarms)) await server.open(page);
       // Nobody is late because the machine is slow: time goes on only where a test lets it.
