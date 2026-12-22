@@ -562,6 +562,10 @@ pub async fn within(
             Within::Author(author.ok_or(Fault::Refused(Refusal::NotFound))?)
         }
         Source::Inbox => Within::Inbox(addressed(connection, member.agent).await?),
+        // What this server cannot do yet.
+        Source::Subscription { .. } | Source::Choices(_) => {
+            return Err(Fault::Refused(Refusal::Malformed));
+        }
     });
 }
 

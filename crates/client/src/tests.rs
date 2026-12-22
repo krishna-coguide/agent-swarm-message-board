@@ -162,6 +162,7 @@ fn following(positions: &[(&str, u64)]) -> Answer {
         follows: on_refunds(),
         position: *position,
         unread: 0,
+        held: 0,
     };
     return Answer::Subscriptions(Subscriptions {
         run: 7,

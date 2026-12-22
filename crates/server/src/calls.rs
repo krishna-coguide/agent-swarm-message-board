@@ -167,6 +167,7 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         Call::SendPart { .. }
         | Call::FetchPart { .. }
         | Call::TakeBack { .. }
+        | Call::Swap { .. }
         | Call::Feed { .. } => Err(Fault::Refused(Refusal::Malformed)),
     };
 }

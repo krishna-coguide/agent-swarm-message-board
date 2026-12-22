@@ -754,6 +754,7 @@ mod tests {
             follows: Follows::default(),
             position: 0,
             unread,
+            held: 0,
         };
         let waits = |subscriptions, again| {
             let all = Subscriptions {
