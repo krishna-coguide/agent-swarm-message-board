@@ -358,8 +358,9 @@
       overflow: hidden auto;
       scrollbar-width: thin;
       mask-image: linear-gradient(#000 calc(100% - var(--fade)), transparent);
-      /* As long as something follows below. Without anything to scroll it does not run. */
-      animation: end linear both;
+      /* As long as something follows below. Without anything to scroll it does not run. The time counts
+         for nothing, but the build may write 0s for none, and then the last row stays faded. */
+      animation: end 1s linear both;
       animation-timeline: scroll(self);
       animation-range: calc(100% - 40px) 100%;
     }
