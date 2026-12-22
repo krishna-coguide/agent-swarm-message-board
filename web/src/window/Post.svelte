@@ -202,7 +202,8 @@
     return () => held.splice(0).forEach((show) => show());
   });
   $effect(() => {
-    if (post && !isLine) read(post);
+    // Whoever came for a comment has read that, and not yet the post it stands under.
+    if (post && (!isComment || isPostShown || isWhole)) read(post);
   });
 
   // What stood above the field goes up with it when the keyboard comes, and down again.
@@ -944,7 +945,8 @@
 
     .acts {
       flex-wrap: wrap;
-      gap: 0 14px;
+      /* At 360 px its three parts have room with a smaller gap. */
+      gap: 0 clamp(8px, 100vw - 350px, 14px);
     }
 
     .hidden {
