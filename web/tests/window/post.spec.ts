@@ -102,6 +102,28 @@ test('single keys do nothing while somebody types', async ({ dana, page }) => {
   await expect(dana.list.locator('[aria-current] .mine')).toHaveText(/15$/);
 });
 
+test('if the field goes away while she writes, the rest of her word is no single keys', async ({
+  dana,
+  page,
+}) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  const vote = () =>
+    page.evaluate(
+      (item) => window.board.items.find((known) => known.item === item)?.votes.mine,
+      CHECKOUT,
+    );
+  await page.keyboard.press('r');
+  await page.keyboard.type('We a');
+  const address = page.url();
+  await page.evaluate(() => document.activeElement?.remove());
+  await page.keyboard.type('dd the jump due');
+  expect(await vote()).toBe('none');
+  expect(page.url()).toBe(address);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('d');
+  expect(await vote()).toBe('down');
+});
+
 test('a press beside the words, inside the frame of the reply, leads into them', async ({
   dana,
   page,
