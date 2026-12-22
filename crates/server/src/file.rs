@@ -45,6 +45,11 @@ pub fn check(path: &Path) -> Result<String, String> {
     let (_, mut unread) = file
         .readable_keys()
         .map_err(|error| format!("{shown}: {error}"))?;
+    if file.database.is_dir() {
+        return Err(format!(
+            "{shown}: `database` is a directory: name a file in it"
+        ));
+    }
     if !directory_of(&file.database).is_dir() {
         unread.push("the directory of `database` is not there".into());
     }
@@ -261,6 +266,7 @@ mod tests {
             (format!("{here}/qualm.db"), Ok(" is good.")),
             // Wherever this runs, it counts from the directory of the file.
             ("qualm.db".into(), Ok(" is good.")),
+            (".".into(), Err("is a directory")),
             (of_length(101), Ok(" is good.")),
             (of_length(102), Err("101 bytes")),
             ("x".repeat(101), Err("101 bytes")),

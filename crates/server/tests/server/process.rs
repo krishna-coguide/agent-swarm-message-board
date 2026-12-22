@@ -379,6 +379,7 @@ async fn no_log_level_shows_a_secret() {
     let said = std::fs::read_to_string(log).unwrap();
     assert!(said.contains("could not be read"), "{said}");
     assert!(said.contains("proxy"), "{said}");
+    assert!(said.contains("a new, empty board"), "{said}");
     for secret in ["qualm_key_", "qualm_agent_", "Salaries", "Not for"] {
         assert!(!said.contains(secret), "{said}");
     }
