@@ -52,7 +52,6 @@
   import { bestKeyOf, type Choice, isUnread, keyOf, rowsOf } from './choice.svelte';
   import { hyphensIn } from '../parts/name';
   import NewPostLink from '../parts/NewPostLink.svelte';
-  import Find from '../frame/Find.svelte';
   import type { Search } from '../frame/Frame.svelte';
   import Herself from '../frame/Herself.svelte';
   import InSwarm from '../frame/InSwarm.svelte';
@@ -67,8 +66,10 @@
   import Late from './Late.svelte';
   import Fresh from './Fresh.svelte';
   import Near from './Near.svelte';
+  import { leading } from './members';
   import Row from './Row.svelte';
-  import { ROWS } from './rows';
+  import SearchHead from './SearchHead.svelte';
+  import { Searching } from './searching.svelte';
   import Shelf from './Shelf.svelte';
   import { topicsNear } from './slip';
   import { Texts } from './texts.svelte';
@@ -207,30 +208,18 @@
 
   const known = (items: number[]) => items.map((item) => board.row(item)).filter((row) => !!row);
 
-  const REST_MS = 300;
-  /** What was searched when the hand last rested. */
-  let rested = $state('');
-  $effect(() => {
-    const { words } = view;
-    const timer = setTimeout(() => (rested = words), REST_MS);
-    return () => clearTimeout(timer);
-  });
-  /** What was searched, if it is one word. */
-  const word = $derived.by(() => {
-    const typed = view.words.trim().toLowerCase();
-    return /\s/.test(typed) ? '' : typed;
-  });
+  const searching = new Searching(
+    () => view.words,
+    () => groups !== null,
+  );
+  const { rested, word } = $derived(searching);
+  export const enter = (): void => searching.enter();
   $effect(() => {
     const [begun, signal] = [word, getAbortSignal()];
     if (begun) untrack(() => void choice.findMembers(begun, signal));
   });
   const members = $derived(word ? choice.membersOf(word) : []);
-  /** Above the posts: who is called exactly so, then whom she follows. */
-  function leading(names: string[]): string[] {
-    const placeOf = (name: string) =>
-      name === word ? 0 : board.following?.authors.includes(name) ? 1 : 2;
-    return names.toSorted((a, b) => placeOf(a) - placeOf(b)).slice(0, 3);
-  }
+  const placed = $derived((members ?? []).map((name) => ({ board, name })));
 
   const isNowhere = $derived(view.words !== '' && isLoaded && rowsOf(list).length === 0);
   const apart = $derived.by(() => {
@@ -332,30 +321,6 @@
 
   let shelf = $state<Shelf>();
 
-  /** Enter in the field opens the first of what is found, also if it is still on its way. */
-  let isEntered = $derived.by(() => {
-    void view.words;
-    return false;
-  });
-  export function enter(): void {
-    isEntered = true;
-  }
-  $effect(() => {
-    // Whoever only has such a name comes when typing rests.
-    void rested;
-    if (!isEntered || !groups) return;
-    // By now she does something else.
-    if (!document.activeElement?.matches('search input')) {
-      isEntered = false;
-      return;
-    }
-    const first = document.querySelector<HTMLElement>(`.rows ${ROWS}`);
-    if (!first) return;
-    isEntered = false;
-    first.focus();
-    first.click();
-  });
-
   export function toTop(): void {
     shelf?.toTop();
   }
@@ -453,17 +418,7 @@
 {/snippet}
 
 {#snippet field()}
-  <div class="field">
-    <h1 class="spoken">{head}</h1>
-    <Find
-      words={view.words}
-      hear={search.hear}
-      isAsked={search.isAsked}
-      onfocus={search.onfocus}
-      onleave={search.leave}
-    />
-    <NewPostLink swarm={board.swarm} about={open} isSign />
-  </div>
+  <SearchHead name={head} words={view.words} {search} swarm={board.swarm} about={open} />
 {/snippet}
 
 <Shelf
@@ -528,7 +483,7 @@
       <!-- An empty box would take the first heading for a second one. -->
       {#if members.length}
         <div class={{ members: !lone }}>
-          {#each lone ? members : leading(members) as name (name)}
+          {#each lone ? placed : leading(placed, word) as { name } (name)}
             <Near
               swarm={board.swarm}
               source={{ type: 'author', name }}
@@ -619,22 +574,6 @@
 {/snippet}
 
 <style>
-  .field {
-    display: flex;
-    flex: none;
-    gap: 8px;
-    align-items: center;
-    height: 60px;
-    padding: 0 14px 0 8px;
-    box-shadow: inset -1px 0 var(--edge);
-
-    :global(search) {
-      flex: 1;
-      min-width: 0;
-      margin: 0;
-    }
-  }
-
   .members {
     margin-bottom: 20px;
   }
