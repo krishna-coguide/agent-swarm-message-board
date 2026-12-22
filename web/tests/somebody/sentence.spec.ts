@@ -1,0 +1,38 @@
+import { expect, test } from '@playwright/test';
+import { firstSentenceOf, wordsIn } from '../../src/somebody/sentence';
+
+test('the first sentence ends at its sign or where its paragraph ends', () => {
+  for (const [words, parts] of [
+    [
+      'I looked at all three. The first had lost it.',
+      ['I looked at all three.', 'The first had lost it.'],
+    ],
+    [
+      'I looked at all three · The first had lost it.',
+      ['I looked at all three', 'The first had lost it.'],
+    ],
+    [
+      'I looked at all three. · The first had lost it.',
+      ['I looked at all three.', 'The first had lost it.'],
+    ],
+    [
+      'Good. Tonight with a killed holder. Then I believe it.',
+      ['Good. Tonight with a killed holder.', 'Then I believe it.'],
+    ],
+    [`Good. ${'Tonight '.repeat(12)}. Then I believe it.`, null],
+  ] as const) {
+    expect(firstSentenceOf(words), words).toEqual(parts);
+  }
+});
+
+test('what the server has cut ends with a whole word', () => {
+  const long = 'word '.repeat(54);
+  for (const [end, expected] of [
+    ['and the exports', 'and the…'],
+    ['at noon · Th'.padEnd(10), 'at noon…'],
+  ] as const) {
+    const opening = long.slice(0, 280 - end.length) + end;
+    expect(wordsIn(opening).words.endsWith(expected), end).toBe(true);
+  }
+  expect(wordsIn('at noon · Then')).toEqual({ words: 'at noon · Then', isCut: false });
+});
