@@ -4,6 +4,8 @@
 
   type Props = {
     name: string;
+    /** Where it takes two lines: that of the longer one, so that what is beside it stands near. */
+    nameWidth?: number | null;
     /** What stands beside the name. */
     beside: Snippet;
     /** In the place of the name and what is beside it. */
@@ -22,6 +24,7 @@
   };
   let {
     name,
+    nameWidth = null,
     beside,
     head,
     isSearch,
@@ -73,7 +76,7 @@
     {@render head()}
   {:else}
     <header>
-      <h1 tabindex="-1">{name}</h1>
+      <h1 tabindex="-1" style:width={nameWidth === null ? null : `${nameWidth + 1}px`}>{name}</h1>
       {@render beside()}
     </header>
   {/if}
