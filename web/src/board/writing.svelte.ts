@@ -5,6 +5,7 @@ import { LIMITS } from './contract';
 import { Delivery, type Letter } from './delivery';
 import { type Kept, NOTHING, type Text } from './kept';
 import type { Mark } from './named';
+import type { Queue, Text as Queued, Waits } from './queue';
 import { filesOf, type Uplink, type Uploads } from './uploads.svelte';
 
 /** What stands in the fields, kept in this browser with each letter. */
@@ -104,6 +105,8 @@ const isEmpty = ({ title, body, topics, new_topics, files }: Text) =>
 export type Post = {
   readonly calls: Calls;
   readonly kept: Kept;
+  readonly queue: Queue<LiveSent>;
+  readonly waits: () => Waits<LiveSent> | null;
   readonly isOffline: () => boolean;
   /** The highest number heard of. */
   readonly newest: () => number;
@@ -113,34 +116,32 @@ export type Post = {
   readonly draft: (on: Mark | null) => LiveDraft;
   readonly uploads: (on: Mark | null) => Uploads;
   readonly uplink: Uplink;
-  /** Of a text that is stored or thrown away. */
+  /** Of a text that needs them no more. */
   readonly forgetFiles: (sent: LiveSent) => void;
 };
 
+/** What a delivery says of it. */
+type Known = Exclude<Sent['state'], { type: 'waiting' | 'queued' }>;
+
 /** One text on its way, or refused, until it is stored or the person has decided. */
-export class LiveSent implements Sent {
-  private known = $state.raw<Exclude<Sent['state'], { type: 'waiting' }>>({ type: 'sending' });
+export class LiveSent implements Sent, Queued {
+  private known = $state.raw<Known>({ type: 'sending' });
   /** Stored, and the page does not show it yet. */
   private isArriving = $state.raw(false);
   readonly uploads: Sent['uploads'];
-  private readonly delivery: Delivery;
+  private delivery: Delivery;
 
   constructor(
-    private readonly letter: Letter,
+    private letter: Letter,
     private readonly post: Post,
   ) {
-    const { calls, kept, newest } = post;
-    this.delivery = new Delivery(
-      letter,
-      calls,
-      LIMITS,
-      newest,
-      (files) => this.post.uplink.bring(files),
-      (state) => this.hear(state),
-    );
+    const { refusal } = letter;
     this.uploads = filesOf(letter.call.files, post.uplink);
-    kept.keepLetter(letter);
-    void this.delivery.start();
+    post.kept.keepLetter(letter);
+    this.delivery = this.deliveryOf(letter);
+    // What an earlier page was refused waits for the person and not in the queue.
+    if (refusal) this.known = { type: 'refused', refusal };
+    else void this.delivery.start();
   }
 
   get call(): Sent['call'] {
@@ -151,8 +152,24 @@ export class LiveSent implements Sent {
     return this.letter.on?.item ?? null;
   }
 
+  get id(): string {
+    return this.letter.id;
+  }
+
+  get whom(): string | null {
+    return this.letter.whom;
+  }
+
+  get about(): number | null {
+    return this.letter.about;
+  }
+
   get by(): string {
     return this.letter.by;
+  }
+
+  get written(): number {
+    return this.letter.written;
   }
 
   get at(): number {
@@ -160,16 +177,38 @@ export class LiveSent implements Sent {
   }
 
   get state(): Sent['state'] {
+    const waits = this.post.waits();
+    if (waits?.texts.includes(this)) {
+      const { refusal, until, isAgain } = waits;
+      return { type: 'queued', limit: refusal.limit, until, isAgain };
+    }
     const state: Sent['state'] = this.isArriving ? { type: 'sending' } : this.known;
     return state.type === 'sending' && this.post.isOffline() ? { type: 'waiting' } : state;
   }
 
   retry(): void {
     if (this.known.type === 'unconfirmed') void this.delivery.retry();
+    if (this.known.type !== 'refused') return;
+    if (!this.post.queue.refusal) void this.send();
+    else if (this.post.kept.holds(this.letter)) this.post.queue.join(this);
+    else this.leave();
+  }
+
+  /** A refused text once more. */
+  async send(): Promise<void> {
+    const { kept, newest } = this.post;
+    const letter = kept.renew(this.letter, newest());
+    if (!letter) return this.leave();
+    this.letter = letter;
+    this.known = { type: 'sending' };
+    this.delivery = this.deliveryOf(letter);
+    await this.delivery.start();
   }
 
   takeBack(): void {
     if (this.known.type !== 'refused') return;
+    if (!this.post.kept.holds(this.letter)) return this.leave();
+    this.post.queue.leave(this);
     const { kept, draft, uploads, drop } = this.post;
     const field = draft(this.letter.on);
     uploads(this.letter.on).giveWay(this.call.files.map(({ name }) => name));
@@ -179,9 +218,13 @@ export class LiveSent implements Sent {
 
   throwAway(): void {
     if (this.known.type !== 'refused') return;
-    this.post.kept.dropLetter(this.letter);
-    this.post.forgetFiles(this);
-    this.post.drop(this);
+    if (this.post.kept.holds(this.letter)) this.post.kept.dropLetter(this.letter);
+    this.leave();
+  }
+
+  /** Another tab has written. */
+  look(): void {
+    if (this.known.type === 'refused' && !this.post.kept.holds(this.letter)) this.leave();
   }
 
   /** The server has let somebody in again. */
@@ -198,9 +241,30 @@ export class LiveSent implements Sent {
     if (this.isArriving) this.post.drop(this);
   }
 
-  private hear(state: Exclude<Sent['state'], { type: 'waiting' }>): void {
+  private deliveryOf(letter: Letter): Delivery {
+    return new Delivery(
+      letter,
+      this.post.calls,
+      LIMITS,
+      this.post.newest,
+      (files) => this.post.uplink.bring(files),
+      (state) => this.hear(state),
+    );
+  }
+
+  /** Nothing of it is on this page any more. */
+  private leave(): void {
+    this.post.queue.leave(this);
+    this.post.forgetFiles(this);
+    this.post.drop(this);
+  }
+
+  private hear(state: Known): void {
     this.known = state;
-    if (state.type !== 'stored') return this.post.kept.keepLetter(this.letter);
+    if (state.type !== 'stored') this.post.kept.keepLetter(this.letter);
+    if (state.type === 'refused' && state.refusal.code === 'over_limit')
+      this.post.queue.refused(this, state.refusal);
+    if (state.type !== 'stored') return;
     this.post.kept.dropLetter(this.letter);
     this.post.forgetFiles(this);
     this.isArriving = true;

@@ -46,6 +46,7 @@ export class LiveSession implements Session {
         remember({ swarm: this.swarm, name });
         if (this.last?.me !== name) {
           this.last?.empty();
+          this.last?.giveWay();
           if (this.last?.unkept) this.left.push(this.last);
           else this.last?.close();
           this.last = this.left.find(({ me }) => me === name) ?? new LiveBoard(this.swarm, name);

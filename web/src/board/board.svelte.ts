@@ -8,6 +8,7 @@ import { Items } from './held.svelte';
 import { Kept } from './kept';
 import { LiveList } from './list.svelte';
 import type { Mark } from './named';
+import { Queue, type Waits } from './queue';
 import { keyOf, Registry, Shared } from './shared';
 import { LiveThread } from './thread.svelte';
 import { Takings } from './takings.svelte';
@@ -32,12 +33,14 @@ export class LiveBoard implements Board {
   busy = $state.raw<Answers['swarm'] | null>(null);
   following = $state.raw<Follows | null>(null);
   private sents = $state.raw<LiveSent[]>([]);
+  private waits = $state.raw<Waits<LiveSent> | null>(null);
 
   private readonly calls = new Calls();
   private readonly items = new Items();
   private readonly kept: Kept;
   private readonly shared: Shared;
   private readonly post: Post;
+  private readonly queue: Queue<LiveSent>;
   private readonly lists = new Registry<LiveList>();
   private readonly threads = new Registry<LiveThread>();
   private readonly drafts = new Registry<LiveDraft>();
@@ -48,6 +51,7 @@ export class LiveBoard implements Board {
   private readonly asking = { topics: false, swarm: false, subscriptions: false };
   private askedAt = 0;
   private clock: ReturnType<typeof setInterval> | undefined;
+  private readonly closed = new AbortController();
 
   private marksChanged = () => {};
   private readonly watchMarks = createSubscriber((update) => {
@@ -74,9 +78,16 @@ export class LiveBoard implements Board {
       this.watchMarks();
       return kept.isRead(item);
     });
+    const queue = new Queue<LiveSent>(
+      () => this.offlineSince === null,
+      (waits) => (this.waits = waits),
+    );
+    this.queue = queue;
     this.post = {
       calls,
       kept,
+      queue,
+      waits: () => this.waits,
       isOffline: () => this.offlineSince !== null,
       newest: () => items.newest,
       arrived: (answer, on, then) => this.arrived(answer, on, then),
@@ -97,6 +108,9 @@ export class LiveBoard implements Board {
     };
     this.takings = new Takings(kept, this.ask.bind(this));
     this.sents = kept.letters().map((letter) => new LiveSent(letter, this.post));
+    // Another tab may have sent a refused text or taken it back.
+    const look = () => this.sents.forEach((sent) => sent.look());
+    window.addEventListener('storage', look, { signal: this.closed.signal });
   }
 
   // What the window asks.
@@ -181,20 +195,28 @@ export class LiveBoard implements Board {
     return this.uploadsAt(on === null ? null : this.markOf(on));
   }
 
-  send(call: Sent['call'], on: number | null): Sent {
+  send(call: Sent['call'], on: number | null, about: number | null = null): Sent {
+    // Whatever waits goes first. Kept as refused too, or a page loaded anew would send it.
+    const { refusal } = this.queue;
+    const now = Date.now();
+    const whom = call.type === 'comment' ? this.items.get(call.to)?.author : undefined;
     const sent = new LiveSent(
       {
         id: crypto.randomUUID(),
         call,
         on: on === null ? null : this.markOf(on),
+        whom: whom && whom !== this.me ? whom : null,
+        about,
         by: this.me,
-        at: Date.now(),
+        written: now,
+        at: now,
         after: this.items.newest,
-        refusal: null,
+        refusal,
       },
       this.post,
     );
     this.sents = [...this.sents, sent];
+    this.queue.join(sent);
     return sent;
   }
 
@@ -242,7 +264,10 @@ export class LiveBoard implements Board {
   }
 
   shutOut(refusal: Refusal | 'unexpected'): void {
-    if (refusal === 'unexpected' || refusal.code === 'version') this.isOutdated = true;
+    if (refusal === 'unexpected' || refusal.code === 'version') {
+      this.isOutdated = true;
+      this.queue.end();
+    }
     if (refusal === 'unexpected') return;
     for (const sent of this.sents) sent.shutOut(refusal);
   }
@@ -259,7 +284,14 @@ export class LiveBoard implements Board {
     for (const sent of this.sents) sent.letGo();
   }
 
+  /** Somebody else has signed in, and nothing of hers goes out by itself any more. */
+  giveWay(): void {
+    this.queue.end();
+  }
+
   close(): void {
+    this.queue.end();
+    this.closed.abort();
     clearInterval(this.clock);
     this.clock = undefined;
     this.uplink.close();

@@ -5,6 +5,7 @@ import type {
   File,
   Follows,
   Item,
+  Limit,
   Refusal,
   Row,
   Source,
@@ -80,11 +81,12 @@ export type Board = {
   /** The files of that draft. This page has their bytes as long as it is open, whatever it shows. */
   uploads(on: number | null): Uploads;
   readonly takings: Pick<Takings, 'of' | 'take' | 'leave'>;
-  /** Brings a post or a comment to the server once, whatever happens to the connection. */
-  send(call: Sent['call'], on: number | null): Sent;
+  /** Brings a post or a comment to the server once, whatever happens to the connection. `about` is
+   * not sent, and comes back with a text that is taken back. */
+  send(call: Sent['call'], on: number | null, about?: number | null): Sent;
   /** Everything sent that is not stored for certain, the oldest first, also from before a crash.
    * A comment leaves in the same moment as it appears in its thread, and a refused text only by
-   * `takeBack` or `throwAway`, so that it is never lost. */
+   * `retry`, `takeBack` or `throwAway`, here or in another tab, so that it is never lost. */
   readonly unsettled: readonly Sent[];
   /** What stands only on this page, and closing it would lose it. */
   readonly unkept: Unkept;
@@ -182,11 +184,17 @@ export type Draft = {
 type WithSizes<C> = C extends unknown ? Omit<C, 'files'> & { files: readonly DraftFile[] } : never;
 
 export type Sent = {
+  /** The same after the page was loaded anew. */
+  readonly id: string;
   readonly call: WithSizes<Extract<Call, { type: 'post' | 'comment' }>>;
   /** Its files, to be shown with it. */
   readonly uploads: SentUploads;
   /** The post a comment stands on. */
   readonly on: number | null;
+  /** Whom a comment answers. Null if that is herself, or not known. */
+  readonly whom: string | null;
+  /** What a post was written about, as in its draft. */
+  readonly about: number | null;
   /** The name it was sent under. */
   readonly by: string;
   /** In ms. Of a refused one, when it was refused. */
@@ -200,9 +208,13 @@ export type Sent = {
     /** Only here, never in `unsettled`. */
     | { type: 'stored'; answer: Answers['post'] | Answers['comment'] }
     /** Nothing was stored. */
-    | { type: 'refused'; refusal: Refusal };
+    | { type: 'refused'; refusal: Refusal }
+    /** Nothing was stored, and it goes out by itself after `until`, in ms, if this page is open
+     * then. `isAgain`: it was tried before, and the server still took nothing. */
+    | { type: 'queued'; limit: Limit; until: number; isAgain: boolean };
+  /** Also of a refused one. If another tab has sent it or taken it back, it leaves this page. */
   retry(): void;
-  /** Puts a refused text back into its draft, before what was written there meanwhile. */
+  /** Puts a refused or queued text back into its draft, before what was written there meanwhile. */
   takeBack(): void;
   throwAway(): void;
 };

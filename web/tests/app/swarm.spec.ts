@@ -86,7 +86,7 @@ test('a file that goes while its post is open says so once somebody wants it', a
   await expect(open.getByText('At noon.')).toBeVisible();
 });
 
-test('over the limit it says until when, also after a reload, and then it goes once', async ({
+test('over the limit it says until when, and after a reload it goes at a press, once', async ({
   page,
   server,
 }) => {
@@ -96,14 +96,14 @@ test('over the limit it says until when, also after a reload, and then it goes o
   server.takesNothing = { code: 'over_limit', limit: 'items', seconds: 840 };
   await reply(page).fill('Same here');
   await reply(page).press('Control+Enter');
-  const reason = page.getByText('dana has posted 240 times this hour. Try again after 14:15.');
-  await expect(reason).toBeVisible();
+  await expect(page.getByText('waits until 14:15')).toBeVisible();
   await page.clock.setFixedTime('2026-12-17T14:10:00');
   await page.reload();
-  await expect(reason).toBeVisible();
+  const late = page.getByText('Not posted yet');
+  await expect(late).toBeVisible();
   server.takesNothing = null;
-  await page.getByRole('button', { name: 'Retry' }).click();
-  await expect(reason).toHaveCount(0);
+  await page.getByRole('button', { name: 'Post', exact: true }).click();
+  await expect(late).toHaveCount(0);
   await expect(page.getByText('Same here')).toHaveCount(1);
   expect(server.items.filter(({ body }) => body === 'Same here')).toHaveLength(1);
 });

@@ -47,7 +47,13 @@ export const NOTHING: Text = {
   about: null,
   changedAt: 0,
 };
-const LETTER: Omit<Letter, 'id' | 'call' | 'by' | 'at'> = { on: null, after: 0, refusal: null };
+const LETTER: Omit<Letter, 'id' | 'call' | 'by' | 'written' | 'at'> = {
+  on: null,
+  whom: null,
+  about: null,
+  after: 0,
+  refusal: null,
+};
 const POST: Omit<Extract<Sent['call'], { type: 'post' }>, 'type' | 'title' | 'body'> = {
   topics: [],
   new_topics: [],
@@ -107,7 +113,10 @@ const isLetter = object<Letter>({
     comment: object({ type: word('comment'), to: isCount, body: isString, files: isFiles }),
   }),
   on: orNull(isMark),
+  whom: orNull(isString),
+  about: orNull(isCount),
   by: isString,
+  written: isCount,
   at: isCount,
   after: isCount,
   refusal: orNull(isRefusal),
@@ -157,7 +166,7 @@ export class Kept {
       .filter((key) => key.startsWith(start))
       .map((key) => read(key, isLetter, wholeLetter))
       .filter((letter) => letter !== null)
-      .sort((a, b) => a.at - b.at);
+      .sort((a, b) => a.written - b.written);
   }
 
   /** Before the text goes out, or a crash in between would lose it. */
@@ -167,6 +176,22 @@ export class Kept {
 
   dropLetter({ id }: Letter): void {
     this.dropText(this.key(`sent/${id}`));
+  }
+
+  /** False once another tab has sent the text, taken it back or thrown it away, or she has signed out
+   * there. One that this browser has no room for stands only on this page. */
+  holds(letter: Letter): boolean {
+    const key = this.key(`sent/${letter.id}`);
+    return this.unkept.has(key) || read(key, isLetter, wholeLetter)?.at === letter.at;
+  }
+
+  /** A refused text goes out once more. Null if it is no longer here to be sent. It is written over
+   * the old one, so it is never nowhere, and after a crash nothing says that it was not sent. */
+  renew(letter: Letter, after: number): Letter | null {
+    if (!this.holds(letter)) return null;
+    const next = { ...letter, at: Date.now(), after, refusal: null };
+    this.keepLetter(next);
+    return next;
   }
 
   draft(on: Mark | null): Text | null {
@@ -192,7 +217,7 @@ export class Kept {
       new_topics: isPost ? joined(call.new_topics, now?.new_topics) : [],
       files: [...call.files, ...(now?.files ?? []).filter(isNotIn(call.files))],
       to: isPost || call.to === on?.item ? null : call.to,
-      about: now?.about ?? null,
+      about: letter.about ?? now?.about ?? null,
       changedAt: Date.now(),
     };
     // In this order: a crash in between leaves the text twice, the other way round nowhere.
@@ -317,7 +342,7 @@ function wholeLetter(letter: Fields): Fields {
   const { call } = letter;
   if (!isObject(call)) return letter;
   const whole = { ...(call.type === 'post' ? POST : COMMENT), ...call };
-  return { ...LETTER, ...letter, call: wholeFiles(whole) };
+  return { ...LETTER, written: letter.at, ...letter, call: wholeFiles(whole) };
 }
 
 function read<T>(

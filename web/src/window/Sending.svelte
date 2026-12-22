@@ -4,6 +4,7 @@
   import Body from '../parts/Body.svelte';
   import Icon from '../parts/Icon.svelte';
   import { reasonOf } from '../parts/refusal';
+  import { clockOf } from '../parts/age';
 
   type Props = {
     board: Board;
@@ -15,30 +16,37 @@
     onthrowaway: () => void;
   };
   let { board, sent, answers, onretry, ontakeback, onthrowaway }: Props = $props();
+
+  const isLate = $derived(
+    sent.state.type === 'refused' && sent.state.refusal.code === 'over_limit',
+  );
 </script>
 
-<article aria-label="Your comment, not posted yet">
+<article
+  class={{ quiet: isLate || sent.state.type === 'queued' }}
+  aria-label="Your comment, not posted yet"
+>
   <Bird name={sent.by} size={32} />
   <div>
-    <header
-      class={{ long: sent.state.type === 'refused' && sent.state.refusal.code === 'over_limit' }}
-    >
+    <header>
       <b>{sent.by}</b>
       {#if answers}<span class="to"><Icon name="reply" size={14} />{answers}</span>{/if}
       {#if sent.state.type === 'sending'}
         <span class="late">Replying</span>
       {:else if sent.state.type === 'waiting'}
         <span class="waiting">Not confirmed yet</span>
+      {:else if sent.state.type === 'queued'}
+        <span class="now">waits until {clockOf(sent.state.until)}</span>
+        <button type="button" class="back" onclick={ontakeback}>Take back</button>
+      {:else if isLate}
+        <span class="now">Not posted yet</span>
+        <button type="button" disabled={board.offlineSince !== null} onclick={onretry}>Post</button>
+        <button type="button" class="back" onclick={ontakeback}>Take back</button>
       {:else if sent.state.type === 'refused'}
         {const { refusal } = $derived(sent.state)}
         <span class="lost">
           Not posted. {reasonOf(refusal, { swarm: board.swarm, by: sent.by, at: sent.at })}
         </span>
-        {#if refusal.code === 'over_limit'}
-          <button type="button" disabled={board.offlineSince !== null} onclick={onretry}>
-            Retry
-          </button>
-        {/if}
         <button type="button" onclick={ontakeback}>Change it</button>
         <button type="button" onclick={onthrowaway}>Throw it away</button>
       {:else if sent.by !== board.me}
@@ -109,9 +117,14 @@
     color: var(--text-2);
   }
 
+  .now,
   .lost {
     color: var(--text-1);
     font-weight: 500;
+  }
+
+  .quiet {
+    --text-body: var(--text-3);
   }
 
   /* The first of them. */
@@ -137,20 +150,21 @@
     }
   }
 
-  /* What became of it has a line of its own, and what can be done stays beside the name. On the phone
-   * always. */
-  .long {
-    flex-wrap: wrap;
-    height: auto;
-    min-height: 20px;
-    row-gap: 0;
+  .now ~ button {
+    opacity: 0.9;
 
-    .lost {
-      order: 1;
-      width: 100%;
-      line-height: 20px;
-      white-space: normal;
+    &:not(:last-child) {
+      margin-right: -6px;
     }
+
+    &:disabled {
+      opacity: 0.4;
+    }
+  }
+
+  .back {
+    color: var(--text-2);
+    font-weight: 400;
   }
 
   :global([data-width='phone']) {
@@ -175,6 +189,19 @@
 
     .lost + button {
       margin-left: auto;
+    }
+
+    button {
+      position: relative;
+      height: 34px;
+      margin-block: -7px;
+    }
+
+    /* To a thumb each is 44. */
+    button::after {
+      position: absolute;
+      inset: -5px 0;
+      content: '';
     }
   }
 </style>

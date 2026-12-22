@@ -121,7 +121,17 @@ function send(
     on: null,
   };
   const delivery = new Delivery(
-    { ...letter, id: 'a', by: 'dana', at: Date.now(), after: server.items.length, refusal: null },
+    {
+      ...letter,
+      id: 'a',
+      whom: null,
+      about: null,
+      by: 'dana',
+      written: Date.now(),
+      at: Date.now(),
+      after: server.items.length,
+      refusal: null,
+    },
     server.calls,
     examples.limits,
     () => server.items.length,
@@ -199,33 +209,6 @@ test('after a sleep it does not go out by itself, although no clock has rung', a
   server.connect();
   await sent;
   expect(last()).toEqual({ type: 'unconfirmed', refusal: null });
-  expect(server.items).toHaveLength(1);
-});
-
-test('a text the server refused is not sent again, also not by a later page', async () => {
-  const server = new Server();
-  const letter = {
-    id: 'a',
-    call: { type: 'comment' as const, to: 1, body: '', files: [] },
-    on: { item: 1, posted_at: START },
-    by: 'dana',
-    at: Date.now(),
-    after: 1,
-    refusal: { code: 'cannot_store' } as const,
-  };
-  const states: Sent['state'][] = [];
-  const newest = () => server.items.length;
-  const delivery = new Delivery(
-    letter,
-    server.calls,
-    examples.limits,
-    newest,
-    () => Promise.resolve(false),
-    (state) => states.push(state),
-  );
-  server.connect();
-  await delivery.start();
-  expect(states).toEqual([{ type: 'refused', refusal: { code: 'cannot_store' } }]);
   expect(server.items).toHaveLength(1);
 });
 

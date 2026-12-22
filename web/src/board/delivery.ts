@@ -14,7 +14,13 @@ export type Letter = {
   readonly call: Sent['call'];
   /** The post a comment stands on. With its time, because numbers are given out again. */
   readonly on: Mark | null;
+  /** Whom a comment answers. Null if that is herself, or not known. */
+  readonly whom: string | null;
+  /** What a post was written about. It is not sent. */
+  readonly about: number | null;
   readonly by: string;
+  /** When she pressed, in ms. It stays the same however often the text goes out. */
+  readonly written: number;
   /** When it was sent, or refused, in ms. */
   at: number;
   /** The newest number the page knew then. What it became has a higher one. */
@@ -23,7 +29,7 @@ export type Letter = {
   refusal: Refusal | null;
 };
 
-type State = Exclude<Sent['state'], { type: 'waiting' }>;
+type State = Exclude<Sent['state'], { type: 'waiting' | 'queued' }>;
 
 /**
  * Brings one text to the server once. As long as no answer came nobody knows whether it is stored,
@@ -51,10 +57,8 @@ export class Delivery {
   }
 
   /** For a text just written, and for one that an earlier page has left behind. */
-  async start(): Promise<void> {
-    const { refusal } = this.letter;
-    if (refusal) this.changed({ type: 'refused', refusal });
-    else await this.bring(this.letter.at + BY_ITSELF_MS);
+  start(): Promise<void> {
+    return this.bring(this.letter.at + BY_ITSELF_MS);
   }
 
   /** A person has asked for it, however late it is. */
@@ -108,7 +112,7 @@ export class Delivery {
   private async hasBroughtMissing(refusal: Refusal): Promise<boolean> {
     if (refusal.code !== 'files_missing' || this.hasBroughtFiles) return false;
     this.hasBroughtFiles = true;
-    if (!(await this.bringFiles(refusal.files))) return false;
+    if (!(await this.bringFiles(refusal.files).catch(() => false))) return false;
     // It is certain that nothing is stored, so the time begins anew.
     this.letter.at = Date.now();
     this.letter.after = this.newest();

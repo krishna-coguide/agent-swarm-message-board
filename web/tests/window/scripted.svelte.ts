@@ -346,8 +346,8 @@ export class ScriptedBoard implements Board {
     }
   }
 
-  send(call: Sent['call'], on: number | null): Sent {
-    this.#sent.push(new ScriptedSent(this, call, on));
+  send(call: Sent['call'], on: number | null, about: number | null = null): Sent {
+    this.#sent.push(new ScriptedSent(this, call, on, about));
     // The one in the array is the one that is reactive.
     const sent = this.#sent.at(-1) as ScriptedSent;
     this.carry(sent);
@@ -620,6 +620,8 @@ class ScriptedDraft implements Draft {
 }
 
 class ScriptedSent implements Sent {
+  readonly id = crypto.randomUUID();
+  readonly whom: string | null;
   readonly at = Date.now();
   readonly by: string;
   readonly uploads: Sent['uploads'];
@@ -629,8 +631,10 @@ class ScriptedSent implements Sent {
     readonly board: ScriptedBoard,
     readonly call: Sent['call'],
     readonly on: number | null,
+    readonly about: number | null,
   ) {
     this.by = board.me;
+    this.whom = (call.type === 'comment' && board.row(call.to)?.listed.author) || null;
     this.uploads = filesOf(call.files, board.uplink);
   }
 
@@ -647,7 +651,8 @@ class ScriptedSent implements Sent {
     if (call.type === 'comment') draft.to = call.to === this.on ? null : call.to;
     else {
       const { title, topics, new_topics } = call;
-      Object.assign(draft, { title, topics, new_topics });
+      const about = this.about ?? draft.about;
+      Object.assign(draft, { title, topics, new_topics, about });
     }
     this.throwAway();
   }
