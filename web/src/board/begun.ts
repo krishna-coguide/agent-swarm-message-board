@@ -3,7 +3,7 @@
 
 import { ANYWHERE, type Remembered, swarms } from '../remembered';
 import { type Check, isNames, isObject, isString, object, orNull } from './checks';
-import { isText, read, type Text, wholeText } from './kept';
+import { isText, parse, type Text, wholeText } from './kept';
 
 /** A New post that was begun while no swarm was open, as this browser keeps it. */
 export type Begun = {
@@ -27,16 +27,19 @@ const isBegun = object<Begun>({
   text: isText,
 });
 
+export const begunIn = (kept: string | null): Begun | null =>
+  parse(kept, isBegun, ({ text, ...rest }) => ({
+    homes: {},
+    ...rest,
+    text: isObject(text) ? wholeText(text) : text,
+  }));
+
 /** Hers, the latest first. */
 export function begun(): Found[] {
   return Object.keys(localStorage)
     .filter((key) => key.startsWith(ANYWHERE))
     .flatMap((key) => {
-      const found = read(key, isBegun, ({ text, ...rest }) => ({
-        homes: {},
-        ...rest,
-        text: isObject(text) ? wholeText(text) : text,
-      }));
+      const found = begunIn(localStorage.getItem(key));
       return found ? [{ ...found, id: key.slice(ANYWHERE.length) }] : [];
     })
     .filter(({ owner }) => isIn(owner))

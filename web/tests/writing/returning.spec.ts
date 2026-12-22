@@ -60,11 +60,14 @@ for (const how of ['posted', 'thrown away'])
       await page.clock.fastForward('02:00:00');
       await button(page, 'Close').click();
       await button(page, 'Throw it away').click();
+      // It is no text yet, and what she threw away could still come back.
+      await text(page).press('Space');
+      await expect(button(page, 'Bring it back')).toBeVisible();
       await button(page, 'Close').click();
     }
     await expect(text(page)).toHaveValue('Only for support');
     await button(page, 'Close').click();
-    await expect(text(page)).toHaveValue('');
+    await expect(text(page)).toHaveValue(how === 'posted' ? '' : ' ');
   });
 
 test('a post that waited is not taken, and she has begun another one: that one steps back, and is said', async ({

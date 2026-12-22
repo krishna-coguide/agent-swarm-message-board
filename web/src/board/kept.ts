@@ -438,10 +438,10 @@ function wholeLetter(letter: Fields): Fields {
 
 const textIn = (kept: string | null) => parse(kept, isText, wholeText);
 
-export const read = <T>(key: string, check: Check<T>, whole?: (value: Fields) => Fields) =>
+const read = <T>(key: string, check: Check<T>, whole?: (value: Fields) => Fields) =>
   parse(localStorage.getItem(key), check, whole);
 
-function parse<T>(
+export function parse<T>(
   text: string | null,
   check: Check<T>,
   whole: (value: Fields) => Fields = (value) => value,
