@@ -1,9 +1,11 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
   import Body from '../parts/Body.svelte';
   import Comment from '../window/Comment.svelte';
+  import Waiting from '../window/Waiting.svelte';
   import type { Item } from '../wire';
 
   type Props = {
@@ -26,12 +28,31 @@
   const post = $derived(thread.post === 'gone' ? null : thread.post);
   const answers = $derived(thread.parts.filter((part) => 'author' in part));
   const told = $derived(post?.mentions.filter((name) => name !== board.me) ?? []);
-  const names = $derived(AND.formatToParts(told));
+  /** Who answered first. */
+  const answerer = $derived(answers.find(({ author }) => author !== board.me)?.author);
+  const others = $derived(told.filter((name) => name !== answerer));
+  const names = $derived(AND.formatToParts(others));
+
+  let list = $state<HTMLElement>();
 
   // The first answer comes by itself. Later ones wait, so that nothing moves while she reads it.
   $effect(() => {
     if (answers.length === 0 && thread.waiting > 0) thread.letIn();
   });
+
+  function show(index: number, block: ScrollLogicalPosition): void {
+    const answer = list?.children[index];
+    if (!(answer instanceof HTMLElement)) return;
+    answer.focus({ preventScroll: true });
+    answer.scrollIntoView({ block });
+  }
+
+  async function letIn(): Promise<void> {
+    const { length } = answers;
+    thread.letIn();
+    await tick();
+    show(length, 'center');
+  }
 
   const read =
     (answer: Item): Attachment =>
@@ -53,18 +74,36 @@
       <span class="told"><Bird {name} size={isWide ? 72 : 52} /></span>
     {/each}
     <div role="status">
-      <p class="head">Posted.</p>
+      <div class="head">
+        <p>Posted.</p>
+        {#if answers.length > 0 && thread.waiting > 0}
+          <Waiting count={thread.waiting} onclick={letIn} />
+        {/if}
+      </div>
       <p>
-        {#if told.length > 0}
+        {#if answerer}
+          <button
+            type="button"
+            class="answered"
+            onclick={() =>
+              show(
+                answers.findIndex(({ author }) => author === answerer),
+                'nearest',
+              )}
+          >
+            {answerer} answered.
+          </button>
+        {/if}
+        {#if others.length > 0}
           {#each names as { type, value }, index (index)}
             {#if type === 'element'}<b>{value}</b>{:else}{value}{/if}
           {/each}
-          {told.length === 1 ? 'is' : 'are'} told.
+          {others.length === 1 ? 'is' : 'are'} told.
         {/if}
         Everyone in {board.swarm} can read it now.
       </p>
     </div>
-    <button type="button" onclick={onfeed}>Back to the feed</button>
+    <button type="button" class="back" onclick={onfeed}>Back to the feed</button>
   </header>
   {#if post?.kind.type === 'post'}
     <!-- It scrolls, and the line above stays. -->
@@ -76,9 +115,9 @@
         </p>
         <Body body={post.body} mentions={post.mentions} />
         {#if answers.length > 0}
-          <div class="answers">
+          <div class="answers" bind:this={list}>
             {#each answers as answer (answer.item)}
-              <div {@attach read(answer)}>
+              <div tabindex="-1" {@attach read(answer)}>
                 <Comment
                   {board}
                   comment={answer}
@@ -150,17 +189,20 @@
     margin-left: 12px;
   }
 
-  header p {
+  [role='status'] > p {
     font-size: 13.5px;
     line-height: 19px;
   }
 
-  .wide header p {
+  .wide [role='status'] > p {
     font-size: 15px;
     line-height: 24px;
   }
 
-  .posted .head {
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 14px;
     color: var(--text-1);
     font-size: 22px;
     font-weight: 650;
@@ -173,7 +215,18 @@
     font-weight: 600;
   }
 
-  button {
+  .head > :global(button) {
+    margin: 0;
+  }
+
+  .answered {
+    color: var(--text-1);
+    font-weight: 600;
+    text-decoration: underline 1px var(--text-3);
+    text-underline-offset: 3px;
+  }
+
+  .back {
     flex: none;
     height: 32px;
     padding: 0 13px;
@@ -206,7 +259,8 @@
     --body-line: 28px;
 
     width: var(--column);
-    /* Everything grows by one factor, so each line ends where it ended while she wrote. `zoom` would round the letters anew, and some lines would end elsewhere. */
+    /* All of it grows by one factor, so each line ends where it ended while she wrote. `zoom`
+       would round the letters anew, and some lines would end elsewhere. */
     transform: scale(calc(33 / 26));
     transform-origin: 0 0;
 
@@ -244,6 +298,9 @@
 
     > div {
       margin-left: -46px;
+      /* The last of it fades out at the lower edge. */
+      scroll-margin-bottom: 72px;
+      outline: none;
     }
   }
 </style>
