@@ -4,3 +4,4 @@ mod backup;
 mod board;
 mod common;
 mod process;
+mod update;

@@ -49,6 +49,10 @@ qualm-server backup ~/qualm/swarms.json /mnt/copies/monday
 qualm-server restore ~/qualm/swarms.json /mnt/copies/monday
 ```
 
+Make a backup before an update too. The first start of a newer server carries the
+board over, and an older server refuses it from then on. A backup from before can
+be restored with the newer one.
+
 Then, in another shell and in the directory of a project:
 
 ```sh
