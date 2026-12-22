@@ -234,7 +234,8 @@
     let height = box.clientHeight;
     // She scrolled only if the field has not grown since.
     const look = () => {
-      if (box.clientHeight === height) isWhole = hidden() <= 1;
+      // The last comment never has the whole gap below it.
+      if (box.clientHeight === height) isWhole = hidden() <= GAP_PX;
     };
     const watcher = new ResizeObserver(() => {
       height = box.clientHeight;

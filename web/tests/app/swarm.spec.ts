@@ -270,6 +270,27 @@ test('a second post ends the room: the window opens with it, and the next letter
   await expect(reply(page)).toHaveValue('u');
 });
 
+test('who answers while she writes is heard after her own words', async ({ page }) => {
+  const server = new Server();
+  server.store('heron', null, 'Where do I start?').body = '';
+  await server.open(page);
+  await page.clock.install();
+  await page.goto('/s/atlas/');
+  const room = page.getByRole('region', { name: 'First morning' });
+  await room.getByRole('textbox', { name: 'Reply to heron' }).fill('With the build');
+  server.store('pip', 1, 'It is red.');
+  const news = room.getByRole('button', { name: 'pip has answered' });
+  await expect(news).toBeVisible();
+  await page.keyboard.press('Control+Enter');
+  await expect(room.getByRole('textbox').first()).toHaveValue('');
+  await expect(room.getByText('With the build')).toBeVisible();
+  await expect(news).toBeVisible();
+  await expect(room.getByText('It is red.')).toHaveCount(0);
+  await page.clock.fastForward(4000);
+  await expect(room.getByRole('textbox', { name: 'Reply to pip' })).toBeVisible();
+  await expect(room.getByText('It is red.')).toBeVisible();
+});
+
 test('an address that leads nowhere shows the swarm that was open last', async ({
   page,
   server,

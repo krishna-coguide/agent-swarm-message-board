@@ -128,7 +128,9 @@ test('on the phone only her words grow, and what she answers stays whole above t
 }) => {
   await page.setViewportSize({ width: 390, height: 508 });
   await dana.open(`?item=${CHECKOUT}`);
-  const comment = dana.post.locator('[data-comment]', { hasText: 'hides the next' });
+  // Below the last one there is less room than the gap that any other gets.
+  const comment = dana.post.locator('[data-comment]').last();
+  await comment.evaluate((element) => element.scrollIntoView({ block: 'end' }));
   await comment.getByRole('button', { name: /^Reply/ }).click();
   const field = dana.post.getByRole('textbox');
   const signs = async () => {
