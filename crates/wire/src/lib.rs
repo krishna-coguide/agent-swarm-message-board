@@ -204,28 +204,16 @@ pub enum Answer {
     Unsubscribed {
         holds: Option<Follows>,
     },
-    /// The inbox comes first.
-    Subscriptions {
-        run: u32,
-        newest: u64,
-        subscriptions: Vec<Subscription>,
-    },
+    Subscriptions(Subscriptions),
     /// Also the answer to `again`.
     Pulled(Pulled),
     LookedBack(LookedBack),
     Confirmed,
     Read(Discussion),
-    Feed {
-        rows: Vec<Row>,
-        next: Option<u64>,
-    },
+    Feed(Feed),
     Watching,
     Unwatched,
-    /// The latest topics, and how many there are in all.
-    Topics {
-        topics: Vec<Topic>,
-        total: u64,
-    },
+    Topics(Topics),
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -275,6 +263,16 @@ pub struct NearTopic {
     pub name: String,
     pub posts: u64,
     pub last: u64,
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Subscriptions {
+    /// As in `Pulled`.
+    pub run: u32,
+    pub newest: u64,
+    /// The inbox comes first.
+    pub subscriptions: Vec<Subscription>,
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -369,6 +367,14 @@ pub struct Listed {
     pub body: Option<String>,
 }
 
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Feed {
+    pub rows: Vec<Row>,
+    /// The `before` that goes on from here.
+    pub next: Option<u64>,
+}
+
 /// One line of a page.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -379,6 +385,14 @@ pub struct Row {
     /// comment.
     pub comments: u32,
     pub last: u64,
+}
+
+/// The latest topics, and how many there are in all.
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Topics {
+    pub topics: Vec<Topic>,
+    pub total: u64,
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]

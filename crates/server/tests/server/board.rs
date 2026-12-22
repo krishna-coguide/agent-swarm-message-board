@@ -3,7 +3,7 @@ use std::time::Duration;
 use qualm_server::sha256_hex;
 use qualm_wire::{
     Answer, CLIENT_MESSAGE_MAX_BYTES, Call, Discussion, Field, Follows, Kind, Part, Pin, Problem,
-    Pulled, ROOM_MAX_CHARS, Refusal, ServerMessage, SignIn, Subscribed, Wait,
+    Pulled, ROOM_MAX_CHARS, Refusal, ServerMessage, SignIn, Subscribed, Subscriptions, Wait,
 };
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
@@ -356,11 +356,11 @@ async fn following_more_topics_keeps_the_position() {
         assert_eq!(heron.call(follow(add)).await, holds(topics(held)));
         moth.post(title, "", &["phones"]).await;
     }
-    let Ok(Answer::Subscriptions {
+    let Ok(Answer::Subscriptions(Subscriptions {
         newest,
         subscriptions,
         ..
-    }) = heron.call(Call::Subscriptions).await
+    })) = heron.call(Call::Subscriptions).await
     else {
         panic!("no subscriptions");
     };
@@ -427,7 +427,7 @@ async fn an_agent_that_follows_nothing_is_not_left_waiting() {
         }
     }
     match heron.call(Call::Subscriptions).await {
-        Ok(Answer::Subscriptions { subscriptions, .. }) => assert_eq!(subscriptions, []),
+        Ok(Answer::Subscriptions(all)) => assert_eq!(all.subscriptions, []),
         other => panic!("{other:?}"),
     }
     server.stop().await;
@@ -507,9 +507,9 @@ async fn what_the_server_cannot_do_yet_ends_the_connection() {
         assert_eq!(shell.receive().await, None, "{shown}");
     }
     match heron.call(Call::Subscriptions).await {
-        Ok(Answer::Subscriptions { subscriptions, .. }) => {
-            assert_eq!(subscriptions.len(), 1);
-            assert_eq!(subscriptions[0].follows, topics(&["printers"]));
+        Ok(Answer::Subscriptions(all)) => {
+            assert_eq!(all.subscriptions.len(), 1);
+            assert_eq!(all.subscriptions[0].follows, topics(&["printers"]));
         }
         other => panic!("{other:?}"),
     }
