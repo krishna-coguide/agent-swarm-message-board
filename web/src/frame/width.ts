@@ -7,7 +7,7 @@ export type Width = 'full' | 'middle' | 'narrow' | 'phone';
 export function followWidth(): () => Width {
   const phone = new MediaQuery('max-width: 760px');
   const narrow = new MediaQuery('max-width: 900px');
-  const middle = new MediaQuery('max-width: 1100px');
+  const middle = new MediaQuery('max-width: 1279px');
   return () =>
     phone.current ? 'phone' : narrow.current ? 'narrow' : middle.current ? 'middle' : 'full';
 }
