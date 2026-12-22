@@ -359,3 +359,46 @@ test('handed back after a press has waited, it asks anew', async ({ page, server
   const asked = () => server.calls.slice(before).some(({ type }) => type === 'feed');
   await expect.poll(asked).toBe(true);
 });
+
+test('made here, not only brought back: from then on there is something new in it', async ({
+  page,
+  server,
+}) => {
+  const lookedAt = (name: string) =>
+    page.evaluate((name) => window.session.board?.lastOpened(name)?.looked, name);
+  await visit(page, null);
+  await take(page, 'refunds');
+  await page.evaluate(() => window.visit.sentence.shaping.type('evening', false));
+  await press(page, 'keep');
+  await expect.poll(() => kept(page)).toEqual(['evening']);
+  expect(topicsOf(server, 'evening')).toEqual(['refunds']);
+  expect(await lookedAt('evening')).toBe('made');
+  await leave(page);
+  await visit(page, 'morning');
+  await press(page, 'end');
+  await expect.poll(() => line(page)).toBe('morning has ended. The posts stay.');
+  await press(page, 'bringBack');
+  await expect.poll(() => line(page)).toBe('morning is back, from now on.');
+  expect(await lookedAt('morning')).toBeUndefined();
+});
+
+test('no room in the browser for the new sentence: closing the page would lose it', async ({
+  page,
+  server,
+}) => {
+  const unkept = () => page.evaluate(() => window.session.mine?.unkept);
+  await page.evaluate(() => {
+    const { setItem } = Storage.prototype;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.endsWith('/sentence')) throw new Error('full');
+      setItem.call(this, key, value);
+    };
+  });
+  await visit(page, null);
+  expect(await unkept()).toBe(null);
+  await take(page, 'refunds');
+  expect(await unkept()).toBe('words');
+  await page.evaluate((part) => window.visit.sentence.shaping.takeOut(part), about('refunds'));
+  expect(await unkept()).toBe(null);
+  expect(sent(server)).toEqual([]);
+});

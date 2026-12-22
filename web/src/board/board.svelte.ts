@@ -11,7 +11,7 @@ import type { Anywhere } from './anywhere.svelte';
 import { Calls } from './calls';
 import type { Connection, Heard } from './connection';
 import { Items } from './held.svelte';
-import { Kept } from './kept';
+import { Kept, type Opened } from './kept';
 import { LiveList } from './list.svelte';
 import type { Mark } from './named';
 import { Queue, type Waits } from './queue';
@@ -174,6 +174,17 @@ export class LiveBoard implements Board {
     return this.lists.get(JSON.stringify([source.type, name, words, turn]), () =>
       apart(() => new LiveList(source, words, this.shared)),
     );
+  }
+
+  lastOpened(feed: string): Opened | null {
+    return this.kept.lastOpened({ type: 'subscription', name: feed });
+  }
+
+  made(feed: string): void {
+    const source: Source = { type: 'subscription', name: feed };
+    const newest = this.items.last ?? { item: 0, posted_at: 0 };
+    this.kept.keepOpened(source, newest, 'made');
+    this.list(source, '').readOpened();
   }
 
   newsAround(item: number): readonly number[] | null {
@@ -346,7 +357,7 @@ export class LiveBoard implements Board {
 
   /** Not counting the texts with these IDs. */
   unkeptBut(ids: readonly string[]): Unkept {
-    if (this.kept.hasUnkeptBut(ids)) return 'words';
+    if (this.kept.hasUnkeptBut(ids) || this.presses.hasUnkept) return 'words';
     const { goingUp } = this.uplink;
     return goingUp > 1 ? 'files' : goingUp ? 'file' : null;
   }
@@ -441,6 +452,7 @@ export class LiveBoard implements Board {
         break;
       case 'topics':
         this.lastTopics = answer;
+        this.items.hearTopics(answer.topics);
         break;
       case 'swarm':
         this.lastBusy = answer;

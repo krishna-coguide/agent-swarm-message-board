@@ -67,6 +67,8 @@ export class LiveList implements List, Live {
 
   // A list that only gives a number stands behind one that somebody looks at.
   private lookers = 0;
+  /** Of a feed: what the last question about it covers. */
+  private asked: { newest: Mark | undefined; first: Held | undefined } | null = null;
   private users = 0;
   private unused = new AbortController();
   private readonly count = createSubscriber(() => this.use());
@@ -181,14 +183,26 @@ export class LiveList implements List, Live {
   }
 
   opened(): void {
-    const { shown, waiting } = this.held;
+    const { shown, waiting, many } = this.held;
     // Before the rows are there, the first page says what is newest.
     if (this.source.type === 'inbox' || !Array.isArray(shown)) return;
     // Only what she was shown: what waits is still new to her, also below what she has just written.
     const oldest = waiting.at(-1);
-    const seen = oldest ? shown.find((row) => isNewer(oldest, row)) : shown[0];
-    if (this.mark && (!seen || !isNewer(seen, this.mark))) return;
-    this.setMark(seen);
+    let seen: Mark | undefined = oldest ? shown.find((row) => isNewer(oldest, row)) : shown[0];
+    const isFeed = this.source.type === 'subscription';
+    if (isFeed && !oldest && !many) seen = this.covered(shown);
+    const isKnown = this.mark && (!seen || !isNewer(seen, this.mark));
+    if (!isKnown) this.setMark(seen);
+    if (isFeed && this.mark) this.shared.kept.keepOpened(this.source, this.mark, Date.now());
+  }
+
+  /** The newest item of the swarm that would stand here if the feed brought it. So one that a word added
+   * later brings is not new if it was there when she looked. */
+  private covered(shown: readonly Held[]): Mark | undefined {
+    const [top] = shown;
+    // Until its rows are here, an answer covers nothing.
+    if (!this.asked || (this.asked.first && !shown.includes(this.asked.first))) return top;
+    return later(this.asked.newest, top);
   }
 
   /** Another tab may have opened it. What is kept is older than what is known here if the browser has
@@ -261,6 +275,8 @@ export class LiveList implements List, Live {
 
   private async ask(before: number | null): ReturnType<AskPage<Held>> {
     const { calls, items } = this.shared;
+    // One that is heard of while the question is under way may be missing in the answer.
+    const newest = items.last;
     const answer = await calls
       .ask(
         { type: 'feed', source: this.source, words: this.words || null, before },
@@ -279,10 +295,11 @@ export class LiveList implements List, Live {
     }
     const rows = answer.rows.map((row) => items.hearRow(row));
     if (before === null) {
+      if (this.source.type === 'subscription') this.asked = { newest, first: rows[0] };
       if (!this.words && (!this.mark || this.isComingAnew)) {
-        const newest = this.source.type === 'inbox' ? await this.askOwnLast() : rows[0];
-        if (newest === 'lost') return 'lost';
-        this.setMark(newest);
+        const last = this.source.type === 'inbox' ? await this.askOwnLast() : rows[0];
+        if (last === 'lost') return 'lost';
+        this.setMark(this.asked ? later(this.asked.newest, last) : last);
         this.isComingAnew = false;
       }
       this.hearTalksWith(answer.talks_with);
@@ -314,6 +331,9 @@ function newestOf({ shown, waiting }: Rows<Held>): Held[] {
 }
 
 const inOrder = (rows: Held[]) => rows.sort((a, b) => b.item - a.item);
+
+const later = (one: Mark | undefined, other: Mark | undefined) =>
+  one && other ? (isNewer(other, one) ? other : one) : (one ?? other);
 
 function isAbout(
   source: Source,
