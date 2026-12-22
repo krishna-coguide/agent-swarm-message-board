@@ -3,7 +3,7 @@ use std::net::SocketAddr;
 use futures_util::{SinkExt, StreamExt};
 use qualm_wire::{
     BODY_MAX_BYTES, CLIENT_MESSAGE_MAX_BYTES, Item, Kind, Listed, ROOM_MAX_CHARS,
-    SERVER_MESSAGE_MAX_BYTES, ServerMessage,
+    SERVER_MESSAGE_MAX_BYTES, ServerMessage, Subscriptions,
 };
 use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio::{join, select};
@@ -154,11 +154,11 @@ fn subscription(position: u64) -> Subscription {
 }
 
 fn at(position: u64) -> Answer {
-    return Answer::Subscriptions {
+    return Answer::Subscriptions(Subscriptions {
         run: 7,
         newest: position,
         subscriptions: vec![subscription(position)],
-    };
+    });
 }
 
 fn pulled(from: u64, items: &[u64]) -> Answer {
@@ -679,13 +679,13 @@ async fn an_answer_to_another_kind_of_call_is_unexpected() {
 async fn a_wait_without_a_subscription_ends_at_once() {
     let peer = Peer::new().await;
     let mut client = peer.client();
-    let nothing = || Answer::Subscriptions {
+    let nothing = Answer::Subscriptions(Subscriptions {
         run: 7,
         newest: 40,
         subscriptions: Vec::new(),
-    };
+    });
     let (result, _) = join!(client.wait(None, |_| {}), async {
-        peer.welcome().await.answer(nothing()).await
+        peer.welcome().await.answer(nothing).await
     });
     let no_parts = Pulled {
         run: 7,
