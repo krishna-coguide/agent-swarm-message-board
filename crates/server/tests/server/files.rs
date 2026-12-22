@@ -1,9 +1,12 @@
 //! Files that go up in parts, with a server that is told how much room they have.
 
+use std::fs::File;
+use std::time::SystemTime;
+
 use qualm_server::sha256_hex;
 use qualm_wire::{
-    Answer, Attached, Call, ClientMessage, FileKind, FileState, Item, Refusal, ServerMessage,
-    Source, VERSION,
+    Answer, Attached, Call, ClientMessage, FILE_PART_MAX_BYTES, FileKind, FileState, Item, Refusal,
+    ServerMessage, Source, VERSION,
 };
 use serde_json::{Value, json};
 
@@ -181,6 +184,61 @@ async fn a_file_is_what_its_bytes_say_also_after_a_restart() {
         assert_eq!(kinds, [picture, FileKind::TooLarge, by_name]);
         server.stop().await;
     }
+}
+
+async fn fetch_part(peer: &mut Peer, text: &str, from: usize) -> Result<(u32, String), Refusal> {
+    let part = Call::FetchPart {
+        file: sha256_hex(text),
+        from: from.try_into().unwrap(),
+    };
+    return match peer.call(part).await? {
+        Answer::Part { size, bytes } => Ok((size, String::from_utf8(bytes).unwrap())),
+        other => panic!("{other:?}"),
+    };
+}
+
+#[tokio::test]
+async fn a_member_fetches_a_file_in_parts() {
+    let place = Place::new();
+    let server = Server::start(&with_room(&place)).await;
+    let mut heron = Peer::join(server.address, "heron", 1).await;
+    let mut moth = Peer::join(server.address, "moth", 3).await;
+    moth.call(follow(&["tills"])).await.unwrap();
+    let sign_in = join(key(2), "wren", credential(2));
+    let mut wren = Peer::sign_in(server.address, sign_in).await.ok().unwrap();
+    // One part and a bit.
+    let text = "till;total\n".repeat(25_000);
+    let (all, cut) = (text.len(), FILE_PART_MAX_BYTES);
+    let size = u32::try_from(all).unwrap();
+    for (from, to) in [(0, cut), (cut, all)] {
+        send_part(&mut heron, &text, from, to).await.unwrap();
+    }
+    let totals = with_files(post("Totals", "", &["tills"]), &[("totals.csv", &text)]);
+    assert!(heron.call(totals).await.is_ok());
+
+    // Only the first part opens it, and to name it does not.
+    let path = place.0.join("qualm.db.files/atlas").join(sha256_hex(&text));
+    let bytes = File::open(&path).unwrap();
+    bytes.set_modified(SystemTime::UNIX_EPOCH).unwrap();
+    let is_old = || bytes.metadata().unwrap().modified().unwrap() == SystemTime::UNIX_EPOCH;
+    assert_eq!(moth.pull(Some(0)).await.unwrap().items[0].files, 1);
+    assert_eq!(states(&read(&mut moth, 1).await), [FileState::There]);
+    for (from, expected) in [(cut, &text[cut..]), (all, ""), (all + 1, "")] {
+        let part = fetch_part(&mut moth, &text, from).await;
+        assert_eq!(part, Ok((size, expected.into())));
+    }
+    assert!(is_old());
+    let first = fetch_part(&mut moth, &text, 0).await;
+    assert_eq!(first, Ok((size, text[..cut].into())));
+    assert!(!is_old());
+
+    let not_found = Err(Refusal::NotFound);
+    assert_eq!(fetch_part(&mut wren, &text, 0).await, not_found);
+    assert_eq!(fetch_part(&mut moth, "another", 0).await, not_found);
+    // It goes between two parts.
+    assert!(take_back(&mut heron, 1, &text).await.is_ok());
+    assert_eq!(fetch_part(&mut moth, &text, cut).await, not_found);
+    server.stop().await;
 }
 
 async fn take_back(peer: &mut Peer, item: u64, text: &str) -> Result<Vec<u64>, Refusal> {

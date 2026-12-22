@@ -19,7 +19,7 @@ use tracing::{debug, error, info};
 use turso::{Connection, Database, Error, IntoParams};
 
 use crate::board::{Board, Page, RankedPage, Reader, Within};
-use crate::files::{FilePart, Files, Has};
+use crate::files::{Fetched, FilePart, Files, Has};
 use crate::rooms::Room;
 use crate::sha256_hex;
 use crate::socket::Member;
@@ -102,6 +102,14 @@ pub enum Write {
         /// Answers with other items that still have the file.
         reply: Reply<Vec<u64>>,
     },
+    /// Writes nothing. It stands in the queue because only the writer knows which files are there.
+    FetchFile {
+        member: Member,
+        sha256: String,
+        /// Whether it counts as opening.
+        opens: bool,
+        reply: Reply<Fetched>,
+    },
     /// For a backup. The writer does it, so nobody commits meanwhile.
     Moment {
         log: Arc<File>,
@@ -166,6 +174,7 @@ impl Write {
             | Write::FilePart { member, .. }
             | Write::KeepFile { member, .. }
             | Write::TakeBack { member, .. }
+            | Write::FetchFile { member, .. }
             | Write::Confirm(Confirm { member, .. }) => &member.room,
             Write::Moment { .. }
             | Write::Swarm { .. }
@@ -416,6 +425,14 @@ pub async fn write(
                 let board = &boards[&member.swarm];
                 let also_in = take_back(&database, board, &mut files, &member, item, &sha256).await;
                 answer(reply, also_in)?;
+            }
+            Write::FetchFile {
+                member,
+                sha256,
+                opens,
+                reply,
+            } => {
+                answer(reply, files.fetch(&member.swarm, &sha256, opens))?;
             }
             Write::Moment { log, reply } => {
                 if reply.send(moment(&database, &log).await).is_err() {

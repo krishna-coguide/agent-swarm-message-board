@@ -92,6 +92,13 @@ pub enum Has {
     },
 }
 
+/// Already open, so a file that has to go a moment later is still read to its end.
+pub struct Fetched {
+    pub file: fs::File,
+    /// Bytes.
+    pub size: u32,
+}
+
 impl Files {
     /// Deletes what no item has: halves, files whose post was never stored, and those taken back by
     /// all their authors. Then the oldest, until the rest fits into `gib`. Without that number only
@@ -354,6 +361,18 @@ impl Files {
         return Ok(true);
     }
 
+    pub fn fetch(&mut self, swarm: &str, sha256: &str, opens: bool) -> Result<Fetched, Fault> {
+        let place = self.whole(swarm, sha256);
+        let place = place.ok_or(Fault::Refused(Refusal::NotFound))?;
+        if opens {
+            self.note_opening(place);
+        }
+        let held = &self.held[place];
+        let file = fs::File::open(held.path(&self.directory)).map_err(unreadable)?;
+        let size = held.size;
+        return Ok(Fetched { file, size });
+    }
+
     /// Also in the file's own time, for the next start.
     fn note_opening(&mut self, place: usize) {
         self.held[place].opened = self.next_turn();
@@ -487,6 +506,12 @@ fn named(kind: FileKind, name: &str) -> FileKind {
         FileKind::Markdown => FileKind::Other,
         kind => kind,
     };
+}
+
+/// It may still be there, so nothing true can be said.
+pub fn unreadable(error: io::Error) -> Fault {
+    error!(%error, "a file cannot be read");
+    return Fault::Unanswered;
 }
 
 fn cannot_store(error: String) -> Refusal {

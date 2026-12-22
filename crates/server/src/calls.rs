@@ -1,12 +1,16 @@
+use std::io::SeekFrom;
+
 use qualm_wire::{
-    Answer, Call, Feed, Kind, Listed, Place, ROOM_DEFAULT_CHARS, ROW_OPENING_MAX_CHARS, Ranked,
-    RankedRow, Refusal, Row, Source, Watched,
+    Answer, Call, FILE_PART_MAX_BYTES, Feed, Kind, Listed, Place, ROOM_DEFAULT_CHARS,
+    ROW_OPENING_MAX_CHARS, Ranked, RankedRow, Refusal, Row, Source, Watched,
 };
+use tokio::fs::File;
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio::task::yield_now;
 use turso::Connection;
 
 use crate::board::OnPage;
-use crate::files::{FilePart, Has, settle};
+use crate::files::{Fetched, FilePart, Has, settle, unreadable};
 use crate::pull::{Asked, again, look_back, overview, pull};
 use crate::read::read;
 use crate::search::search;
@@ -177,6 +181,7 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
             let has = send_part(context, member, part).await?;
             Ok(Answer::Has { has })
         }
+        Call::FetchPart { file, from } => fetch_part(context, member, file, from).await,
         Call::TakeBack { item, file } => written(&context.writes, |reply| Write::TakeBack {
             member: member.clone(),
             item,
@@ -193,7 +198,7 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
             .map(|()| Answer::Watching),
         Call::Unwatch { .. } => Ok(Answer::Unwatched),
         // What this server cannot do yet.
-        Call::FetchPart { .. } | Call::Swap { .. } => Err(Fault::Refused(Refusal::Malformed)),
+        Call::Swap { .. } => Err(Fault::Refused(Refusal::Malformed)),
     };
 }
 
@@ -220,6 +225,29 @@ async fn send_part(context: &Context, member: &Member, part: FilePart) -> Result
         reply,
     })
     .await;
+}
+
+/// Asks for each part whether the file is still there. The first one opens it.
+async fn fetch_part(
+    context: &Context,
+    member: &Member,
+    sha256: String,
+    from: u32,
+) -> Result<Answer, Fault> {
+    let Fetched { file, size } = written(&context.writes, |reply| Write::FetchFile {
+        member: member.clone(),
+        sha256,
+        opens: from == 0,
+        reply,
+    })
+    .await?;
+    let mut file = File::from_std(file);
+    let start = SeekFrom::Start(from.into());
+    file.seek(start).await.map_err(unreadable)?;
+    let mut bytes = Vec::new();
+    let mut part = file.take(FILE_PART_MAX_BYTES as u64);
+    part.read_to_end(&mut bytes).await.map_err(unreadable)?;
+    return Ok(Answer::Part { size, bytes });
 }
 
 /// The board, or a search, says which items. Texts are read here, where they hold up no write.
