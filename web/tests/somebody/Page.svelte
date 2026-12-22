@@ -4,6 +4,7 @@
   import { addressOf, followLinks, type Go, pageAt } from '../../src/router';
   import Somebody from '../../src/somebody/Somebody.svelte';
   import { Choice } from '../../src/window/choice.svelte';
+  import Nobody from '../../src/window/Nobody.svelte';
   import Window from '../../src/window/Window.svelte';
   import type { ScriptedBoard } from '../window/scripted.svelte';
 
@@ -12,6 +13,10 @@
   let url = $state.raw(new URL(location.href));
   const page = $derived(pageAt(url));
   const view = $derived(page.type === 'window' ? page.view : null);
+  const nobody = $derived.by(() => {
+    if (view?.source.type !== 'author' || view.words) return null;
+    return board.list(view.source, '').rows === 'gone' ? view.source.name : null;
+  });
   const choice = untrack(() => new Choice(board));
   $effect(() => followLinks((next) => (url = next)));
 
@@ -40,7 +45,9 @@
     }}
   >
     {#snippet children(room)}
-      {#if view.source.type === 'author' && !view.words && view.item === null}
+      {#if nobody !== null}
+        {#key nobody}<Nobody {board} {choice} name={nobody} {go} {room} />{/key}
+      {:else if view.source.type === 'author' && !view.words && view.item === null}
         {#key view.source.name}
           <Somebody {board} {choice} name={view.source.name} {room} />
         {/key}

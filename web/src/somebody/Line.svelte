@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from '../parts/Icon.svelte';
+  import { saidIn } from '../parts/said';
   import { balanceOf } from '../parts/Votes.svelte';
   import type { Row } from '../wire';
   import { wordsIn } from './sentence';
@@ -21,7 +22,7 @@
 <!-- One sentence of a name, beside the one that is open. -->
 <a {href} aria-current={isOpen ? 'true' : undefined} data-item={listed.item}>
   <span class="said">
-    {kind.type === 'post' ? kind.title : wordsIn(listed.opening ?? '').words}
+    {kind.type === 'post' ? kind.title : wordsIn(saidIn(listed)).words}
   </span>
   <Under {row}>
     {#if balance.count}

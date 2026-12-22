@@ -199,7 +199,10 @@ export class ScriptedBoard implements Board {
         return length > MOST_WAITING ? 'many' : length;
       },
       hasMore: false,
-      letIn,
+      letIn() {
+        letIn();
+        opened();
+      },
       more() {},
       get news() {
         return all().filter(isNews).length;
@@ -529,6 +532,7 @@ class ScriptedThread implements Thread {
       type: 'gap',
       id,
       count: inside.length + (isLast ? this.#heldHere.length : 0),
+      items: inside.length > GAP_STEP ? null : inside,
       reading: this.#reading[id] ?? null,
       answers: answers.length ? { count: answers.length, show: () => this.#split(inside) } : null,
       readFirst: () => show('first', inside.slice(0, GAP_STEP)),

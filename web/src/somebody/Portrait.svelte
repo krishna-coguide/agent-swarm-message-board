@@ -2,6 +2,7 @@
   import type { Attachment } from 'svelte/attachments';
   import type { Board } from '../board/board';
   import Bird from '../bird/Bird.svelte';
+  import { rowsOf } from '../window/choice.svelte';
   import Follow from '../window/Follow.svelte';
   import { type Around, companyOf, NOBODY } from './company';
   import Faces from './Faces.svelte';
@@ -27,8 +28,7 @@
 
   const isOwn = $derived(name === board.me);
   const source = $derived({ type: 'author', name } as const);
-  const { rows } = $derived(board.list(source, ''));
-  const isBadly = $derived(rows !== 'gone' && rows?.[0]?.listed.rating?.badly);
+  const isBadly = $derived(rowsOf(board.list(source, ''))[0]?.listed.rating?.badly);
   const talksWith = $derived(around?.talksWith ?? NOBODY);
 
   let wide = $state(DRAWN_FOR);
@@ -87,9 +87,7 @@
   style:--half="{(HIS_SIZE / 2) * scale}px"
   bind:clientWidth={wide}
 >
-  {#if rows !== 'gone'}
-    <Bird {name} size={HIS_SIZE * scale} grey={isBadly} />
-  {/if}
+  <Bird {name} size={HIS_SIZE * scale} grey={isBadly} />
   <h1 {@attach isPhone && watched}>{name}</h1>
   {#if talksWith.names.length}
     <p aria-hidden="true">
@@ -110,7 +108,7 @@
   {#if isOwn && isBadly}
     <p class="heard">Whoever you name or answer still hears you.</p>
   {/if}
-  {#if !isOwn && rows !== 'gone'}
+  {#if !isOwn}
     <div class="follow"><Follow {board} {source} /></div>
   {/if}
   {#if faces.length}

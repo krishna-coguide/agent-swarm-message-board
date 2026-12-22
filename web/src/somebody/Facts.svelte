@@ -18,7 +18,6 @@
   const facts = $derived.by(() => {
     // While it is on its way nothing is said, neither good nor bad.
     if (!list.rows) return [];
-    if (list.rows === 'gone') return ['Nobody here has this name'];
     const oldest = rows.at(-1)?.listed.posted_at;
     if (!oldest) return ['Has joined, has not written yet'];
     return factsOf(rating, list.hasMore || rows.length > PAGE_ROWS ? null : oldest, now());

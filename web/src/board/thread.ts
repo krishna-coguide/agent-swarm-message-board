@@ -2,7 +2,7 @@ import { isSame, type Mark, type Named } from './named';
 import { Wants } from './wants';
 
 /** One press brings the nearest ones, at most so many. */
-const STEP = 20;
+export const STEP = 20;
 /** More than these between a comment and the one it answers are not shown at once. */
 const MAX_BETWEEN = 5;
 
@@ -206,7 +206,9 @@ export class ThreadKeeper<T extends Named> {
     const { on, to } = comment.kind;
     if (comment === first && to !== on) return this.open(to);
     if (comment !== first && to !== first.item) return this.open(this.address);
-    const post = first.kind.type === 'post' ? start : await this.read(on, 'least');
+    // So few before it may all have room.
+    const room = start.earlier <= STEP ? 'some' : 'least';
+    const post = first.kind.type === 'post' ? start : await this.read(on, room);
     if (post === 'lost') return 'lost';
     if (post === 'gone') return this.isGone();
 
@@ -229,9 +231,14 @@ export class ThreadKeeper<T extends Named> {
     const isAnswer = ({ kind }: T) => kind.type === 'comment' && kind.to === comment.item;
     const answers = target.left > 0 ? [] : rest.filter(isAnswer).map(({ item }) => item);
 
+    const before = post.comments.filter(({ item }) => item < first.item).slice(0, start.earlier);
+    const isAll = before.length === start.earlier;
+
     this.thread.post = post.item;
     this.thread.parts = [
-      ...(first.kind.type === 'post' ? [] : this.hole([], start.earlier, on)),
+      ...(first.kind.type === 'post'
+        ? []
+        : this.hole(isAll ? before : [], isAll ? 0 : start.earlier, on)),
       ...above,
       ...(isShort ? between : this.hole(between, left, start.next)),
       ...(comment === first ? [] : [comment]),
