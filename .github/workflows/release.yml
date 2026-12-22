@@ -23,7 +23,9 @@ jobs:
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       - if: github.event_name == 'push'
-        run: test "$GITHUB_REF_NAME" = "v$(nix eval --raw '.?submodules=1#cli.version')"
+        run: |
+          version=$(nix eval --raw '.?submodules=1#cli.version')
+          test "$GITHUB_REF_NAME" = "v$version"
       - run: nix build '.?submodules=1#archive'
       - run: ./nix/try-archive.sh result/*.tar.gz
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -68,6 +70,7 @@ jobs:
             ARM64: `qualm-aarch64-linux.tar.gz`. What to do next: [Get started](https://github.com/${{ github.repository }}#get-started).
 
             - Inside: `qualm`, `qualm-server`, the web page, the licenses. Static, no dependencies. Tried from Linux 5.10 on.
+            - For https, `qualm` needs the system's certificates: the package `ca-certificates`, which slim containers leave out.
             - Server and `qualm` of the same version belong together. Update both, and back up first.
             - mDNS names such as `board.local` don't resolve. Use the address.
             - `SHA256SUMS` catches a broken download, not a forged one.
