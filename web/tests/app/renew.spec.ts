@@ -33,6 +33,21 @@ async function make(page: Page): Promise<string> {
   return newPassword(page).inputValue();
 }
 
+/** Once the function it gives back is called, the server still takes a new password, and the line breaks
+ * before anybody hears of it. Counts from the next loading of the page. */
+async function losesAnswers(page: Page): Promise<() => void> {
+  let isLost = false;
+  await page.routeWebSocket('**/s/atlas/socket', (line) => {
+    const program = line.connectToServer();
+    line.onMessage((message) => program.send(message));
+    program.onMessage((message) => {
+      if (isLost && String(message).includes('"swapped"')) void line.close();
+      else line.send(message);
+    });
+  });
+  return () => (isLost = true);
+}
+
 /** In a browser of her own. The door says what it thinks of the password. */
 async function signIn(browser: Browser, password: string): Promise<Page> {
   const page = await (await browser.newContext()).newPage();
@@ -364,15 +379,8 @@ test('she copied one, and the answer to another gets lost: she is asked again', 
   await server.joined(page, 'dana');
   await make(page);
   await press(page, 'Copy password');
-  await page.routeWebSocket('**/s/atlas/socket', (line) => {
-    const program = line.connectToServer();
-    line.onMessage((message) => program.send(message));
-    program.onMessage((message) => {
-      // The server has taken it, and the line breaks before anybody hears of it.
-      if (String(message).includes('"swapped"')) void line.close();
-      else line.send(message);
-    });
-  });
+  const lose = await losesAnswers(page);
+  lose();
   await page.reload();
   await press(page, 'Settings');
   await press(page, 'New password');
@@ -383,6 +391,27 @@ test('she copied one, and the answer to another gets lost: she is asked again', 
   await press(page, 'Not now');
   await page.reload();
   await expect(heading(page)).toHaveText('Did you save your password?');
+});
+
+test('a newer one waits, and the answer to another gets lost: she reads that it may have ended', async ({
+  page,
+  context,
+}) => {
+  await server.joined(page, 'dana');
+  const second = await context.newPage();
+  await second.goto(`${server.origin}/s/atlas/`);
+  const lose = await losesAnswers(page);
+  await page.reload();
+  await make(page);
+  await make(second);
+  await press(page, 'Copy password');
+  await press(page, 'End the old one');
+  await expect(page.getByText('If you saved the newer one, keep it.')).toBeVisible();
+  lose();
+  await press(page, 'Make a new one');
+  await expect(page.getByText('No answer yet.')).toHaveText(
+    'No answer yet. If you saved the newer one, it may have ended.',
+  );
 });
 
 test('the page goes between the press and the answer: she is asked whether she saved the new one', async ({

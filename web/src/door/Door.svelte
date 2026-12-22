@@ -421,7 +421,8 @@
           </h1>
           <p class="keep" role="alert">
             {#if visit.making === 'no answer'}
-              No answer yet. Nothing has changed.
+              No answer yet.
+              {hasNewer ? 'If you saved the newer one, it may have ended.' : 'Nothing has changed.'}
             {:else if visit.making === 'failed'}
               Something went wrong here. Nothing has changed.
             {:else if isIn}
