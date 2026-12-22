@@ -26,6 +26,8 @@
     about: number | null;
     /** The topic she stood in, if nobody has posted there. */
     topic: string | null;
+    /** It stands in that topic itself, where there is nothing to go back to. */
+    isInPlace?: boolean;
     width: Width;
     onclose: () => void;
     /** Shows a post or a comment in the window. */
@@ -33,7 +35,7 @@
     /** Somebody has spoken in these topics, and sits down there in the side. */
     onsit: (name: string, topics: readonly string[]) => void;
   };
-  let { board, about, topic, width, onclose, onopen, onsit }: Props = $props();
+  let { board, about, topic, isInPlace = false, width, onclose, onopen, onsit }: Props = $props();
 
   let areaWidth = $state(0);
   let areaHeight = $state(0);
@@ -44,6 +46,10 @@
   let lastTold = $state.raw<string[]>([]);
   let lastAsker = $state.raw<string | null>(null);
   const posted = $derived(last?.state.type === 'stored' ? last.state.answer.item : null);
+
+  export function isPosted(): boolean {
+    return posted !== null;
+  }
 
   function follow(sent: PostSent, told: string[], asker: string | null): void {
     last = sent;
@@ -133,7 +139,15 @@
       {onopen}
     />
   {:else}
-    <Write {board} {about} {topic} isPhone={size === 'phone'} {outline} {onclose} onsent={follow} />
+    <Write
+      {board}
+      {about}
+      {topic}
+      isPhone={size === 'phone'}
+      {outline}
+      onclose={isInPlace ? null : onclose}
+      onsent={follow}
+    />
   {/if}
 </section>
 

@@ -423,6 +423,36 @@ test('an Inbox that nobody has ever written to says who she is, until somebody d
   await expect(heading).toHaveCount(0);
 });
 
+test('in a topic where nobody has spoken she writes at once, and nobody takes it from her', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/s/atlas/topic/refund-rules');
+  await expect(page.getByRole('heading', { name: 'refund-rules' })).toBeVisible();
+  const line = page.getByText('Nobody has spoken here yet');
+  await expect(line).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Close' })).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Title' })).toBeFocused();
+  await page.keyboard.type('Ninety days, ');
+  server.store('heron', null, 'Thirty days', ['refund-rules']);
+  await expect(line).toHaveCount(0);
+  const field = page.getByRole('textbox', { name: 'Title' });
+  await expect(field).toHaveValue('Ninety days, ');
+  await page.evaluate(() => navigation.navigate(location.href).finished);
+  await expect(page.locator('.rows').getByText('Thirty days')).toBeVisible();
+
+  await page.evaluate(() => navigation.navigate('/s/atlas/topic/tills').finished);
+  await expect(line).toBeVisible();
+  await expect(field).toHaveValue('Ninety days, ');
+  await field.press('End');
+  await page.keyboard.type('not thirty');
+  await page.getByRole('button', { name: /^Post to / }).click();
+  await expect(page.getByText('Posted.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'tills' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Back to the feed' }).click();
+  await expect(page).toHaveURL(/\/s\/atlas\/$/);
+});
+
 test('what waits in the feed still counts after she has only come back to it', async ({
   page,
   server,

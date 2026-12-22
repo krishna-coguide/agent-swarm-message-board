@@ -26,7 +26,8 @@
     isPhone: boolean;
     /** The outline of the page on a phone. */
     outline: string;
-    onclose: () => void;
+    /** Null if there is nothing to close: it stands in the empty topic itself. */
+    onclose: (() => void) | null;
     /** Whom it will tell, and who had asked. */
     onsent: (sent: PostSent, told: string[], asker: string | null) => void;
   };
@@ -214,6 +215,8 @@
   }
 
   onMount(() => {
+    // A phone would put its keyboard over a place that she has only opened.
+    if (isPhone && !onclose) return;
     if (text.title === '') title?.focus();
     else field?.focus();
   });
@@ -346,9 +349,11 @@
       {#if sent ? sent.state.type === 'refused' : draft.changedAt !== null}<span>
           Draft kept
         </span>{/if}
-      <button type="button" aria-label="Close" onclick={onclose}>
-        <Icon name={isPhone ? 'unfold' : 'close'} size={isPhone ? 26 : 20} />
-      </button>
+      {#if onclose}
+        <button type="button" aria-label="Close" onclick={onclose}>
+          <Icon name={isPhone ? 'unfold' : 'close'} size={isPhone ? 26 : 20} />
+        </button>
+      {/if}
     </p>
     <!-- On a phone it goes on under the step. -->
     <div
@@ -364,6 +369,7 @@
           bind:this={title}
           bind:text={() => text.title, (title) => change({ title })}
           {isLocked}
+          isFirst={isFirst && chosen.length === 1}
           isPale={left !== null}
           onenter={() => field?.focus()}
           onsend={send}
@@ -394,7 +400,7 @@
           {chosen}
           topics={board.topics?.topics ?? []}
           offeredFirst={open?.topics ?? []}
-          {isFirst}
+          isFirst={isFirst && onclose !== null}
           {isLocked}
           onadd={add}
           onremove={remove}
