@@ -8,6 +8,7 @@
   import type { Seat } from './seat';
   import { wordsOf } from './words';
   import { syllablesIn } from './syllables';
+  import { TABLE_CORNER, tableIn } from './places';
   import Table from './Table.svelte';
 
   type Props = {
@@ -38,6 +39,10 @@
     return speaker ? TABLE.said : TABLE.empty;
   });
   const space = $derived({ width, height, free: height - taken, isPhone });
+  /** From three on the table is as long as the room, except where somebody sits at its end. */
+  const long = $derived(tableIn(morning.birds.length, space));
+  const corner = (side: number) => (side ? 0 : TABLE_CORNER);
+
   /** What stands in the line counts for the reader, also on its way, or her beak would say it again
    * when it is stored. */
   function syllablesOf(name: string): number {
@@ -143,7 +148,10 @@
 
 <section
   aria-label="First morning"
-  class={{ arriving: isArriving }}
+  class={{ arriving: isArriving, long }}
+  style:--table-left={long && `${long.left}px`}
+  style:--table-right={long && `${long.right}px`}
+  style:--table-corners={long && `${corner(long.left)}px ${corner(long.right)}px 0 0`}
   bind:this={room}
   bind:clientWidth={width}
   bind:clientHeight={height}
@@ -175,6 +183,16 @@
     background: var(--ground);
     /* The line alone: a shadow would give the table an edge at its foot. */
     box-shadow: 0 0 0 1px var(--edge);
+  }
+
+  /* Each has a wall of his own, and the table reaches to those of the room. */
+  .long {
+    box-shadow: none;
+
+    :global(.table)::before,
+    :global(.table)::after {
+      display: none;
+    }
   }
 
   /* The hall of the door is seen through it, and its wall goes dark behind her. */

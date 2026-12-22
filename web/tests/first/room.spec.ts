@@ -303,14 +303,22 @@ test('the first news decides when the window comes, the last what it opens', asy
 
 test('everybody sees the same ten of eleven, also after a reload', async ({ dana, page }) => {
   const items = [post(1, 'dana', 'Good morning'), answer(2, 'heron', 'Where do I start?')];
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const seats = () =>
+    page
+      .locator('[data-bird]')
+      .evaluateAll((birds) =>
+        birds.map((bird) => [bird.getAttribute('data-bird'), bird.getAttribute('style')]),
+      );
   await dana.open();
   await dana.join(...NAMES.slice(0, 3));
   await dana.arrive(...items);
   for (let count = 4; count <= NAMES.length; count += 1) await dana.join(...NAMES.slice(0, count));
   await expect(page.getByText('Where do I start?')).toBeVisible();
-  const before = await dana.picture();
+  const before = await seats();
+  expect(before).toHaveLength(10);
 
   await dana.open({ items, busy: joined(NAMES) });
   await expect(page.getByText('Where do I start?')).toBeVisible();
-  expect(before.equals(await dana.picture())).toBe(true);
+  expect(await seats()).toEqual(before);
 });

@@ -297,10 +297,12 @@
 <style>
   .table {
     position: absolute;
+    right: var(--table-right, calc(50% - 320px));
     bottom: 0;
-    left: calc(50% - 320px);
-    width: 640px;
-    border-radius: 36px 36px 0 0;
+    left: var(--table-left, calc(50% - 320px));
+    border-radius: var(--table-corners, 36px 36px 0 0);
+    transition: 0.34s ease-in-out;
+    transition-property: right, left, border-radius;
     background: var(--ground);
     /* The room's edge ends where the table begins: there it is the page itself. */
     box-shadow: 0 8px var(--ground);
@@ -327,7 +329,12 @@
     }
   }
 
+  /* It stays in the middle of the room, however long the table is. */
   form {
+    width: 640px;
+    max-width: 100cqw;
+    margin-left: calc(50cqw - 320px - var(--table-left, (50cqw - 320px)));
+    transition: margin-left 0.34s ease-in-out;
     padding: 25px 26px 22px 32px;
   }
 
@@ -627,8 +634,8 @@
   /* In a narrow room the table takes all of its width. */
   @container (max-width: 695px) {
     .table {
+      right: 0;
       left: 0;
-      width: 100%;
 
       &::before,
       &::after {
@@ -644,6 +651,7 @@
     }
 
     form {
+      width: auto;
       padding: 20px 20px 14px;
     }
 
@@ -765,6 +773,8 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .table,
+    form,
     .head,
     .idle {
       transition: none;
