@@ -3,6 +3,7 @@
 
 import { createSubscriber } from 'svelte/reactivity';
 import type { Choices, Follows, Listed, Row, Source, TalksWith } from '../wire';
+import { isSame } from '../feeds/parts';
 import type { List } from './board';
 import { LIMITS } from './contract';
 import type { Held } from './held.svelte';
@@ -72,7 +73,10 @@ export class LiveList implements List, Live {
   // A list that only gives a number stands behind one that somebody looks at.
   private lookers = 0;
   /** Of a feed: what the last question about it covers. */
-  private asked: { newest: Mark | undefined; first: Held | undefined } | null = null;
+  private asked: { newest: Mark | undefined; isSure: boolean; first: Held | undefined } | null =
+    null;
+  /** She has opened it before the newest item of the swarm was known, so the mark falls short. */
+  private fallsShort = false;
   private users = 0;
   private unused = new AbortController();
   private readonly count = createSubscriber(() => this.use());
@@ -199,15 +203,33 @@ export class LiveList implements List, Live {
     const isKnown = this.mark && (!seen || !isNewer(seen, this.mark));
     if (!isKnown) this.setMark(seen);
     if (isFeed && this.mark) this.shared.kept.keepOpened(this.source, this.mark, Date.now());
+    this.fallsShort = isFeed && !this.asked?.isSure;
+    this.complete();
+  }
+
+  /** An address that is opened directly asks for its rows before anything else. So it asks once more as
+   * soon as the newest item is known. */
+  complete(): void {
+    const isLookedAt = this.lookers > 0;
+    if (this.fallsShort && isLookedAt && this.shared.items.knowsLast) this.keeper.connected();
   }
 
   /** The newest item of the swarm that would stand here if the feed brought it. So one that a word added
    * later brings is not new if it was there when she looked. */
   private covered(shown: readonly Held[]): Mark | undefined {
     const [top] = shown;
-    // Until its rows are here, an answer covers nothing.
-    if (!this.asked || (this.asked.first && !shown.includes(this.asked.first))) return top;
+    // Until its rows are here, an answer covers nothing. Nor does it once the feed holds something else.
+    if (!this.asked || !this.isCurrent || (this.asked.first && !shown.includes(this.asked.first)))
+      return top;
     return later(this.asked.newest, top);
+  }
+
+  private reachFurther(): void {
+    this.fallsShort = false;
+    const { shown, waiting, many } = this.held;
+    if (!Array.isArray(shown) || waiting.length > 0 || many) return;
+    const seen = this.covered(shown);
+    if (seen && this.mark && isNewer(seen, this.mark)) this.setMark(seen);
   }
 
   /** Another tab may have opened it. What is kept is older than what is known here if the browser has
@@ -288,6 +310,12 @@ export class LiveList implements List, Live {
     if (this.source.type === 'subscription') this.partsOf(this.source.name);
   }
 
+  private get isCurrent(): boolean {
+    const { parts, source } = this;
+    const now = source.type === 'subscription' ? this.shared.partsOf(source.name) : null;
+    return parts === null || now === null || (now !== 'gone' && isSame(parts, now));
+  }
+
   private partsOf(feed: string): Follows | null {
     const now = this.shared.partsOf(feed);
     if (now !== 'gone') this.parts ??= now;
@@ -301,18 +329,20 @@ export class LiveList implements List, Live {
     return parts ? { type: 'choices', ...parts } : source;
   }
 
-  /** Her feed has ended. The posts stay, and so do the rows that stand there. */
+  /** Her feed has ended. The posts stay, and so do the rows that stand there. One whose words nobody has
+   * said yet has just been made in a terminal. */
   private get isEnded(): boolean {
     const { source, held } = this;
     const isGone = source.type === 'subscription' && this.shared.partsOf(source.name) === 'gone';
-    return isGone && Array.isArray(held.shown);
+    // What was announced before the end is still found.
+    return isGone && this.parts !== null && Array.isArray(held.shown) && !held.many;
   }
 
   private async ask(before: number | null): ReturnType<AskPage<Held>> {
     const { calls, items } = this.shared;
     if (this.isEnded) return 'lost';
     // One that is heard of while the question is under way may be missing in the answer.
-    const newest = items.last;
+    const [newest, isSure] = [items.last, items.knowsLast];
     const answer = await calls
       .ask(
         { type: 'feed', source: this.question, words: this.words || null, before },
@@ -324,13 +354,16 @@ export class LiveList implements List, Live {
     if (answer.type === 'refused') {
       // Words without a letter, or too many, are found nowhere.
       if (answer.refusal.code === 'invalid') return { rows: [], next: null };
-      if (answer.refusal.code === 'subscription_gone')
-        return Array.isArray(this.held.shown) ? 'lost' : 'gone';
-      return answer.refusal.code === 'not_found' ? 'gone' : 'lost';
+      const { code } = answer.refusal;
+      if (code !== 'subscription_gone' && code !== 'not_found') return 'lost';
+      // The posts of her feed stay, whatever has become of it.
+      const stays = this.source.type === 'subscription' && Array.isArray(this.held.shown);
+      return stays ? 'lost' : 'gone';
     }
     const rows = answer.rows.map((row) => items.hearRow(row));
     if (before === null) {
-      if (this.source.type === 'subscription') this.asked = { newest, first: rows[0] };
+      if (this.source.type === 'subscription') this.asked = { newest, isSure, first: rows[0] };
+      if (this.fallsShort && isSure) this.reachFurther();
       if (!this.words && (!this.mark || this.isComingAnew)) {
         const last = this.source.type === 'inbox' ? await this.askOwnLast() : rows[0];
         if (last === 'lost') return 'lost';

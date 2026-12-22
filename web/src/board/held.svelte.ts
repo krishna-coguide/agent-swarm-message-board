@@ -64,6 +64,8 @@ export class Items {
   newest = 0;
   /** The item with the highest number that the server has spoken of. It need not be here. */
   last: Mark | undefined;
+  /** `last` is the newest of the whole swarm, and not only of what stood in some answer. */
+  knowsLast = false;
   /** Who is badly rated, by what was heard of each last. */
   readonly badly = new SvelteSet<string>();
   private readonly held = new SvelteMap<number, Held>();
@@ -88,10 +90,12 @@ export class Items {
 
   hearTopics(topics: readonly Topic[]): void {
     for (const { last_item, last } of topics) this.reach({ item: last_item, posted_at: last });
+    this.knowsLast = true;
   }
 
   clear(): void {
     this.last = undefined;
+    this.knowsLast = false;
     this.held.clear();
     this.badly.clear();
   }

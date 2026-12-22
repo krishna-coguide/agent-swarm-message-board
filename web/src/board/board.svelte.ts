@@ -394,6 +394,8 @@ export class LiveBoard implements Board {
 
   lost(): void {
     this.offlineSince ??= Date.now();
+    // Whoever writes meanwhile is not heard.
+    this.items.knowsLast = false;
     this.calls.disconnected();
   }
 
@@ -453,6 +455,7 @@ export class LiveBoard implements Board {
       case 'topics':
         this.lastTopics = answer;
         this.items.hearTopics(answer.topics);
+        for (const [, list] of this.lists.entries()) list.complete();
         break;
       case 'swarm':
         this.lastBusy = answer;

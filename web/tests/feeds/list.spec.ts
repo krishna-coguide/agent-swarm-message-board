@@ -176,3 +176,14 @@ test('once it has ended nothing new comes in', async ({ page, server }) => {
   expect(await page.evaluate(() => window.listed.waiting)).toBe(0);
   expect(asked(server)).toBe(before);
 });
+
+test('just made in the terminal and opened by its address, it has not ended', async ({
+  page,
+  server,
+}) => {
+  server.feeds.set('evening', about('pricing'));
+  await page.evaluate(() => void (window.listed = window.lookAt('evening')));
+  await expect.poll(() => rows(page)).toEqual(['Old price']);
+  server.store('pip', null, 'New price', ['pricing']);
+  await expect.poll(() => page.evaluate(() => window.listed.waiting)).toBe(1);
+});

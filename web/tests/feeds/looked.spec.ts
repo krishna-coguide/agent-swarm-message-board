@@ -86,6 +86,59 @@ test('nor when the page knows of it only by its topic', async ({ page, server })
   expect(await news(page)).toEqual([]);
 });
 
+const hearTopics = (page: Page) =>
+  page.evaluate(async () => void (await window.session.board?.ask({ type: 'topics' })));
+
+test('nor when she opens it directly, and what else is there is heard of only then', async ({
+  page,
+  server,
+}) => {
+  await keepMark(page, server);
+  await reopen(page, 1);
+  await opened(page);
+  const looked = await lookedAt(page);
+  await hearTopics(page);
+  const mark = () => page.evaluate(() => window.session.board?.lastOpened('morning')?.item);
+  await expect.poll(mark).toBe(2);
+  expect(await lookedAt(page)).toBe(looked);
+  await add(page, 'pricing');
+  await expect.poll(() => page.evaluate(() => window.listed.rows)).toHaveLength(2);
+  expect(await news(page)).toEqual([]);
+});
+
+test('nor when it was posted while the line was down', async ({ page, server }) => {
+  await reopen(page, 1);
+  await hearTopics(page);
+  await opened(page);
+  server.onHello = () => false;
+  await server.cut();
+  await expect
+    .poll(() => page.evaluate(() => window.session.mine?.offlineSince ?? null))
+    .not.toBe(null);
+  server.store('heron', null, 'New release', ['releases']);
+  server.store('pip', null, 'New price', ['pricing']);
+  server.onHello = () => true;
+  await expect.poll(() => waiting(page)).toBe(1);
+  await page.evaluate(() => window.listed.letIn());
+  await hearTopics(page);
+  const mark = () => page.evaluate(() => window.session.board?.lastOpened('morning')?.item);
+  await expect.poll(mark).toBe(4);
+});
+
+test('opened directly, what waits stays new', async ({ page, server }) => {
+  await reopen(page, 1);
+  await opened(page);
+  server.store('heron', null, 'New release', ['releases']);
+  await expect.poll(() => waiting(page)).toBe(1);
+  await hearTopics(page);
+  await page.evaluate(async () => {
+    await window.session.board?.ask({ type: 'names', start: 'x' });
+    await window.session.board?.ask({ type: 'names', start: 'x' });
+  });
+  await reopen(page, 2);
+  expect(await news(page)).toEqual(['New release']);
+});
+
 test('nor does one in a feed that this browser has never opened', async ({ page }) => {
   await look(page, 1);
   await add(page, 'pricing');
@@ -149,6 +202,24 @@ test('so many came that the list starts anew: she has looked all the same', asyn
   await page.evaluate(() => window.listed.letIn());
   await expect.poll(() => page.evaluate(() => window.listed.rows)).toEqual(['more', 'more']);
   expect(await lookedAt(page)).toBeGreaterThan(0);
+});
+
+test('so many came and then it ended: they can still be let in, once', async ({ page, server }) => {
+  await look(page, 1);
+  await page.evaluate(() => window.listed.stop());
+  server.mostRows = 2;
+  for (let count = 0; count < 12; count += 1) server.store('heron', null, 'more', ['releases']);
+  await look(page, 1);
+  await expect.poll(() => waiting(page)).toBe('many');
+  server.feeds.delete('morning');
+  await page.evaluate(async () => {
+    await window.session.board?.ask({ type: 'subscriptions' });
+    window.listed.letIn();
+  });
+  await expect.poll(() => page.evaluate(() => window.listed.rows)).toEqual(['more', 'more']);
+  server.store('heron', null, 'after the end', ['releases']);
+  await page.evaluate(async () => void (await window.session.board?.ask({ type: 'topics' })));
+  expect(await waiting(page)).toBe(0);
 });
 
 test('what waits stays new, also below a later post on something else', async ({
@@ -229,4 +300,49 @@ test('ended and made anew here while the old list is still there', async ({ page
   const count = () =>
     page.evaluate((source) => window.session.board?.list(source, '').news, source);
   expect(await count()).toBe(0);
+});
+
+test('changed elsewhere while she stays at the old list: what is posted under the new word is new', async ({
+  page,
+  server,
+}) => {
+  await keepMark(page, server);
+  await reopen(page, 1);
+  await page.evaluate(() => window.listed.stay());
+  await opened(page);
+  // The feed is changed elsewhere, and somebody posts under the new word. She still stays at the old list.
+  server.feeds.set('morning', about('releases', 'refunds'));
+  await page.evaluate(
+    async () => void (await window.session.board?.ask({ type: 'subscriptions' })),
+  );
+  server.store('pip', null, 'New refund', ['refunds']);
+  await hearTopics(page);
+  await page.evaluate(async () => {
+    for (let i = 0; i < 3; i += 1) await window.session.board?.ask({ type: 'names', start: 'x' });
+  });
+  await page.evaluate(() => window.listed.stop());
+  await page.evaluate(() => void (window.listed = window.lookAt('morning')));
+  await expect.poll(() => page.evaluate(() => window.listed.rows)).toHaveLength(2);
+  expect(await news(page)).toEqual(['New refund']);
+});
+
+test('opened directly, it asks once more, and not again and again', async ({ page, server }) => {
+  await keepMark(page, server);
+  await reopen(page, 1);
+  await opened(page);
+  const count = () =>
+    server.calls.filter((c) => c.type === 'feed' && c.source.type === 'choices').length;
+  await hearTopics(page);
+  await page.evaluate(async () => {
+    for (let i = 0; i < 4; i += 1) await window.session.board?.ask({ type: 'names', start: 'x' });
+  });
+  const before = count();
+  for (let i = 0; i < 5; i += 1) {
+    await hearTopics(page);
+    await opened(page);
+  }
+  await page.evaluate(async () => {
+    for (let i = 0; i < 4; i += 1) await window.session.board?.ask({ type: 'names', start: 'x' });
+  });
+  expect(count()).toBe(before);
 });
