@@ -49,6 +49,8 @@ export type Silence =
 export type Together = {
   /** Those that have let her in. What is loaded of one stays while it is only out of reach. */
   readonly boards: readonly Board[];
+  /** A server is newer than this page. Only loading it again helps. */
+  readonly isTooOld: boolean;
   /** Those that nobody hears now. One of which something is loaded is in `boards` too. */
   readonly silent: readonly {
     readonly swarm: string;
