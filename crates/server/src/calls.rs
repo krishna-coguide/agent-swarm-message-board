@@ -194,14 +194,15 @@ async fn send_part(context: &Context, member: &Member, part: FilePart) -> Result
         reply,
     })
     .await?;
-    let path = match has {
+    let (path, turn) = match has {
         Has::Bytes(has) => return Ok(has),
-        Has::Unsynced(path) => path,
+        Has::Unsynced { path, turn } => (path, turn),
     };
     let synced = sync(&path).await;
     return written(&context.writes, |reply| Write::KeepFile {
         member: member.clone(),
         sha256,
+        turn,
         synced,
         reply,
     })

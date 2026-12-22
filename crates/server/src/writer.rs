@@ -89,6 +89,8 @@ pub enum Write {
     KeepFile {
         member: Member,
         sha256: String,
+        /// As in `Has::Unsynced`.
+        turn: u64,
         /// False if the disk refused.
         synced: bool,
         /// Answers with the bytes that are there.
@@ -368,10 +370,11 @@ pub async fn write(
             Write::KeepFile {
                 member,
                 sha256,
+                turn,
                 synced,
                 reply,
             } => {
-                let has = files.keep(&member, &sha256, synced);
+                let has = files.keep(&member, &sha256, turn, synced);
                 answer(reply, has.map_err(Fault::Refused))?;
             }
             Write::Moment { log, reply } => {

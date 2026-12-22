@@ -72,9 +72,13 @@ pub struct FilePart {
 pub enum Has {
     /// Bytes from the beginning. All of them only if the file is listed.
     Bytes(u32),
-    /// Everything has come and fits the hash. Whoever hears it syncs the file at this path and then
-    /// has it listed with `keep`.
-    Unsynced(PathBuf),
+    /// Everything has come and fits the hash. Whoever hears it syncs the file and then has it listed
+    /// with `keep`.
+    Unsynced {
+        path: PathBuf,
+        /// When its last part came.
+        turn: u64,
+    },
 }
 
 impl Files {
@@ -170,7 +174,10 @@ impl Files {
             return Ok(Has::Bytes(half.size));
         }
         if half.fits() {
-            return Ok(Has::Unsynced(half.path(&self.directory)));
+            return Ok(Has::Unsynced {
+                path: half.path(&self.directory),
+                turn: half.opened,
+            });
         }
         self.remove(place).map_err(cannot_store)?;
         return Ok(Has::Bytes(0));
@@ -232,17 +239,21 @@ impl Files {
 
     /// Gives a file its name once all of it is synced, and lists it once the name is. Returns the
     /// bytes that are there.
-    pub fn keep(&mut self, member: &Member, sha256: &str, synced: bool) -> Result<u32, Refusal> {
+    pub fn keep(
+        &mut self,
+        member: &Member,
+        sha256: &str,
+        turn: u64,
+        synced: bool,
+    ) -> Result<u32, Refusal> {
         if let Some(place) = self.whole(&member.swarm, sha256) {
             return Ok(self.held[place].size);
         }
-        // During the sync it may have made room for another, and may even have begun anew.
-        let Some(place) = self.half(member, sha256) else {
+        // During the sync it may have made room for another, and then it may have come again.
+        let place = self.half(member, sha256);
+        let Some(place) = place.filter(|place| self.held[*place].opened == turn) else {
             return Ok(0);
         };
-        if !self.held[place].fits() {
-            return Ok(self.held[place].size);
-        }
         // After a failed sync a second one can say that all is well.
         if !synced {
             self.remove(place).map_err(cannot_store)?;
@@ -567,17 +578,27 @@ mod tests {
     async fn add(files: &mut Files, member: &Member, part: FilePart) -> Option<u32> {
         return match files.add(member, part).await.unwrap() {
             Has::Bytes(has) => Some(has),
-            Has::Unsynced(path) => {
+            Has::Unsynced { path, .. } => {
                 assert!(path.exists());
                 None
             }
         };
     }
 
+    /// As if nothing had come since its last part.
+    fn keep(
+        files: &mut Files,
+        member: &Member,
+        sha256: &str,
+        synced: bool,
+    ) -> Result<u32, Refusal> {
+        return files.keep(member, sha256, files.turns, synced);
+    }
+
     async fn send(files: &mut Files, member: &Member, text: &str) {
         assert_eq!(add(files, member, part(text, 0, text.len())).await, None);
         let size = text.len().try_into().unwrap();
-        assert_eq!(files.keep(member, &sha256_hex(text), true), Ok(size));
+        assert_eq!(keep(files, member, &sha256_hex(text), true), Ok(size));
     }
 
     fn names(files: &Files) -> Vec<String> {
@@ -605,18 +626,17 @@ mod tests {
             let has = add(&mut files, &heron, part(text, from, to)).await;
             assert_eq!(has, Some(5), "{from}");
         }
-        assert_eq!(files.keep(&heron, &hash, true), Ok(5));
         assert_eq!(add(&mut files, &moth, part(text, 5, 22)).await, Some(0));
 
         assert_eq!(add(&mut files, &heron, part(text, 5, 22)).await, None);
         // The connection ended before the sync, and the next one asks.
         assert_eq!(add(&mut files, &heron, part(text, 0, 0)).await, None);
         assert_eq!(names(&files), [format!("{hash}.1")]);
-        assert_eq!(files.keep(&heron, &hash, true), Ok(22));
+        assert_eq!(keep(&mut files, &heron, &hash, true), Ok(22));
         assert_eq!(names(&files), std::slice::from_ref(&hash));
         let path = files.directory.join("atlas").join(&hash);
         assert_eq!(fs::read_to_string(&path).unwrap(), text);
-        assert_eq!(files.keep(&heron, &hash, true), Ok(22));
+        assert_eq!(keep(&mut files, &heron, &hash, true), Ok(22));
         assert_eq!(add(&mut files, &moth, part(text, 0, 5)).await, Some(22));
         // Somebody cleans up by hand.
         fs::remove_file(path).unwrap();
@@ -628,16 +648,21 @@ mod tests {
         let (_place, mut files) = empty().await;
         let heron = member(1);
         let text = "Oven 3 stays cold.";
-        for (pushed_out, expected) in [(false, Err(Refusal::CannotStore)), (true, Ok(0))] {
-            let whole = part(text, 0, text.len());
-            assert_eq!(add(&mut files, &heron, whole).await, None);
-            if pushed_out {
-                files.remove(0).unwrap();
-            }
-            let synced = pushed_out;
-            assert_eq!(files.keep(&heron, &sha256_hex(text), synced), expected);
-            assert!(names(&files).is_empty());
-        }
+        let hash = sha256_hex(text);
+        let whole = || part(text, 0, text.len());
+        assert_eq!(add(&mut files, &heron, whole()).await, None);
+        let failed = keep(&mut files, &heron, &hash, false);
+        assert_eq!(failed, Err(Refusal::CannotStore));
+        assert!(names(&files).is_empty());
+
+        // During the sync it makes room for another, and then it comes again.
+        assert_eq!(add(&mut files, &heron, whole()).await, None);
+        let turn = files.turns;
+        files.remove(0).unwrap();
+        assert_eq!(files.keep(&heron, &hash, turn, true), Ok(0));
+        assert_eq!(add(&mut files, &heron, whole()).await, None);
+        assert_eq!(files.keep(&heron, &hash, turn, true), Ok(0));
+        assert_eq!(names(&files), [format!("{hash}.1")]);
     }
 
     #[tokio::test]
