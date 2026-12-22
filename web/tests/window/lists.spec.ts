@@ -578,6 +578,30 @@ test('in a low strip the topics give way, and the way to Following stays in sigh
   await expect(dana.link(/^customers/)).toBeVisible();
 });
 
+test('the same answer once more takes nothing out of the side and brings nothing back', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 640 });
+  await dana.open();
+  const topics = page.locator('.moving a');
+  await expect(topics).toHaveCount(3);
+  const moved = await page.evaluate(async () => {
+    const { board } = window;
+    const side = document.querySelector('nav');
+    if (!side || !board.following) throw new Error('nothing is there');
+    let count = 0;
+    const watcher = new MutationObserver((changes) => (count += changes.length));
+    watcher.observe(side, { childList: true, subtree: true });
+    board.following = { ...board.following, topics: [...board.following.topics] };
+    await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+    watcher.disconnect();
+    return count;
+  });
+  expect(moved).toBe(0);
+  await expect(topics).toHaveCount(3);
+});
+
 test('on the phone the list and the post take turns', async ({ dana, page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await dana.open();
