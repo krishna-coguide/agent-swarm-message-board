@@ -35,7 +35,7 @@ export class Texts {
       if (answer.type !== 'read') continue;
       const { body } = answer.item;
       // Without the reader, as after an update, the marks stand among the words.
-      const text = await plainOf(body, new AbortController().signal).catch(() => body);
+      const text = await plainOf(answer.item, new AbortController().signal).catch(() => body);
       this.#texts = { ...this.#texts, [item]: text };
     }
     this.#isReading = false;

@@ -19,6 +19,7 @@ import type {
 const NO_DESCRIPTION = 'A picture without a description';
 const LINE_BREAK = /<br\s*\/?>/i;
 const REFERENCE = /&#?\w+;/g;
+const ESCAPED_OR_REFERENCE = /\\([!-/:-@[-`{-~])|&#?\w+;/g;
 // Longer than this, the end of a link can be out of sight, and the site that stands there.
 const LONG_LINK = 300;
 // They have a width and no ink, and a browser does not close them up as it does spaces.
@@ -42,14 +43,28 @@ type Coloured = ReturnType<typeof lowlight.highlight>['children'];
 export class Post {
   readonly blocks: Block[];
   private readonly mentions: Set<string>;
+  /** Those that nobody has named so far, and those that still have no place of their own. */
+  private readonly unnamed: Set<string>;
+  private readonly unplaced: Set<string>;
   private readonly plainCode: { block: Code; language: string }[] = [];
   private characters = 0;
   private birds = 0;
   private depth = 0;
 
-  constructor(body: string, mentions: string[]) {
+  /** `files` are the names of those that go with the post. No two are alike. */
+  constructor(
+    body: string,
+    mentions: string[],
+    private readonly files: string[] = [],
+  ) {
     this.mentions = new Set(mentions);
-    this.blocks = this.readBlocks(lex(body.replace(SPACE_WITHOUT_WIDTH, ' ')));
+    this.unnamed = new Set(files);
+    this.unplaced = new Set(files);
+    const blocks = this.readBlocks(lex(body.replace(SPACE_WITHOUT_WIDTH, ' ')));
+    const rest = [...this.unnamed].map((name) => ({ name, sentence: '' }));
+    this.blocks = rest.length
+      ? withFilesJoined([...blocks, { kind: 'files', files: rest }])
+      : blocks;
   }
 
   get namesLanguage(): boolean {
@@ -63,7 +78,9 @@ export class Post {
   }
 
   private readBlocks(tokens: Token[]): Block[] {
-    return this.nested(() => (tokens as MarkedToken[]).flatMap((token) => this.readBlock(token)));
+    return this.nested(() =>
+      withFilesJoined((tokens as MarkedToken[]).flatMap((token) => this.readBlock(token))),
+    );
   }
 
   private readBlock(token: MarkedToken): Block[] {
@@ -77,11 +94,7 @@ export class Post {
       case 'checkbox':
         return [{ kind: 'line', children: this.readInlines([token]) }];
       case 'paragraph':
-        return [
-          isAllPictures(token.tokens)
-            ? { kind: 'pictures', pictures: this.readPictures(token.tokens) }
-            : { kind: 'paragraph', children: this.readInlines(token.tokens) },
-        ];
+        return this.readParagraph(token.tokens);
       case 'heading':
         return [{ kind: 'heading', level: token.depth, children: this.readInlines(token.tokens) }];
       case 'blockquote':
@@ -97,6 +110,54 @@ export class Post {
       default:
         return [this.readWritten(token.raw)];
     }
+  }
+
+  /** Pictures and files stand by themselves if nothing else is in their paragraph. */
+  private readParagraph(tokens: Token[]): Block[] {
+    const standing = tokens.filter((token) => token.type !== 'br' && token.raw.trim() !== '');
+    const isAlone = (token: Token) => isPicture(token) || this.fileOf(token) !== undefined;
+    if (!standing.length || !standing.every(isAlone)) {
+      return [{ kind: 'paragraph', children: this.readInlines(tokens) }];
+    }
+    const blocks: Block[] = [];
+    for (const token of standing as (Tokens.Link | Tokens.Image)[]) {
+      const last = blocks.at(-1);
+      const name = this.fileOf(token);
+      if (name === undefined) {
+        const pictures = this.readPictures([token]);
+        if (last?.kind === 'pictures') last.pictures.push(...pictures);
+        else blocks.push({ kind: 'pictures', pictures });
+      } else if (this.unplaced.delete(name)) {
+        this.unnamed.delete(name);
+        blocks.push({ kind: 'files', files: [{ name, sentence: this.readSentence(token, name) }] });
+      } else {
+        blocks.push({ kind: 'paragraph', children: this.readInlines([token]) });
+      }
+    }
+    return blocks;
+  }
+
+  private fileOf(token: Token): string | undefined {
+    if (this.files.length === 0 || (token.type !== 'link' && token.type !== 'image')) return;
+    if (isLiteral(token as Tokens.Link)) return;
+    const { href } = token as Tokens.Link;
+    const name = decode(href);
+    return [href, name, name.replaceAll('%20', ' ')].find((one) => this.files.includes(one));
+  }
+
+  /** What stands in the brackets, letter for letter. The name alone says nothing about it. */
+  private readSentence(token: Tokens.Link | Tokens.Image, name: string): string {
+    // In one pass, or an `&amp;` that was typed with a backslash before it ends as `&`.
+    const written = token.text.replace(
+      ESCAPED_OR_REFERENCE,
+      (found, sign?: string) => sign ?? decode(found),
+    );
+    const sentence = withoutGaps(written).trim();
+    return this.text((sentence === name ? '' : sentence) + this.readTitle(token)).text.trim();
+  }
+
+  private readTitle({ title, raw }: Tokens.Link | Tokens.Image): string {
+    return title && raw.endsWith(')') ? ` "${withoutGaps(decode(title))}"` : '';
   }
 
   private readWritten(raw: string): Block {
@@ -169,6 +230,14 @@ export class Post {
   }
 
   private readLink(token: Tokens.Link | Tokens.Image): Inline {
+    const name = this.fileOf(token);
+    if (name !== undefined) {
+      this.unnamed.delete(name);
+      const children = this.readLinkText(token.tokens);
+      const title = this.readTitle(token);
+      if (title) children.push(this.text(title));
+      return { kind: 'file', name, isNamed: token.text === name, children };
+    }
     const url = webAddress(token);
     if (!url) return this.text(token.raw);
     const isLong = token.text.length > LONG_LINK;
@@ -218,7 +287,10 @@ export class Post {
         }),
       ),
     );
-    for (const node of nodes) if ('text' in node) node.text = withoutGaps(node.text);
+    for (const node of nodes) {
+      if ('text' in node) node.text = withoutGaps(node.text);
+      if (node.kind === 'mention') node.isInLink = true;
+    }
     return nodes;
   }
 
@@ -258,6 +330,7 @@ export class Post {
         kind: 'mention',
         name: this.text(name).text,
         hasBird: this.birds <= MAX_BIRDS,
+        isInLink: false,
       });
       start = end;
     }
@@ -298,10 +371,6 @@ export class Post {
 const isPicture = (token: Token): token is Tokens.Image =>
   token.type === 'image' && webAddress(token as Tokens.Image)?.protocol === 'https:';
 
-const isAllPictures = (tokens: Token[]) =>
-  tokens.some(isPicture) &&
-  tokens.every((token) => isPicture(token) || token.type === 'br' || token.raw.trim() === '');
-
 function webAddress(token: Tokens.Link | Tokens.Image): URL | null {
   const url = URL.parse(isLiteral(token) ? token.href : decode(token.href));
   return url?.protocol === 'https:' || url?.protocol === 'http:' ? url : null;
@@ -327,6 +396,16 @@ function decode(text: string): string {
     const character = decodeHTMLStrict(reference);
     return INVISIBLE.test(character) ? reference : character;
   });
+}
+
+function withFilesJoined(blocks: Block[]): Block[] {
+  const result: Block[] = [];
+  for (const block of blocks) {
+    const last = result.at(-1);
+    if (block.kind === 'files' && last?.kind === 'files') last.files.push(...block.files);
+    else result.push(block);
+  }
+  return result;
 }
 
 // Thousands of neighbouring text nodes block a browser for seconds, one does not.
