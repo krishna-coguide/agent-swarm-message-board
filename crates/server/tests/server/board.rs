@@ -901,14 +901,14 @@ async fn what_the_server_cannot_do_yet_ends_the_connection() {
         .filter_map(|example| {
             let call = &example["call"];
             let not_yet = match call["type"].as_str()? {
-                "ranked" | "send_part" | "fetch_part" | "take_back" => true,
+                "send_part" | "fetch_part" | "take_back" => true,
                 "feed" => !call["words"].is_null(),
                 _ => false,
             };
             return not_yet.then(|| serde_json::from_value(call.clone()).unwrap());
         })
         .collect();
-    assert_eq!(calls.len(), 6);
+    assert_eq!(calls.len(), 4);
     // Only a broken program asks for so little room.
     calls.push(Call::Read {
         item: 1,

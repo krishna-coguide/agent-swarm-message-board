@@ -13,7 +13,7 @@ use tokio::task::yield_now;
 use tracing::{error, info};
 use turso::{Builder, Connection, Database, Error, IntoParams, Row};
 
-use crate::board::{Board, Within};
+use crate::board::{Board, Reader, Within};
 use crate::rooms::Room;
 use crate::socket::Member;
 use crate::text::opening;
@@ -561,13 +561,25 @@ pub async fn within(
             let author = agent_named(connection, &member.swarm, &name).await?;
             Within::Author(author.ok_or(Fault::Refused(Refusal::NotFound))?)
         }
-        Source::Inbox => {
-            // ponytail: all of them, 26 ms for 100,000. Read a page's worth if that comes up.
-            let sql = "SELECT number FROM addressed WHERE agent = ?1";
-            let addressed = all(connection, sql, (member.agent,), |row| number(row, 0));
-            Within::Inbox(addressed.await?.into_iter().collect())
-        }
+        Source::Inbox => Within::Inbox(addressed(connection, member.agent).await?),
     });
+}
+
+pub async fn reader(connection: &Connection, agent: i64) -> Result<Reader, Fault> {
+    let subscriptions = subscriptions(connection, agent).await?;
+    let parts = subscriptions.into_iter().flat_map(|one| one.parts);
+    return Ok(Reader {
+        follows: Follow::to_wire(parts.collect()),
+        addressed: addressed(connection, agent).await?,
+    });
+}
+
+/// All that is in an agent's inbox.
+// ponytail: 26 ms for 100,000. Read a page's worth if that comes up.
+async fn addressed(connection: &Connection, agent: i64) -> Result<BTreeSet<u64>, Fault> {
+    let sql = "SELECT number FROM addressed WHERE agent = ?1";
+    let numbers = all(connection, sql, (agent,), |row| number(row, 0));
+    return Ok(numbers.await?.into_iter().collect());
 }
 
 /// The swarm's last item, or 0.

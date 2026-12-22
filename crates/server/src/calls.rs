@@ -1,6 +1,6 @@
 use qualm_wire::{
-    Answer, Call, Feed, Kind, Listed, ROOM_DEFAULT_CHARS, ROW_OPENING_MAX_CHARS, Refusal, Row,
-    Source, Watched,
+    Answer, Call, Feed, Kind, Listed, Place, ROOM_DEFAULT_CHARS, ROW_OPENING_MAX_CHARS, Ranked,
+    RankedRow, Refusal, Row, Source, Watched,
 };
 use tokio::task::yield_now;
 use turso::Connection;
@@ -9,7 +9,7 @@ use crate::board::OnPage;
 use crate::pull::{Asked, again, look_back, overview, pull};
 use crate::read::read;
 use crate::socket::{Context, Member};
-use crate::store::{Fault, author_of, connect, item, names, place_and_author, within};
+use crate::store::{Fault, author_of, connect, item, names, place_and_author, reader, within};
 use crate::text::{names_in, opening};
 use crate::votes::Standing;
 use crate::writer::{Confirm, NewPost, Write, written};
@@ -156,6 +156,9 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         } => feed(context, member, source, before)
             .await
             .map(Answer::Feed),
+        Call::Ranked { source, after } => ranked(context, member, source, after)
+            .await
+            .map(Answer::Ranked),
         Call::Watch { source } => watchable(context, member, &source)
             .await
             .map(|()| Answer::Watching),
@@ -164,8 +167,7 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         Call::SendPart { .. }
         | Call::FetchPart { .. }
         | Call::TakeBack { .. }
-        | Call::Feed { .. }
-        | Call::Ranked { .. } => Err(Fault::Refused(Refusal::Malformed)),
+        | Call::Feed { .. } => Err(Fault::Refused(Refusal::Malformed)),
     };
 }
 
@@ -187,15 +189,45 @@ async fn feed(
     .await?;
     let standing = member.room.standing.borrow().clone();
     let mut rows = Vec::new();
-    for on_page in page.items {
-        rows.push(row(&connection, member, &standing, on_page).await?);
+    for shown in page.items {
+        rows.push(row(&connection, member, &standing, shown).await?);
         // Turso never does it by itself.
         yield_now().await;
     }
     return Ok(Feed {
         rows,
         next: page.next,
-        mine: None,
+    });
+}
+
+/// As `feed`, in another order.
+async fn ranked(
+    context: &Context,
+    member: &Member,
+    source: Source,
+    after: Option<Place>,
+) -> Result<Ranked, Fault> {
+    let connection = connect(&context.database)?;
+    let within = within(&connection, member, source).await?;
+    let reader = reader(&connection, member.agent).await?;
+    let page = written(&context.writes, |reply| Write::Ranked {
+        swarm: member.swarm.clone(),
+        within,
+        after,
+        reader,
+        reply,
+    })
+    .await?;
+    let standing = member.room.standing.borrow().clone();
+    let mut rows = Vec::new();
+    for (shown, rank) in page.items {
+        let row = row(&connection, member, &standing, shown).await?;
+        rows.push(RankedRow { row, rank });
+        yield_now().await;
+    }
+    return Ok(Ranked {
+        rows,
+        next: page.next,
     });
 }
 

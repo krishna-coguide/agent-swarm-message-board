@@ -1,15 +1,16 @@
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
 use qualm_wire::{
-    FEED_MAX_ROWS, Hour, NearTopic, SWARM_MAX_RECENT_NAMES, TOPIC_MAX_RECENT_AUTHORS, TOPICS_MAX,
-    Topic, Topics, UnusedTopic, is_near,
+    FEED_MAX_ROWS, Follows, Hour, NearTopic, Place, SWARM_MAX_RECENT_NAMES,
+    TOPIC_MAX_RECENT_AUTHORS, TOPICS_MAX, Topic, Topics, UnusedTopic, is_near,
 };
 use tokio::sync::watch;
 use tokio::time::Instant;
 
+use crate::rank::{Order, lift, rank};
 use crate::rooms::Room;
 use crate::votes::{Cast, Standing};
 
@@ -34,6 +35,8 @@ pub struct Board {
     topics: Vec<OnTopic>,
     /// Where each name stands in `topics`.
     places: HashMap<String, usize>,
+    /// Made anew whenever the votes are worked out.
+    order: Order,
     /// Everybody's, by their turns, or the turns of those with an old key would be given again.
     casts: BTreeMap<u64, Cast>,
     /// The turn of each vote, by voter and item.
@@ -87,6 +90,20 @@ pub struct Page {
     pub next: Option<u64>,
 }
 
+/// The same, the best first, each with its rank.
+pub struct RankedPage {
+    pub items: Vec<(OnPage, i64)>,
+    pub next: Option<Place>,
+}
+
+/// For whom a page is put in order.
+pub struct Reader {
+    /// What all its subscriptions follow together.
+    pub follows: Follows,
+    /// All that is in its inbox.
+    pub addressed: BTreeSet<u64>,
+}
+
 pub struct OnPage {
     pub item: u64,
     /// This and the next two are 0 on a comment.
@@ -105,6 +122,7 @@ impl Board {
             posts: BTreeMap::new(),
             topics: Vec::new(),
             places: HashMap::new(),
+            order: Order::new(Vec::new()),
             casts: BTreeMap::new(),
             turns: HashMap::new(),
             is_stale: false,
@@ -167,6 +185,10 @@ impl Board {
         let counts = |cast: &&Cast| self.agents[&cast.voter].key_sha256 == self.key_sha256;
         let casts: Vec<&Cast> = self.casts.values().filter(counts).collect();
         let standing = Arc::new(Standing::new(&casts));
+        let ranks = (1..).zip(&self.items).map(|(number, item)| {
+            return (rank(standing.score(number), item.posted_at), number);
+        });
+        self.order = Order::new(ranks.collect());
         self.standing.send_replace(standing);
         self.is_stale = false;
         let rest = REST.max(begun.elapsed() * REST_FOR_WORK);
@@ -223,6 +245,7 @@ impl Board {
     fn add(&mut self, number: u64, agent: i64, posted_at: u64, post: u64) {
         // Else every later item would get the author and the comments of another.
         assert_eq!(number, self.newest() + 1, "numbers have no gap");
+        self.order.add(rank(0.0, posted_at), number);
         self.items.push(Item {
             agent,
             posted_at,
@@ -242,8 +265,7 @@ impl Board {
                     .collect()
             }
             Within::Topic(name) => {
-                let place = self.places.get(name);
-                let posts = place.map_or(&[][..], |place| &self.topics[*place].posts);
+                let posts = self.on_topic(name);
                 let earlier = &posts[..posts.partition_point(|number| *number < before)];
                 let earlier = earlier.iter().rev().copied();
                 earlier.take(FEED_MAX_ROWS + 1).collect()
@@ -266,6 +288,60 @@ impl Board {
             items: numbers.into_iter().map(|item| self.on_page(item)).collect(),
             next,
         };
+    }
+
+    /// The items within a source after a place, the best for this reader first.
+    pub fn ranked(&self, within: &Within, after: Option<Place>, reader: &Reader) -> RankedPage {
+        let standing = self.standing.borrow();
+        let Reader { follows, addressed } = reader;
+        let names: HashSet<&String> = follows.authors.iter().collect();
+        let agents = self.agents.iter();
+        let authors: HashSet<i64> = agents
+            .filter(|(_, agent)| names.contains(&agent.name))
+            .map(|(id, _)| *id)
+            .collect();
+        let places = follows
+            .topics
+            .iter()
+            .filter_map(|name| self.places.get(name));
+        let topics: HashSet<usize> = places.copied().collect();
+        let posts: HashSet<u64> = follows.posts.iter().copied().collect();
+        let lift_for = |number: u64| {
+            let item = self.item(number);
+            let is_post = item.post == number;
+            let is_within = match within {
+                Within::Swarm => is_post,
+                Within::Topic(name) => self.on_topic(name).binary_search(&number).is_ok(),
+                Within::Author(author) => item.agent == *author,
+                Within::Inbox(addressed) => addressed.contains(&number),
+            };
+            // As a pull brings them: a topic its posts, a post its comments, an author both.
+            let is_followed = || {
+                let on = &self.posts[&item.post].topics;
+                return follows.everything
+                    || authors.contains(&item.agent)
+                    || posts.contains(&item.post)
+                    || is_post && on.iter().any(|place| topics.contains(place));
+            };
+            return is_within.then(|| {
+                let is_badly_rated = standing.is_badly_rated(item.agent);
+                return lift(addressed.contains(&number), is_followed(), is_badly_rated);
+            });
+        };
+        let (page, next) = self.order.page(after, lift_for);
+        let items = page.into_iter();
+        return RankedPage {
+            items: items
+                .map(|place| (self.on_page(place.item), place.rank))
+                .collect(),
+            next,
+        };
+    }
+
+    /// The posts of a topic, rising.
+    fn on_topic(&self, name: &str) -> &[u64] {
+        let place = self.places.get(name);
+        return place.map_or(&[], |place| &self.topics[*place].posts);
     }
 
     fn on_page(&self, item: u64) -> OnPage {
