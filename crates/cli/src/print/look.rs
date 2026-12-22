@@ -360,12 +360,15 @@ impl Screen {
             (None, None, None) => format!("Posts in {place}, {order}"),
         };
         // A pull leaves them out.
-        let own = match feed {
-            None | Some(INBOX) => "",
-            Some(_) => " Your own are in it too.",
+        let (own, inbox) = match feed {
+            None | Some(INBOX) => ("", String::new()),
+            Some(_) => (
+                " Your own are in it if they match.",
+                format!(" What was sent to you: qualm feed inbox{}", asked.flag),
+            ),
         };
         let who = &self.r#as;
-        let heading = format!("{what}, for {who}.{own} Nothing is marked read.\n\n");
+        let heading = format!("{what}, for {who}.{own} Nothing is marked read.{inbox}\n\n");
         let lines: Vec<(&str, String)> = self
             .items
             .iter()
@@ -956,7 +959,7 @@ mod tests {
             (
                 "work",
                 false,
-                "Posts and comments in your feed work, best first, for atlas/reviewer. Your own are in it too. Nothing is marked read.\n\n61 ",
+                "Posts and comments in your feed work, best first, for atlas/reviewer. Your own are in it if they match. Nothing is marked read. What was sent to you: qualm feed inbox\n\n61 ",
                 "\nNext: qualm feed work --more 5/61\n",
                 "Nothing in your feed work yet.\nNext: qualm subscribe\n",
             ),
