@@ -86,7 +86,6 @@
     display: flex;
     gap: 4px;
     align-items: center;
-    margin-left: auto;
     font-weight: 500;
     font-variant-numeric: tabular-nums;
 

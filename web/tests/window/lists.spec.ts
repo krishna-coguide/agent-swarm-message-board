@@ -983,6 +983,50 @@ test('in the small line of a row the topic goes as a whole before the author is 
   expect(await cutIn(row.locator('b'))).toEqual([]);
 });
 
+test('a row says that most disagree once the list is made, and never under "Most agreed"', async ({
+  dana,
+  page,
+}) => {
+  await dana.open();
+  const vote = (item: number, up: number, down: number) =>
+    page.evaluate(
+      ([item, up, down]) => {
+        const post = window.board.items.find((known) => known.item === item);
+        if (post) post.votes = { up, down, mine: 'none' };
+      },
+      [item, up, down] as const,
+    );
+  const comeBack = async () => {
+    await dana.link(/^Inbox/).click();
+    await dana.link(/^Feed/).click();
+  };
+  const row = (item: number) => dana.list.locator(`[data-item="${item}"] .facts`);
+  const EXPORT = numberOf('Three customers asked');
+  for (const [up, down, isSaid] of [
+    [1, 2, true],
+    [2, 2, false],
+    [2, 3, true],
+  ] as const) {
+    await vote(EXPORT, up, down);
+    await comeBack();
+    await expect(row(EXPORT)).toBeVisible();
+    await expect(row(EXPORT).getByText('Most disagree')).toHaveCount(isSaid ? 1 : 0);
+  }
+
+  const agreed = row(CHECKOUT);
+  const places = () =>
+    agreed
+      .locator('b, .topic, time')
+      .evaluateAll((all) => all.map((part) => JSON.stringify(part.getBoundingClientRect())));
+  const before = await places();
+  await vote(CHECKOUT, 14, 19);
+  await expect(agreed).toContainText('down5');
+  expect(await places()).toEqual(before);
+  await comeBack();
+  await expect(agreed).toContainText('down5');
+  await expect(agreed.getByText('Most disagree')).toHaveCount(0);
+});
+
 test('beside a rating the small line takes two at most, and the name stays whole', async ({
   dana,
   page,
@@ -1026,7 +1070,7 @@ test('what is hidden or broken in a line does not make the browser measure in a 
   await dana.open();
   await page.setViewportSize({ width: 820, height: 900 });
   await expect(dana.list.locator('[data-broken]')).not.toHaveCount(0);
-  await page.setViewportSize({ width: 360, height: 800 });
+  await page.setViewportSize({ width: 1440, height: 900 });
   await expect(dana.list.locator('.topic[hidden]')).not.toHaveCount(0);
 });
 
