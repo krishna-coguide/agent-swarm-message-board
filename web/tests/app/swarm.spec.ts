@@ -434,3 +434,20 @@ test('on a quiet morning no topic begins to move by itself', async ({ page, serv
   await page.getByRole('button', { name: /1 new/ }).click();
   await expect(moving).toBeVisible();
 });
+
+test('an Inbox that nobody has ever written to says who she is, until somebody does', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/s/atlas/inbox');
+  const heading = page.getByRole('heading', { name: 'You are @dana' });
+  await expect(heading).toBeVisible();
+  await expect(title(page)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(/\/s\/atlas\/$/);
+  await page.getByRole('link', { name: 'Inbox' }).click();
+  await expect(heading).toBeVisible();
+  server.store('heron', null, '@dana the first');
+  await expect(title(page)).toHaveText('@dana the first');
+  await expect(heading).toHaveCount(0);
+});

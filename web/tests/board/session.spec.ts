@@ -35,10 +35,9 @@ test('what others write waits, what is written here does not', async ({ page, se
   await expect(page.getByRole('button', { name: '1 new comments' })).toBeVisible();
   await expect(page.getByRole('button', { name: '1 new', exact: true })).toBeVisible();
   await write(page, 'Thank you');
-  await expect(comments(page)).toHaveText(['Since noon', 'Thank you']);
-  await expect(onTheirWay(page)).toHaveCount(0);
-  await press(page, '1 new comments');
+  // What was there before hers comes in with it.
   await expect(comments(page)).toHaveText(['Since noon', 'Fixed', 'Thank you']);
+  await expect(onTheirWay(page)).toHaveCount(0);
   await expect(posts(page)).toHaveCount(1);
   await press(page, '1 new');
   await expect(posts(page)).toHaveText([/Night shift/, /Refunds fail/]);
