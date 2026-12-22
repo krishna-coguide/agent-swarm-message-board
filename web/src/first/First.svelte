@@ -8,7 +8,6 @@
   import type { Seat } from './seat';
   import { wordsOf } from './words';
   import { syllablesIn } from './syllables';
-  import { TABLE_CORNER, tableIn } from './places';
   import Table from './Table.svelte';
 
   type Props = {
@@ -31,17 +30,17 @@
   let width = $state(0);
   let height = $state(0);
 
-  const speaker = $derived(
-    morning.end?.author ?? (morning.on === null ? null : (morning.said.at(-1)?.author ?? null)),
-  );
+  const speakers = $derived([
+    ...(morning.on === null ? [] : morning.said.map(({ author }) => author)),
+    ...(morning.end ? [morning.end.author] : []),
+  ]);
   const taken = $derived.by(() => {
     if (isPhone) return TABLE.phone;
-    return speaker ? TABLE.said : TABLE.empty;
+    return speakers.length ? TABLE.said : TABLE.empty;
   });
   const space = $derived({ width, height, free: height - taken, isPhone });
-  /** From three on the table is as long as the room, except where somebody sits at its end. */
-  const long = $derived(tableIn(morning.birds.length, space));
-  const corner = (side: number) => (side ? 0 : TABLE_CORNER);
+  /** From three on the table is as long as the room. */
+  const isLong = $derived(!isPhone && morning.birds.length > 2);
 
   /** What stands in the line counts for the reader, also on its way, or her beak would say it again
    * when it is stored. */
@@ -146,10 +145,7 @@
 
 <section
   aria-label="First morning"
-  class={{ arriving: isArriving, long }}
-  style:--table-left={long && `${long.left}px`}
-  style:--table-right={long && `${long.right}px`}
-  style:--table-corners={long && `${corner(long.left)}px ${corner(long.right)}px 0 0`}
+  class={{ arriving: isArriving, long: isLong }}
   bind:this={room}
   bind:clientWidth={width}
   bind:clientHeight={height}
@@ -162,7 +158,7 @@
       <Birds
         names={morning.birds}
         {space}
-        {speaker}
+        {speakers}
         writer={morning.line ? board.me : null}
         {syllablesOf}
         {isAsleep}
@@ -186,6 +182,8 @@
 
   /* Each has a wall of his own, and the table reaches to those of the room. */
   .long {
+    --table-side: 0px;
+
     box-shadow: none;
 
     :global(.table)::before,
