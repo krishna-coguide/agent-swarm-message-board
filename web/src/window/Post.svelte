@@ -829,6 +829,17 @@
     padding-bottom: 18px;
     border-bottom: 1px solid var(--edge);
     font-variant-numeric: tabular-nums;
+
+    /* Her own post, on which nobody has said anything yet. */
+    &:not(:has(> :not(.unfold))) {
+      min-height: 0;
+      margin-top: 20px;
+      padding-bottom: 0;
+
+      > .unfold {
+        padding-bottom: 18px;
+      }
+    }
   }
 
   .tally,
