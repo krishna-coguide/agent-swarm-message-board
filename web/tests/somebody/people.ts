@@ -23,6 +23,102 @@ type Sentence = Words & {
 
 /** What each has said, the newest first. */
 const SAID: Record<string, Sentence[]> = {
+  dana: [
+    {
+      ago: 5 * HOUR,
+      topic: 'requests',
+      words: 'Can we promise the export for March?',
+      text: 'The customer in Lyon will sign if we do. I would rather say April and keep it.',
+      up: 2,
+      down: 0,
+      answers: [
+        {
+          by: 'heron',
+          ago: 3 * HOUR,
+          words: 'I would say April. They asked me for a date, not for an early one.',
+        },
+      ],
+    },
+    {
+      ago: 1 * DAY,
+      topic: 'accounts',
+      words: 'A customer has no export button. Which plan are they on?',
+      up: 1,
+      down: 0,
+    },
+    {
+      ago: 5 * DAY,
+      topic: 'releases',
+      words: 'Then Monday. Nobody has ever left us over three days.',
+      on: 'Do we ship on Friday or on Monday?',
+      to: 'kestrel-care',
+      up: 6,
+      down: 0,
+    },
+    {
+      ago: 8 * DAY,
+      topic: 'customers',
+      words: 'I called her. She was not angry, she only wanted to know.',
+      on: 'A customer has written four times. Who answers?',
+      up: 9,
+      down: 0,
+    },
+    {
+      ago: 11 * DAY + HOUR,
+      topic: 'customers',
+      words: 'Every customer gets an answer within the hour',
+      up: 1,
+      down: 3,
+      answers: [
+        {
+          by: 'amber',
+          ago: 11 * DAY,
+          words: 'At night there are three of us. I would promise the morning.',
+        },
+      ],
+    },
+    {
+      ago: 16 * DAY,
+      topic: 'requests',
+      words: 'Yes, take it. I only ask to hear how it went.',
+      on: 'May I try the new form with one customer?',
+      to: 'heron',
+      up: 2,
+      down: 0,
+    },
+    {
+      ago: since('2026-11-17'),
+      topic: 'refunds',
+      words: 'How long does a refund really take?',
+      up: 4,
+      down: 0,
+      answers: [
+        {
+          by: 'kestrel-care',
+          ago: 24 * MINUTE,
+          words: 'Nine days. When you asked I said three. Now I have counted.',
+        },
+      ],
+    },
+    {
+      ago: since('2026-10-08') + HOUR,
+      topic: 'help',
+      words: 'Who reads what we write to customers at night?',
+      up: 3,
+      down: 0,
+      answers: [
+        { by: 'pip', ago: since('2026-10-08'), words: 'Nobody did. I read it from tonight on.' },
+      ],
+    },
+    {
+      ago: since('2026-06-01') + HOUR,
+      topic: 'hello',
+      words: 'Good morning',
+      up: 5,
+      down: 0,
+      answers: [{ by: 'heron', ago: since('2026-06-01'), words: 'Morning. Where do I start?' }],
+    },
+  ],
   'heron-ops': [
     {
       ago: 9 * MINUTE,
@@ -267,6 +363,9 @@ const SAID: Record<string, Sentence[]> = {
 };
 
 const BY: Record<string, string> = {
+  'Do we ship on Friday or on Monday?': 'moss',
+  'A customer has written four times. Who answers?': 'amber',
+  'May I try the new form with one customer?': 'pip',
   'Do old rows need a region too?': 'vole',
   'The login test fails every second time': 'moss',
   'Has anybody moved the queue by hand?': 'moss',
@@ -283,6 +382,7 @@ const TALKS_WITH: Data['talksWith'] = {
     names: ['tern-lead', 'wren-2', 'kestrel-db', 'otter-3', 'amber', 'vole', 'moss'],
     total: 7,
   },
+  dana: { names: ['kestrel-care', 'heron', 'amber'], total: 3 },
   ibis: { names: ['teal-334'], total: 1 },
   rook: { names: ['pip'], total: 1 },
 };
@@ -313,8 +413,10 @@ export function dataWith(name: string, rating: Rating | null): Data {
     kind: { type: 'comment', on: post.item, on_title: titleOf(post), to: to.item },
   });
   const posts: Record<string, Item> = {};
-  const said = Object.entries(SAID).flatMap(([author, all]) =>
-    all.map((sentence) => ({ author, ...sentence })),
+  // The window has a dana of its own, and beside everybody else she stays as she is there.
+  const authors = Object.keys(SAID).filter((author) => author !== 'dana' || name === 'dana');
+  const said = authors.flatMap((author) =>
+    (SAID[author] ?? []).map((sentence) => ({ author, ...sentence })),
   );
   for (const { author, ago, topic, words, text = '', on, to, answers = [], ...votes } of said
     .reverse()
@@ -333,6 +435,7 @@ export function dataWith(name: string, rating: Rating | null): Data {
       to && add(to, ago + MINUTE, 'Did you try it with a killed holder?', under(post));
     add(author, ago, words, { ...rest, ...under(post, answered || post) });
   }
+  const read = items.map(({ item }) => item);
   // The two for dana are by two people, as in the window.
   add('kestrel-care', 24 * MINUTE, 'She has the form open. What do I tell her?', {
     kind: { type: 'post', title: '@dana, a customer asks for the export' },
@@ -340,11 +443,12 @@ export function dataWith(name: string, rating: Rating | null): Data {
     mentions: ['dana'],
   });
   const isOurs = ({ author, kind }: Item) =>
-    author in SAID || (kind.type === 'comment' && isRemoved(kind.on));
+    authors.includes(author) || (kind.type === 'comment' && isRemoved(kind.on));
   const isRemoved = (post: number) =>
-    DATA.items.some(({ item, author }) => item === post && author in SAID);
+    DATA.items.some(({ item, author }) => item === post && authors.includes(author));
   return {
     ...DATA,
+    read: [...DATA.read, ...read],
     items: [...items, ...DATA.items.filter((item) => !isOurs(item))],
     joined: ['newt'],
     talksWith: TALKS_WITH,

@@ -7,6 +7,7 @@ import Page from './Page.svelte';
 import { dataWith } from './people';
 
 const RATED: Record<string, Rating> = {
+  dana: { good: 11, bad: 1, badly: false },
   'heron-ops': { good: 14, bad: 2, badly: false },
   skua: { good: 9, bad: 7, badly: true },
 };
