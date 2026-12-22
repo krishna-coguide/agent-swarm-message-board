@@ -9,6 +9,7 @@
   import { addressOf, goTo, newPostIn } from '../router';
   import { type Choice, rowsOf } from '../window/choice.svelte';
   import type { Row } from '../wire';
+  import { type Company, companyOf, NOBODY } from './company';
   import Head from './Head.svelte';
   import { Heard } from './heard.svelte';
   import Said from './Said.svelte';
@@ -32,6 +33,27 @@
   const isPhone = $derived(room.width === 'phone');
   /** Beside an open post the same list stands in another form, with a place of its own. */
   const place = $derived(`page of ${name}`);
+
+  let round = $state(0);
+  const isKnown = $derived(isLoaded && room.moving.answer !== null);
+  // Chosen when both are there and when new ones are let in. Until then nobody comes or goes.
+  const company = $derived.by(() => {
+    void round;
+    return isKnown ? untrack(choose) : NOBODY;
+  });
+
+  /** Nobody is drawn yet round somebody badly rated, nor on the reader's own page. */
+  function choose(): Company {
+    const rating = rows[0]?.listed.rating ?? null;
+    if (name === board.me || rating?.badly) return NOBODY;
+    return companyOf(
+      name,
+      list.talksWith ?? NOBODY.talksWith,
+      rows,
+      room.moving.answer?.topics ?? [],
+      rating,
+    );
+  }
 
   /** The sentence whose two sides are shown. Whoever comes back finds the one she had opened. */
   let held = $state(untrack(() => choice.lastOpen));
@@ -88,6 +110,7 @@
     if (list.waiting === 0) return;
     list.letIn();
     list.opened();
+    round += 1;
     box?.scrollTo(0, 0);
   }
 
@@ -156,7 +179,9 @@
 <svelte:window onkeydown={press} />
 
 <div class={{ somebody: true, silent: isSilent }} bind:this={page}>
-  <div class="wall"><Head {board} {name} /></div>
+  <div class="wall">
+    <Head {board} {name} company={isPhone || list.rows === 'gone' ? null : company} />
+  </div>
   {#if !isSilent}
     <section
       class="words"
@@ -176,7 +201,7 @@
     >
       {#if list.waiting && board.offlineSince === null}
         <button type="button" class="fresh" data-key="n" onclick={letIn}>
-          <Icon name="send" size={14} />{list.waiting === 'many' ? 'More than 200' : list.waiting} new
+          <Icon name="send" size={14} />{list.waiting === 'many' ? '200+' : list.waiting} new
         </button>
       {/if}
       {#each rows as row (row.listed.item)}
@@ -209,6 +234,7 @@
     position: absolute;
     inset: 0 auto 0 0;
     width: var(--wall);
+    overflow: hidden;
     background: var(--list);
     box-shadow: inset -1px 0 var(--edge);
   }

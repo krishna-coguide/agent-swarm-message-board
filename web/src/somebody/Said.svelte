@@ -46,14 +46,6 @@
   // What needs a call of its own is asked for when it comes on view.
   let isSeen = $state(false);
 
-  /** Whom a comment answers, if it is not the post. */
-  const answered = $derived.by(() => {
-    if (kind.type !== 'comment' || kind.to === kind.on) return null;
-    const { to } = kind;
-    const known = rows.find((row) => row.listed.item === to) ?? board.row(to);
-    return known?.listed.author ?? (isSeen ? heard.authorOf(to) : null);
-  });
-
   const last = $derived(
     kind.type === 'post' && (isLarge || isOwn) ? lastUnder(row, rows) : 'nobody',
   );
@@ -99,10 +91,10 @@
   <div class="facts">
     {#if down > up && down > 1}<span class="most">Most disagree</span>{/if}
     {#if kind.type === 'comment'}
-      {#if kind.to !== kind.on}
+      {#if row.to_author}
         <span class="to">
           <Icon name="reply" size={14} /><span class="spoken">answers</span>
-          {#if answered}<Bird name={answered} size={18} />{answered}{/if}
+          <Bird name={row.to_author} size={18} />{row.to_author}
         </span>
       {/if}
       {#if row.on_author}<Bird name={row.on_author} size={18} />{/if}
@@ -247,6 +239,10 @@
     gap: 6px;
     align-items: center;
     color: var(--text-2);
+
+    :global(svg[data-name]) {
+      margin-right: -2px;
+    }
   }
 
   .votes {

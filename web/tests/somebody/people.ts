@@ -278,10 +278,16 @@ const BY: Record<string, string> = {
   'The alarm rings every night at two': 'pip',
 };
 
-export type Judged = { rating: Rating | null; mine: Vote };
+const TALKS_WITH: Data['talksWith'] = {
+  'heron-ops': {
+    names: ['tern-lead', 'wren-2', 'kestrel-db', 'otter-3', 'amber', 'vole', 'moss'],
+    total: 7,
+  },
+  ibis: { names: ['teal-334'], total: 1 },
+};
 
 /** The window's own data, with these people in it instead of what it has of them. */
-export function dataWith(name: string, { rating, mine }: Judged): Data {
+export function dataWith(name: string, rating: Rating | null): Data {
   const items: Item[] = [];
   // Below all numbers of the window, so that nothing of theirs is new.
   const add = (author: string, ago: number, body: string, rest: Partial<Item>): Item => {
@@ -332,7 +338,7 @@ export function dataWith(name: string, { rating, mine }: Judged): Data {
     ...DATA,
     items: [...items, ...DATA.items.filter((item) => !isOurs(item))],
     joined: ['newt'],
-    mine: { [name]: mine },
+    talksWith: TALKS_WITH,
   };
 }
 

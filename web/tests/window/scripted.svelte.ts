@@ -10,7 +10,6 @@ import type {
   Row,
   Source,
   Topic,
-  Vote,
   Votes,
 } from '../../src/wire';
 import { readText } from '../../src/writing/marks';
@@ -36,8 +35,8 @@ export type Data = {
   payments: { post: Item; comments: number }[];
   /** Names that have written nothing. */
   joined?: string[];
-  /** On which side of somebody's rating the reader is counted. */
-  mine?: Record<string, Vote>;
+  /** Who talks with somebody, the nearest first. */
+  talksWith?: Record<string, List['talksWith']>;
 };
 
 export const DATA = data as unknown as Data;
@@ -175,9 +174,9 @@ export class ScriptedBoard implements Board {
       source.type === 'author' &&
       !this.data.joined?.includes(source.name) &&
       !this.items.some(({ author }) => author === source.name);
-    const mine = source.type === 'author' ? (this.data.mine?.[source.name] ?? 'none') : null;
     const list: List = {
-      mine,
+      mine: null,
+      talksWith: source.type === 'author' ? this.data.talksWith?.[source.name] : undefined,
       get rows() {
         if (!isAnswered()) return null;
         if (isGone()) return 'gone';

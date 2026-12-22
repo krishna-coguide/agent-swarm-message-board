@@ -67,6 +67,9 @@ export type Board = {
 export type Refused = { type: 'refused'; refusal: Refusal };
 
 export type List = {
+  /** Of an author: who has written to him and he to them, the nearest first, at most seven, and how
+   * many there are. Not there before the server says it. */
+  readonly talksWith?: { names: readonly string[]; total: number } | null;
   /** `gone`: nobody is called like the author. Null until the first answer. */
   readonly rows: readonly Row[] | 'gone' | null;
   /** Of an author: on which side of the rating the reader is counted, `none` for neither. Null until
