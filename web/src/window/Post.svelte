@@ -164,8 +164,8 @@
   let foldedFiles = $state(0);
   const isAllShown = $derived(isWhole || (answersPost && shown.post));
   /** Not even its beginning has room above a comment that answers it. */
-  let isHeadOnly = $state(false);
-  const isLine = $derived(isComment && !isPostShown && (isLate || isHeadOnly || !answersPost));
+  let isPushedOut = $state(false);
+  const isLine = $derived(isComment && !isPostShown && (isLate || isPushedOut || !answersPost));
 
   const now = getNow();
   /** What was sent or tried again from here. Forgotten when the post is left. */
@@ -485,15 +485,15 @@
       );
     }
     function fit() {
-      const [before, wasHeadOnly] = [tried, isHeadOnly];
+      const [before, wasPushedOut] = [tried, isPushedOut];
       fold();
-      if (answersPost && !isHeadOnly && tried === TRIES.length && !isInSight()) {
-        isHeadOnly = true;
+      if (answersPost && !isPushedOut && tried === TRIES.length && !isInSight()) {
+        isPushedOut = true;
         tried = 1;
         flushSync();
         fold();
       }
-      if (tried !== before || isHeadOnly !== wasHeadOnly) {
+      if (tried !== before || isPushedOut !== wasPushedOut) {
         // Whoever came back by it is read anew.
         stop = onceDrawn(box, fit);
         return;
