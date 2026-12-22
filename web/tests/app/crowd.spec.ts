@@ -51,3 +51,35 @@ test('a window that is loaded stays as it is when its line finds no room any mor
   await page.clock.runFor(5_000);
   await expect.poll(() => server.visitors).toBe(1);
 });
+
+test('files wait while ten are open, and go on when one closes', async ({ page }) => {
+  const server = await open(page);
+  await page.goto('/s/atlas/?item=1');
+  const reply = page.getByRole('textbox', { name: /^Reply/ });
+  await reply.fill('See here');
+  // Only the line of the files is new.
+  server.refusal = TEN;
+  const add = (name: string) =>
+    page
+      .locator('input[type=file]')
+      .setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(name) });
+  await add('one.txt');
+  const says = (text: string) =>
+    expect(page.getByRole('status').filter({ hasText: 'atlas' })).toHaveText(
+      `atlas is open ten times as dana. ${text} as soon as one is closed.`,
+    );
+  await says('The file goes on');
+  await expect(page.getByRole('button', { name: 'Reply', exact: true })).toBeDisabled();
+  // Without it she can post, whatever its line still waits for.
+  await page.getByRole('button', { name: 'Take out one.txt' }).click();
+  await expect(page.getByText('atlas is open')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Reply', exact: true })).toBeEnabled();
+  await add('two.txt');
+  await says('The file goes on');
+  await add('three.txt');
+  await says('The files go on');
+  server.refusal = null;
+  await page.clock.runFor(5_000);
+  await expect(page.getByRole('button', { name: 'Reply', exact: true })).toBeEnabled();
+  await expect(page.getByText('atlas is open')).toHaveCount(0);
+});

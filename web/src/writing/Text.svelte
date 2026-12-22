@@ -52,7 +52,7 @@
     reading: boolean;
     /** It is on its way, or may be. */
     isLocked?: boolean;
-    isOffline: boolean;
+    isStuck: boolean;
     /** What is written already goes beside the first picture. */
     isSaidBeside?: boolean;
     /** Whoever is around it shows the offer: see `offered`. */
@@ -76,7 +76,7 @@
     isTooMany,
     reading,
     isLocked = false,
-    isOffline,
+    isStuck,
     isSaidBeside = false,
     isOfferOutside,
     ontouch,
@@ -762,7 +762,7 @@
             {swarm}
             isMarked={isMarked(index - 1)}
             {isLocked}
-            {isOffline}
+            {isStuck}
             {words}
             takeOut={() => takeOut(index - 1)}
             again={(chosen) => again(file.name, chosen)}

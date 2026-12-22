@@ -176,9 +176,7 @@
         namesProblem(who.named.length) ??
         topicProblem ??
         // Those of a draft she comes back to are only asked for, which is no way worth a word.
-        (left && isComing
-          ? null
-          : filesProblem([...uploads.list, ...uploads.adding], board.offlineSince !== null)),
+        (left && isComing && !uploads.isCrowdedOut ? null : filesProblem(uploads, board)),
       isFileRefused,
       unfinished: topicRow?.unfinished() ?? null,
       topics: chosen.length,
@@ -463,7 +461,7 @@
           {uploads}
           swarm={board.swarm}
           onfiles={addFiles}
-          isOffline={board.offlineSince !== null}
+          isStuck={board.offlineSince !== null || uploads.isCrowdedOut}
           label="Text"
           placeholder={text.title.trim() && !isLocked && left === null ? 'Write the rest' : ''}
           note={left}

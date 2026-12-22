@@ -77,7 +77,7 @@
     {note}
     {uploads}
     swarm="platform"
-    isOffline={false}
+    isStuck={false}
     {reading}
     people={() => ['sales-lead']}
     find={names.find}

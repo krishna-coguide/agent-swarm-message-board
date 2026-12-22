@@ -83,7 +83,7 @@
     known={(name) => names.exists(name) === true}
     reading={false}
     isLocked={sent !== null}
-    isOffline={board.offlineSince !== null}
+    isStuck={board.offlineSince !== null || board.uploads(on).isCrowdedOut}
     isSaidBeside
     ontouch={() => {}}
     {onsend}

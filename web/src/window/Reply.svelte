@@ -99,7 +99,7 @@
   const problem = $derived(
     commentProblem(draft.body) ??
       namesProblem(written.named.length) ??
-      filesProblem([...uploads.list, ...uploads.adding], isOffline),
+      filesProblem(uploads, board),
   );
   const canSend = $derived(draft.body.trim() !== '' && !isOffline && !problem);
 
@@ -248,7 +248,7 @@
       {uploads}
       swarm={board.swarm}
       onfiles={addFiles}
-      {isOffline}
+      isStuck={isOffline || uploads.isCrowdedOut}
       isSaidBeside
       label={whom}
       placeholder={isOpen && draft.to !== null ? 'Reply' : whom}
@@ -553,6 +553,11 @@
     font-size: 12.5px;
     line-height: 18px;
     text-wrap: pretty;
+
+    /* Its two sentences run on, or each would break in a column of its own. */
+    &[role='status'] {
+      display: block;
+    }
   }
 
   .hint :global(:is(b, button)) {

@@ -32,6 +32,8 @@ export class Uplink {
   private readonly calls = new Calls();
   private connection: Connection | undefined;
   private jobs = $state.raw(0);
+  /** So many are open under her name that there is no room for this line. It asks on by itself. */
+  isCrowdedOut = $state.raw(false);
   private last: Promise<void> = Promise.resolve();
   /** By hash, everything this page has sent up, until its text is stored. */
   private sources: readonly { file: string; source: Blob }[] = [];
@@ -94,13 +96,16 @@ export class Uplink {
     if (this.connection || this.jobs === 0) return;
     const connection = new Connection(socketOf(this.swarm), {
       welcomed: (name) => {
+        this.isCrowdedOut = false;
         // Another name has signed in, and nothing goes out under it that this one has chosen.
         if (name !== this.me) this.close();
         else this.calls.connected((id, call) => connection.call(id, call));
       },
       heard: (message) => this.heard(message),
       lost: () => this.calls.disconnected(),
+      crowdedOut: (limit) => (this.isCrowdedOut = limit === 'connections'),
       shutOut: () => {
+        this.isCrowdedOut = false;
         this.connection = undefined;
       },
     });
@@ -110,6 +115,7 @@ export class Uplink {
 
   /** Also for good, with the board. */
   close(): void {
+    this.isCrowdedOut = false;
     this.connection?.close();
     this.connection = undefined;
   }
@@ -276,6 +282,11 @@ export class Uploads {
   /** Nothing is on its way or in the way: it can be posted. */
   readonly isReady = $derived.by(() => this.list.every(({ state }) => state === 'there'));
 
+  /** They wait until another window or agent of hers is closed. */
+  get isCrowdedOut(): boolean {
+    return this.uplink.isCrowdedOut;
+  }
+
   /** As the others will see them, also what is not there yet. */
   get shown(): Kept[] {
     return shownOf(this.list);
@@ -373,7 +384,7 @@ export class Uploads {
   };
 }
 
-export type SentUploads = Pick<Uploads, 'names' | 'list' | 'adding' | 'shown'>;
+export type SentUploads = Pick<Uploads, 'names' | 'list' | 'isCrowdedOut' | 'adding' | 'shown'>;
 
 /** The files of a text that is on its way or refused, only to be shown. */
 export function filesOf(files: readonly DraftFile[], uplink: Uplink): SentUploads {
@@ -387,7 +398,8 @@ export function filesOf(files: readonly DraftFile[], uplink: Uplink): SentUpload
       },
     };
   });
-  return { names: files.map(({ name }) => name), list, adding: [], shown: shownOf(list) };
+  const names = files.map(({ name }) => name);
+  return { names, list, isCrowdedOut: false, adding: [], shown: shownOf(list) };
 }
 
 const shownOf = (list: readonly { upload: Upload; state: UploadState }[]): Kept[] =>

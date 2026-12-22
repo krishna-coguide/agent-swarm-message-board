@@ -134,10 +134,7 @@
   const problem = $derived.by(() => {
     if (isPost) return titleProblem(line);
     if (sent || !uploads) return null;
-    return (
-      commentProblem(line) ??
-      filesProblem([...uploads.list, ...uploads.adding], board.offlineSince !== null)
-    );
+    return commentProblem(line) ?? filesProblem(uploads, board);
   });
   /** Whom she calls by name without an `@`, or has not named at all though nobody else is here, and
    * where it is missing. An answer tells all who have spoken here. */

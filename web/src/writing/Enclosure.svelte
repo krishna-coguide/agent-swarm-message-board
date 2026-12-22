@@ -28,7 +28,7 @@
     /** It lies in what is selected. */
     isMarked: boolean;
     isLocked: boolean;
-    isOffline: boolean;
+    isStuck: boolean;
     /** The field for what the picture shows. */
     words: Snippet;
     takeOut: () => void;
@@ -42,7 +42,7 @@
     swarm,
     isMarked,
     isLocked,
-    isOffline,
+    isStuck,
     words,
     takeOut,
     again,
@@ -103,7 +103,7 @@
 </script>
 
 {#snippet facts()}
-  <span class={{ name: true, dim: !isIn || (isOnItsWay && isOffline) }} title={file.name}>
+  <span class={{ name: true, dim: !isIn || (isOnItsWay && isStuck) }} title={file.name}>
     <span>{file.name.slice(0, file.name.length - ending.length)}</span>{ending}
   </span>
 {/snippet}
