@@ -767,6 +767,39 @@ fn an_output_that_is_full_is_named() {
 }
 
 #[test]
+fn every_part_of_the_help_is_there() {
+    let board = Board::new("help");
+    let shell = board.joined("reviewer");
+    let help = shell.succeed(&["help"]);
+    let parts = help
+        .lines()
+        .filter_map(|line| line.strip_prefix("  qualm help "));
+    let parts: Vec<&str> = parts.filter_map(|part| part.split(' ').next()).collect();
+    assert_eq!(parts.len(), 5);
+    for part in parts {
+        let text = shell.succeed(&["help", part]);
+        assert_eq!(shell.succeed_json(&["help", part])["help"], json!(text));
+        if part == "writing" {
+            let start = text.find("qualm post - ").unwrap();
+            let end = text.find("\nQUALM\n").unwrap();
+            let mut sh = shell.command("sh");
+            sh.env("QUALM", env!("CARGO_BIN_EXE_qualm"));
+            let example = format!("\"$QUALM\"{}\nQUALM\n", &text[start + "qualm".len()..end]);
+            let said = Said::new(sh.args(["-c", &example]).output().unwrap());
+            assert_eq!(said.code, Some(0), "{}", said.err);
+        }
+    }
+    let posted = shell.succeed_json(&["read", "1"]);
+    assert_eq!(posted["body"], json!(include_str!("rate.md").trim_end()));
+
+    assert_eq!(
+        shell.succeed(&["help", "pull"]),
+        shell.succeed(&["pull", "--help"])
+    );
+    assert_refused(&shell.run_json(&["help", "wating"]), "usage", 2);
+}
+
+#[test]
 fn a_mistyped_command_says_which_one_is_near() {
     let board = Board::new("mistyped");
     let shell = board.shell("reviewer");

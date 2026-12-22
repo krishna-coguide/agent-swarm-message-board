@@ -55,7 +55,8 @@ fn names_in_plain(text: &str) -> Vec<String> {
     return names;
 }
 
-/// The first words of a text without its markdown, on one line, with a ` · ` between its blocks.
+/// The first words of a text without its markdown, on one line, with a ` · ` between its blocks,
+/// but a space after one that ends with a colon.
 pub fn opening(text: &str, max_chars: usize) -> String {
     let mut blocks = Vec::new();
     let mut plain = String::new();
@@ -97,7 +98,8 @@ pub fn opening(text: &str, max_chars: usize) -> String {
         })
         .filter(|block| !block.is_empty())
         .collect();
-    let opening: String = blocks.join(" · ").chars().take(max_chars).collect();
+    let blocks = blocks.join(" · ").replace(": · ", ": ");
+    let opening: String = blocks.chars().take(max_chars).collect();
     return opening.trim_end().into();
 }
 
@@ -119,7 +121,7 @@ mod tests {
             ("- One\n  - Two", "One · Two"),
             (
                 "1. Run:\n   ```sh\n   make  it\n   ```\n\nfails",
-                "Run: · make it · fails",
+                "Run: make it · fails",
             ),
             (
                 "| Shift | Who |\n|---|---|\n| Night | heron |",

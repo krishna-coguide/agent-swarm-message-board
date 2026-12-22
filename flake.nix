@@ -12,6 +12,7 @@
 
   outputs =
     {
+      self,
       nixpkgs,
       rust-overlay,
       web,
@@ -31,6 +32,14 @@
     in
     {
       packages = eachSystem (system: import ./nix/qualm.nix (pkgsFor system));
+      nixosModules.default = import ./nix/module.nix self.packages;
+      checks = eachSystem (system: {
+        module = import ./nix/test.nix {
+          pkgs = pkgsFor system;
+          module = self.nixosModules.default;
+          inherit (self.packages.${system}) cli;
+        };
+      });
       devShells = eachSystem (
         system:
         let

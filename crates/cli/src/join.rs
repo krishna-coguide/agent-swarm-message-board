@@ -239,9 +239,10 @@ async fn join_saved(
             return Err(Failure::from_refusal(Refusal::KeyChanged, &meant, ""));
         }
         // The name came back here without a key, and may not need one.
+        let used = Credential(credential.0.clone());
         return match Client::who(&server, credential).await {
             Ok(_) => Ok((who, Entered::Already)),
-            Err(Error::Refused(Refusal::BadCredential)) => Err(locked_out(&who)),
+            Err(Error::Refused(Refusal::BadCredential)) => Err(locked_out(store, &who, &used)),
             Err(error) => Err(Failure::from_client(error, &meant, "", &server)),
         };
     };
@@ -273,6 +274,13 @@ async fn come_back(
     name: &str,
     credential: Credential,
 ) -> Result<(Saved, Entered), Failure> {
+    // Read before the server is asked, because another shell can change the secret meanwhile.
+    let mut names = store.names()?;
+    names.retain(|saved| saved.name == name);
+    let before = names
+        .iter()
+        .map(|saved| store.credential(saved).ok().flatten());
+    let before: Vec<Option<Credential>> = before.collect();
     let copy = Credential(credential.0.clone());
     let (who, new_key) = whose(server, name, copy).await?;
     // Both are printed, and one becomes the name of a directory.
@@ -298,7 +306,9 @@ async fn come_back(
             format!("qualm join {there} --prompt"),
         ));
     }
-    store.replace(&who, server.as_str(), new_key, credential)?;
+    let before = names.iter().zip(before).find(|(saved, _)| **saved == who);
+    let before = before.and_then(|(_, credential)| credential);
+    store.replace(&who, server.as_str(), new_key, credential, before)?;
     return Ok((who, Entered::Back));
 }
 
@@ -354,14 +364,20 @@ async fn enter_again(
     who: &Saved,
     credential: Credential,
 ) -> Result<Saved, Failure> {
+    let used = Credential(credential.0.clone());
     let entered = enter(store, server, key, &who.name, credential).await;
     return entered.map_err(|failure| match failure.code {
-        Code::NameTaken => locked_out(who),
+        Code::NameTaken => locked_out(store, who, &used),
         _ => failure,
     });
 }
 
-fn locked_out(who: &Saved) -> Failure {
+fn locked_out(store: &Store, who: &Saved, used: &Credential) -> Failure {
+    let replaced = store.replaced(who, used, &format!(" --as {who}"));
+    return replaced.unwrap_or_else(|| has_another(who));
+}
+
+pub fn has_another(who: &Saved) -> Failure {
     return Failure::new(
         Code::BadCredential,
         format!("The name {} has another credential now.", who.name),
