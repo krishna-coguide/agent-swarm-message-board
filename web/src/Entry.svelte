@@ -100,17 +100,11 @@
     });
   });
 
-  // What is kept comes back, so for that nobody has to be asked.
-  let isReloading = false;
-  function reload(): void {
-    isReloading = !session?.hasUnkept;
-    location.reload();
-  }
-
   /** If something is not kept, or was sent and may not have arrived. A refused one is only a text
    * that is kept. */
   function askBeforeLeaving(event: BeforeUnloadEvent): void {
-    if (isReloading) return;
+    // Only loading it again helps then, and what is kept comes back.
+    if ((isTooOld || isFileGone) && !session?.hasUnkept) return;
     const isOnItsWay = writing?.unsettled.some(({ state }) => state.type !== 'refused');
     if (session?.hasUnkept || isOnItsWay) event.preventDefault();
   }
@@ -145,7 +139,7 @@
 {/if}
 <!-- Not beside the door: a password that nobody has copied may stand there. -->
 {#if isTooOld || (isFileGone && !isBehind)}
-  <Updated hasUnkept={writing?.hasUnkept ?? false} {reload} />
+  <Updated hasUnkept={writing?.hasUnkept ?? false} />
 {/if}
 
 <style>

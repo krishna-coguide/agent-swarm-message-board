@@ -3,7 +3,7 @@
 
   export type Room = {
     width: Width;
-    /** The side lies over what stands beside it. */
+    /** The side lies over what stands beside it, or on the phone what is hers in its place. */
     isUnfolded: boolean;
     isBehind: boolean;
     /** How much lies under the keyboard of a phone, in px. The frame ends above it. */
@@ -22,7 +22,9 @@
   import type { SigningOut } from '../signOut';
   import Find, { type Finding } from './Find.svelte';
   import { followKeyboard } from './keyboard';
+  import { setHers } from './hers';
   import Keys from './Keys.svelte';
+  import Mine from './Mine.svelte';
   import { Moving } from './moving.svelte';
   import Side from './Side.svelte';
   import type { Swarm } from './swarm';
@@ -34,6 +36,8 @@
     /** The list whose row is lit in the side. Null if there is none, as beside a new post. */
     view: View | null;
     go: Go;
+    /** A row in the side was pressed, or a sign in the bar of the phone. */
+    onenter?: (address: URL) => void;
     /** Every swarm this browser remembers. */
     swarms: Swarm[];
     /** Whether it is done. */
@@ -56,6 +60,7 @@
     board,
     view,
     go,
+    onenter,
     swarms,
     signOut,
     isBehind = false,
@@ -95,7 +100,8 @@
     unsettled = now;
     for (const { call, on, state } of left) {
       if (state.type !== 'stored' || (isNewPost && call.type === 'post')) continue;
-      const topics = call.type === 'post' ? call.topics : on !== null && board.row(on)?.topics;
+      const topics =
+        call.type === 'post' ? call.topics : on !== null && board.row(on)?.listed.topics;
       untrack(() => moving.sit(board.me, topics || []));
     }
   });
@@ -106,6 +112,14 @@
   }
 
   let isUnfolded = $state(false);
+  const hers = $derived({
+    me: board.me,
+    swarm: swarms.length > 1 ? board.swarm : null,
+    hasNews: swarms.some(({ name, news }) => name !== board.swarm && news !== 0),
+    open: () => (isUnfolded = true),
+  });
+  setHers(() => (width === 'phone' ? hers : null));
+
   let side = $state<Side>();
   let keys = $state<Keys>();
   let field = $state<Find>();
@@ -115,14 +129,19 @@
     if (!finding && !side?.isInUse()) moving.begin();
   });
 
-  /** A press beside the lists that lie over the page. */
-  function fold({ target }: MouseEvent) {
-    if (width !== 'phone' && target instanceof Element && !target.closest('nav'))
-      isUnfolded = false;
+  function hearClick({ target, ctrlKey, metaKey, shiftKey }: MouseEvent) {
+    if (!(target instanceof Element)) return;
+    // Beside the lists that lie over the page.
+    if (width !== 'phone' && !target.closest('nav')) isUnfolded = false;
+    const row = target.closest<HTMLAnchorElement>('.frame > :not(main) a');
+    // With one of these keys it opens elsewhere.
+    if (row && !ctrlKey && !metaKey && !shiftKey) onenter?.(new URL(row.href));
   }
 
   function press(event: KeyboardEvent) {
     if (isBehind || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+    // A large picture lies over the page.
+    if (document.querySelector('dialog[open]')) return;
     const does = actionOf(event);
     if (!does) return;
     event.preventDefault();
@@ -131,7 +150,7 @@
 
   function actionOf(event: KeyboardEvent): (() => void) | undefined {
     if (event.key === 'Escape') {
-      if (!isUnfolded || document.querySelector(':popover-open')) return;
+      if (!isUnfolded || width === 'phone' || document.querySelector(':popover-open')) return;
       return () => (isUnfolded = false);
     }
     if (isTyping(event)) return;
@@ -148,7 +167,7 @@
 
 <!-- Caught on the way down: a press that unfolds takes its own button away, and what stands beside
   the side sees which keys are already taken. -->
-<svelte:window onkeydowncapture={press} onclickcapture={fold} />
+<svelte:window onkeydowncapture={press} onclickcapture={hearClick} />
 <svelte:document onvisibilitychange={comeBack} />
 
 <div
@@ -163,7 +182,9 @@
   style:height={keyboard && `${keyboard.height}px`}
   style:transform={keyboard && `translateY(${keyboard.top}px)`}
 >
-  {#if width !== 'phone' || isUnfolded || isFinding}
+  {#if width === 'phone' && isUnfolded}
+    <Mine {board} {swarms} {signOut} onleave={() => (isUnfolded = false)} />
+  {:else if width !== 'phone' || isFinding}
     <Side
       bind:this={side}
       {board}
@@ -285,7 +306,7 @@
       box-shadow: none;
     }
 
-    &.unfolded:not(.finding) main {
+    &.unfolded main {
       display: none;
     }
   }

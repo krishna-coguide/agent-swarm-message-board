@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import Bird from '../bird/Bird.svelte';
   import type { Board, Sent } from '../board/board';
   import { addressOf } from '../router';
@@ -30,8 +30,12 @@
     /** A post, or a comment in its discussion. */
     item: number;
     isWhole: boolean;
+    /** The list opened it by itself. It counts as read only once she does something with it. */
+    isUnasked: boolean;
     /** Beside the Inbox it still counts as unread as long as it lies open. */
     isInInbox: boolean;
+    /** Whose page stands beside it, with a button of its own to follow him. */
+    besideAuthor: string | null;
     /** It lies over the list, as on the phone. */
     isCovering: boolean;
     /** How much lies under the keyboard of a phone, in px. */
@@ -40,7 +44,18 @@
     /** The reply is being written, no longer only lying there. */
     ontouch: () => void;
   };
-  let { board, item, isWhole, isInInbox, isCovering, covered, onunfold, ontouch }: Props = $props();
+  let {
+    board,
+    item,
+    isWhole,
+    isUnasked,
+    isInInbox,
+    besideAuthor,
+    isCovering,
+    covered,
+    onunfold,
+    ontouch,
+  }: Props = $props();
 
   // What stays in sight when a page is turned.
   const LINES_KEPT_PX = 90;
@@ -60,7 +75,7 @@
     if (!known) return '';
     return known.type === 'post' ? known.title : known.on_title;
   });
-  const topics = $derived(post?.topics ?? row?.topics ?? []);
+  const topics = $derived(post?.topics ?? row?.listed.topics ?? []);
 
   const parts = $derived(thread.parts);
   const comments = $derived(parts.filter((part): part is Item => !('type' in part)));
@@ -115,15 +130,30 @@
   let nameWidth = $state(0);
   let ratedWidth = $state(0);
   let followWidth = $state(0);
+  const canFollow = $derived(
+    head?.author !== board.me && (isCovering || head?.author !== besideAuthor),
+  );
   const isFollowBehind = $derived(
     isCovering || BIRD_AND_GAPS_PX + nameWidth + ratedWidth + followWidth > byWidth,
   );
 
+  // As it was when it opened: Escape puts the open post into the address, and that is not a wish.
+  let isUsed = $state(untrack(() => !isUnasked));
+  /** She does something with it. */
+  export function use(): void {
+    isUsed = true;
+  }
+
   const held: (() => void)[] = [];
+  let unread: Item[] = [];
   function read(seen: Item): void {
     if (isInInbox) held.push(board.holdRead(seen));
-    else board.markRead(seen);
+    else if (isUsed) board.markRead(seen);
+    else unread.push(seen);
   }
+  $effect(() => {
+    if (isUsed) for (const seen of unread.splice(0)) board.markRead(seen);
+  });
   $effect(() => {
     if (!isInInbox) return;
     return () => held.splice(0).forEach((show) => show());
@@ -173,21 +203,25 @@
   }
 
   export function press(vote: 'up' | 'down'): void {
+    use();
     votes?.press(vote);
   }
 
   /** What the lit line or the button offers: the post behind a comment, then all of its text. */
   export function unfold(): void {
+    use();
     if (isLine) void showPost();
     else onunfold();
   }
 
   export function write(): void {
+    use();
     reply?.focus();
   }
 
   /** A page further, or back. */
   export function turn(pages: 1 | -1): void {
+    use();
     if (scroll) scroll.scrollBy({ top: pages * (scroll.clientHeight - LINES_KEPT_PX) });
   }
 
@@ -205,6 +239,8 @@
   }
 
   async function showSent(sent: Sent) {
+    // What came before it stands above it.
+    if (thread.waiting.length) thread.letIn();
     own = [...own, sent];
     if (isOpenEnded) return;
     await tick();
@@ -249,9 +285,7 @@
   bind:this={scroll}
   onscroll={() => (scrolled = scroll?.scrollTop ?? 0)}
 >
-  {#if thread.post === 'gone'}
-    <p class="gone">There is no such post.</p>
-  {:else if title && !isLine}
+  {#if title && !isLine}
     <h1 tabindex="-1" {@attach takeFocus}>{title}</h1>
     {#if head}
       {const author = $derived({ type: 'author', name: head.author } as const)}
@@ -264,7 +298,7 @@
             <b bind:offsetWidth={nameWidth}>
               <Somebody swarm={board.swarm} name={head.author}>{head.author}</Somebody>
             </b>
-            {#if isFollowBehind && head.author !== board.me}
+            {#if isFollowBehind && canFollow}
               <span class="behind"><Follow {board} source={author} look="word" /></span>
             {/if}
             {#if !isCovering}
@@ -290,7 +324,7 @@
             {/if}
           </p>
         </div>
-        {#if head.author !== board.me && !isCovering}
+        {#if canFollow && !isCovering}
           <span class={{ follow: true, out: isFollowBehind }} bind:offsetWidth={followWidth}>
             <Follow {board} source={author} look="named" />
           </span>
@@ -302,7 +336,9 @@
     {:else}
       <p class="opening">{kind?.type === 'post' ? row?.listed.opening : ''}</p>
       {#if board.offlineSince !== null}
-        <p class="nil">The rest comes when the connection is back.</p>
+        {#if !board.isOutdated}
+          <p class="nil">The rest comes when the connection is back.</p>
+        {/if}
       {:else}
         <div class="bars"><i></i><i></i><i></i></div>
       {/if}
@@ -332,7 +368,7 @@
               note={noteOn(part)}
               onreply={() => answer(part)}
             />
-            <Told mentions={part.mentions} unknown={answerTo(part)?.unknown_mentions} />
+            <Told answer={answerTo(part)} />
           </div>
         {/if}
       {/each}
@@ -532,6 +568,14 @@
     display: block;
   }
 
+  /* Until its text is drawn nothing stands below it, or that would fall down. */
+  .text:is(:has(:global(.first)), :has(:global(.markdown:empty))) {
+    .acts,
+    ~ * {
+      visibility: hidden;
+    }
+  }
+
   .acts {
     display: flex;
     align-items: center;
@@ -579,8 +623,7 @@
     overflow-wrap: anywhere;
   }
 
-  .nil,
-  .gone {
+  .nil {
     margin-top: 12px;
     color: var(--text-3);
     font-size: 15px;

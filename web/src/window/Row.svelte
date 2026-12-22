@@ -22,8 +22,8 @@
     isLead: boolean;
     /** Left out where every row has the same one. */
     hasTopic: boolean;
-    /** Left out where all rows are by one author, who stands above them. */
-    hasAuthor: boolean;
+    /** Why it stands higher than its votes and its age say: a topic she follows, or its author. */
+    lift?: { topic: string } | 'author' | null;
     /** All of the text, once it was asked for. */
     text: string | undefined;
     /** What was searched stands further down than a row reaches, and the row is on view. Gives back
@@ -40,7 +40,7 @@
     isUnread,
     isLead,
     hasTopic,
-    hasAuthor,
+    lift = null,
     text,
     onneed,
   }: Props = $props();
@@ -99,16 +99,13 @@
     said: kind.type === 'comment',
     found: words !== '',
     further: isFurtherDown,
-    alone: !hasAuthor,
   }}
   {href}
   aria-current={isOpen ? 'true' : undefined}
   data-item={listed.item}
   {@attach needsText}
 >
-  {#if hasAuthor}
-    <span class="bird"><Bird name={listed.author} size={36} grey={rating?.badly} /></span>
-  {/if}
+  <span class="bird"><Bird name={listed.author} size={36} grey={rating?.badly} /></span>
   <span class="words">
     <span class="title">
       {#if words}
@@ -120,18 +117,21 @@
       {/if}
     </span>
     <span class="facts" {@attach whole}>
-      {#if hasAuthor}<b>{listed.author}</b>{/if}
+      <b>{listed.author}</b>
       {#if kind.type === 'comment'}
         <Icon name="talk" size={15} />
         <span class="on">{kind.on_title}</span>
         <span class="count"><Age at={listed.posted_at} /></span>
       {:else}
-        {#if hasAuthor && rating?.badly}
+        {#if rating?.badly}
           <Rated {rating} />
         {/if}
         {#if isInTitle}
-          {#if hasTopic && row.topics[0]}
-            <span class="topic" data-whole>{row.topics[0]}</span>
+          {#if lift === 'author'}<span>you follow</span>{/if}
+          {#if typeof lift === 'object' && lift}
+            <span class="topic" data-whole>you follow {lift.topic}</span>
+          {:else if hasTopic && listed.topics[0]}
+            <span class="topic" data-whole>{listed.topics[0]}</span>
           {/if}
           <Age at={listed.posted_at} />
         {:else}
@@ -350,17 +350,6 @@
     .facts:has(:global(.badly)) {
       flex-wrap: wrap;
     }
-  }
-
-  /* Its text stands under the name above the list. */
-  .row.alone {
-    grid-template-columns: 1fr;
-    padding-left: 18px;
-  }
-
-  :global([data-width='middle']) .row.alone,
-  :global([data-width='narrow']) .row.alone {
-    padding-left: 20px;
   }
 
   :global([data-width='phone']) {

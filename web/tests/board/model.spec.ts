@@ -285,6 +285,8 @@ class History {
     const isAtPlace = ({ author }: Item) => leave || author !== US;
     this.expectOrder(loaded.filter(isAtPlace), waiting);
     if (new Set(loaded).size < loaded.length) throw new Error(`doubled: ${namesOf(loaded)}`);
+    const isBefore = ({ item }: Item) => loaded.some((shown) => shown.item > item);
+    if (waiting.some(isBefore)) throw new Error('it would push down what is shown');
     this.expectStill(rows, this.shownRows(), letIn, more, letIn);
     this.expectStill(comments, this.shownComments(), letIn || first || last, false, leave);
     this.pressed.leave = false;
@@ -333,10 +335,15 @@ class History {
     const gone = before.filter((item) => !after.includes(item) && isThere(item));
     if (gone.length > 0 && !mayStartAnew) throw new Error(`taken away: ${namesOf(gone)}`);
     if (kept.length === 0 || mayComeIn) return;
-    const come = after.filter((item) => !before.includes(item) && item.author !== US);
+    const come = after.filter((item) => !before.includes(item));
+    // What was there before hers comes with it, in a discussion.
+    const own = come.findLast(({ author }) => author === US)?.item ?? 0;
     const numbers = kept.map(({ item }) => item);
     const oldest = Math.min(...numbers);
-    const moved = come.filter(({ item }) => !(mayGoOn && item < oldest));
+    const moved = come.filter(({ item, author, kind }) => {
+      const isWithHers = author === US || (kind.type === 'comment' && item < own);
+      return !isWithHers && !(mayGoOn && item < oldest);
+    });
     if (moved.length > 0) throw new Error(`came by itself: ${namesOf(moved)}`);
   }
 
@@ -362,7 +369,6 @@ async function everyPromise(): Promise<void> {
 
 const rowOf = (item: Item): Row => ({
   listed: { ...item, opening: '', body: null, files: 0 },
-  topics: item.topics,
   on_author: null,
   to_author: null,
   comments: 0,

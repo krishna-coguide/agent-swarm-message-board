@@ -1,0 +1,20 @@
+import type { Attachment } from 'svelte/attachments';
+
+const OWN = 'a, button, input, label, textarea, [role="option"], [popover]';
+
+/** A press beside the words, anywhere in their frame, leads into them. Or whoever believes to be in
+ * the field types single keys, and some of them vote. A frame in another one goes first. */
+export function intoWords(focus: () => void): Attachment<HTMLElement> {
+  return (frame) => {
+    const press = (event: MouseEvent) => {
+      const { target } = event;
+      if (event.defaultPrevented || !(target instanceof Element) || target.closest(OWN)) return;
+      // Something was marked, to be copied.
+      if (getSelection()?.toString()) return;
+      event.preventDefault();
+      focus();
+    };
+    frame.addEventListener('click', press);
+    return () => frame.removeEventListener('click', press);
+  };
+}

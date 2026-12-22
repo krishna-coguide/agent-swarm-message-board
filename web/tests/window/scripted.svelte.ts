@@ -15,6 +15,7 @@ import type {
 } from '../../src/wire';
 import { readText } from '../../src/writing/marks';
 import data from './data.json';
+import { filesOf, Uplink, Uploads } from '../../src/board/uploads.svelte';
 
 export type Data = {
   /** In seconds. The tests set the browser's clock to it. */
@@ -59,6 +60,7 @@ export class ScriptedBoard implements Board {
   readonly swarm: string;
   readonly me: string;
   offlineSince = $state<number | null>(null);
+  isOutdated = $state(false);
   hasUnkept = $state(false);
   takesFiles = $state(true);
   topics = $state<Answers['topics'] | null>(null);
@@ -72,6 +74,8 @@ export class ScriptedBoard implements Board {
   #sent = $state<ScriptedSent[]>([]);
   readonly #answered = Promise.withResolvers<true>();
   #drafts: Record<string, ScriptedDraft> = {};
+  readonly uplink: Uplink;
+  #uploads: Record<string, Uploads> = {};
   /** Until it is true nothing has been answered. */
   isAnswered = $state(false);
   #lists: Record<string, List> = {};
@@ -85,6 +89,7 @@ export class ScriptedBoard implements Board {
   constructor(readonly data: Data = DATA) {
     this.swarm = data.swarm;
     this.me = data.me;
+    this.uplink = new Uplink(data.swarm, data.me);
     this.items = data.items;
     this.#waiting = new SvelteSet(data.waiting);
     this.#opened = { ...data.opened };
@@ -229,6 +234,10 @@ export class ScriptedBoard implements Board {
     return (this.#drafts[String(on)] ??= new ScriptedDraft());
   }
 
+  uploads(on: number | null): Uploads {
+    return (this.#uploads[String(on)] ??= new Uploads(this.uplink, this.draft(on)));
+  }
+
   row(item: number): Row | undefined {
     const found = this.items.find((known) => known.item === item);
     return found && this.#toRow(found);
@@ -269,6 +278,11 @@ export class ScriptedBoard implements Board {
         const last = rows.length > start + PAGE ? page.at(-1) : undefined;
         const next = last ? { rank: last.rank, item: last.row.listed.item } : null;
         return { type: 'ranked', rows: page, next };
+      }
+      case 'subscriptions': {
+        const follows = this.following ?? this.data.following;
+        const held = { name: 'following', follows, position: 0, unread: 0, held: 0 };
+        return { type: 'subscriptions', run: 1, newest: this.newest, subscriptions: [held] };
       }
       case 'names': {
         const names = this.items
@@ -334,6 +348,7 @@ export class ScriptedBoard implements Board {
       item: this.newest + 1,
       posted_at: Math.floor(Date.now() / 1000),
       new: true,
+      told: mentions.filter((name) => name !== this.me),
       unknown_mentions: named.filter((name) => !isHere(name)),
     };
     const written = {
@@ -422,7 +437,6 @@ export class ScriptedBoard implements Board {
         body: null,
         files: item.files.length,
       },
-      topics: item.topics,
       on_author: on?.author ?? null,
       to_author: to === on ? null : (to?.author ?? null),
       comments: comments.length,
@@ -570,6 +584,7 @@ class ScriptedDraft implements Draft {
 class ScriptedSent implements Sent {
   readonly at = Date.now();
   readonly by: string;
+  readonly uploads: Sent['uploads'];
   state = $state<Sent['state']>({ type: 'sending' });
 
   constructor(
@@ -578,6 +593,7 @@ class ScriptedSent implements Sent {
     readonly on: number | null,
   ) {
     this.by = board.me;
+    this.uploads = filesOf(call.files, board.uplink);
   }
 
   retry(): void {
@@ -587,6 +603,7 @@ class ScriptedSent implements Sent {
   takeBack(): void {
     const { call } = this;
     const draft = this.board.draft(this.on);
+    this.board.uploads(this.on).giveWay(this.uploads.names);
     draft.body = [call.body, draft.body].filter(Boolean).join('\n\n');
     draft.files = [...call.files, ...draft.files];
     if (call.type === 'comment') draft.to = call.to === this.on ? null : call.to;

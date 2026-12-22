@@ -1,7 +1,7 @@
 import { createSubscriber, SvelteSet } from 'svelte/reactivity';
 import type { Answers, Call, Follows, Item, Refusal, Row, Source } from '../wire';
 import { apart } from './apart.svelte';
-import type { Board, Draft, List, Refused, Sent, Thread } from './board';
+import type { Board, Draft, DraftFile, List, Refused, Sent, Thread } from './board';
 import { Calls } from './calls';
 import type { Connection, Heard } from './connection';
 import { Items } from './held.svelte';
@@ -10,6 +10,7 @@ import { LiveList } from './list.svelte';
 import type { Mark } from './named';
 import { keyOf, Registry, Shared } from './shared';
 import { LiveThread } from './thread.svelte';
+import { Uplink, Uploads } from './uploads.svelte';
 import { LiveDraft, LiveSent, type Post } from './writing.svelte';
 
 const ASK_EVERY_MS = 60_000;
@@ -24,6 +25,7 @@ const NOBODY: Follows = { topics: [], authors: [], posts: [], everything: false 
 /** One swarm as one name sees it, for as long as the page is open. */
 export class LiveBoard implements Board {
   offlineSince = $state.raw<number | null>(null);
+  isOutdated = $state.raw(false);
   takesFiles = $state.raw(false);
   topics = $state.raw<Answers['topics'] | null>(null);
   busy = $state.raw<Answers['swarm'] | null>(null);
@@ -38,6 +40,8 @@ export class LiveBoard implements Board {
   private readonly lists = new Registry<LiveList>();
   private readonly threads = new Registry<LiveThread>();
   private readonly drafts = new Registry<LiveDraft>();
+  private readonly files = new Registry<Uploads>();
+  private readonly uplink: Uplink;
 
   private readonly asking = { topics: false, swarm: false, subscriptions: false };
   private askedAt = 0;
@@ -64,6 +68,8 @@ export class LiveBoard implements Board {
     const { calls, items } = this;
     const kept = new Kept(swarm, me);
     this.kept = kept;
+    const uplink = new Uplink(swarm, me);
+    this.uplink = uplink;
     this.shared = new Shared(calls, items, kept, me, (item) => {
       this.watchMarks();
       return !this.held.has(keyOf(item)) && kept.isRead(item);
@@ -78,6 +84,16 @@ export class LiveBoard implements Board {
         this.sents = this.sents.filter((other) => other !== sent);
       },
       draft: (on) => this.draftAt(on),
+      uploads: (on) => this.uploadsAt(on),
+      uplink,
+      forgetFiles: (sent) => {
+        // The same text may be on its way once more, with another topic.
+        const others = this.sents
+          .filter((other) => other !== sent)
+          .flatMap(({ call }) => call.files);
+        const isOver = ({ file }: DraftFile) => others.every((other) => other.file !== file);
+        uplink.forget(sent.call.files.filter(isOver));
+      },
     };
     this.sents = kept.letters().map((letter) => new LiveSent(letter, this.post));
   }
@@ -155,6 +171,10 @@ export class LiveBoard implements Board {
     return this.draftAt(on === null ? null : this.markOf(on));
   }
 
+  uploads(on: number | null): Uploads {
+    return this.uploadsAt(on === null ? null : this.markOf(on));
+  }
+
   send(call: Sent['call'], on: number | null): Sent {
     const sent = new LiveSent(
       {
@@ -177,15 +197,17 @@ export class LiveBoard implements Board {
   }
 
   get hasUnkept(): boolean {
-    return this.kept.hasUnkept;
+    return this.kept.hasUnkept || this.uplink.isBusy;
   }
 
   // What the connection brings.
 
   connected(connection: Connection, takesFiles: boolean): void {
     this.offlineSince = null;
+    this.isOutdated = false;
     this.takesFiles = takesFiles;
     this.calls.connected((id, call) => connection.call(id, call));
+    this.uplink.connect();
     // Before anything is read, or what is stored in between would never be heard of.
     for (const type of ['swarm', 'inbox'] as const) {
       void this.calls.ask({ type: 'watch', source: { type } });
@@ -211,6 +233,7 @@ export class LiveBoard implements Board {
   }
 
   shutOut(refusal: Refusal | 'unexpected'): void {
+    if (refusal === 'unexpected' || refusal.code === 'version') this.isOutdated = true;
     if (refusal === 'unexpected') return;
     for (const sent of this.sents) sent.shutOut(refusal);
   }
@@ -230,6 +253,7 @@ export class LiveBoard implements Board {
   close(): void {
     clearInterval(this.clock);
     this.clock = undefined;
+    this.uplink.close();
     this.kept.close();
   }
 
@@ -293,6 +317,12 @@ export class LiveBoard implements Board {
   private markOf(item: number): Mark {
     const { posted_at } = this.items.get(item) ?? { posted_at: 0 };
     return { item, posted_at };
+  }
+
+  private uploadsAt(on: Mark | null): Uploads {
+    return this.files.get(on ? keyOf(on) : 'new', () =>
+      apart(() => new Uploads(this.uplink, this.draftAt(on))),
+    );
   }
 
   private draftAt(on: Mark | null): LiveDraft {

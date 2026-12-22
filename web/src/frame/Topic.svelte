@@ -172,10 +172,14 @@
     text-overflow: ellipsis;
   }
 
+  /* Its own line, or it would stand on that of the larger name, 1 px lower. */
+  .number {
+    font-size: 12.5px;
+  }
+
   .voices {
     padding-left: 6px;
     color: var(--text-3);
-    font-size: 12.5px;
     font-variant-numeric: tabular-nums;
   }
 
@@ -361,38 +365,6 @@
 
     .crowd.single {
       grid-template-columns: 20px;
-    }
-  }
-
-  :global([data-width='phone']) {
-    .topic {
-      --face: 28px;
-      --height: 42px;
-
-      font-size: 16px;
-    }
-
-    .voices {
-      font-size: 14px;
-    }
-
-    .crowd :global(svg) {
-      width: 28px;
-      height: 28px;
-    }
-
-    .wide .line:not(.asked) {
-      padding-right: 0;
-    }
-
-    .wide .crowd {
-      grid-template-columns: repeat(9, 28px);
-      gap: 5px;
-      padding-bottom: 14px;
-    }
-
-    .rest {
-      font-size: 13px;
     }
   }
 </style>
