@@ -50,6 +50,11 @@ const REFERENCE = /&#?\w+;/g;
 const ESCAPED_OR_REFERENCE = /\\([!-/:-@[-`{-~])|&#?\w+;/g;
 // What ends a sentence or a part of it, in Arabic too.
 const SIGNS = /^[.,;:!?)\]\u2026\u060c\u061b\u061f]+/;
+// To a browser these are letters from right to left too: signs of Hebrew, Arabic and Syriac, and what
+// counts and pays in N'Ko.
+const TURNING_SIGNS = String.raw`[\u05be\u05c0\u05c3\u05c6\u05f3\u05f4\u0608\u060b\u060d\u061b\u061d-\u061f\u066d\u06d4\u06fd\u06fe\u0700-\u070d\u07c0-\u07c9\u07fe\u07ff\ufdfc]`;
+const IS_TURNING_SIGN = new RegExp(TURNING_SIGNS, 'u');
+const FIRST_LETTER = new RegExp(String.raw`\p{L}|${TURNING_SIGNS}`, 'u');
 // Longer than this, the end of a link can be out of sight, and the site that stands there.
 const LONG_LINK = 300;
 const BLANKS = new RegExp(`[${BLANK}]`, 'gu');
@@ -540,7 +545,11 @@ function settled(paragraph: Inline[], keepsLines = false): Inline[] {
     if (node.kind === 'break') lines.push([]);
     else lines.at(-1)?.push(node);
   }
-  for (const line of lines) takeSigns(line, startsTurned(line));
+  for (const line of lines) {
+    const first = firstLetterOf(line);
+    // In the box of a link it would have no say any more, and the line would run the other way.
+    if (!IS_TURNING_SIGN.test(first)) takeSigns(line, isRightToLeft(first));
+  }
   const isNeeded = textsIn(paragraph).some(({ text }) => isRightToLeft(text));
   settle(paragraph, keepsLines, isNeeded);
   return withTurning(paragraph);
@@ -559,17 +568,17 @@ function takeSigns(nodes: Inline[], isTurned: boolean): void {
     const [sign] = SIGNS.exec(next.text) ?? [];
     if (!sign || (node.kind === 'link' && node.title)) continue;
     if (!isTurned) node.sign = sign;
-    else if (node.kind === 'link' && startsTurned(node.children)) {
+    else if (node.kind === 'link' && isRightToLeft(firstLetterOf(node.children))) {
       node.children.push({ kind: 'text', text: sign });
     } else continue;
     next.text = next.text.slice(sign.length);
   }
 }
 
-/** Whether a browser lays them out from right to left. Links, code and names have no say in it. */
-function startsTurned(nodes: Inline[]): boolean {
+/** By it a browser decides which way they run. Links, code and names have no say in it. */
+function firstLetterOf(nodes: Inline[]): string {
   const words = textsIn(nodes, false).map(({ text }) => text);
-  return isRightToLeft(/\p{L}/u.exec(words.join(''))?.[0] ?? '');
+  return FIRST_LETTER.exec(words.join(''))?.[0] ?? '';
 }
 
 /** Links and code are isolated, each by itself. */

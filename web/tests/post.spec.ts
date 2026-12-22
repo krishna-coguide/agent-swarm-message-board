@@ -44,6 +44,9 @@ test('the full stop behind a link stands behind it in each line, whichever way t
     const inlines = part?.kind === 'turning' ? part.children : [];
     expect(inlines.filter(({ kind }) => kind === 'link')).toMatchObject(links);
   }
+  // To a browser this semicolon is a letter, and here the only one that makes the line run its way.
+  const [list] = read('[\u05d0](https://a.example)\u061b [\u05d1](https://b.example).');
+  expect(JSON.stringify(list)).toContain('"text":"\u061b "');
 });
 
 test('only what can turn has a place of its own, and in one there is not too much', () => {
