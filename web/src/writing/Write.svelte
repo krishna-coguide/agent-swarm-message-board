@@ -81,7 +81,7 @@
   const chosen = $derived([...text.topics, ...text.new_topics]);
 
   // As in Reply.svelte: it lies there pale, and the first press only wakes it.
-  let left = $state.raw(
+  let stopped = $state.raw(
     untrack(() =>
       !goesOn() && !sent && draft.changedAt && (draft.title || draft.body)
         ? stoppedAt(draft.changedAt / 1000, now())
@@ -90,7 +90,11 @@
   );
   type Words = Pick<Draft, 'title' | 'body' | 'topics' | 'new_topics' | 'about'>;
   const NOTHING: Words = { title: '', body: '', topics: [], new_topics: [], about: null };
-  let thrownAway = $state.raw<Words | null>(null);
+  let thrown = $state.raw<Words | null>(null);
+  // Another tab may have emptied it since, or written something new.
+  const isBlank = $derived(!draft.title && !draft.body);
+  const left = $derived(isBlank ? null : stopped);
+  const thrownAway = $derived(isBlank ? thrown : null);
   const aboutNow = $derived(sent ? sent.about : draft.about);
   const open = $derived(itemOf(aboutNow ?? about));
   let scrolled = $state(0);
@@ -209,8 +213,8 @@
     const { body } = changed;
     if (carried !== null) changed = { topics: [...text.topics], ...changed };
     carried = null;
-    left = null;
-    thrownAway = null;
+    stopped = null;
+    thrown = null;
     isFileRefused = false;
     if (sent) {
       const { length } = sent.call.body;
@@ -264,12 +268,12 @@
   });
 
   function wake(): void {
-    left = null;
+    stopped = null;
     field?.focus();
   }
 
   async function read(): Promise<void> {
-    left = null;
+    stopped = null;
     if (reading) await write();
     else {
       topicRow?.rest();
@@ -315,6 +319,7 @@
   }
 
   function sendDraft(): void {
+    if (draft.look()) return;
     // What is carried goes too, though she has changed nothing.
     change({});
     const { title, body, topics, new_topics } = draft;
@@ -360,7 +365,7 @@
     const { topics } = text;
     change(NOTHING);
     carried = here;
-    thrownAway = { title: head, body, topics, new_topics, about };
+    thrown = { title: head, body, topics, new_topics, about };
     await tick();
     title?.focus();
   }
@@ -420,7 +425,7 @@
     class="card"
     data-part="card"
     {@attach !reading && intoWords(() => field?.focus())}
-    {@attach hearPress(() => (left = null))}
+    {@attach hearPress(() => (stopped = null))}
   >
     <div class="top"></div>
     {#if !asked}
@@ -475,7 +480,7 @@
           {reading}
           {isLocked}
           isOfferOutside={isPhone}
-          ontouch={() => (left = null)}
+          ontouch={() => (stopped = null)}
           onsend={send}
         />
       </div>

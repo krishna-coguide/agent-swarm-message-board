@@ -3,20 +3,31 @@ import type { Draft, DraftFile, Sent } from './board';
 import type { Calls } from './calls';
 import { LIMITS } from './contract';
 import { Delivery, type Letter } from './delivery';
-import { type Kept, NOTHING, type Text } from './kept';
+import { isEmpty, type Kept, laterThan, NOTHING, type Text } from './kept';
 import type { Mark } from './named';
 import type { Queue, Text as Queued, Waits } from './queue';
 import { filesOf, type Uplink, type Uploads } from './uploads.svelte';
 
-/** What stands in the fields, kept in this browser with each letter. */
+/** What stands in the fields, kept in this browser with each letter. All tabs show the same: she can
+ * write in only one of them, so whatever is later than the text here was written elsewhere. */
 export class LiveDraft implements Draft {
   private text = $state.raw<Text>(NOTHING);
 
   constructor(
     private readonly on: Mark | null,
     private readonly kept: Kept,
+    /** Another tab has written. */
+    private readonly arrived: () => void,
   ) {
     this.text = kept.draft(on) ?? NOTHING;
+  }
+
+  look(): boolean {
+    const text = this.kept.newer(this.on, this.text);
+    if (!text) return false;
+    this.text = text;
+    this.arrived();
+    return true;
   }
 
   get title(): string {
@@ -83,9 +94,15 @@ export class LiveDraft implements Draft {
   }
 
   private write(change: Partial<Text>): void {
-    const text = { ...this.text, ...change, changedAt: Date.now() };
+    this.look();
+    const wasEmpty = isEmpty(this.text);
+    const { changedAt } = this.text;
+    // Files also change by themselves, as when one has gone up, and that is no word of hers.
+    const isHers = !change.files || changedAt === 0;
+    const text = { ...this.text, ...change, changedAt: isHers ? laterThan(changedAt) : changedAt };
     this.text = isEmpty(text) ? { ...text, changedAt: 0 } : text;
-    this.kept.keepDraft(this.on, isEmpty(text) ? null : text);
+    if (!isEmpty(text)) this.kept.keepDraft(this.on, text);
+    else if (!wasEmpty) this.kept.keepDraft(this.on, null);
   }
 }
 
@@ -97,9 +114,6 @@ const areSame = (some: readonly DraftFile[], others: readonly DraftFile[]) =>
       return false;
     return name === other?.name && file === other.file && size === other.size;
   });
-
-const isEmpty = ({ title, body, topics, new_topics, files }: Text) =>
-  title === '' && body === '' && topics.length + new_topics.length + files.length === 0;
 
 /** What a text on its way needs from its board. */
 export type Post = {
@@ -210,6 +224,7 @@ export class LiveSent implements Sent, Queued {
     this.post.queue.leave(this);
     const { kept, draft, uploads, drop } = this.post;
     const field = draft(this.letter.on);
+    field.look();
     uploads(this.letter.on).giveWay(this.call.files.map(({ name }) => name));
     field.show(kept.takeBack(this.letter, field.written));
     drop(this);

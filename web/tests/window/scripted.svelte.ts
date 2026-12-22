@@ -669,6 +669,10 @@ class ScriptedDraft implements Draft {
   /** A test sets it to a time before the page was opened. */
   at = $state(Date.now());
 
+  look(): boolean {
+    return false;
+  }
+
   get changedAt(): number | null {
     const { title, body, topics, new_topics, files } = this;
     const isEmpty = !title && !body && !topics.length && !new_topics.length && !files.length;

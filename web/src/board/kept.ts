@@ -1,5 +1,5 @@
 import { SvelteSet } from 'svelte/reactivity';
-import { keyOf } from '../remembered';
+import { keyOf, swarms } from '../remembered';
 import type { Source } from '../wire';
 import type { DraftFile, Sent } from './board';
 import {
@@ -47,6 +47,9 @@ export const NOTHING: Text = {
   about: null,
   changedAt: 0,
 };
+export const isEmpty = ({ title, body, topics, new_topics, files }: Text) =>
+  title === '' && body === '' && topics.length + new_topics.length + files.length === 0;
+
 const LETTER: Omit<Letter, 'id' | 'call' | 'by' | 'written' | 'at'> = {
   on: null,
   whom: null,
@@ -199,6 +202,21 @@ export class Kept {
     return read(this.draftKey(on), isText, (value) => wholeFiles({ ...NOTHING, ...value }));
   }
 
+  /** What another tab has made of this text since: nothing if it was sent or thrown away there. Null
+   * if there is nothing newer, and for words that the browser has no room for. */
+  newer(on: Mark | null, than: Text): Text | null {
+    const key = this.draftKey(on);
+    if (this.isClosed || this.unkept.has(key)) return null;
+    if (localStorage.getItem(key) === null) {
+      // Signing out drops the name too, as clearing the storage does, and that empties no text.
+      const isHere = swarms().some(({ swarm, name }) => swarm === this.swarm && name === this.name);
+      return isHere && !isEmpty(than) ? NOTHING : null;
+    }
+    const text = this.draft(on);
+    if (!text || text.changedAt < than.changedAt) return null;
+    return JSON.stringify(text) === JSON.stringify(than) ? null : text;
+  }
+
   keepDraft(on: Mark | null, text: Text | null): void {
     if (text) this.keepText(this.draftKey(on), text);
     else this.dropText(this.draftKey(on));
@@ -219,7 +237,7 @@ export class Kept {
       files: [...call.files, ...(now?.files ?? []).filter(isNotIn(call.files))],
       to: isPost || call.to === on?.item ? null : call.to,
       about: letter.about ?? now?.about ?? null,
-      changedAt: Date.now(),
+      changedAt: laterThan(now?.changedAt ?? 0),
     };
     // In this order: a crash in between leaves the text twice, the other way round nowhere.
     this.keepDraft(on, text);
@@ -315,6 +333,9 @@ export class Kept {
     return this.key(`opened/${source.type}/${'name' in source ? source.name : ''}`);
   }
 }
+
+/** Rises also if the clock is set back, or the tabs would not know which text is the last. */
+export const laterThan = (before: number) => Math.max(Date.now(), before + 1);
 
 const isNotIn =
   (files: readonly DraftFile[]) =>

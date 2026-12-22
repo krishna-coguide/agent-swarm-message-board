@@ -1,7 +1,7 @@
 import { withoutAvif } from './avif';
 import { Calls } from './calls';
 import { answerChecks } from './checks';
-import { Connection, type Heard, socketOf } from './connection';
+import { Connection, type Heard, hold, socketOf } from './connection';
 import { LIMITS } from './contract';
 import { joinPieces, splitPieces } from '../parts/fileLine';
 import type { DraftFile } from './board';
@@ -11,7 +11,7 @@ import { isOtherPhoto, type Remark, withoutPlace } from './place';
 import type { File as Kept } from '../wire';
 
 /** The part of a draft that is needed here. The bytes are never kept in the browser. */
-type Holder = { body: string; files: readonly DraftFile[] };
+type Holder = { body: string; files: readonly DraftFile[]; look(): boolean };
 
 export type UploadState =
   | 'waiting'
@@ -35,13 +35,23 @@ export class Uplink {
   /** So many are open under her name that there is no room for this line. It asks on by itself. */
   isCrowdedOut = $state.raw(false);
   private last: Promise<void> = Promise.resolve();
+  /** Held while something goes up. */
+  private readonly lock: string;
+  private letGo = () => {};
   /** By hash, everything this page has sent up, until its text is stored. */
   private sources: readonly { file: string; source: Blob }[] = [];
 
   constructor(
     private readonly swarm: string,
     private readonly me: string,
-  ) {}
+  ) {
+    this.lock = `up/${swarm}/${me}`;
+  }
+
+  /** Until no tab of hers in this browser sends anything up: then the server has all that comes. */
+  async othersDone(): Promise<void> {
+    await navigator.locks.request(this.lock, () => {});
+  }
 
   /** So many files go up or wait their turn, and closing the page would lose them. */
   get goingUp(): number {
@@ -74,11 +84,14 @@ export class Uplink {
 
   /** One after the other: two at once would only share the way, and both be read into memory. */
   run(job: () => Promise<void>): Promise<void> {
+    if (this.jobs === 0) this.letGo = hold(this.lock);
     this.jobs += 1;
     this.connect();
     this.last = this.last.then(job).finally(() => {
       this.jobs -= 1;
-      if (this.jobs === 0) this.close();
+      if (this.jobs > 0) return;
+      this.letGo();
+      this.close();
     });
     return this.last;
   }
@@ -187,10 +200,13 @@ export class Upload {
     return this.stage === 'empty' || this.stage === 'too_large';
   }
 
-  begin(uplink: Uplink, changed: () => void): Promise<void> {
+  async begin(uplink: Uplink, changed: () => void): Promise<void> {
     this.run += 1;
     const { run } = this;
     this.stage = 'waiting';
+    // Another tab may have its bytes, and be sending them.
+    if (!this.source) await uplink.othersDone();
+    if (run !== this.run) return;
     return uplink.run(async () => {
       if (run !== this.run) return;
       this.stage = 'sending';
@@ -325,21 +341,35 @@ export class Uploads {
   /** For one that is gone: under the same name, at the same place. */
   async again(name: string, chosen: File): Promise<void> {
     this.find(name)?.take(await asSent(chosen));
-    this.start();
+    this.begin();
+    this.tell();
   }
 
   /** Those whose lines the text has now, in its order. */
   keep(names: readonly string[]): void {
-    const { uplink, draft } = this;
+    const { draft } = this;
+    // Then `follow` has kept them.
+    if (draft.look()) return;
     draft.files = draft.files.filter(({ name }) => names.includes(name));
-    const back = draft.files
-      .filter(({ name }) => !this.find(name))
-      .map((file) => new Upload(file.name, null, file, uplink.source(file.file)));
-    this.had = [...this.had, ...back];
-    this.wanted = names;
-    this.free = this.free.filter((name) => !names.includes(name));
-    for (const upload of this.had) if (!names.includes(upload.name)) upload.stop();
-    this.start();
+    this.hold(names);
+    this.tell();
+  }
+
+  /** Another tab has written the text. Nothing is written back, or two tabs that know different things
+   * of one file would correct each other for ever. */
+  follow(): void {
+    const { body, files } = this.draft;
+    // A name can stand for another file by now. Only of one that goes up from here the draft does not
+    // know the hash yet.
+    const isSame = ({ name, hash, source }: Upload) => {
+      const file = files.find((other) => other.name === name)?.file;
+      const isOurs = source !== null && this.wanted.includes(name);
+      return file === undefined || file === (hash ?? '') || (file === '' && isOurs);
+    };
+    for (const upload of this.had) if (!isSame(upload)) upload.stop();
+    this.had = this.had.filter(isSame);
+    this.hold(splitPieces(body, this.names).files.map(({ name }) => name));
+    if (body === '') this.had = [];
   }
 
   /** The text is on its way, and the next one begins without its files. */
@@ -370,17 +400,37 @@ export class Uploads {
     return this.had.find((upload) => upload.name === name);
   }
 
-  private start(): void {
-    for (const { upload } of this.list.slice(0, LIMITS.item_max_files)) {
-      if (upload.stage === 'new') upload.begin(this.uplink, this.changed);
-    }
-    this.changed();
+  private hold(names: readonly string[]): void {
+    const back = this.draft.files
+      .filter(({ name }) => names.includes(name) && !this.find(name))
+      .map((file) => new Upload(file.name, null, file, this.uplink.source(file.file)));
+    this.had = [...this.had, ...back];
+    this.wanted = names;
+    this.free = this.free.filter((name) => !names.includes(name));
+    for (const upload of this.had) if (!names.includes(upload.name)) upload.stop();
+    this.begin();
   }
 
-  private readonly changed = () => {
+  private begin(): void {
+    for (const { upload } of this.list.slice(0, LIMITS.item_max_files)) {
+      if (upload.stage === 'new') void upload.begin(this.uplink, this.changed);
+    }
+  }
+
+  /** Tells the draft which files stand in the text now. */
+  private tell(): void {
     // A refused text may have come back while nobody has looked at its lines yet.
     const unseen = this.draft.files.filter(({ name }) => !this.find(name));
     this.draft.files = [...unseen, ...this.attached];
+  }
+
+  /** By itself, and perhaps long after she has gone on in another tab: it adds nothing to the draft. */
+  private readonly changed = () => {
+    this.draft.look();
+    const now = this.attached;
+    this.draft.files = this.draft.files.map(
+      (file) => now.find(({ name }) => name === file.name) ?? file,
+    );
   };
 }
 

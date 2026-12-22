@@ -187,9 +187,12 @@ export class Connection {
 /** Every other line of this browser that is sent away waits until this is let go, and then finds the
  * new cookie. Two pages can hold them at once. Nobody waits for the lock itself here: behind a line
  * that is waiting it comes late. Gives back what lets it go. */
-export function holdLines(swarm: string): () => void {
+export const holdLines = (swarm: string) => hold(socketOf(swarm));
+
+/** The browser lets it go too when the page closes. */
+export function hold(lock: string): () => void {
   const { promise, resolve } = Promise.withResolvers<null>();
-  void navigator.locks.request(socketOf(swarm), { mode: 'shared' }, () => promise);
+  void navigator.locks.request(lock, { mode: 'shared' }, () => promise);
   return () => resolve(null);
 }
 

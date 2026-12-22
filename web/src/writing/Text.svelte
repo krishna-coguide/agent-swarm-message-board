@@ -305,19 +305,32 @@
   // Undo is our own from the first letter on: the browser's forgets everything as soon as the text is
   // changed by anybody but its keyboard.
   let steps = new History<Moment>({ text: '', start: 0, end: 0 });
+  let filesOfSteps: Files | null = null;
   // After a rest one goes on with another thought.
   const REST_MS = 1000;
   let typedAt = 0;
   let kind: Kind = 'other';
   let isNewLine = false;
 
-  /** Just before something changes: where the caret stands now, and whether the text is still the one
-   * that is known. If it was sent, thrown away or brought back, there is no way behind that. */
-  function remember(): void {
+  /** The text may be another one than is known. If it came from another tab, that was one step. If it
+   * was sent or thrown away, there is no way behind that. */
+  function hearOfText(): void {
+    const isSame = uploads === filesOfSteps;
+    // A refused text that becomes a draft with the first letter has other uploads, and is the same.
+    filesOfSteps = uploads;
+    if (text === steps.now.text) return;
+    across = null;
     const now = moment();
-    const { text, start, end } = steps.now;
-    if (now.text !== text) steps = new History(now);
-    else if (now.start !== start || now.end !== end) steps.moved(now);
+    if (text && steps.now.text && isSame) steps.did(now, 'other');
+    else steps = new History(now);
+  }
+
+  /** Just before something changes: where the caret stands now. */
+  function remember(): void {
+    hearOfText();
+    const now = moment();
+    const { start, end } = steps.now;
+    if (now.start !== start || now.end !== end) steps.moved(now);
     kind = 'other';
     isNewLine = false;
   }
@@ -330,7 +343,8 @@
   }
 
   function go(way: 'back' | 'forth'): void {
-    if (isLocked || isComposing || text !== steps.now.text) return;
+    if (isLocked || isComposing) return;
+    hearOfText();
     const there = steps[way]();
     if (!there) return;
     set(there.text);

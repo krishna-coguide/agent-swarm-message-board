@@ -118,9 +118,11 @@ export class LiveBoard implements Board {
     };
     this.takings = new Takings(kept, this.ask.bind(this));
     this.sents = kept.letters().map((letter) => new LiveSent(letter, this.post));
-    // Another tab may have sent a refused text or taken it back.
-    const look = () => this.sents.forEach((sent) => sent.look());
-    window.addEventListener('storage', look, { signal: this.closed.signal });
+    const { signal } = this.closed;
+    window.addEventListener('storage', () => this.look(), { signal });
+    // One that slept may not have heard of it.
+    window.addEventListener('focus', () => this.look(), { signal });
+    document.addEventListener('visibilitychange', () => this.look(), { signal });
   }
 
   // What the window asks.
@@ -396,6 +398,21 @@ export class LiveBoard implements Board {
   }
 
   private draftAt(on: Mark | null): LiveDraft {
-    return this.drafts.get(on ? keyOf(on) : 'new', () => apart(() => new LiveDraft(on, this.kept)));
+    const key = on ? keyOf(on) : 'new';
+    const arrived = () => this.files.known(key)?.follow();
+    return this.drafts.get(key, () => apart(() => new LiveDraft(on, this.kept, arrived)));
+  }
+
+  /** Another tab may have written, sent a refused text or taken it back. */
+  private look(): void {
+    for (const sent of this.sents) sent.look();
+    // Refused there, it is a draft no more, and that tab can be closed. One without a refusal is
+    // still on its way there.
+    const refused = this.kept
+      .letters()
+      .filter(({ id, refusal }) => refusal && this.sents.every((sent) => sent.id !== id));
+    if (refused.length > 0)
+      this.sents = [...this.sents, ...refused.map((letter) => new LiveSent(letter, this.post))];
+    for (const [, draft] of this.drafts.entries()) draft.look();
   }
 }
