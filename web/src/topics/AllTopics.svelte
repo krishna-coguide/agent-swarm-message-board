@@ -95,13 +95,17 @@
     const birds = (page?.talking ?? []).map(({ topic }) => birdSize(voicesOf(topic), isPhone));
     return Math.max(isPhone ? 36 : 40, ...birds);
   });
+  $effect(() => {
+    if (!typing.canSearch) typing.wish = null;
+  });
   const REST_MS = 500;
   /** For a screen reader, once typing rests. */
   let found = $state('');
   $effect(() => {
     const { length } = typing.hits;
+    const isSaid = isTyped && !typing.isUnsure;
     const says = `${length || 'No'} ${length === 1 ? 'topic' : 'topics'}`;
-    const timer = setTimeout(() => (found = isTyped ? says : ''), REST_MS);
+    const timer = setTimeout(() => (found = isSaid ? says : ''), REST_MS);
     return () => clearTimeout(timer);
   });
   const hrefOf = (name: string) =>
@@ -212,7 +216,9 @@
       <Beside {typing} total={page?.answer.total ?? 0} />
     {:else if page}
       <span class="total">
-        {isTyped ? `${typing.hits.length} of ${page.answer.total}` : page.answer.total}
+        {isTyped && !typing.isUnsure
+          ? `${typing.hits.length} of ${page.answer.total}`
+          : page.answer.total}
       </span>
     {/if}
     <p role="status">{found}</p>
