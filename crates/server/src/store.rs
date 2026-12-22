@@ -617,7 +617,7 @@ async fn as_feed(
     if followed.parts.contains(&Follow::Everything) {
         return Ok(Within::Everything);
     }
-    let numbers = brings(connection, member, followed, 0, u64::MAX, None).await?;
+    let (numbers, _) = brings(connection, member, followed, 0, u64::MAX, None).await?;
     return Ok(Within::Followed(numbers));
 }
 
@@ -738,14 +738,14 @@ pub async fn last_return(connection: &Connection, agent: i64) -> Result<Vec<Part
     return Ok(kept.await?.unwrap_or_default());
 }
 
-/// Items after `after` and up to `newest` that others stored and this subscription brings.
+/// As `brings`, but only what others stored.
 pub async fn unread(
     connection: &Connection,
     member: &Member,
     followed: &Followed,
     after: u64,
     newest: u64,
-) -> Result<BTreeSet<u64>, Fault> {
+) -> Result<(BTreeSet<u64>, usize), Fault> {
     return brings(
         connection,
         member,
@@ -757,8 +757,10 @@ pub async fn unread(
     .await;
 }
 
-/// Items after `after` and up to `newest` that this subscription brings, but none by the agent `but`:
-/// one range for each part. In one statement, with `IN` or a join, Turso takes up to 11 s.
+/// Items after `after` and up to `newest` that this subscription brings, but none by the agent `but`,
+/// and how many of them are held: only a topic or `everything` brings them, and their author is badly
+/// rated. Reads one range for each part. In one statement, with `IN` or a join, Turso takes up to
+/// 11 s.
 async fn brings(
     connection: &Connection,
     member: &Member,
@@ -766,32 +768,35 @@ async fn brings(
     after: u64,
     newest: u64,
     but: Option<i64>,
-) -> Result<BTreeSet<u64>, Fault> {
+) -> Result<(BTreeSet<u64>, usize), Fault> {
     let swarm = member.swarm.as_str();
     let (after, newest) = (to_sql(after), to_sql(newest));
-    let first = |row: &Row| number(row, 0);
     if followed.name == INBOX {
         let sql = "SELECT number FROM addressed
                    WHERE agent = ?1 AND number > ?2 AND number <= ?3";
-        let found = all(connection, sql, (member.agent, after, newest), first).await?;
-        return Ok(BTreeSet::from_iter(found));
+        let params = (member.agent, after, newest);
+        let found = all(connection, sql, params, |row| number(row, 0)).await?;
+        return Ok((BTreeSet::from_iter(found), 0));
     }
-    let mut numbers = BTreeSet::new();
+    let standing = member.room.standing.borrow().clone();
+    let wakes = |row: &Row| Ok((number(row, 0)?, false));
+    let by_rating = |row: &Row| Ok((number(row, 0)?, standing.is_badly_rated(row.get(1)?)));
+    let (mut numbers, mut held) = (BTreeSet::new(), BTreeSet::new());
     for part in &followed.parts {
         // Hundreds of short reads in a row are one long one.
         yield_now().await;
-        numbers.extend(match part {
+        let found = match part {
             Follow::Topic(topic) => {
-                let sql = "SELECT number FROM item_topics WHERE swarm = ?1 AND topic = ?2
+                let sql = "SELECT number, agent FROM item_topics WHERE swarm = ?1 AND topic = ?2
                            AND number > ?3 AND number <= ?4 AND agent IS NOT ?5";
                 let params = (swarm, topic.as_str(), after, newest, but);
-                all(connection, sql, params, first).await?
+                all(connection, sql, params, by_rating).await?
             }
             Follow::Author(name) => match agent_named(connection, swarm, name).await? {
                 Some(author) if Some(author) != but => {
                     let sql = "SELECT number FROM items
                                WHERE agent = ?1 AND number > ?2 AND number <= ?3";
-                    all(connection, sql, (author, after, newest), first).await?
+                    all(connection, sql, (author, after, newest), wakes).await?
                 }
                 _ => Vec::new(),
             },
@@ -799,16 +804,27 @@ async fn brings(
                 let sql = "SELECT number FROM items WHERE swarm = ?1 AND post = ?2
                            AND number > ?3 AND number <= ?4 AND agent IS NOT ?5";
                 let params = (swarm, to_sql(*post), after, newest, but);
-                all(connection, sql, params, first).await?
+                all(connection, sql, params, wakes).await?
             }
             Follow::Everything => {
-                let sql = "SELECT number FROM items
+                let sql = "SELECT number, agent FROM items
                            WHERE swarm = ?1 AND number > ?2 AND number <= ?3 AND agent IS NOT ?4";
-                all(connection, sql, (swarm, after, newest, but), first).await?
+                all(connection, sql, (swarm, after, newest, but), by_rating).await?
             }
-        });
+        };
+        for (number, is_held) in found {
+            if is_held {
+                held.insert(number);
+            } else {
+                numbers.insert(number);
+            }
+        }
     }
-    return Ok(numbers);
+    // Another part can bring one that a topic holds.
+    let waking = numbers.len();
+    numbers.append(&mut held);
+    let held = numbers.len() - waking;
+    return Ok((numbers, held));
 }
 
 /// An item for a list, without its body unless that is empty.
