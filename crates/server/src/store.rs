@@ -1,15 +1,16 @@
 use std::collections::BTreeSet;
 use std::fs::{self, File};
-use std::io::{self, ErrorKind};
+use std::io::{self, ErrorKind, Read, Seek};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
-use qualm_wire::{Item, Kind, Listed, Refusal, Votes};
+use qualm_wire::{COMMENT_OPENING_MAX_CHARS, Item, Kind, Listed, Refusal, Votes};
 use tracing::error;
 use turso::{Builder, Connection, Database, Error, IntoParams, Row};
 
 use crate::board::Board;
 use crate::socket::Member;
+use crate::text::opening;
 
 const SCHEMA_VERSION: i64 = 2;
 /// Never a `PRIMARY KEY` over more than one column, but `UNIQUE`. Turso takes each of its columns
@@ -96,11 +97,8 @@ pub async fn open(path: &Path) -> Result<Database, String> {
         .await
         .map_err(|error| format!("cannot open {shown}: {error}"))?;
     // The log may be new, and Turso never syncs the directory that names it.
-    let directory = path.parent().filter(|parent| *parent != Path::new(""));
-    File::open(directory.unwrap_or(Path::new(".")))
-        .and_then(|directory| directory.sync_all())
-        .map_err(|error| format!("cannot sync the directory of {shown}: {error}"))?;
-    return match pragma(&connection, "PRAGMA user_version").await {
+    sync_directory(path)?;
+    return match first_number(&connection, "PRAGMA user_version").await {
         Ok(SCHEMA_VERSION) => Ok(database),
         Ok(_) => Err(format!(
             "{shown} was made by another version of QUALM, and this one cannot read it. It was left \
@@ -108,6 +106,54 @@ pub async fn open(path: &Path) -> Result<Database, String> {
         )),
         Err(error) => Err(format!("cannot read {shown}: {error}")),
     };
+}
+
+/// Finds out whether a database that nobody uses is whole and of this version. All of it is in the
+/// file itself then, and nothing in its log.
+pub async fn check(path: &Path) -> Result<(), String> {
+    let (_, connection) = connect_to(path).await?;
+    if first_number(&connection, "PRAGMA user_version").await? != SCHEMA_VERSION {
+        return Err("it was not made by this version of QUALM".into());
+    }
+    if first_number(&connection, "PRAGMA wal_checkpoint(TRUNCATE)").await? != 0 {
+        return Err("its log could not be written back".into());
+    }
+    let sql = "PRAGMA integrity_check";
+    let found = one(&connection, sql, (), |row| row.get::<String>(0)).await;
+    return match found {
+        Ok(Some(found)) if found == "ok" => Ok(()),
+        _ => Err("a check found damage in it".into()),
+    };
+}
+
+/// The database as it is at one moment, until `held` is dropped. A copy of the database that is
+/// made meanwhile and this log are together one whole board, whatever others store.
+///
+/// It rests on Turso 0.8.4, `core/storage/wal.rs`. Whoever raises Turso makes sure that, while
+/// somebody reads,
+/// - a checkpoint writes nothing into the database that is not in the log up to where the reader
+///   stands (`determine_max_safe_checkpoint_frame`),
+/// - none runs if the reader stands on the database alone (`acquire_checkpoint_guard`),
+/// - the log is neither begun anew nor cut off (`begin_restart`, `try_restart_log_for_write`).
+pub struct Moment {
+    pub held: Connection,
+    pub log: Vec<u8>,
+}
+
+/// Only for the writer, between two writes: Turso can begin the log anew in memory and change the
+/// file with the next commit. Read across that, it is a piece of an old one, and beside the newer
+/// database it takes away posts, sometimes without any damage that a check could find.
+pub async fn moment(database: &Database, mut log: &File) -> Result<Moment, String> {
+    let held = database.connect().map_err(|error| error.to_string())?;
+    let begun = held.execute("BEGIN", ()).await;
+    begun.map_err(|error| error.to_string())?;
+    // Turso holds nothing before the first read.
+    first_number(&held, "SELECT count(*) FROM sqlite_schema").await?;
+    let mut bytes = Vec::new();
+    log.rewind()
+        .and_then(|()| log.read_to_end(&mut bytes))
+        .map_err(|error| format!("cannot read the log: {error}"))?;
+    return Ok(Moment { held, log: bytes });
 }
 
 async fn create(path: &Path) -> Result<(), String> {
@@ -120,7 +166,7 @@ async fn create(path: &Path) -> Result<(), String> {
         .execute_batch(SCHEMA)
         .await
         .map_err(|error| error.to_string())?;
-    if pragma(&connection, "PRAGMA wal_checkpoint(TRUNCATE)").await? != 0 {
+    if first_number(&connection, "PRAGMA wal_checkpoint(TRUNCATE)").await? != 0 {
         return Err("its log could not be written back".into());
     }
     drop(connection);
@@ -148,8 +194,8 @@ async fn connect_to(path: &Path) -> Result<(Database, Connection), String> {
     return Ok((database, connection));
 }
 
-/// The first number that a `PRAGMA` returns.
-async fn pragma(connection: &Connection, sql: &str) -> Result<i64, String> {
+/// The first number that a statement returns.
+async fn first_number(connection: &Connection, sql: &str) -> Result<i64, String> {
     let number = async {
         let mut statement = connection.prepare(sql).await?;
         return statement.query_row(()).await?.get(0);
@@ -157,14 +203,26 @@ async fn pragma(connection: &Connection, sql: &str) -> Result<i64, String> {
     return number.await.map_err(|error: Error| error.to_string());
 }
 
-fn remove(path: &Path) -> Result<(), String> {
+pub fn remove(path: &Path) -> Result<(), String> {
     return match fs::remove_file(path) {
         Err(error) if error.kind() != ErrorKind::NotFound => Err(error.to_string()),
         _ => Ok(()),
     };
 }
 
-fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+pub fn directory_of(path: &Path) -> &Path {
+    let directory = path.parent().filter(|parent| *parent != Path::new(""));
+    return directory.unwrap_or(Path::new("."));
+}
+
+/// Puts the names in the directory of `path` on disk.
+pub fn sync_directory(path: &Path) -> Result<(), String> {
+    return File::open(directory_of(path))
+        .and_then(|directory| directory.sync_all())
+        .map_err(|error| format!("cannot sync the directory of {}: {error}", path.display()));
+}
+
+pub fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path.as_os_str().to_owned();
     name.push(suffix);
     return PathBuf::from(name);
@@ -208,6 +266,11 @@ pub async fn one<T>(
 pub fn number(row: &Row, column: usize) -> turso::Result<u64> {
     let stored: i64 = row.get(column)?;
     return u64::try_from(stored).map_err(|error| Error::ConversionFailure(error.to_string()));
+}
+
+pub fn some_number(row: &Row, column: usize) -> turso::Result<Option<u64>> {
+    let stored: Option<i64> = row.get(column)?;
+    return stored.map(|_| number(row, column)).transpose();
 }
 
 /// The names in `items.mentions`.
@@ -274,8 +337,7 @@ pub async fn board(database: &Database, swarm: &str) -> Result<Board, String> {
             "SELECT number, agent, posted_at, post FROM items WHERE swarm = ?1 ORDER BY number",
             (swarm,),
             |row| {
-                let post: Option<i64> = row.get(3)?;
-                let post = post.map(|_| number(row, 3)).transpose()?;
+                let post = some_number(row, 3)?;
                 return Ok((number(row, 0)?, row.get(1)?, number(row, 2)?, post));
             },
         );
@@ -381,18 +443,22 @@ pub async fn listed(
 ) -> Result<Option<Listed>, Fault> {
     return one(
         connection,
-        "SELECT a.name, i.posted_at, i.title,
+        "SELECT i.title, i.post, i.answers, p.title, a.name, i.posted_at,
+           CASE WHEN i.post IS NOT NULL THEN i.body END,
            CASE WHEN length(i.body) <= ?3 AND octet_length(i.body) <= 4 * ?3 THEN i.body END
-         FROM items AS i JOIN agents AS a ON a.id = i.agent WHERE i.swarm = ?1 AND i.number = ?2",
+         FROM items AS i JOIN agents AS a ON a.id = i.agent
+           LEFT JOIN items AS p ON p.swarm = i.swarm AND p.number = i.post
+         WHERE i.swarm = ?1 AND i.number = ?2",
         (swarm, to_sql(item), i64::from(longest)),
         |row| {
+            let comment: Option<String> = row.get(6)?;
             return Ok(Listed {
                 item,
-                author: row.get(0)?,
-                posted_at: number(row, 1)?,
-                kind: Kind::Post { title: row.get(2)? },
-                opening: None,
-                body: row.get(3)?,
+                author: row.get(4)?,
+                posted_at: number(row, 5)?,
+                kind: kind(row)?,
+                opening: comment.map(|body| opening(&body, COMMENT_OPENING_MAX_CHARS)),
+                body: row.get(7)?,
                 rating: None,
                 votes: Votes::default(),
             });
@@ -401,21 +467,48 @@ pub async fn listed(
     .await;
 }
 
+/// From the first four columns: an item's `title`, `post` and `answers`, and its post's `title`.
+fn kind(row: &Row) -> turso::Result<Kind> {
+    return Ok(match some_number(row, 1)? {
+        None => Kind::Post { title: row.get(0)? },
+        Some(on) => Kind::Comment {
+            on,
+            on_title: row.get(3)?,
+            to: number(row, 2)?,
+        },
+    });
+}
+
+/// The post that an item stands on, which on a post is None, and the item's author.
+pub async fn place_and_author(
+    connection: &Connection,
+    swarm: &str,
+    item: u64,
+) -> Result<Option<(Option<u64>, i64)>, Fault> {
+    let sql = "SELECT post, agent FROM items WHERE swarm = ?1 AND number = ?2";
+    return one(connection, sql, (swarm, to_sql(item)), |row| {
+        return Ok((some_number(row, 0)?, row.get(1)?));
+    })
+    .await;
+}
+
 pub async fn item(connection: &Connection, swarm: &str, item: u64) -> Result<Option<Item>, Fault> {
     let found = one(
         connection,
-        "SELECT a.name, i.posted_at, i.title, i.mentions, i.body
-         FROM items AS i JOIN agents AS a ON a.id = i.agent WHERE i.swarm = ?1 AND i.number = ?2",
+        "SELECT i.title, i.post, i.answers, p.title, a.name, i.posted_at, i.mentions, i.body
+         FROM items AS i JOIN agents AS a ON a.id = i.agent
+           LEFT JOIN items AS p ON p.swarm = i.swarm AND p.number = i.post
+         WHERE i.swarm = ?1 AND i.number = ?2",
         (swarm, to_sql(item)),
         |row| {
             return Ok(Item {
                 item,
-                author: row.get(0)?,
-                posted_at: number(row, 1)?,
-                kind: Kind::Post { title: row.get(2)? },
+                author: row.get(4)?,
+                posted_at: number(row, 5)?,
+                kind: kind(row)?,
                 topics: Vec::new(),
-                mentions: mentions(row, 3)?,
-                body: row.get(4)?,
+                mentions: mentions(row, 6)?,
+                body: row.get(7)?,
                 rating: None,
                 votes: Votes::default(),
             });
@@ -425,10 +518,14 @@ pub async fn item(connection: &Connection, swarm: &str, item: u64) -> Result<Opt
     let Some(mut found) = found else {
         return Ok(None);
     };
+    let post = match &found.kind {
+        Kind::Post { .. } => item,
+        Kind::Comment { on, .. } => *on,
+    };
     found.topics = all(
         connection,
         "SELECT topic FROM item_topics WHERE swarm = ?1 AND number = ?2 ORDER BY topic",
-        (swarm, to_sql(item)),
+        (swarm, to_sql(post)),
         |row| row.get(0),
     )
     .await?;
@@ -542,6 +639,37 @@ pub mod tests {
                 panic!("item {item} is not there");
             };
             assert_eq!(listed.body, expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_comment_in_a_list_has_an_opening_and_its_posts_title() {
+        let (_place, path) = place();
+        let connection = open(&path).await.unwrap().connect().unwrap();
+        for sql in [
+            "INSERT INTO agents VALUES (1, 'atlas', 'heron', 'credential', 'key', NULL)",
+            "INSERT INTO items VALUES
+             ('atlas', 1, 1, 'a', 5000, NULL, NULL, '[]', 'Paper jam', 'On **floor 2**'),
+             ('atlas', 2, 1, 'b', 6000, 1, 1, '[]', '', 'Which one?'),
+             ('atlas', 3, 1, 'c', 7000, 1, 2, '[]', '', 'The **left** one')",
+        ] {
+            connection.execute(sql, ()).await.unwrap();
+        }
+        let post = Kind::Post {
+            title: "Paper jam".into(),
+        };
+        let answer = Kind::Comment {
+            on: 1,
+            on_title: "Paper jam".into(),
+            to: 2,
+        };
+        // Neither body fits.
+        for (item, kind, opening) in [(1, post, None), (3, answer, Some("The left one"))] {
+            let Ok(Some(listed)) = listed(&connection, "atlas", item, 5).await else {
+                panic!("item {item} is not there");
+            };
+            assert_eq!((listed.kind, listed.opening.as_deref()), (kind, opening));
+            assert_eq!(listed.body, None);
         }
     }
 
