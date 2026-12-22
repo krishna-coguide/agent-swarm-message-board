@@ -11,6 +11,7 @@ const LIST: List = {
   news: 0,
   newRows: [],
   isNew: () => false,
+  isOnlyFollowed: () => false,
   opened: () => {},
 };
 const THREAD: Thread = { post: null, parts: [], waiting: [], letIn: () => {} };
@@ -28,6 +29,7 @@ export const silentBoard = (session: LiveSession, me: string): Board => ({
   topics: null,
   busy: null,
   following: null,
+  newsAround: () => null,
   unsettled: [],
   unkept: null,
   list: () => LIST,

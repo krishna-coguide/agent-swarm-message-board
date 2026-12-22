@@ -165,7 +165,10 @@ export class Choice {
     const numbers = (rows: readonly Row[], most: number) =>
       rows.slice(0, most).map(({ listed }) => listed.item);
     const inbox = this.#board.list(INBOX, '');
-    const calls = rowsOf(inbox).filter((row) => inbox.isNew(row) || isOpen(row));
+    // What is said to her comes first.
+    const calls = rowsOf(inbox)
+      .filter((row) => inbox.isNew(row) || isOpen(row))
+      .toSorted((a, b) => Number(inbox.isOnlyFollowed(a)) - Number(inbox.isOnlyFollowed(b)));
     if (this.#isMany) this.#calls ??= numbers(calls, calls.length);
     const forYou = this.#calls ?? numbers(calls, MOST_LEADS);
     // A post that still waits behind "3 new" does not come in here by another way.

@@ -24,7 +24,7 @@ export type AskPage<T> = (
 export class ListKeeper<T extends Named> {
   private readonly wants = new Wants({
     startAnew: () => startAnew(this.list, this.ask),
-    refresh: () => refresh(this.list, this.ask, this.isOurs),
+    refresh: () => refresh(this.list, this.ask, this.isOurs, this.isAlone),
     more: () => loadMore(this.list, this.ask),
   });
 
@@ -32,6 +32,7 @@ export class ListKeeper<T extends Named> {
     private readonly list: Rows<T>,
     private readonly ask: AskPage<T>,
     private readonly isOurs: (row: T) => boolean,
+    private readonly isAlone?: () => boolean,
   ) {}
 
   /** On each new connection, once `watch` is on its way. */
@@ -65,6 +66,8 @@ export async function refresh<T extends Named>(
   list: Rows<T>,
   ask: AskPage<T>,
   isOurs: (row: T) => boolean,
+  /** Nothing of another list stands between these rows, so into an empty list they come at once. */
+  isAlone: () => boolean = () => true,
 ): Promise<'done' | 'lost'> {
   const loaded: T[] = [];
   let next: number | null = null;
@@ -87,6 +90,13 @@ export async function refresh<T extends Named>(
       const news = [...list.waiting.filter(stays), ...fresh];
       list.shown = inOrder([...shown.filter(stays), ...news.filter(isOurs)]);
       list.waiting = inOrder(news.filter((row) => !isOurs(row)));
+      list.many = false;
+      return 'done';
+    }
+    const isEmpty = Array.isArray(list.shown) && held.length === 0;
+    if (isEmpty && next === null && !isAlone()) {
+      list.shown = loaded.filter(isOurs);
+      list.waiting = loaded.filter((row) => !isOurs(row));
       list.many = false;
       return 'done';
     }

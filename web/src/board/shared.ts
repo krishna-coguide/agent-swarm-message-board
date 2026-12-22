@@ -30,6 +30,8 @@ export class Shared {
     readonly me: string,
     /** Reactive, unlike the one in `kept`. */
     readonly isRead: (item: Mark) => boolean,
+    /** Reactive. The posts she follows. Null while nobody has said it, or needs to know. */
+    readonly followed: () => readonly number[] | null = () => null,
   ) {}
 
   /** The open discussion asks first: its answer is what somebody waits for. */

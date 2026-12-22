@@ -1,8 +1,19 @@
 import type { Page, WebSocketRoute } from '@playwright/test';
 import type { AnyCall } from '../../src/board/checks';
-import type { Item, Refusal, Row, Source, TalksWith, Topic, Vote } from '../../src/wire';
+import type {
+  Choices,
+  Follows,
+  Item,
+  Refusal,
+  Row,
+  Source,
+  TalksWith,
+  Topic,
+  Vote,
+} from '../../src/wire';
 
 const START = 1_797_902_000;
+const PAGE = 50;
 
 type Message = { type: string; id: number; call: AnyCall };
 /** The numbers of its `watch` calls. */
@@ -17,6 +28,8 @@ export class Server {
   speaking: string[] = [];
   /** Comments in one answer. */
   most = Infinity;
+  /** The posts in the subscription `following`. */
+  following: number[] = [];
   /** Of every author. */
   talksWith: TalksWith | null = null;
   /** Instead of `welcome`. */
@@ -131,11 +144,13 @@ export class Server {
       case 'watch':
         return { type: 'watching' };
       case 'feed': {
-        const rows = this.rowsOf(call.source);
+        const { before } = call;
+        const all = this.rowsOf(call.source).filter(({ item }) => item < (before ?? Infinity));
+        const rows = all.slice(-PAGE).reverse();
         return {
           type: 'feed',
-          rows: rows.reverse().map((item) => this.row(item)),
-          next: null,
+          rows: rows.map((item) => this.row(item)),
+          next: all.length > rows.length ? (rows.at(-1)?.item ?? null) : null,
           talks_with: call.source.type === 'author' ? this.talksWith : null,
         };
       }
@@ -193,7 +208,29 @@ export class Server {
         return { type: 'ranked', rows, next: null };
       }
       case 'subscriptions':
-        return { type: 'subscriptions', run: 1, newest: this.items.length, subscriptions: [] };
+        return {
+          type: 'subscriptions',
+          run: 1,
+          newest: this.items.length,
+          subscriptions: this.following.length
+            ? [{ name: 'following', follows: this.follows(), position: 0, unread: 0, held: 0 }]
+            : [],
+        };
+      case 'subscribe':
+        this.following.push(...call.add.posts);
+        return {
+          type: 'subscribed',
+          holds: this.follows(),
+          unused_topics: [],
+          unknown_authors: [],
+        };
+      case 'unsubscribe': {
+        const { remove } = call;
+        this.following = this.following.filter(
+          (post) => remove.type === 'parts' && !remove.posts.includes(post),
+        );
+        return { type: 'unsubscribed', holds: this.following.length ? this.follows() : null };
+      }
       case 'topics': {
         const topics = this.topics();
         return { type: 'topics', topics, total: topics.length };
@@ -204,8 +241,16 @@ export class Server {
     throw new Error(call.type);
   }
 
-  private rowsOf(source: Source): Item[] {
+  private follows(): Follows {
+    return { topics: [], authors: [], posts: [...this.following], everything: false };
+  }
+
+  private rowsOf(source: Source | Choices): Item[] {
     switch (source.type) {
+      case 'choices':
+        return this.items.filter(
+          ({ kind }) => kind.type === 'comment' && source.posts.includes(kind.on),
+        );
       case 'swarm':
         return this.items.filter(({ kind }) => kind.type === 'post');
       case 'inbox':

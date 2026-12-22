@@ -55,6 +55,9 @@ export type Board = {
   readonly busy: Answers['swarm'] | null;
   /** What the subscription `following` holds. */
   readonly following: Follows | null;
+  /** Of a comment on a post that she follows: what others have said there and is new to her as in the
+   * Inbox, the oldest first. Null if she does not follow it, or the comment is older than that. */
+  newsAround(item: number): readonly number[] | null;
 
   /** The server speaks another version than this page. Then `offlineSince` is set too, and only
    * loading anew helps. */
@@ -122,6 +125,8 @@ export type List = {
    * what came since `opened`. In a new browser everything before its first visit is old, in the
    * inbox everything before the reader's own last word. */
   isNew(row: Row): boolean;
+  /** Of the inbox: a row that is not said to her, and stands there because she follows its post. */
+  isOnlyFollowed(row: Row): boolean;
   opened(): void;
 };
 

@@ -7,6 +7,7 @@ import { Post } from '../../src/markdown/post';
 import type {
   Answers,
   Call,
+  Choices,
   Follows,
   Item,
   Refusal,
@@ -112,6 +113,10 @@ export class ScriptedBoard implements Board {
     this.#waiting = new SvelteSet(data.waiting);
     this.#opened = { ...data.opened };
     this.#read = new SvelteSet(data.read);
+  }
+
+  newsAround(): null {
+    return null;
   }
 
   answer(): void {
@@ -235,6 +240,7 @@ export class ScriptedBoard implements Board {
         return all().filter(isNews).map(toRow);
       },
       isNew: ({ listed }) => isNews(listed),
+      isOnlyFollowed: () => false,
       opened,
     };
     this.#lists[key] = list;
@@ -435,7 +441,7 @@ export class ScriptedBoard implements Board {
   }
 
   /** The newest first. */
-  #found(source: Source, words: string): Item[] {
+  #found(source: Source | Choices, words: string): Item[] {
     const own = this.items.filter(({ author }) => author === this.me).map(({ item }) => item);
     const isIn = ({ kind, author, topics, mentions }: Item) => {
       switch (source.type) {
@@ -445,6 +451,8 @@ export class ScriptedBoard implements Board {
           return kind.type === 'post' && topics.includes(source.name);
         case 'author':
           return author === source.name;
+        case 'choices':
+          return kind.type === 'comment' && source.posts.includes(kind.on);
         case 'inbox':
           return (
             author !== this.me &&

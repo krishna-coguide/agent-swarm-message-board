@@ -22,6 +22,7 @@ const EARLY_POSTS = 2;
 /** The subscription behind Follow. */
 const FOLLOWING = 'following';
 const SWARM: Source = { type: 'swarm' };
+const INBOX: Source = { type: 'inbox' };
 const NOBODY: Follows = { topics: [], authors: [], posts: [], everything: false };
 
 /** One swarm as one name sees it, for as long as the page is open. */
@@ -74,10 +75,17 @@ export class LiveBoard implements Board {
     this.kept = kept;
     const uplink = new Uplink(swarm, me);
     this.uplink = uplink;
-    this.shared = new Shared(calls, items, kept, me, (item) => {
-      this.watchMarks();
-      return kept.isRead(item);
-    });
+    this.shared = new Shared(
+      calls,
+      items,
+      kept,
+      me,
+      (item) => {
+        this.watchMarks();
+        return kept.isRead(item);
+      },
+      () => this.following?.posts ?? null,
+    );
     const queue = new Queue<LiveSent>(
       () => this.offlineSince === null,
       (waits) => (this.waits = waits),
@@ -116,10 +124,11 @@ export class LiveBoard implements Board {
   // What the window asks.
 
   list(source: Source, words: string): List {
-    const name = 'name' in source ? source.name : '';
-    return this.lists.get(JSON.stringify([source.type, name, words]), () =>
-      apart(() => new LiveList(source, words, this.shared)),
-    );
+    return this.listOf(source, words);
+  }
+
+  newsAround(item: number): readonly number[] | null {
+    return this.listOf(INBOX, '').newsAround(item);
   }
 
   thread(item: number): Thread {
@@ -182,7 +191,7 @@ export class LiveBoard implements Board {
     count?.(answer.type === 'voted' ? answer : null);
     this.hear(answer);
     if ('name' in asked && asked.name === FOLLOWING && 'holds' in answer) {
-      this.following = answer.holds ?? NOBODY;
+      this.follow(answer.holds ?? NOBODY);
     }
     return answer;
   }
@@ -317,10 +326,24 @@ export class LiveBoard implements Board {
         this.busy = answer;
         break;
       case 'subscriptions':
-        this.following =
-          answer.subscriptions.find(({ name }) => name === FOLLOWING)?.follows ?? NOBODY;
+        this.follow(answer.subscriptions.find(({ name }) => name === FOLLOWING)?.follows ?? NOBODY);
         break;
     }
+  }
+
+  private follow(follows: Follows): void {
+    const before = this.following?.posts;
+    this.following = follows;
+    const inbox = this.listOf(INBOX, '');
+    // Nobody may look at it now, and then it is asked for later.
+    if (String(before) !== String(follows.posts) && this.shared.lists.has(inbox)) inbox.connected();
+  }
+
+  private listOf(source: Source, words: string): LiveList {
+    const name = 'name' in source ? source.name : '';
+    return this.lists.get(JSON.stringify([source.type, name, words]), () =>
+      apart(() => new LiveList(source, words, this.shared)),
+    );
   }
 
   private async learn(type: 'topics' | 'swarm' | 'subscriptions'): Promise<void> {
