@@ -7,6 +7,7 @@ const LIST: List = {
   letIn: () => {},
   more: () => {},
   news: 0,
+  newRows: [],
   isNew: () => false,
   opened: () => {},
 };

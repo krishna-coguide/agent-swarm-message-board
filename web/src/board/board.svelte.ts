@@ -121,13 +121,13 @@ export class LiveBoard implements Board {
     this.marksChanged();
   }
 
-  async ask<K extends Exclude<Call['type'], 'post' | 'comment' | 'feed' | 'read'>>(
+  async ask<K extends Exclude<Call['type'], 'post' | 'comment' | 'read'>>(
     call: Extract<Call, { type: K }>,
     signal?: AbortSignal,
   ): Promise<Answers[K] | Refused> {
     const asked: Call = call;
     const count = asked.type === 'vote' ? this.items.get(asked.item)?.votes(asked.vote) : undefined;
-    const answer = await this.calls.ask(call, { signal });
+    const answer = await this.calls.ask(call, { signal, again: true });
     if (answer === 'lost') throw new Error('these are sent until there is an answer');
     count?.(answer.type === 'voted' ? answer : null);
     this.hear(answer);
@@ -208,6 +208,9 @@ export class LiveBoard implements Board {
 
   private hear(answer: Answers[keyof Answers] | Refused): void {
     switch (answer.type) {
+      case 'feed':
+        for (const row of answer.rows) this.items.hearRow(row);
+        break;
       case 'ranked':
         for (const { row } of answer.rows) this.items.hearRow(row);
         break;

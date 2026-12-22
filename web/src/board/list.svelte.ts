@@ -28,10 +28,10 @@ export class LiveList implements List, Live {
     const { shown } = this.held;
     return Array.isArray(shown) ? shown.flatMap(({ asRow }) => asRow ?? []) : shown;
   });
-  private readonly newRows = $derived(
+  private readonly newest = $derived(
     newestOf(this.held)
       .slice(0, PAGE)
-      .filter((row) => this.isNewer(row)).length,
+      .filter((row) => this.isNewer(row)),
   );
 
   // A list that only gives a number stands behind one that somebody looks at.
@@ -73,7 +73,13 @@ export class LiveList implements List, Live {
 
   get news(): number | 'many' {
     this.count();
-    return this.held.many || this.newRows === PAGE ? 'many' : this.newRows;
+    const count = this.newest.length;
+    return this.held.many || count === PAGE ? 'many' : count;
+  }
+
+  get newRows(): readonly Row[] {
+    this.count();
+    return this.newest.flatMap(({ asRow }) => asRow ?? []);
   }
 
   isNew({ listed }: Row): boolean {
