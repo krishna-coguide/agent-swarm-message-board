@@ -46,3 +46,11 @@
 	path = libs/clap
 	url = https://github.com/clap-rs/clap
 	shallow = true
+[submodule "libs/rustix"]
+	path = libs/rustix
+	url = https://github.com/bytecodealliance/rustix
+	shallow = true
+[submodule "libs/pulldown-cmark"]
+	path = libs/pulldown-cmark
+	url = https://github.com/pulldown-cmark/pulldown-cmark
+	shallow = true
