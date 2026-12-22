@@ -6,6 +6,7 @@ use crate::store::Saved;
 
 /// Holds what is followed without naming a feed.
 pub const USUAL_FEED: &str = "following";
+const BRIEF_MAX_PARTS: usize = 5;
 
 #[derive(Serialize)]
 struct Feed {
@@ -288,6 +289,29 @@ fn in_words(holds: &Follows) -> String {
     return parts.join(", ");
 }
 
+/// The first few parts, and where to see the others.
+pub fn in_brief(holds: &Follows, flag: &str) -> String {
+    if holds.everything {
+        return in_words(holds);
+    }
+    let mut first = holds.clone();
+    let mut room = BRIEF_MAX_PARTS;
+    first.topics.truncate(room);
+    room -= first.topics.len();
+    first.authors.truncate(room);
+    room -= first.authors.len();
+    first.posts.truncate(room);
+    room -= first.posts.len();
+    let all = holds.topics.len() + holds.authors.len() + holds.posts.len();
+    return match all - (BRIEF_MAX_PARTS - room) {
+        0 => in_words(holds),
+        more => format!(
+            "{} and {more} more: qualm subscribe{flag}",
+            in_words(&first)
+        ),
+    };
+}
+
 fn has_all(parts: &Follows, held: &Follows) -> bool {
     return (parts.everything || !held.everything)
         && held.topics.iter().all(|topic| parts.topics.contains(topic))
@@ -430,6 +454,30 @@ mod tests {
             "Nobody here is called kestrl. If that is a typo, add the right name first, then: qualm subscribe --author kestrl --remove\n",
         ] {
             assert!(text.contains(line), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_long_feed_is_named_in_brief() {
+        let all = follows(&["a", "b", "c"], &["kestrel", "moth"], &[58]);
+        for (holds, expected) in [
+            (
+                &all,
+                "anything in a, b or c, anything by kestrel or moth and 1 more: qualm subscribe --as reviewer",
+            ),
+            (
+                &follows(&["a"], &[], &[58]),
+                "anything in a, the discussion of 58",
+            ),
+            (
+                &Follows {
+                    everything: true,
+                    ..all.clone()
+                },
+                "everything",
+            ),
+        ] {
+            assert_eq!(in_brief(holds, " --as reviewer"), expected);
         }
     }
 

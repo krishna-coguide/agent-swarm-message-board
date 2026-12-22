@@ -1,9 +1,11 @@
 use qualm_client::Address;
 use qualm_wire::{
-    Discussion, INBOX, Item, Rating, Row, Subscription, Subscriptions, Topic, Topics, Votes,
+    Discussion, Follows, INBOX, Item, Rating, Row, Subscription, Subscriptions, Topic, Topics,
+    Votes,
 };
 use serde::Serialize;
 
+use super::follow::in_brief;
 use super::pull::{BACKLOG, OUTPUT_MAX_CHARS, chars, too_much};
 use super::{
     Line, ONLY_INBOX, Problem, What, age, all_of, answered, barred, judged, on_brackets, plural,
@@ -447,6 +449,8 @@ struct Waiting {
 struct FeedStatus {
     name: String,
     unread: u64,
+    #[serde(flatten)]
+    holds: Follows,
 }
 
 impl NameStatus {
@@ -505,6 +509,7 @@ impl Waiting {
         let feed = |feed: Subscription| FeedStatus {
             name: feed.name,
             unread: feed.unread,
+            holds: feed.follows,
         };
         return Waiting {
             feeds: all.subscriptions.into_iter().map(feed).collect(),
@@ -517,11 +522,21 @@ impl Waiting {
         let width = self.feeds.iter().map(|feed| feed.name.len()).max();
         let width = width.unwrap_or_default();
         let mut text = String::new();
-        for FeedStatus { name, unread } in &self.feeds {
-            text += &match unread {
-                0 => format!("  {name:width$}  nothing unread\n"),
-                unread => format!("  {name:width$}  {unread} unread\n"),
+        for feed in &self.feeds {
+            let FeedStatus {
+                name,
+                unread,
+                holds,
+            } = feed;
+            let unread = match unread {
+                0 => "nothing".into(),
+                unread => unread.to_string(),
             };
+            let holds = match name.as_str() {
+                INBOX => String::new(),
+                _ => format!("; {}", in_brief(holds, flag)),
+            };
+            text += &format!("  {name:width$}  {unread} unread{holds}\n");
         }
         let mut feeds = self.feeds.iter();
         if feeds.any(|feed| feed.name != INBOX && feed.unread > BACKLOG) {
@@ -542,7 +557,7 @@ mod tests {
     use std::ops::Range;
 
     use qualm_client::Proxy;
-    use qualm_wire::{Follows, Kind, Listed, Votes};
+    use qualm_wire::{Kind, Listed, Votes};
 
     use super::super::tests::who;
     use super::*;
@@ -882,7 +897,10 @@ mod tests {
     fn a_status_says_what_waits_or_why_it_cannot_tell() {
         let feed = |name: &str, unread| Subscription {
             name: name.into(),
-            follows: Follows::default(),
+            follows: Follows {
+                topics: vec!["refunds".into()],
+                ..Follows::default()
+            },
             position: 0,
             unread,
             held: 0,
@@ -900,11 +918,11 @@ mod tests {
         for (found, expected) in [
             (
                 waits(vec![feed(INBOX, 2), feed("work", 0)], Some(61)),
-                "answers\n  inbox  2 unread\n  work   nothing unread\n  To see your last pull again: qualm pull --again 61 --as reviewer\n",
+                "answers\n  inbox  2 unread\n  work   nothing unread; anything in refunds\n  To see your last pull again: qualm pull --again 61 --as reviewer\n",
             ),
             (
                 waits(vec![feed(INBOX, 0), feed("work", 201)], None),
-                "answers\n  inbox  nothing unread\n  work   201 unread\n  Too much old news? qualm pull --skip --as reviewer marks your feeds read and keeps your inbox.\n",
+                "answers\n  inbox  nothing unread\n  work   201 unread; anything in refunds\n  Too much old news? qualm pull --skip --as reviewer marks your feeds read and keeps your inbox.\n",
             ),
             (
                 waits(vec![feed(INBOX, 0)], None),
