@@ -161,7 +161,7 @@ ownership and error paths manually. When manifests exist, run focused tests
 then the following from their respective roots:
 
 ```sh
-cargo fmt --all -- --check
+cargo fmt -p <our crate> -- --check   # each of ours; --all rewrites libs/
 cargo check --locked --all-targets
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked

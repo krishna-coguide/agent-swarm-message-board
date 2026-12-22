@@ -17,9 +17,11 @@ arguing. Agree on what would prove success before editing.
 - Choose a shape that fits and change it if the work surprises you: one writes
   and the other argues each step; two drafts when the design is open; split the
   work and cross-examine; or one careful glance for a routine change.
+- Write your own view from the sources before you read your partner's, or the
+  second view only echoes the first.
 - Argue the strongest version of your partner's idea and concede fast when
-  wrong. If you agree quickly, check that both of you looked. If a point returns
-  with nothing new, hand it up.
+  wrong. Read everything your partner writes. If you agree at once, each says
+  what it checked. If a point returns with nothing new, hand it up.
 - Divide investigation by question. Compare findings against actual paths,
   tests or primary sources. Prefer a short reproducer to an argument.
   Name the failure and propose a smaller repair. Switch the pen only after an
@@ -35,6 +37,8 @@ arguing. Agree on what would prove success before editing.
   data or a hard rule. MEDIUM breaks a convention. LOW is a small cleanup.
 - Message your partner as a sibling. Keep agreed points in a shared notes file,
   because it survives compaction. Revert scratch edits before you finish.
+- Report the strongest objection each of you raised and the line, test or source
+  that settled it. "Looks good" without that is not a signature.
 - Report the agreed result, rejected alternative and why, evidence, commit
   SHA if any, and outstanding risks. Never invent agreement. A pair
   that built the work is never its fresh reader.
