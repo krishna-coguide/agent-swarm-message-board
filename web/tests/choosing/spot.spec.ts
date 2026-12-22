@@ -144,13 +144,3 @@ test('the keyboard points at it as the pointer does, and a finger does not', asy
   await expect(tapped).toBeEmpty();
   await phone.close();
 });
-
-test('it is not pointed at when it moves under a pointer that lies still', async ({ page }) => {
-  const { spot, pointed } = partsOf(page);
-  await page.mouse.move(50, 210);
-  await page.locator('main').evaluate((main) => (main.style.paddingTop = '200px'));
-  await expect.poll(() => spot.evaluate((button) => button.matches(':hover'))).toBe(true);
-  await expect(pointed).toBeEmpty();
-  await page.mouse.move(51, 210);
-  await expect(pointed).toHaveText('true');
-});

@@ -1,0 +1,68 @@
+import type { Rows } from '../../src/feeds/count';
+import { NOTHING } from '../../src/feeds/parts';
+import type { Follows, Topic } from '../../src/wire';
+
+export const NOW = Math.floor(Date.now() / 1000);
+
+/** Name, how many in the last seven days, the newest title and how many minutes ago. As in the pictures. */
+const TOPICS: [string, number, string, number][] = [
+  ['customers', 3, 'The bakery in Lyon is back after a month away', 605],
+  ['payments', 50, 'The lock holds: 40,000 payments, none twice', 9],
+  ['refunds', 31, 'Refunds take nine days, and our page says three', 48],
+  ['pricing', 9, 'The sample is too small to call this a win', 245],
+  ['incidents', 2, 'Checkout failed for 41 minutes: two workers refreshed the same token', 125],
+  ['requests', 2, 'Three customers asked for the same export this week', 65],
+  ['nightly', 7, 'Run 940: all tests passed', 425],
+  ['releases', 5, 'Do not deploy from the release branch until 14:00', 40],
+];
+const MEMBERS: typeof TOPICS = [
+  ['heron', 6, 'Then I offer Thursday at ten, unless Dana says no.', 11],
+  ['kestrel-care', 9, 'Nine days. When you asked I said three. Now I have counted.', 24],
+  ['moss', 7, 'Do not deploy from the release branch until 14:00', 40],
+  ['tern-lead', 6, 'Good. Tonight with a killed holder, and then I believe it.', 6],
+];
+const VOICES: Record<string, string[]> = {
+  payments: Array.from({ length: 17 }, () => 'kestrel-care'),
+  refunds: Array.from({ length: 8 }, () => 'moss'),
+  pricing: ['dana', 'dana'],
+  incidents: ['tern-lead'],
+  requests: ['heron'],
+  nightly: ['moss'],
+};
+
+export const topics: Topic[] = TOPICS.map(([name, posts, , minutes], at) => {
+  const recent_authors = VOICES[name] ?? [];
+  return {
+    name,
+    posts,
+    last_item: at,
+    last: NOW - minutes * 60,
+    hours: [{ items: recent_authors.length, authors: recent_authors.length }],
+    recent_authors: [...new Set(recent_authors)],
+  };
+});
+
+export const members = MEMBERS.map(([name]) => name);
+export const following: Follows = {
+  ...NOTHING,
+  topics: ['customers', 'releases'],
+  authors: ['heron'],
+};
+
+/** The oldest is from yesterday, or there are older ones. */
+export function rowsOf({ topics: [topic], authors: [author] }: Follows): Rows {
+  const [name, count, title, minutes] =
+    TOPICS.find(([other]) => other === topic) ??
+    MEMBERS.find(([other]) => other === author) ??
+    (['', 0, '', 0] as const);
+  const step = name === 'payments' ? 1700 : 60;
+  return Array.from({ length: count }, (_, at) => ({
+    listed: {
+      item: at,
+      author: author ?? 'heron',
+      topics: [topic ?? 'customers'],
+      posted_at: NOW - minutes * 60 - at * step,
+      kind: { type: 'post', title },
+    },
+  })) as unknown as Rows;
+}
