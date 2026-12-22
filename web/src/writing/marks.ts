@@ -1,6 +1,5 @@
 import type { MarkedToken, Token } from 'marked';
-import { lex } from '../markdown/lex';
-import { namesInPlain } from './names';
+import { lex, namesInPlain } from '../markdown/lex';
 
 /** `edge` is the mark of a quote or of an item of a list. */
 export type Look = 'mark' | 'edge' | 'strong' | 'code' | 'name';
