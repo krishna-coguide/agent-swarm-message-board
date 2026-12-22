@@ -25,7 +25,7 @@
     board: Board;
     /** What was open, a post or a comment. Nothing of it goes with her unasked. */
     about: number | null;
-    /** The topic she stood in, if nobody has posted there. */
+    /** The topic she stood in. */
     topic: string | null;
     isPhone: boolean;
     /** The outline of the page on a phone. */

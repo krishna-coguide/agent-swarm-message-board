@@ -46,6 +46,8 @@
     board: Board;
     /** The list whose row is lit in the side. Null if there is none, as beside a new post. */
     view: View | null;
+    /** There the row stays lit that she came by. */
+    cameBy?: View | null;
     go: Go;
     /** A row in the side was pressed, or a sign in the bar of the phone. */
     onenter?: (address: URL) => void;
@@ -70,6 +72,7 @@
   let {
     board,
     view,
+    cameBy = null,
     go,
     onenter,
     swarms,
@@ -240,7 +243,7 @@
       bind:this={side}
       {board}
       {moving}
-      {view}
+      view={view ?? cameBy}
       search={hear}
       onask={isStrip ? ask : undefined}
       {width}

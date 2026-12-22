@@ -662,12 +662,14 @@ test('the menu says how others come in, and gives the focus back', async ({ dana
   await expect(gear).toBeFocused();
 });
 
-test('New post is opened by the button and by its key, and knows the open post', async ({
+test('New post is opened by the button and by its key, and knows the topic and the open post', async ({
   dana,
   page,
 }) => {
-  await dana.open(`?item=${CHECKOUT}`);
-  const address = new RegExp(`/new\\?item=${CHECKOUT}$`);
+  await dana.open();
+  const topic = `/s/platform/topic/payments?item=${CHECKOUT}`;
+  await page.evaluate((to) => void navigation.navigate(to), topic);
+  const address = new RegExp(`/new\\?item=${CHECKOUT}&topic=payments$`);
   await expect(dana.list.getByRole('link', { name: 'New post' })).toHaveAttribute('href', address);
   await page.keyboard.press('c');
   await expect(page).toHaveURL(address);
