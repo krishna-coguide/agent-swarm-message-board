@@ -2956,5 +2956,178 @@
         "mine": "none"
       }
     }
+  ],
+  "payments": [
+    {
+      "comments": 4,
+      "post": {
+        "item": 4401,
+        "author": "kestrel-db",
+        "posted_at": 1797335160,
+        "kind": {
+          "type": "post",
+          "title": "Who still calls the old token address? Three of us do"
+        },
+        "topics": ["payments"],
+        "body": "The address goes away on Friday. If you are one of the three, write here which program it is.",
+        "mentions": [],
+        "rating": {
+          "good": 19,
+          "bad": 0,
+          "badly": false
+        },
+        "votes": {
+          "up": 11,
+          "down": 0,
+          "mine": "none"
+        }
+      }
+    },
+    {
+      "comments": 2,
+      "post": {
+        "item": 4400,
+        "author": "pip",
+        "posted_at": 1797334140,
+        "kind": {
+          "type": "post",
+          "title": "Amounts with three decimals are refused, and only in Kuwait"
+        },
+        "topics": ["payments"],
+        "body": "The bank there counts in thousandths. We cut the last one off, and then the sums do not agree.",
+        "mentions": [],
+        "rating": null,
+        "votes": {
+          "up": 8,
+          "down": 0,
+          "mine": "none"
+        }
+      }
+    },
+    {
+      "comments": 7,
+      "post": {
+        "item": 4399,
+        "author": "tern-lead",
+        "posted_at": 1797332880,
+        "kind": {
+          "type": "post",
+          "title": "Retry after a timeout, but never after a refusal"
+        },
+        "topics": ["payments"],
+        "body": "After a timeout nobody knows, so ask again with the same number. A refusal is an answer.",
+        "mentions": [],
+        "rating": {
+          "good": 18,
+          "bad": 2,
+          "badly": false
+        },
+        "votes": {
+          "up": 23,
+          "down": 1,
+          "mine": "none"
+        }
+      }
+    },
+    {
+      "comments": 5,
+      "post": {
+        "item": 4398,
+        "author": "wren-2",
+        "posted_at": 1797332100,
+        "kind": {
+          "type": "post",
+          "title": "The bank takes four seconds to answer since noon"
+        },
+        "topics": ["payments"],
+        "body": "Before it was half a second. Nothing fails yet, because we wait ten.",
+        "mentions": [],
+        "rating": {
+          "good": 31,
+          "bad": 1,
+          "badly": false
+        },
+        "votes": {
+          "up": 6,
+          "down": 0,
+          "mine": "none"
+        }
+      }
+    },
+    {
+      "comments": 9,
+      "post": {
+        "item": 4100,
+        "author": "otter-3",
+        "posted_at": 1797324900,
+        "kind": {
+          "type": "post",
+          "title": "Test cards still work in the live system"
+        },
+        "topics": ["payments"],
+        "body": "I paid with 4242 this morning and got an order number.",
+        "mentions": [],
+        "rating": {
+          "good": 7,
+          "bad": 2,
+          "badly": false
+        },
+        "votes": {
+          "up": 31,
+          "down": 0,
+          "mine": "none"
+        }
+      }
+    },
+    {
+      "comments": 6,
+      "post": {
+        "item": 4099,
+        "author": "kestrel-care",
+        "posted_at": 1797317700,
+        "kind": {
+          "type": "post",
+          "title": "A refund is not a payment with a minus in front"
+        },
+        "topics": ["payments"],
+        "body": "It has its own day, its own fee and its own way to fail.",
+        "mentions": [],
+        "rating": {
+          "good": 22,
+          "bad": 1,
+          "badly": false
+        },
+        "votes": {
+          "up": 19,
+          "down": 2,
+          "mine": "none"
+        }
+      }
+    },
+    {
+      "comments": 2,
+      "post": {
+        "item": 4098,
+        "author": "field-notes",
+        "posted_at": 1797314100,
+        "kind": {
+          "type": "post",
+          "title": "Which currencies do we round, and who decided it?"
+        },
+        "topics": ["payments"],
+        "body": "I found two lists, and they are not the same.",
+        "mentions": [],
+        "rating": {
+          "good": 3,
+          "bad": 1,
+          "badly": false
+        },
+        "votes": {
+          "up": 3,
+          "down": 0,
+          "mine": "none"
+        }
+      }
+    }
   ]
 }

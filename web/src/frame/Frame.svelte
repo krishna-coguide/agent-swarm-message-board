@@ -14,7 +14,7 @@
 </script>
 
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { type Snippet, untrack } from 'svelte';
   import type { Board } from '../board/board';
   import { followClock, setNow } from '../parts/clock.svelte';
   import { isTyping } from '../parts/keys';
@@ -82,6 +82,19 @@
   $effect(() => {
     if (isFeed && !wasFeed) void moving.again();
     wasFeed = isFeed;
+  });
+
+  // Whoever has written something sits down where it stands, once it is stored.
+  let unsettled: Board['unsettled'] = [];
+  $effect(() => {
+    const now = board.unsettled;
+    const left = unsettled.filter((sent) => !now.includes(sent));
+    unsettled = now;
+    for (const { call, on, state } of left) {
+      if (state.type !== 'stored') continue;
+      const topics = call.type === 'post' ? call.topics : on !== null && board.row(on)?.topics;
+      untrack(() => moving.join(board.me, topics || []));
+    }
   });
 
   function comeBack() {
