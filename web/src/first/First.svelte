@@ -82,11 +82,14 @@
    * when it is stored. */
   function syllablesOf(name: string): number {
     // Whoever only shows something says nothing.
-    const own = morning.said
+    const own = morning.heard
       .filter(({ author }) => author === name)
       .map((item) => laidIn(item).sentence);
     if (name === board.me) own.push(morning.line);
-    if (name === morning.news?.author) own.push(wordsOf(morning.news));
+    const { news } = morning;
+    // Until its text is there it is only in the list.
+    if (name === news?.author && !morning.heard.some(({ item }) => item === news.item))
+      own.push(wordsOf(news));
     return own.reduce((sum, words) => sum + syllablesIn(words), 0);
   }
 
@@ -177,13 +180,13 @@
 
   $effect(() => morning.letIn());
   // Who spoke before she came may have done so yesterday, and the side counts this hour.
-  let counted = untrack(() => morning.said.length);
+  let counted = untrack(() => morning.heard.length);
   $effect(() => {
     const [post] = morning.said;
-    for (const { author } of morning.said.slice(counted)) {
+    for (const { author } of morning.heard.slice(counted)) {
       untrack(() => onsit?.(author, post?.topics ?? []));
     }
-    counted = morning.said.length;
+    counted = morning.heard.length;
   });
 
   // Every sentence stands long enough to be read, from when it is there, and then the next one comes.

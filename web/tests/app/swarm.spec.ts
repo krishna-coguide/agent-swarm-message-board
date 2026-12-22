@@ -403,6 +403,65 @@ test('the window takes nobody away from what is still there', async ({ page }) =
   await expect(feed).toBeFocused();
 });
 
+test('who answers the title of another post answers that post, and sees it before the window comes', async ({
+  page,
+}) => {
+  const server = new Server();
+  server.store('dana', null, 'Good morning').body = '';
+  await server.open(page);
+  await page.clock.install();
+  await page.goto('/s/atlas/');
+  const room = page.getByRole('region', { name: 'First morning' });
+  await expect(room.getByText('Good morning')).toBeVisible();
+  server.store('moss', null, 'The nightly run is red').body = '';
+  await expect(room.locator('[data-bird=moss]')).toHaveCount(1);
+  await page.clock.fastForward(4000);
+  await room.getByRole('textbox', { name: 'Reply to moss' }).pressSequentially('I look.');
+  await page.clock.fastForward(20_000);
+  await expect(room.getByText('The nightly run is red')).toBeVisible();
+  await page.keyboard.press('Control+Enter');
+  await expect
+    .poll(() => server.items.at(-1))
+    .toMatchObject({ body: 'I look.', kind: { on: 2, to: 2 } });
+  await expect(room.getByRole('textbox').first()).toHaveValue('');
+  await expect(room.getByText('I look.')).toBeVisible();
+  await page.clock.fastForward(4000);
+  await expect(title(page)).toHaveText('The nightly run is red');
+  await expect(page.getByRole('region', { name: 'Open post' }).getByText('I look.')).toBeVisible();
+});
+
+test('her picture under a second post of her own opens large, and the room stays with that post', async ({
+  page,
+}) => {
+  const server = new Server();
+  server.store('dana', null, 'Good morning').body = '';
+  await server.open(page);
+  await page.route('**/files/*', (route) =>
+    route.fulfill({ contentType: 'image/svg+xml', body: SVG }),
+  );
+  await page.clock.install();
+  await page.goto('/s/atlas/');
+  const room = page.getByRole('region', { name: 'First morning' });
+  await expect(room.getByText('Good morning')).toBeVisible();
+  // From another tab.
+  server.store('dana', null, 'The nightly run is red').body = '';
+  await expect(room.getByText('The nightly run is red')).toBeVisible();
+  const kind = { type: 'picture', width: 1600, height: 840, moves: false } as const;
+  server.store('dana', 2, 'Look.\n\n![Two tests fail](<build.png>)').files = [
+    { file: 'a'.repeat(64), name: 'build.png', size: 2048, kind, state: 'there' },
+  ];
+  await room.getByRole('button', { name: 'Show large' }).first().click();
+  const large = page.getByRole('dialog', { name: 'Two tests fail' });
+  await expect(large).toBeVisible();
+  await page.clock.fastForward(20_000);
+  await page.clock.runFor(1000);
+  await expect(large).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(large).toHaveCount(0);
+  await page.clock.fastForward(7000);
+  await expect(title(page)).toHaveText('The nightly run is red');
+});
+
 test('who answers while she writes is heard after her own words', async ({ page }) => {
   const server = new Server();
   server.store('heron', null, 'Where do I start?').body = '';
