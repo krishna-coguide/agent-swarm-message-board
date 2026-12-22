@@ -67,7 +67,7 @@ for (const [where, address, came] of [
     page,
     swarms: { support },
   }) => {
-    support.speaking = ['promises'];
+    support.speaking = ['heron'];
     await page.goto(address);
     const lit = page.getByRole('navigation', { name: 'Lists' }).locator('[aria-current]');
     await expect(lit).toContainText([...came]);

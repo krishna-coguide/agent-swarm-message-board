@@ -41,16 +41,17 @@
   icon: IconName | null,
   news: number | 'many',
   isHere: boolean,
+  isQuiet: boolean,
   word?: SilenceWord,
 )}
   {const count = $derived(news === 'many' ? '50+' : news)}
   <a
-    class="row"
+    class={{ row: true, quiet: isQuiet }}
     {href}
     aria-label={word ? `${name}, ${word}` : count ? `${name}, ${count} new` : name}
     aria-current={isHere ? 'true' : undefined}
   >
-    {#if icon}<Icon name={icon} size={18} />{:else}<Bird {name} size={18} />{/if}
+    {#if icon}<Icon name={icon} size={18} />{:else}<Bird {name} size={18} isMuted={isQuiet} />{/if}
     <span class="name">{name}</span>
     {#if word || count}<span class="count">{word ?? count}</span>{/if}
   </a>
@@ -77,6 +78,7 @@
         'swarm',
         news,
         !isCommon && name === at.swarm,
+        word !== undefined,
         word,
       )}
     {/each}
@@ -90,6 +92,7 @@
         source.type === 'topic' ? 'hash' : null,
         board.list(source, '').news,
         false,
+        swarms.some(({ name, word }) => word && name === board.swarm),
       )}
     {/each}
   {/if}
@@ -192,6 +195,14 @@
     &[aria-current] > :global(svg) {
       color: var(--text-1);
     }
+  }
+
+  /* As in Side.svelte, on the ground of the phone. */
+  .quiet:not([aria-current]) {
+    --clear: 55%;
+    --haze: var(--list);
+
+    color: var(--text-3);
   }
 
   .name {
