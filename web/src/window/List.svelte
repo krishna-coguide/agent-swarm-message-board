@@ -380,6 +380,8 @@
   }
 
   .rows {
+    /* Or what only a screen reader hears hangs out of it, and the whole page can be scrolled. */
+    position: relative;
     flex: 1;
     overflow: auto;
     padding: 0 0 24px 10px;

@@ -337,6 +337,8 @@
   }
 
   .lists {
+    /* As the rows of the list. */
+    position: relative;
     display: flex;
     flex: 1;
     flex-direction: column;

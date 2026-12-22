@@ -282,6 +282,19 @@ test('she sits down where she has written, once it is stored', async ({ dana, pa
   expect(await below.boundingBox()).toEqual(before);
 });
 
+test('the lists scroll, the page itself never does', async ({ page }) => {
+  for (const address of ['/window/', '/topics/', '/somebody/']) {
+    await page.goto(address);
+    await expect(page.locator('main a').nth(9)).toBeAttached();
+    const top = await page.evaluate(() => {
+      const whole = document.documentElement;
+      whole.scrollTop = whole.scrollHeight;
+      return whole.scrollTop;
+    });
+    expect(top, address).toBe(0);
+  }
+});
+
 test('what moves holds still until the feed is opened again', async ({ dana, page }) => {
   await dana.open();
   const topics = page.locator('.moving a');
