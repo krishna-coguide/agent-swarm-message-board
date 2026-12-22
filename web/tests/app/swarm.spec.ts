@@ -738,6 +738,8 @@ test('without an answer nobody is signed out, and the page says so', async ({ pa
   await page.route('**/s/atlas/sign-out', (route) => route.abort());
   await askToSignOut(page);
   await expect(page.getByText('You are still in atlas. The connection dropped.')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeFocused();
   await expect(title(page)).toHaveText('Refunds fail');
   expect(server.items).toHaveLength(21);
 });
