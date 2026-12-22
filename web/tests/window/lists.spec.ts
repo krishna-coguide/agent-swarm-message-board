@@ -812,7 +812,7 @@ test('the name of a topic breaks at its hyphen or not at all, as long as its hal
       [before, topic] as const,
     );
     before = topic;
-    await expect(head.getByRole('button', { name: '1 new' })).toBeInViewport();
+    await expect(dana.list.getByRole('button', { name: '1 new' })).toBeInViewport();
     await expect(head.getByRole('link', { name: 'New post' })).toBeInViewport();
     return head.getByRole('heading', { name: topic }).evaluate((name) => {
       const range = document.createRange();
@@ -820,10 +820,15 @@ test('the name of a topic breaks at its hyphen or not at all, as long as its hal
       return new Set([...range.getClientRects()].map(({ top }) => top)).size;
     });
   };
+  const isNewInHead = () => head.getByRole('button', { name: '1 new' }).isVisible();
   expect(await linesOf('payments')).toBe(1);
   expect(await linesOf('release-notes-4-2')).toBe(2);
-  // Its longer half has no room beside the buttons, and pushes none of them out.
-  expect(await linesOf('eu-internationalisation')).toBe(3);
+  expect(await isNewInHead()).toBe(true);
+  // Its longer half has room only once what is new stands below, also above a single post.
+  expect(await linesOf('eu-internationalisation')).toBe(2);
+  expect(await isNewInHead()).toBe(false);
+  // The half of this one has none at all, and pushes no button out.
+  expect(await linesOf('a-internationalisationofeverythi')).toBe(3);
   const [button, box] = await Promise.all([
     head.getByRole('link', { name: 'New post' }).boundingBox(),
     head.boundingBox(),
