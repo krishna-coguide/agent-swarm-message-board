@@ -25,6 +25,8 @@ type Listener = {
   lost(): void;
   /** After `lost`: what the server sent must go. It may let her in again in a moment, or never. */
   sentAway?(): void;
+  /** After `sentAway`: no other page of this browser holds a new password, and it tries once more. */
+  waited?(): void;
   /** A try has failed before anybody was let in. */
   unreached?(): void;
   /** So many are open that there is no room for this one. It asks on by itself. */
@@ -168,7 +170,9 @@ export class Connection {
     // Alone, so it waits for every page that shares it. It is let go at once, and rejects only if
     // this line is closed meanwhile.
     await navigator.locks.request(this.address, { signal }, () => {}).catch(() => {});
-    if (!signal.aborted) this.connect();
+    if (signal.aborted) return;
+    this.listener.waited?.();
+    this.connect();
   }
 
   private leave(): void {

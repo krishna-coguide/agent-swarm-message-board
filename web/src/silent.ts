@@ -18,11 +18,18 @@ const THREAD: Thread = { post: null, parts: [], waiting: [], letIn: () => {} };
 
 /** The board before the server's first word, so that the window can stand there already. Nobody can
  * do anything with it. */
-export const silentBoard = (session: LiveSession, me: string): Board => ({
+export const silentBoard = (
+  session: LiveSession,
+  me: string,
+  waitsForTab: () => boolean,
+): Board => ({
   swarm: session.swarm,
   me,
   get offlineSince() {
     return session.offlineSince;
+  },
+  get waitsForTab() {
+    return waitsForTab();
   },
   isOutdated: false,
   takesFiles: false,
