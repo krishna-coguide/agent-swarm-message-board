@@ -13,6 +13,12 @@ const escaped = (words: string) => words.replaceAll(MARKS, '\\$&');
 /** The words as they were typed, from what stands between the brackets. */
 export const wordsIn = (label: string) => label.replaceAll(/\\([\\`[\]<&])/g, '$1');
 
+/** Where each letter of the words stands between the brackets, and at last where they end. */
+export const placesIn = (label: string) => [
+  ...Array.from(label.matchAll(/\\[\\`[\]<&]|[^]/g), ({ index }) => index),
+  label.length,
+];
+
 export function writeFileLine({ name, words }: FileLine): string {
   const label = escaped((words ?? name).replaceAll(/\s*[\r\n\u2028\u2029]\s*/g, ' '));
   return `${words === null ? '' : '!'}[${label}](<${escaped(name)}>)`;
