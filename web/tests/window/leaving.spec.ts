@@ -41,3 +41,28 @@ test('signing out of all: the line drops before the last, and that one is named'
   await expect(dana.link(/^support/)).toHaveCount(0);
   await expect(dana.link(/^office/)).toBeVisible();
 });
+
+test('the second press of a double one never signs out, wherever the answer comes', async ({
+  dana,
+  page,
+}) => {
+  await begin(page, false, 'begun');
+  await dana.open();
+  await page.getByRole('button', { name: 'Settings' }).click();
+  // Looked at within the page: a second press from here could come too late.
+  const isHit = await page
+    .getByRole('button', { name: 'Sign out of platform' })
+    .evaluate(async (row: HTMLElement) => {
+      const menu = row.closest('[popover]');
+      row.click();
+      await new Promise(requestAnimationFrame);
+      const answer = [...(menu?.querySelectorAll('[role=group] button') ?? [])].at(-1);
+      if (answer?.textContent.trim() !== 'Sign out') throw new Error('it does not ask');
+      const { x, y, width, height } = answer.getBoundingClientRect();
+      return answer.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    });
+  expect(isHit).toBe(false);
+  await expect(dana.link(/^platform$/)).toBeVisible();
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(dana.link(/^platform$/)).toHaveCount(0);
+});

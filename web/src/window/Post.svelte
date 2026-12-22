@@ -23,6 +23,7 @@
   import FullNote from './FullNote.svelte';
   import Gap from './Gap.svelte';
   import { hold, makeRoom } from './hold';
+  import { DOUBLE_MS } from '../parts/double';
   import Icon from '../parts/Icon.svelte';
   import { awaitField, isFieldAwaited } from '../parts/keys';
   import Rated from '../parts/Rated.svelte';
@@ -345,7 +346,6 @@
     return answer && !answer.new ? `Posted once, at ${timeOf(answer.posted_at, now())}` : null;
   }
 
-  const DOUBLE_MS = 500;
   /** When she last pressed a button beside a text that is not posted. */
   let pressedAt = -DOUBLE_MS;
   /** After a press another of these buttons can come under her hand, of the same text or of the next
