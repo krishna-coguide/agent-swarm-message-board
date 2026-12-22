@@ -42,7 +42,7 @@
   {#if isAsking}
     <p role="status">
       {#if hasFailed}
-        Not done, the server does not answer. {me} is still signed in.
+        The server does not answer. {me} is still signed in.
       {:else}
         {me} needs a password to return.
       {/if}

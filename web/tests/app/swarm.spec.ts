@@ -132,3 +132,19 @@ test('another name in this browser than the one remembered opens no window', asy
   await expect(page.getByText('You are not signed in as dana.')).toBeVisible();
   await expect(title(page)).toHaveCount(0);
 });
+
+test('a new swarm opens as a room, and an address with a post as the window', async ({ page }) => {
+  const server = new Server();
+  await server.open(page);
+  await page.goto('/s/atlas/');
+  await expect(page.getByText('the first one here')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Feed' })).toHaveCount(0);
+  await page.getByRole('textbox', { name: /first thing/ }).fill('Good morning');
+  await page.getByRole('textbox', { name: 'Topic' }).fill('hello');
+  await page.keyboard.press('Control+Enter');
+  await expect.poll(() => server.items.length).toBe(1);
+  await page.goto('/s/atlas/?item=1');
+  await expect(title(page)).toHaveText('Good morning');
+  await page.getByRole('navigation', { name: 'Lists' }).getByRole('link', { name: 'Feed' }).click();
+  await expect(title(page)).toHaveCount(0);
+});

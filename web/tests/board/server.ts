@@ -134,6 +134,13 @@ export class Server {
           next: after[this.most]?.item ?? null,
         };
       }
+      case 'post': {
+        const item = this.store(this.name, null, call.title);
+        item.body = call.body;
+        const { item: number, posted_at } = item;
+        const told = { new_topics: [], unknown_mentions: [] };
+        return { type: 'posted', item: number, posted_at, new: true, ...told };
+      }
       case 'comment': {
         const known = this.items.find(
           ({ author, kind, body }) =>
