@@ -26,8 +26,8 @@ pub enum Line {
         kept: usize,
         held: SyncSender<()>,
     },
-    /// The server seems to say that its swarm is `../up`.
-    Forged(SocketAddr),
+    /// The server seems to say this in place of `atlas`.
+    Forged(SocketAddr, &'static [u8; 5]),
     /// Speaks TLS with `qualm`, like a proxy in front of the server.
     Encrypted(SocketAddr),
 }
@@ -43,7 +43,9 @@ pub fn relay(lines: Vec<Line>) -> SocketAddr {
                 Line::Through(server) => carry(client, server, usize::MAX, None),
                 Line::Cut { server, kept } => carry(client, server, kept, None),
                 Line::Held { server, kept, held } => carry(client, server, kept, Some(held)),
-                Line::Forged(server) => take_turns(client, server, forged),
+                Line::Forged(server, swarm) => {
+                    take_turns(client, server, |answer| forged(answer, swarm))
+                }
                 Line::Encrypted(server) => take_turns(encrypted(client), server, <[u8]>::to_vec),
             });
         }
@@ -95,10 +97,10 @@ fn take_turns(
     }
 }
 
-fn forged(answer: &[u8]) -> Vec<u8> {
+fn forged(answer: &[u8], swarm: &[u8; 5]) -> Vec<u8> {
     let mut answer = answer.to_vec();
     if let Some(start) = answer.windows(5).position(|part| part == b"atlas") {
-        answer[start..start + 5].copy_from_slice(b"../up");
+        answer[start..start + 5].copy_from_slice(swarm);
     }
     return answer;
 }

@@ -1,6 +1,7 @@
 //! Joining: which key, which swarm and which credential.
 
 use std::fs;
+use std::io::{Read, Write};
 use std::os::unix::fs::symlink;
 use std::path::Path;
 use std::process::Stdio;
@@ -38,6 +39,30 @@ fn a_join_that_was_killed_is_finished_under_another_spelling() {
     let url = format!("HTTP://{address}/");
     let said = shell.succeed(&["join", "reviewer", "--server", &url]);
     assert!(said.starts_with("Joined atlas as reviewer."), "{said}");
+}
+
+#[test]
+fn a_join_without_an_answer_is_finished_by_the_same_command() {
+    let board = Board::new("unsure-join");
+    let shell = board.shell("reviewer");
+    // The second time the name is saved, and its server has moved.
+    for expected in ["Joined", "You are already in"] {
+        let lines = vec![
+            // Breaks the message. A lost one would be waited for, for 30 s.
+            Line::Forged(board.address, br#"""""""#),
+            Line::Through(board.address),
+        ];
+        let url = format!("http://{}", relay(lines));
+        let join = ["join", "reviewer", "--server", &url];
+        let said = shell.run(&join);
+        assert_eq!(said.code, Some(5), "{}", said.err);
+        assert!(said.err.contains("The name may or may not be stored."));
+        let said = shell.succeed(&join);
+        assert!(
+            said.starts_with(&format!("{expected} atlas as reviewer.")),
+            "{said}"
+        );
+    }
 }
 
 #[test]
@@ -262,12 +287,49 @@ fn a_key_can_come_from_stdin() {
     assert_eq!(said.code, Some(0), "{}", said.err);
 }
 
+/// `Said` looks for the key in everything the terminal showed.
+#[test]
+fn a_key_is_not_shown_while_it_is_typed() {
+    let board = Board::new("typed");
+    let shell = board.shell("reviewer");
+    let qualm = env!("CARGO_BIN_EXE_qualm");
+    let url = board.url();
+    let typed = format!("'{qualm}' join reviewer --server {url} --prompt && stty -a");
+    let mut command = shell.command("script");
+    command
+        .args(["-qec", &typed, "/dev/null"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped());
+    let mut child = command.spawn().unwrap();
+    let mut shown = Vec::new();
+    while !shown.ends_with(b"Key: ") {
+        let mut byte = [0];
+        child
+            .stdout
+            .as_mut()
+            .unwrap()
+            .read_exact(&mut byte)
+            .unwrap();
+        shown.extend(byte);
+    }
+    let mut keyboard = child.stdin.take().unwrap();
+    writeln!(keyboard, "{}", key()).unwrap();
+    let said = Said::new(child.wait_with_output().unwrap());
+    assert_eq!(said.code, Some(0), "{}", said.out);
+    assert!(said.out.contains("Joined atlas as reviewer."));
+    // What is typed after it is shown again.
+    assert!(said.out.contains(" echo "), "{}", said.out);
+}
+
 /// The ID of the swarm becomes the name of a directory.
 #[test]
 fn a_server_cannot_choose_where_its_swarm_is_saved() {
     let board = Board::new("forged");
     let shell = board.shell("reviewer");
-    let url = format!("http://{}", relay(vec![Line::Forged(board.address)]));
+    let url = format!(
+        "http://{}",
+        relay(vec![Line::Forged(board.address, b"../up")])
+    );
     let said = shell.run(&["join", "reviewer", "--server", &url]);
     assert_eq!(said.code, Some(1), "{}", said.out);
     assert!(!shell.dir.join(".qualm/up").exists());
