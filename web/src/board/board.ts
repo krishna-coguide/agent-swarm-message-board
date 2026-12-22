@@ -37,6 +37,8 @@ export type Silence =
   | { type: 'refused'; refusal: Refusal | 'foreign' }
   /** Under her name as many windows and agents are connected as may be. */
   | { type: 'crowded' }
+  /** Another tab holds a new password. Also until the first answer after that. */
+  | { type: 'elsewhere' }
   /** Without a connection since then, in ms. */
   | { type: 'unreached'; since: number };
 
@@ -70,8 +72,8 @@ export type Together = {
    * `files` names those that would not: no server of the others has them, nor this page. Asked at the
    * press and not kept, because another tab may have written since. */
   stake(leaving: readonly string[]): { stake: Stake; files: readonly string[] };
-  /** Closing the page would lose something of hers, in whatever swarm. */
-  readonly hasUnkept: boolean;
+  /** What closing the page would lose, in all of them. */
+  readonly unkept: Unkept;
   /** Something was sent, in whatever swarm, and nobody knows yet whether it is stored. */
   readonly isOnItsWay: boolean;
   /** She has signed out of it here, and the server knows. */

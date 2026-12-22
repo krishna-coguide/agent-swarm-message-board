@@ -459,9 +459,10 @@ export class Uploads {
     return this.list.filter(({ upload }) => !upload.source).map(({ upload: { name } }) => name);
   }
 
-  /** Reactive. Only this page has them, and they are not even going up. */
-  get isOnlyHere(): boolean {
-    return !this.uplink && this.list.some(({ upload: { source } }) => source !== null);
+  /** Reactive. Those that only this page has, and that are not even going up. */
+  get unkept(): 'file' | 'files' | null {
+    const { length } = this.uplink ? [] : this.list.filter(({ upload }) => upload.source !== null);
+    return length > 1 ? 'files' : length ? 'file' : null;
   }
 
   private find(name: string): Upload | undefined {

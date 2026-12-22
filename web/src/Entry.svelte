@@ -1,6 +1,6 @@
 <script lang="ts">
   import { flushSync, onMount, untrack } from 'svelte';
-  import { LiveSession } from './board/session.svelte';
+  import { isTooOld as isOld, LiveSession } from './board/session.svelte';
   import Door from './door/Door.svelte';
   import { whoIsHere } from './door/doors';
   import { Renewal } from './door/renewal';
@@ -39,10 +39,7 @@
   /** Hers, also while nobody is let in. */
   const writing = $derived(session?.writing ?? null);
   const refusal = $derived(session?.refusal ?? null);
-  const isTooOld = $derived(
-    refusal === 'unexpected' ||
-      (refusal !== null && refusal !== 'foreign' && refusal.code === 'version'),
-  );
+  const isTooOld = $derived(isOld(refusal));
   /** Nothing of the swarm is here yet, because so many are open under her name. Not while she stands
    * at the door: a password that nobody has copied may stand there. */
   const crowd = $derived(
@@ -137,9 +134,7 @@
     async open() {
       const answer = (await session?.connect()) ?? null;
       // A page that is too old says so itself.
-      return answer === 'unexpected' || (answer !== 'foreign' && answer?.code === 'version')
-        ? null
-        : answer;
+      return answer === 'unexpected' || isOld(answer) ? null : answer;
     },
     async make() {
       const made = await makeNew();
@@ -234,9 +229,9 @@
    * that is kept. */
   function askBeforeLeaving(event: BeforeUnloadEvent): void {
     // Only loading it again helps then, and what is kept comes back.
-    if ((isTooOld || isFileGone) && !session?.hasUnkept) return;
+    if ((isTooOld || isFileGone) && !session?.unkept) return;
     const isOnItsWay = writing?.unsettled.some(({ state }) => state.type !== 'refused');
-    if (session?.hasUnkept || isOnItsWay) event.preventDefault();
+    if (session?.unkept || isOnItsWay) event.preventDefault();
   }
 
   onMount(() => {

@@ -289,7 +289,7 @@ test('sent away and back: what she has seen is at its place, and what came meanw
   // Only once it takes longer than a change of the password.
   await expect(silent(page)).toHaveCount(0);
   await waitOnce(page);
-  await expect(silent(page)).toHaveText(/^support: unreached/);
+  await expect(silent(page)).toHaveText(/^support: elsewhere/);
   post(support, 'mail-desk', 'Meanwhile', T + 15);
   support.refusal = null;
   await change.end();
@@ -522,6 +522,45 @@ test('something is on its way in one of them, until it is stored', async ({
   await expect.poll(isOnItsWay).toBe(false);
 });
 
+test('the answer is slow once the other tab is done: only a try that fails is no connection', async ({
+  page,
+  swarms: { support },
+}) => {
+  await page.goto('/together/');
+  await expect(page.getByText('In: dana in platform, dana in support')).toBeVisible();
+  const change = await changePassword(page, 'support');
+  support.turnOut({ code: 'bad_credential' });
+  await expect(page.getByText('dana in support')).toHaveCount(0);
+  await waitOnce(page);
+  await expect(silent(page)).toHaveText(/^support: elsewhere/);
+  support.refusal = null;
+  const [knock, answer] = [Promise.withResolvers<null>(), Promise.withResolvers<boolean>()];
+  support.onHello = () => {
+    knock.resolve(null);
+    return answer.promise;
+  };
+  await change.end();
+  await knock.promise;
+  await expect(silent(page)).toHaveText(/^support: elsewhere/);
+  answer.resolve(false);
+  await expect(silent(page)).toHaveText(/^support: unreached/);
+});
+
+test('a swarm whose line rests at its door holds up no other', async ({ page, swarms }) => {
+  const { platform, support } = swarms;
+  post(platform, 'heron', 'Refunds fail', T);
+  post(support, 'mail-desk', 'Promises', T + 10);
+  await page.goto('/together/');
+  await expect(posts(page)).toHaveCount(2);
+  await press(page, 'Leave');
+  await page.evaluate(() => {
+    window.together.standAt('support');
+    window.together.session('support').rest();
+  });
+  await press(page, 'Back');
+  await expect(posts(page)).toHaveText(['Refunds fail in platform']);
+});
+
 test('there is room again, and her password is another one: too many are no longer the reason', async ({
   page,
   swarms: { support },
@@ -537,7 +576,7 @@ test('there is room again, and her password is another one: too many are no long
   await page.clock.runFor(5_000);
   await expect(silent(page)).toHaveCount(0);
   await waitOnce(page);
-  await expect(silent(page)).toHaveText(/^support: unreached/);
+  await expect(silent(page)).toHaveText(/^support: elsewhere/);
 });
 
 test('no connection from the first try on: nobody waits for it, and her words are known', async ({

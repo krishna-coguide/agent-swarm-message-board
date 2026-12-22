@@ -5,8 +5,8 @@ import type { LiveSession } from './session.svelte';
 const LATE_MS = 1_000;
 
 /** It has something in a list, or soon will. */
-export const isInside = ({ board, refusal, isAway }: LiveSession) =>
-  board !== null || !(refusal || isAway);
+export const isInside = ({ board, refusal, isAway, hasLine }: LiveSession) =>
+  board !== null || (hasLine && !refusal && !isAway);
 
 /** Of a list of several swarms: which of them are in it, and which are waited for. */
 export class Presence {

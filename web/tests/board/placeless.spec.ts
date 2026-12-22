@@ -285,7 +285,7 @@ test('no room, and another name comes in: he does not see it, and she does again
     }, name);
   await comeIn('moss');
   expect(await shown(page)).toEqual(EMPTY);
-  expect(await page.evaluate(() => window.together.hasUnkept)).toBe(true);
+  expect(await page.evaluate(() => window.together.unkept)).not.toBe(null);
   await comeIn('dana');
   expect(await shown(page)).toEqual(RELEASE);
 });
@@ -317,7 +317,7 @@ test('no room, signed out of all: whoever comes in then does not see it', async 
     window.together.draft.look();
   });
   expect(await shown(page)).toEqual(EMPTY);
-  expect(await page.evaluate(() => window.together.hasUnkept)).toBe(false);
+  expect(await page.evaluate(() => window.together.unkept)).toBe(null);
 });
 
 test('what signing out would lose: this one only with the last, also from both at once', async ({
@@ -374,7 +374,7 @@ test('the browser is full: nothing goes', async ({ page }) => {
   expect(await lies(page)).toEqual([before]);
   expect(await page.evaluate((key) => localStorage.getItem(key), before ?? '')).toBe(text);
   await write(page, { body: 'More than there is room for' });
-  expect(await page.evaluate(() => window.together.hasUnkept)).toBe(true);
+  expect(await page.evaluate(() => window.together.unkept)).not.toBe(null);
   expect((await shown(page)).body).toBe('More than there is room for');
   // It stands only on this page, and does not go with one swarm either.
   await choose(page, 'support', 'release');
@@ -525,7 +525,7 @@ test.describe('its files', () => {
     const other = await another(page, swarms);
     await add(page);
     expect(await states(page)).toBe('waiting');
-    expect(await page.evaluate(() => window.together.hasUnkept)).toBe(true);
+    expect(await page.evaluate(() => window.together.unkept)).not.toBe(null);
     await expect.poll(() => states(other)).toBe('waiting');
     // It is in no swarm yet, so signing out takes nothing from it.
     expect(await onlyIn(other, 'support')).toEqual([]);
@@ -533,7 +533,7 @@ test.describe('its files', () => {
     for (const tab of [page, other]) await expect.poll(() => states(tab)).toBe('there');
     expect([...support.files]).toEqual([HASH]);
     expect([sent(support), sent(platform)]).toEqual([1, 0]);
-    expect(await page.evaluate(() => window.together.hasUnkept)).toBe(false);
+    expect(await page.evaluate(() => window.together.unkept)).toBe(null);
   });
 
   test('the tab that has it is slow to hear of the place: the other does not call it gone', async ({

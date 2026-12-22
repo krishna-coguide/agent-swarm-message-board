@@ -4,13 +4,13 @@ import { forget, onRemembered, type Remembered, swarms } from '../remembered';
 import { Anywhere, LivePlaceless } from './anywhere.svelte';
 import { apart } from './apart.svelte';
 import { LiveBest } from './best.svelte';
-import type { MergedBest, MergedList, PlacedRow, Together } from './board';
+import type { MergedBest, MergedList, PlacedRow, Together, Unkept } from './board';
 import type { LiveBoard } from './board.svelte';
 import type { Held } from './held.svelte';
 import type { LiveList } from './list.svelte';
 import { type Merged, Merger, type Part, type Placed } from './merged';
 import { isInside, Presence } from './presence.svelte';
-import { LiveSession } from './session.svelte';
+import { LiveSession, unkeptIn } from './session.svelte';
 import { Registry } from './shared';
 import { type Stake, stakeIn } from './stake';
 import { Uploads } from './uploads.svelte';
@@ -169,9 +169,9 @@ export class LiveTogether implements Together {
     return { stake: stake ?? 'nothing', files };
   }
 
-  get hasUnkept(): boolean {
-    const isUnkept = this.known.some(({ hasUnkept }) => hasUnkept);
-    return isUnkept || this.anywhere.hasUnkept || this.uploads.isOnlyHere;
+  get unkept(): Unkept {
+    const words = this.anywhere.hasUnkept ? 'words' : null;
+    return unkeptIn([...this.known.map(({ unkept }) => unkept), words, this.uploads.unkept]);
   }
 
   get isOnItsWay(): boolean {

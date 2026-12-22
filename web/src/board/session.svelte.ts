@@ -1,11 +1,23 @@
 import { mark, remember, swarms } from '../remembered';
-import type { Session, Silence } from './board';
+import type { Session, Silence, Unkept } from './board';
 import { LiveBoard } from './board.svelte';
 import { Connection, socketOf } from './connection';
 import { nowhere } from './stood';
 
 /** Whoever has only changed her password is back before. */
 const AWAY_MAX_MS = 1_000;
+
+/** Only loading the page anew helps, whatever the swarm. */
+export const isTooOld = (refusal: Session['refusal']): boolean =>
+  refusal === 'unexpected' ||
+  (refusal !== null && refusal !== 'foreign' && refusal.code === 'version');
+
+/** Of several places taken together. */
+export function unkeptIn(parts: readonly Unkept[]): Unkept {
+  const [one, ...others] = parts.filter((part) => part !== null);
+  if (one === 'words' || others.includes('words')) return 'words';
+  return others.length > 0 ? 'files' : (one ?? null);
+}
 
 /** One swarm in this page, whoever is signed in to it. */
 export class LiveSession implements Session {
@@ -18,8 +30,8 @@ export class LiveSession implements Session {
   isAway = $state.raw(false);
   /** As long as it is away because another page of this browser holds a new password. */
   private isHeld = $state.raw(false);
-  /** Since when, in ms, once it has lasted so long that it has to be said. */
-  private awaySince = $state.raw<number | null>(null);
+  /** It has been held for so long that it has to be said. */
+  private isHeldLong = $state.raw(false);
   private awayClock: ReturnType<typeof setTimeout> | undefined;
   /** The last try failed because as many are open as may be, also beside what is loaded. */
   private isCrowded = $state.raw(false);
@@ -27,7 +39,7 @@ export class LiveSession implements Session {
   private last = $state.raw<LiveBoard | null>(null);
   /** Of other names, for whose words this browser had no room. They wait here for them. */
   private left: LiveBoard[] = [];
-  private connection: Connection | undefined;
+  private connection = $state.raw<Connection>();
 
   constructor(readonly swarm: string) {
     void this.connect();
@@ -42,27 +54,26 @@ export class LiveSession implements Session {
     return this.last;
   }
 
-  /** Closing the page would lose words of somebody, whoever is signed in now. */
-  get hasUnkept(): boolean {
-    return [this.last, ...this.left].some((board) => board?.unkept);
+  /** What closing the page would lose, whoever is signed in now. */
+  get unkept(): Unkept {
+    return unkeptIn([this.last, ...this.left].map((board) => board?.unkept ?? null));
   }
 
   /** Null while its line is there, and while nothing is known yet. */
   get silence(): Silence | null {
     const { board, refusal } = this;
-    // Only loading the page anew helps, whatever the swarm.
-    if (refusal === 'unexpected') return null;
-    if (refusal !== null && refusal !== 'foreign' && refusal.code === 'version') return null;
+    if (refusal === 'unexpected' || isTooOld(refusal)) return null;
     if (refusal) return { type: 'refused', refusal };
     if (this.isCrowded) return { type: 'crowded' };
-    const since = this.isAway ? this.awaySince : board ? board.offlineSince : this.offlineSince;
-    return since === null ? null : { type: 'unreached', since };
+    const since = board ? board.offlineSince : this.offlineSince;
+    if (since !== null) return { type: 'unreached', since };
+    return this.isAway && this.isHeldLong ? { type: 'elsewhere' } : null;
   }
 
   /** Another tab holds a new password, and for so long that it has to be said. Nothing comes here before
    * she has gone on there. */
   get waitsForTab(): boolean {
-    return this.isAway && this.isHeld && this.awaySince !== null;
+    return this.isAway && this.isHeld && this.isHeldLong;
   }
 
   /** False before `connect` and after `rest`. */
@@ -114,10 +125,11 @@ export class LiveSession implements Session {
         if (this.last) mark({ swarm: this.swarm, name: this.last.me }, 'untried', false);
         this.leave(null);
         this.isAway = this.isHeld = true;
-        this.awaySince = null;
-        const since = Date.now();
+        this.isHeldLong = false;
+        // The server has just spoken.
+        this.offlineSince = null;
         clearTimeout(this.awayClock);
-        this.awayClock = setTimeout(() => (this.awaySince = since), AWAY_MAX_MS);
+        this.awayClock = setTimeout(() => (this.isHeldLong = this.isHeld), AWAY_MAX_MS);
       },
       waited: () => (this.isHeld = false),
       unreached: (isCrowded) => {
@@ -134,7 +146,7 @@ export class LiveSession implements Session {
       shutOut: (refusal) => {
         this.last?.shutOut(refusal);
         // A page that is too old says so beside what stands there.
-        if (refusal === 'unexpected' || refusal.code === 'version') this.refusal = refusal;
+        if (isTooOld(refusal)) this.refusal = refusal;
         else this.leave(refusal);
         this.crowd = null;
         this.isAway = false;
