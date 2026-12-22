@@ -60,7 +60,15 @@
 {/if}{#if formula.label}{` ${formula.label}`}{/if}
 
 <style>
+  @property --least {
+    syntax: '<length>';
+    inherits: true;
+    initial-value: 0px;
+  }
+
   .formula {
+    --least: 0.5em;
+
     color: var(--text-1);
   }
 
@@ -75,6 +83,10 @@
     :is(mn, mtext, mo[stretchy='false']) {
       font-family: 'Hanken Grotesk', 'Latin Modern Math', math;
       font-variant-numeric: tabular-nums;
+    }
+
+    .least {
+      font-size: var(--least) !important;
     }
 
     /* Safe.svelte measures which of them fit. What is not measured scrolls. The room at both ends is

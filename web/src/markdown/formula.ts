@@ -70,7 +70,7 @@ export function signsOf(tex: string, isOwn: boolean): Part[] | null {
       maxExpand: 200,
       maxSize: [MAX_LENGTH_EM, 20],
     }) as Node;
-    const signs = new Signs().read(tree);
+    const signs = new Signs(isOwn).read(tree);
     return isWhole(source, signs) ? signs : null;
   } catch {
     return null;
@@ -147,6 +147,8 @@ const LOOKS =
   /^(?:(?:chr|wbk)-(?:sml|med|lrg|acc|vec)|tml-(?:vec|hat|tilde|(?:over|under)line|left|right|jot|small|(?:sml|med|lrg)-pad)(?:-|$))/;
 
 const SCRIPTS = /^(?:msu[bp]|msubsup|mover|munder|munderover|mmultiscripts|mroot)$/;
+// As in TeX: what stands above that which stands above is small, and nothing is smaller.
+const LEAST = 2;
 // Of an empty place, however it is made. Behind a wider one nobody looks for more.
 const MAX_ROOM_EM = 2;
 // Of a length that somebody has written. Only Temml has longer ones, for its arrows.
@@ -162,11 +164,14 @@ class Signs {
   /** Since the last sign that one can see. */
   private room = 0;
 
-  read(node: Node, level = 1): Part[] {
+  constructor(private readonly isOwn: boolean) {}
+
+  /** `depth` counts how often it is made smaller. */
+  read(node: Node, level = 1, depth = 0): Part[] {
     if (typeof node.text === 'string' && !node.children) return [this.readText(node.text)];
     if (node.href !== undefined) throw new RangeError('a link');
     const { type, children = [] } = node;
-    if (!type) return children.flatMap((child) => this.read(child, level));
+    if (!type) return children.flatMap((child) => this.read(child, level, depth));
 
     this.elements += 1;
     if (this.elements > MAX_ELEMENTS || level > MAX_LEVELS) throw new RangeError('too large');
@@ -183,13 +188,22 @@ class Signs {
     const classes = node.classes ?? [];
     const isLine = classes.includes('tml-cancel') || classes.includes('tml-cancelto');
     const settings = settingsOf(type, attributes);
+    if (depth > LEAST) delete settings.scriptlevel;
+    // In a line each fraction is made smaller, whatever it says.
+    else if (this.isOwn && settings.scriptlevel) depth = Number(settings.scriptlevel);
+    const depthOf = (at: number) =>
+      depth +
+      Number(type === 'mfrac' || (at > 0 && SCRIPTS.test(type))) +
+      Number(at > 0 && type === 'mroot');
     if (type === 'mspace' && settings.width) {
       const ems = emsOf(settings.width);
       settings.width = `${ems > MAX_LENGTH_EM ? ems : this.take(ems)}em`;
     }
     // Some only hold a place, and we draw the line of others ourselves.
     const drawn =
-      type === 'mphantom' || isLine ? [] : children.flatMap((child) => this.read(child, level + 1));
+      type === 'mphantom' || isLine
+        ? []
+        : children.flatMap((child, at) => this.read(child, level + 1, depthOf(at)));
     // An empty sign still has the room of a sign, and so have empty exponents and empty cells.
     const isEmpty = !VISIBLE.test(wordsOf(drawn));
     if (isEmpty && type !== 'mroot' && SCRIPTS.test(type)) return drawn;
@@ -200,7 +214,7 @@ class Signs {
         settings,
         styles:
           isEmpty && type === 'mtd' ? { paddingLeft: '0em', paddingRight: '0em' } : stylesOf(node),
-        looks: looksOf(node),
+        looks: depth > LEAST ? [...looksOf(node), 'least'] : looksOf(node),
         children: drawn,
       },
     ];
@@ -347,7 +361,7 @@ function drawnBy(name: string): string {
         trust: false,
         maxExpand: 200,
       }) as Node;
-      words = wordsOf(new Signs().read(tree));
+      words = wordsOf(new Signs(true).read(tree));
       break;
     } catch {
       // It takes more of them.

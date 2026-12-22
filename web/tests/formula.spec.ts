@@ -118,3 +118,14 @@ test('a formula is measured again once its font is there', async ({ board, page 
     expect(ends[0]).toBeLessThanOrEqual((ends[1] ?? 0) + 1);
   }).toPass({ timeout: 5_000 });
 });
+
+test('nothing in a formula is too small to read', async ({ board }) => {
+  const deep = '\\frac{'.repeat(7) + '7' + '}{b}'.repeat(7);
+  await board.show({ body: `One $${deep}$ and $x^{x^{x^{x^{7}}}}$.\n\n$$${deep}$$` });
+  const signs = board.post().getByText('7', { exact: true });
+  await expect(signs).toHaveCount(3);
+  const sizes = await signs.evaluateAll((all) =>
+    all.map((one) => parseFloat(getComputedStyle(one).fontSize)),
+  );
+  expect(Math.min(...sizes)).toBeGreaterThanOrEqual(7.5);
+});
