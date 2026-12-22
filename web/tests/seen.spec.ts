@@ -77,7 +77,6 @@ const PAINTED = {
   [`- ${ITEM} ${SECOND}, 40 ms.`]: ['ms.', '40', `${SECOND},`, ITEM],
   [`| ${ITEM}, 40 ms |\n| - |`]: ['ms', '40', `${ITEM},`],
   [`\`a.ts\` ${FILE}, 40 ms.`]: ['ms.', '40', `${FILE},`, 'a.ts'],
-  [`${ITEM} $a = b$ ${SECOND}.`]: [`${SECOND}.`, 'a', '=', 'b', ITEM],
   [`An English line, ${ITEM} ${SECOND}, 40 ms.`]: [
     ...['An', 'English', 'line,', '40', `${SECOND},`, ITEM, 'ms.'],
   ],

@@ -50,7 +50,7 @@
     unicode-bidi: plaintext !important;
   }
 
-  /* Their letters say nothing about the direction of the sentence they stand in, nor it about theirs. */
+  /* Their letters say nothing about the direction of the sentence they stand in. */
   .markdown :global(:is(code, .mention, .formula)) {
     unicode-bidi: isolate !important;
   }

@@ -38,3 +38,13 @@ test('a broken formula, and a hostile one, cost only themselves', async ({ board
   await expect(board.post('small').locator('math')).toHaveCount(10_900);
   await expect(board.post('next').locator('math')).toHaveText('n+1');
 });
+
+test('the parts of a formula stand from left to right also in Hebrew', async ({ board }) => {
+  await board.show({ body: 'הקצב הוא $r = \\frac{1}{2} \\approx 0.5$ היום.' });
+  await expect(board.post().locator('math')).toHaveText(['r', '=12', '≈0.5']);
+  const lefts = await board
+    .post()
+    .locator('math')
+    .evaluateAll((parts) => parts.map((part) => part.getBoundingClientRect().left));
+  expect(lefts).toEqual(lefts.toSorted((a, b) => a - b));
+});
