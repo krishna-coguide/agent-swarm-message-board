@@ -14,7 +14,7 @@ pub async fn read(
     number: u64,
     room: u32,
 ) -> Result<Discussion, Fault> {
-    let moment = one_moment(database).await?;
+    let moment = one_moment(database, member).await?;
     let standing = member.room.standing.borrow().clone();
     let found = item(&moment, member, &standing, number).await?;
     let asked = found.ok_or(Fault::Refused(Refusal::NotFound))?;

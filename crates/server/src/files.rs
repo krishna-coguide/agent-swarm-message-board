@@ -705,6 +705,7 @@ pub mod tests {
             agent,
             swarm: "atlas".into(),
             name: format!("agent-{agent}"),
+            credential_sha256: String::new(),
             room: room("key").into(),
         };
     }

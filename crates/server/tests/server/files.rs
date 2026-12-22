@@ -11,6 +11,7 @@ use qualm_wire::{
 use serde_json::{Value, json};
 
 use crate::common::{Browser, Peer, Place, Server, comment, credential, follow, join, key, post};
+use crate::credential::replace;
 
 fn with_room(place: &Place) -> String {
     let mut file: Value = serde_json::from_str(&place.file()).unwrap();
@@ -326,7 +327,8 @@ async fn get(browser: &Browser, path: &str) -> (String, Vec<String>, String) {
     return (status, headers, body);
 }
 
-#[tokio::test]
+/// With a thread for the server while the test waits for a command.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_browser_gets_a_file_that_does_nothing() {
     let place = Place::new();
     let server = Server::start(&with_room(&place)).await;
@@ -427,6 +429,9 @@ async fn a_browser_gets_a_file_that_does_nothing() {
     ] {
         assert_eq!(get(browser, &path).await, not_found, "{path}");
     }
+    // The old cookie is worth nothing any more.
+    assert!(replace(&place, "atlas", "heron").status.success());
+    assert_eq!(get(&own, &address(page)).await, not_found);
     // Only files have these rules.
     let (_, headers, _) = get(&own, "/s/atlas/files").await;
     let policy = "content-security-policy: default-src 'self'; ";
