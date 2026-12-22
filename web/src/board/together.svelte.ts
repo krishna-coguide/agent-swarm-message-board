@@ -166,8 +166,9 @@ export class LiveTogether implements Together {
     const all = swarms();
     const stakes = leaving.flatMap((swarm) => {
       const session = this.sessions.get(swarm);
-      // A browser that keeps nothing remembers no name, and then her words stand only on this page.
-      const name = all.find((who) => who.swarm === swarm)?.name ?? session?.mine?.me;
+      // Whoever is in here signs out, also if another tab has signed somebody else in since, or if the
+      // browser remembers nobody.
+      const name = session?.mine?.me ?? all.find((who) => who.swarm === swarm)?.name;
       return name === undefined ? [] : stakeIn({ swarm, name }, session?.writing ?? null);
     });
     const isAll = all.every(({ swarm }) => leaving.includes(swarm));

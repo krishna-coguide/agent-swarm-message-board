@@ -288,3 +288,23 @@ test('another tab signs in as moss in the swarm that is not open here: opened he
   await expect.poll(() => support.items.at(-1)?.body).toBe('From whom');
   expect(support.items.at(-1)?.author).toBe('moss');
 });
+
+test('another tab signs in as moss in the open swarm: signing out says that what dana has begun goes', async ({
+  page,
+  swarms: { support },
+  context,
+}) => {
+  await page.goto('/s/support/?item=1');
+  await reply(page).fill('Of dana');
+  support.name = 'moss';
+  const other = await context.newPage();
+  await other.goto('/index.html');
+  await other.evaluate(() => localStorage.setItem('name/support', 'moss'));
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('name/support'))).toBe('moss');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(
+    page.getByText('You need your password to return to support as dana.'),
+  ).toBeVisible();
+  await expect(page.getByText('Signing out clears what you have not posted.')).toBeVisible();
+});
