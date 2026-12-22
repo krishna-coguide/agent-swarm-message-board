@@ -14,7 +14,13 @@ export type Letter = {
   readonly call: Sent['call'];
   /** The post a comment stands on. With its time, because numbers are given out again. */
   readonly on: Mark | null;
+  /** Whom a comment answers. Null if that is herself, or not known. */
+  readonly whom: string | null;
+  /** What a post was written about. It is not sent. */
+  readonly about: number | null;
   readonly by: string;
+  /** When she pressed, in ms. It stays the same however often the text goes out. */
+  readonly written: number;
   /** When it was sent, or refused, in ms. */
   at: number;
   /** The newest number the page knew then. What it became has a higher one. */
@@ -23,7 +29,7 @@ export type Letter = {
   refusal: Refusal | null;
 };
 
-type State = Exclude<Sent['state'], { type: 'waiting' }>;
+type State = Exclude<Sent['state'], { type: 'waiting' | 'queued' }>;
 
 /**
  * Brings one text to the server once. As long as no answer came nobody knows whether it is stored,
@@ -42,8 +48,11 @@ export class Delivery {
     private readonly calls: Pick<Calls, 'ask'>,
     private readonly limits: Pick<typeof LIMITS, 'same_item_within_seconds' | 'room_min_chars'>,
     private readonly newest: () => number,
-    /** Sends files once more, by their hashes. False if one of them cannot come. */
-    private readonly bringFiles: (files: readonly string[]) => Promise<boolean>,
+    /** Sends files once more, by their hashes. False if one of them cannot come before `signal`. */
+    private readonly bringFiles: (
+      files: readonly string[],
+      signal: AbortSignal,
+    ) => Promise<boolean>,
     /** Also when the letter has changed, so keep it each time. */
     private readonly changed: (state: State) => void,
   ) {
@@ -51,10 +60,8 @@ export class Delivery {
   }
 
   /** For a text just written, and for one that an earlier page has left behind. */
-  async start(): Promise<void> {
-    const { refusal } = this.letter;
-    if (refusal) this.changed({ type: 'refused', refusal });
-    else await this.bring(this.letter.at + BY_ITSELF_MS);
+  start(): Promise<void> {
+    return this.bring(this.letter.at + BY_ITSELF_MS);
   }
 
   /** A person has asked for it, however late it is. */
@@ -95,7 +102,7 @@ export class Delivery {
     clearTimeout(clock);
     if (reply === 'lost') this.changed({ type: 'unconfirmed', refusal: this.refusal });
     else if (reply.type === 'refused') {
-      if (await this.hasBroughtMissing(reply.refusal)) return this.bring(Date.now() + BY_ITSELF_MS);
+      if (await this.hasBroughtMissing(reply.refusal)) return this.start();
       this.letter.refusal = reply.refusal;
       // It is certain that nothing is stored. A time that the refusal names counts from here.
       this.letter.at = Date.now();
@@ -108,9 +115,16 @@ export class Delivery {
   private async hasBroughtMissing(refusal: Refusal): Promise<boolean> {
     if (refusal.code !== 'files_missing' || this.hasBroughtFiles) return false;
     this.hasBroughtFiles = true;
-    if (!(await this.bringFiles(refusal.files))) return false;
-    // It is certain that nothing is stored, so the time begins anew.
-    this.letter.at = Date.now();
+    // It is certain that nothing is stored, so the time begins anew, for the files and the text
+    // together.
+    const at = Date.now();
+    const over = new AbortController();
+    const clock = setTimeout(() => over.abort(), BY_ITSELF_MS);
+    const areThere = await this.bringFiles(refusal.files, over.signal).catch(() => false);
+    clearTimeout(clock);
+    // No clock rings while a computer sleeps.
+    if (!areThere || Date.now() > at + BY_ITSELF_MS) return false;
+    this.letter.at = at;
     this.letter.after = this.newest();
     this.changed({ type: 'sending' });
     return true;

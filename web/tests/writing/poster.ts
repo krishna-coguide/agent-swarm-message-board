@@ -16,9 +16,9 @@ class Poster {
       const send = window.board.send.bind(window.board);
       const calls: unknown[] = [];
       Object.assign(window, { calls });
-      window.board.send = (call, on) => {
+      window.board.send = (call, ...rest) => {
         calls.push(call);
-        return send(call, on);
+        return send(call, ...rest);
       };
     });
     await expect(this.title).toBeVisible();

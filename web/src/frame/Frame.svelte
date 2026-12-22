@@ -32,6 +32,7 @@
   import { isTyping } from '../parts/keys';
   import { followOver, layOver, liesOver } from '../parts/over';
   import { type Go, goTo, type View } from '../router';
+  import type { Renewing } from '../door/renewal';
   import type { SigningOut } from '../signOut';
   import Find, { type Finding } from './Find.svelte';
   import { followKeyboard } from './keyboard';
@@ -57,6 +58,7 @@
     swarms: Swarm[];
     /** Whether it is done. */
     signOut: SigningOut;
+    renewing: Renewing;
     /** The door stands before it. It hears no keys then. */
     isBehind?: boolean;
     /** Both only beside the first morning: see Side. */
@@ -79,6 +81,7 @@
     onenter,
     swarms,
     signOut,
+    renewing,
     isBehind = false,
     onnewpost,
     invite,
@@ -99,12 +102,11 @@
   const isFinding = $derived(Boolean(view?.words));
   const news = $derived(board.list({ type: 'inbox' }, '').news);
 
-  // The first time it asks by itself. After the first morning the feed opens under the same address.
-  let [wasFeed, wasRoom] = [true, false];
+  // The first time it asks by itself.
+  let wasFeed = true;
   $effect(() => {
-    const isRoom = Boolean(invite);
-    if (isFeed && (!wasFeed || (wasRoom && !isRoom))) void moving.again();
-    [wasFeed, wasRoom] = [isFeed, isRoom];
+    if (isFeed && !wasFeed) void moving.again();
+    wasFeed = isFeed;
   });
 
   // She sits down where she has written something, once it is stored. Beside a new post its page
@@ -259,7 +261,7 @@
   style:transform={keyboard && `translateY(${keyboard.top}px)`}
 >
   {#if width === 'phone' && isUnfolded}
-    <Mine {board} {swarms} {signOut} />
+    <Mine {board} {swarms} {signOut} {renewing} />
   {:else if width !== 'phone' || isFinding}
     <Side
       bind:this={side}
@@ -271,6 +273,7 @@
       {width}
       {swarms}
       {signOut}
+      {renewing}
       onkeys={() => keys?.toggle()}
       {onnewpost}
       {invite}

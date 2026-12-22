@@ -37,6 +37,7 @@
     {view}
     {go}
     swarms={SWARMS}
+    renewing={{ ask: async () => 'no answer', drop: () => {} }}
     signOut={{
       swarms: ['platform'],
       isSeveral: true,

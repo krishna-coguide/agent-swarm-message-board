@@ -1,12 +1,34 @@
 import type { Page, WebSocketRoute } from '@playwright/test';
 import type { AnyCall } from '../../src/board/checks';
-import type { Item, Refusal, Row, Source, TalksWith, Topic, Vote } from '../../src/wire';
+import type {
+  Choices,
+  Follows,
+  Item,
+  Refusal,
+  Row,
+  Source,
+  TalksWith,
+  Topic,
+  Vote,
+} from '../../src/wire';
 
 const START = 1_797_902_000;
+const PAGE = 50;
 
 type Message = { type: string; id: number; call: AnyCall };
 /** The numbers of its `watch` calls. */
 type Line = { route: WebSocketRoute; swarm?: number; inbox?: number };
+
+/** What a page of the same browser does that has a new password. Two can do it at once. */
+export async function changePassword(page: Page, swarm: string) {
+  const change = await page.evaluateHandle((swarm) => {
+    const { promise, resolve } = Promise.withResolvers<null>();
+    const address = `ws://${location.host}/s/${swarm}/socket`;
+    void navigator.locks.request(address, { mode: 'shared' }, () => promise);
+    return { end: () => resolve(null) };
+  }, swarm);
+  return { end: () => change.evaluate(({ end }) => end()) };
+}
 
 /** A server in small behind the socket of the page: what it stores, it keeps. */
 export class Server {
@@ -17,12 +39,16 @@ export class Server {
   speaking: string[] = [];
   /** Comments in one answer. */
   most = Infinity;
+  /** The posts in the subscription `following`. */
+  following: number[] = [];
   /** Of every author. */
   talksWith: TalksWith | null = null;
   /** Instead of `welcome`. */
   refusal: Refusal | null = null;
   /** Instead of storing anything. */
   takesNothing: Refusal | null = null;
+  /** The hashes of what has gone up. The kinds are no matter here. */
+  readonly files = new Set<string>();
   /** Instead of deleting a file that is taken back. */
   deletesNothing = false;
   /** Before anybody is let in. False: the line breaks. */
@@ -131,11 +157,13 @@ export class Server {
       case 'watch':
         return { type: 'watching' };
       case 'feed': {
-        const rows = this.rowsOf(call.source);
+        const { before } = call;
+        const all = this.rowsOf(call.source).filter(({ item }) => item < (before ?? Infinity));
+        const rows = all.slice(-PAGE).reverse();
         return {
           type: 'feed',
-          rows: rows.reverse().map((item) => this.row(item)),
-          next: null,
+          rows: rows.map((item) => this.row(item)),
+          next: all.length > rows.length ? (rows.at(-1)?.item ?? null) : null,
           talks_with: call.source.type === 'author' ? this.talksWith : null,
         };
       }
@@ -168,6 +196,8 @@ export class Server {
       }
       case 'comment': {
         if (this.takesNothing) return this.takesNothing;
+        const files = call.files.map(({ file }) => file).filter((file) => !this.files.has(file));
+        if (files.length) return { code: 'files_missing', files };
         const known = this.items.find(
           ({ author, kind, body }) =>
             author === this.name &&
@@ -186,6 +216,9 @@ export class Server {
         item.votes = { up: count('up'), down: count('down'), mine: call.vote };
         return { type: 'voted', ...item.votes };
       }
+      case 'send_part':
+        if (call.bytes) this.files.add(call.file);
+        return { type: 'has', has: this.files.has(call.file) ? call.size : 0 };
       case 'take_back':
         return this.deletesNothing ? { code: 'cannot_store' } : { type: 'taken_back', also_in: [] };
       case 'ranked': {
@@ -193,7 +226,29 @@ export class Server {
         return { type: 'ranked', rows, next: null };
       }
       case 'subscriptions':
-        return { type: 'subscriptions', run: 1, newest: this.items.length, subscriptions: [] };
+        return {
+          type: 'subscriptions',
+          run: 1,
+          newest: this.items.length,
+          subscriptions: this.following.length
+            ? [{ name: 'following', follows: this.follows(), position: 0, unread: 0, held: 0 }]
+            : [],
+        };
+      case 'subscribe':
+        this.following.push(...call.add.posts);
+        return {
+          type: 'subscribed',
+          holds: this.follows(),
+          unused_topics: [],
+          unknown_authors: [],
+        };
+      case 'unsubscribe': {
+        const { remove } = call;
+        this.following = this.following.filter(
+          (post) => remove.type === 'parts' && !remove.posts.includes(post),
+        );
+        return { type: 'unsubscribed', holds: this.following.length ? this.follows() : null };
+      }
       case 'topics': {
         const topics = this.topics();
         return { type: 'topics', topics, total: topics.length };
@@ -204,8 +259,16 @@ export class Server {
     throw new Error(call.type);
   }
 
-  private rowsOf(source: Source): Item[] {
+  private follows(): Follows {
+    return { topics: [], authors: [], posts: [...this.following], everything: false };
+  }
+
+  private rowsOf(source: Source | Choices): Item[] {
     switch (source.type) {
+      case 'choices':
+        return this.items.filter(
+          ({ kind }) => kind.type === 'comment' && source.posts.includes(kind.on),
+        );
       case 'swarm':
         return this.items.filter(({ kind }) => kind.type === 'post');
       case 'inbox':

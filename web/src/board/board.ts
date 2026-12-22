@@ -5,6 +5,7 @@ import type {
   File,
   Follows,
   Item,
+  Limit,
   Refusal,
   Row,
   Source,
@@ -24,11 +25,17 @@ export type Session = {
   /** Why nobody is let in. `unexpected`: the server said something this page cannot read. `foreign`:
    * it welcomed another name than the one this browser remembers. */
   readonly refusal: Refusal | 'unexpected' | 'foreign' | null;
+  /** Under her name as many windows and agents are connected as may be, and nothing of the swarm is
+   * here yet. `gone`: there is room now, and she is let in. */
+  readonly crowd: 'there' | 'gone' | null;
 };
 
 /** One swarm, as one name sees it. What it hands out is reactive, and says of an item what the
  * latest answer said, with a vote of this page that is still on its way on top. */
 export type Board = {
+  /** Another tab holds a new password, and nothing comes before she has gone on there. Only of the
+   * board that stands there before the server's first word. */
+  readonly waitsForTab?: boolean;
   readonly swarm: string;
   readonly me: string;
   /** Since when there is no connection, in ms. Null while there is one, and before the first. */
@@ -51,6 +58,9 @@ export type Board = {
   readonly busy: Answers['swarm'] | null;
   /** What the subscription `following` holds. */
   readonly following: Follows | null;
+  /** Of a comment on a post that she follows: what others have said there and is new to her as in the
+   * Inbox, the oldest first. Null if she does not follow it, or the comment is older than that. */
+  newsAround(item: number): readonly number[] | null;
 
   /** The server speaks another version than this page. Then `offlineSince` is set too, and only
    * loading anew helps. */
@@ -68,23 +78,24 @@ export type Board = {
   /** Without a connection it stays pending and is sent later. Taken back by `signal` before it was
    * sent, it rejects with the signal's reason. Otherwise it never rejects. A `feed` is only for what
    * is newest at this moment: `list` keeps one, and shows no more of it than was let in. */
-  ask<K extends Exclude<Call['type'], 'post' | 'comment'>>(
+  ask<K extends Exclude<Call['type'], 'post' | 'comment' | 'swap'>>(
     call: Extract<Call, { type: K }>,
     signal?: AbortSignal,
   ): Promise<Answers[K] | Refused>;
 
   /** What is being written on a post, or as a new one with null. Kept in this browser until it is
-   * sent, emptied or the name is signed out; of two tabs the one that wrote last. The same object
-   * each time, once the post or its row is there. */
+   * sent, emptied or the name is signed out. What she wrote last, in whichever tab, stands in all
+   * of them. The same object each time, once the post or its row is there. */
   draft(on: number | null): Draft;
   /** The files of that draft. This page has their bytes as long as it is open, whatever it shows. */
   uploads(on: number | null): Uploads;
   readonly takings: Pick<Takings, 'of' | 'take' | 'leave'>;
-  /** Brings a post or a comment to the server once, whatever happens to the connection. */
-  send(call: Sent['call'], on: number | null): Sent;
+  /** Brings a post or a comment to the server once, whatever happens to the connection. `about` is
+   * not sent, and comes back with a text that is taken back. */
+  send(call: Sent['call'], on: number | null, about?: number | null): Sent;
   /** Everything sent that is not stored for certain, the oldest first, also from before a crash.
    * A comment leaves in the same moment as it appears in its thread, and a refused text only by
-   * `takeBack` or `throwAway`, so that it is never lost. */
+   * `retry`, `takeBack` or `throwAway`, here or in another tab, so that it is never lost. */
   readonly unsettled: readonly Sent[];
   /** What stands only on this page, and closing it would lose it. */
   readonly unkept: Unkept;
@@ -117,6 +128,8 @@ export type List = {
    * what came since `opened`. In a new browser everything before its first visit is old, in the
    * inbox everything before the reader's own last word. */
   isNew(row: Row): boolean;
+  /** Of the inbox: a row that is not said to her, and stands there because she follows its post. */
+  isOnlyFollowed(row: Row): boolean;
   opened(): void;
 };
 
@@ -177,22 +190,36 @@ export type Draft = {
   about: number | null;
   /** When it was last changed, in ms, also by an earlier page. Null while nothing is written. */
   readonly changedAt: number | null;
+  /** Right before it is sent. True if another tab had changed it and this one had not heard of it:
+   * then it stands here now, and she has not seen it yet. */
+  look(): boolean;
 };
 
 type WithSizes<C> = C extends unknown ? Omit<C, 'files'> & { files: readonly DraftFile[] } : never;
 
+/** Nothing was stored, and it goes out by itself after `until`, in ms, if this page is open then.
+ * `isAgain`: it was tried before, and the server still took nothing. */
+export type Queued = { type: 'queued'; limit: Limit; until: number; isAgain: boolean };
+
 export type Sent = {
+  /** The same after the page was loaded anew. */
+  readonly id: string;
   readonly call: WithSizes<Extract<Call, { type: 'post' | 'comment' }>>;
   /** Its files, to be shown with it. */
   readonly uploads: SentUploads;
   /** The post a comment stands on. */
   readonly on: number | null;
+  /** Whom a comment answers. Null if that is herself, or not known. */
+  readonly whom: string | null;
+  /** What a post was written about, as in its draft. */
+  readonly about: number | null;
   /** The name it was sent under. */
   readonly by: string;
   /** In ms. Of a refused one, when it was refused. */
   readonly at: number;
   readonly state:
-    | { type: 'sending' }
+    /** `waited`: for what, if the page now tries it again by itself. */
+    | { type: 'sending'; waited?: Queued }
     /** No answer came. It is sent once more by itself when there is a connection. */
     | { type: 'waiting' }
     /** Only `retry` goes on. The refusal is one at sign-in and says nothing about the first try. */
@@ -200,9 +227,14 @@ export type Sent = {
     /** Only here, never in `unsettled`. */
     | { type: 'stored'; answer: Answers['post'] | Answers['comment'] }
     /** Nothing was stored. */
-    | { type: 'refused'; refusal: Refusal };
+    | { type: 'refused'; refusal: Refusal }
+    | Queued;
+  /** Also of a refused one. If another tab has sent it or taken it back, it leaves this page. */
   retry(): void;
-  /** Puts a refused text back into its draft, before what was written there meanwhile. */
+  /** Puts a refused or queued text back into its draft, before what was written there meanwhile. */
   takeBack(): void;
   throwAway(): void;
+  /** Of a refused one: if another tab has sent it, taken it back or thrown it away and this page has
+   * not heard of it, it leaves now. */
+  look(): void;
 };

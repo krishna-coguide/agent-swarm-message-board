@@ -1,4 +1,4 @@
-import { isIn, type Named } from './named';
+import { isIn, isOf, type Mark, type Named } from './named';
 import { Wants } from './wants';
 
 /** With more new pages than this the list starts anew instead. */
@@ -22,9 +22,10 @@ export type AskPage<T> = (
 
 /** Keeps the rows like the server's, one question at a time. */
 export class ListKeeper<T extends Named> {
+  private written: { mark: Mark; shown: () => void }[] = [];
   private readonly wants = new Wants({
     startAnew: () => startAnew(this.list, this.ask),
-    refresh: () => refresh(this.list, this.ask, this.isOurs),
+    refresh: () => this.refresh(),
     more: () => loadMore(this.list, this.ask),
   });
 
@@ -32,6 +33,7 @@ export class ListKeeper<T extends Named> {
     private readonly list: Rows<T>,
     private readonly ask: AskPage<T>,
     private readonly isOurs: (row: T) => boolean,
+    private readonly isAlone?: () => boolean,
   ) {}
 
   /** On each new connection, once `watch` is on its way. */
@@ -44,6 +46,13 @@ export class ListKeeper<T extends Named> {
     if (!this.list.many) this.wants.want('refresh');
   }
 
+  /** The reader's own post is stored. Calls back in the step in which its row comes, or once the list
+   * has asked in vain. */
+  wrote(mark: Mark, shown: () => void): void {
+    this.written.push({ mark, shown });
+    this.wants.want('refresh');
+  }
+
   letIn(): void {
     if (!this.list.many) return letIn(this.list);
     this.wants.want('startAnew');
@@ -53,6 +62,19 @@ export class ListKeeper<T extends Named> {
 
   more(): void {
     this.wants.want('more');
+  }
+
+  private async refresh(): Promise<'done' | 'lost'> {
+    const asked = [...this.written];
+    const result = await refresh(this.list, this.ask, this.isOurs, this.isAlone);
+    const rows = Array.isArray(this.list.shown) ? this.list.shown : [];
+    const { written } = this;
+    // One that was stored after the question can be in the answer all the same.
+    const isOver = (one: (typeof written)[number]) =>
+      result === 'lost' || asked.includes(one) || rows.some(isOf(one.mark));
+    this.written = written.filter((one) => !isOver(one));
+    for (const { shown } of written.filter(isOver)) shown();
+    return result;
   }
 }
 
@@ -65,6 +87,8 @@ export async function refresh<T extends Named>(
   list: Rows<T>,
   ask: AskPage<T>,
   isOurs: (row: T) => boolean,
+  /** Nothing of another list stands between these rows, so into an empty list they come at once. */
+  isAlone: () => boolean = () => true,
 ): Promise<'done' | 'lost'> {
   const loaded: T[] = [];
   let next: number | null = null;
@@ -87,6 +111,13 @@ export async function refresh<T extends Named>(
       const news = [...list.waiting.filter(stays), ...fresh];
       list.shown = inOrder([...shown.filter(stays), ...news.filter(isOurs)]);
       list.waiting = inOrder(news.filter((row) => !isOurs(row)));
+      list.many = false;
+      return 'done';
+    }
+    const isEmpty = Array.isArray(list.shown) && held.length === 0;
+    if (isEmpty && next === null && !isAlone()) {
+      list.shown = loaded.filter(isOurs);
+      list.waiting = loaded.filter((row) => !isOurs(row));
       list.many = false;
       return 'done';
     }

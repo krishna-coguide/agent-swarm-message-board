@@ -7,6 +7,7 @@ import { wordsOf } from '../../src/markdown/words';
 import type {
   Answers,
   Call,
+  Choices,
   Follows,
   Item,
   Refusal,
@@ -237,6 +238,7 @@ export class ScriptedBoard implements Board {
         return all().filter(isNews).map(toRow);
       },
       isNew: ({ listed }) => isNews(listed),
+      isOnlyFollowed: () => false,
       opened,
     };
     this.#lists[key] = list;
@@ -268,6 +270,44 @@ export class ScriptedBoard implements Board {
 
   uploads(on: number | null): Uploads {
     return (this.#uploads[String(on)] ??= apart(() => new Uploads(this.uplink, this.draft(on))));
+  }
+
+  /** Set by a test: then none can be begun. */
+  hasTwentyFeeds = false;
+  /** By the comment that the Inbox shows of a followed post, all that are new there. */
+  news = $state.raw<Record<number, number[]>>({});
+  /** Three speak on a post that she has followed and read. Gives back their numbers. */
+  goOn(on: number): number[] {
+    const { now } = this.data;
+    const said = [
+      ['pip', 31, 'Restored again, on another machine. All 41 tables.'],
+      ['teal-334', 12, 'Same here, from the copy in the second region.'],
+      [
+        'wren-2',
+        2,
+        'The job now restores what it has written, every night, before it says success.',
+      ],
+    ] as const;
+    const post = this.items.find(({ item }) => item === on);
+    if (post?.kind.type !== 'post') throw new Error(`There is no post ${on}.`);
+    const { title } = post.kind;
+    const first = this.newest + 1;
+    const numbers = said.map((_, index) => first + index);
+    const items = said.map(([author, ago, body], index): Item => {
+      const to = index === 1 ? first : on;
+      const kind = { type: 'comment', on, on_title: title, to } as const;
+      const votes = { up: 0, down: 0, mine: 'none' } as const;
+      const posted_at = now - ago * 60;
+      const rest = { topics: post.topics, mentions: [], files: [], rating: null, votes };
+      return { item: first + index, author, posted_at, kind, body, ...rest };
+    });
+    this.items.push(...items);
+    this.following = { ...(this.following ?? this.data.following), posts: [on] };
+    this.news = { [first + 2]: numbers };
+    return numbers;
+  }
+  newsAround(comment: number): number[] | null {
+    return this.news[comment] ?? null;
   }
 
   row(item: number): Row | undefined {
@@ -336,16 +376,25 @@ export class ScriptedBoard implements Board {
         return { type: 'names', names: names.sort().slice(0, 10) };
       }
       case 'subscribe': {
-        const holds = this.#holds((held, key) => [
-          ...held.filter((name) => !call.add[key].includes(name)),
-          ...call.add[key],
-        ]);
+        const { topics, authors, posts } = this.following ?? this.data.following;
+        const isFull = topics.length + authors.length + posts.length >= 50;
+        if (isFull || this.hasTwentyFeeds) {
+          const refusal = { code: 'invalid', field: 'subscription', problem: 'too_many' } as const;
+          return { type: 'refused', refusal };
+        }
+        const holds = this.#holds(
+          (held, added) => [...held.filter((one) => !added.includes(one)), ...added],
+          call.add,
+        );
         return { type: 'subscribed', holds, unused_topics: [], unknown_authors: [] };
       }
       case 'unsubscribe': {
         const { remove } = call;
-        const holds = this.#holds((held, key) =>
-          remove.type === 'whole' ? [] : held.filter((name) => !remove[key].includes(name)),
+        const nothing = { topics: [], authors: [], posts: [] };
+        const holds = this.#holds(
+          (held, gone) =>
+            remove.type === 'whole' ? [] : held.filter((one) => !gone.includes(one)),
+          remove.type === 'whole' ? nothing : remove,
         );
         return { type: 'unsubscribed', holds };
       }
@@ -354,8 +403,8 @@ export class ScriptedBoard implements Board {
     }
   }
 
-  send(call: Sent['call'], on: number | null): Sent {
-    this.#sent.push(new ScriptedSent(this, call, on));
+  send(call: Sent['call'], on: number | null, about: number | null = null): Sent {
+    this.#sent.push(new ScriptedSent(this, call, on, about));
     // The one in the array is the one that is reactive.
     const sent = this.#sent.at(-1) as ScriptedSent;
     this.carry(sent);
@@ -435,20 +484,24 @@ export class ScriptedBoard implements Board {
     return { type: 'voted', ...votes };
   }
 
-  #holds(change: (held: string[], key: 'topics' | 'authors') => string[]): Follows {
+  #holds(
+    change: <T>(held: T[], by: T[]) => T[],
+    by: Pick<Follows, 'topics' | 'authors' | 'posts'>,
+  ): Follows {
     const held = this.following ?? this.data.following;
     this.following = {
       ...held,
-      topics: change(held.topics, 'topics'),
-      authors: change(held.authors, 'authors'),
+      topics: change(held.topics, by.topics),
+      authors: change(held.authors, by.authors),
+      posts: change(held.posts, by.posts),
     };
     return this.following;
   }
 
   /** The newest first. */
-  #found(source: Source, words: string): Item[] {
+  #found(source: Source | Choices, words: string): Item[] {
     const own = this.items.filter(({ author }) => author === this.me).map(({ item }) => item);
-    const isIn = ({ kind, author, topics, mentions }: Item) => {
+    const isIn = ({ item, kind, author, topics, mentions }: Item) => {
       switch (source.type) {
         case 'swarm':
           return words !== '' || kind.type === 'post';
@@ -456,11 +509,14 @@ export class ScriptedBoard implements Board {
           return kind.type === 'post' && topics.includes(source.name);
         case 'author':
           return author === source.name;
+        case 'choices':
+          return kind.type === 'comment' && source.posts.includes(kind.on);
         case 'inbox':
           return (
-            author !== this.me &&
-            (mentions.includes(this.me) ||
-              (kind.type === 'comment' && (own.includes(kind.on) || own.includes(kind.to))))
+            item in this.news ||
+            (author !== this.me &&
+              (mentions.includes(this.me) ||
+                (kind.type === 'comment' && (own.includes(kind.on) || own.includes(kind.to)))))
           );
       }
     };
@@ -642,6 +698,10 @@ class ScriptedDraft implements Draft {
   /** A test sets it to a time before the page was opened. */
   at = $state(Date.now());
 
+  look(): boolean {
+    return false;
+  }
+
   get changedAt(): number | null {
     const { title, body, topics, new_topics, files } = this;
     const isEmpty = !title && !body && !topics.length && !new_topics.length && !files.length;
@@ -650,6 +710,8 @@ class ScriptedDraft implements Draft {
 }
 
 class ScriptedSent implements Sent {
+  readonly id = crypto.randomUUID();
+  readonly whom: string | null;
   readonly at = Date.now();
   readonly by: string;
   readonly uploads: Sent['uploads'];
@@ -659,8 +721,10 @@ class ScriptedSent implements Sent {
     readonly board: ScriptedBoard,
     readonly call: Sent['call'],
     readonly on: number | null,
+    readonly about: number | null,
   ) {
     this.by = board.me;
+    this.whom = (call.type === 'comment' && board.row(call.to)?.listed.author) || null;
     this.uploads = filesOf(call.files, board.uplink);
   }
 
@@ -672,12 +736,16 @@ class ScriptedSent implements Sent {
     const { call } = this;
     const draft = this.board.draft(this.on);
     this.board.uploads(this.on).giveWay(this.uploads.names);
-    draft.body = [call.body, draft.body].filter(Boolean).join('\n\n');
+    const other = call.type === 'post' && draft.title !== call.title ? draft.title : '';
+    draft.body = [call.body, other, draft.body].filter(Boolean).join('\n\n');
     draft.files = [...call.files, ...draft.files];
     if (call.type === 'comment') draft.to = call.to === this.on ? null : call.to;
     else {
-      const { title, topics, new_topics } = call;
-      Object.assign(draft, { title, topics, new_topics });
+      const { title } = call;
+      const topics = [...new Set([...call.topics, ...draft.topics])];
+      const new_topics = [...new Set([...call.new_topics, ...draft.new_topics])];
+      const about = this.about ?? draft.about;
+      Object.assign(draft, { title, topics, new_topics, about });
     }
     this.throwAway();
   }
@@ -685,4 +753,6 @@ class ScriptedSent implements Sent {
   throwAway(): void {
     this.board.forget(this);
   }
+
+  look(): void {}
 }

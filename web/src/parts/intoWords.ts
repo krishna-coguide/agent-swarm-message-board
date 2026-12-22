@@ -1,6 +1,7 @@
 import type { Attachment } from 'svelte/attachments';
 
-const OWN = 'a, button, input, label, textarea, [role="option"], [popover]';
+/** What a press belongs to by itself. */
+export const OWN = 'a, button, input, label, textarea, [role="option"], [popover]';
 
 /** Her own press into the words or beside them. The focus alone also comes without her. */
 export function hearPress(hear: () => void): Attachment<HTMLElement> {

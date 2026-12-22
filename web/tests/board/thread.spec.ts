@@ -46,7 +46,7 @@ function openAt(address: number, answers: number, most = Infinity) {
       await line;
       return answer;
     },
-    () => false,
+    ({ author }) => author === 'dana',
   );
   keeper.connected();
   const seen = () =>
@@ -79,6 +79,33 @@ test('how many answer it is said only if all of them are known', async () => {
   const { thread, seen } = openAt(12, 10, 15);
   await expect.poll(seen).toEqual(['8 more', 10, 11, 12, 13, '27 more']);
   expect(thread.parts.filter(isHole).flatMap(({ answers }) => answers)).toEqual([]);
+});
+
+test('her own comment is shown once it stands there, and not only after what is read next', async () => {
+  const { server, keeper, asked, seen } = openAt(1, 1);
+  await expect.poll(seen).toHaveLength(39);
+  let arrive = () => {};
+  const hold = () => (server.line = new Promise((resolve) => (arrive = resolve)));
+  const store = (item: number) => {
+    const stored = { ...comment(item, 1), author: 'dana' };
+    server.comments.push(stored);
+    return stored;
+  };
+  const shown: number[] = [];
+  hold();
+  keeper.wrote(store(41), () => shown.push(41));
+  // The news of it comes while the answer to that is on its way.
+  keeper.knock(1);
+  const first = arrive;
+  hold();
+  first();
+  await expect.poll(() => asked.at(-1)).toBe(41);
+  expect(seen().at(-1)).toBe(41);
+  expect(shown).toEqual([41]);
+
+  keeper.wrote(store(42), () => shown.push(42));
+  arrive();
+  await expect.poll(() => shown).toEqual([41, 42]);
 });
 
 for (const act of ['showAnswers', 'leave'] as const) {

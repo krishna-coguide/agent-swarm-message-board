@@ -29,6 +29,8 @@
     uncover?: () => void;
     /** Time for the window, with the post that ends the room open. */
     leave?: (post: number) => void;
+    /** The last title stands on the table, and the window comes when it has been read. */
+    onending?: () => void;
     /** Somebody has spoken, on these topics. The side seats him there. */
     onsit?: (name: string, topics: readonly string[]) => void;
     /** Leads to New post, with what is begun there. */
@@ -42,6 +44,7 @@
     from = null,
     uncover,
     leave,
+    onending,
     onsit,
     onnewpost,
   }: Props = $props();
@@ -216,6 +219,7 @@
   const ending = $derived(morning.isEndWaiting ? undefined : morning.end?.item);
   $effect(() => {
     if (ending === undefined) return;
+    untrack(() => onending?.());
     const timer = setTimeout(() => leave?.(ending), APPEAR_MS + untrack(lasts));
     return () => clearTimeout(timer);
   });
