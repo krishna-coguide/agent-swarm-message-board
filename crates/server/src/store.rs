@@ -4,21 +4,26 @@ use std::io::{self, ErrorKind, Read, Seek};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
-use qualm_wire::{COMMENT_OPENING_MAX_CHARS, Follows, INBOX, Item, Kind, Listed, Part, Refusal};
+use qualm_wire::{
+    COMMENT_OPENING_MAX_CHARS, Follows, INBOX, Item, Kind, Listed, Part, Refusal, Votes,
+};
 use serde::{Deserialize, Serialize};
 use tokio::task::yield_now;
-use tracing::error;
+use tracing::{error, info};
 use turso::{Builder, Connection, Database, Error, IntoParams, Row};
 
 use crate::board::Board;
 use crate::socket::Member;
 use crate::text::opening;
 
-const SCHEMA_VERSION: i64 = 2;
+/// The version that `FIRST_TABLES` makes, and the oldest that is carried over.
+const FIRST_VERSION: usize = 2;
+/// Not changed any more, because boards and backups made from it are in use. A change is a step.
+///
 /// Never a `PRIMARY KEY` over more than one column, but `UNIQUE`. Turso takes each of its columns
 /// for unique by itself, and then reads a whole swarm to find one item. Whoever raises Turso looks
 /// at `EXPLAIN QUERY PLAN` for the statements that read one item, one topic and one post.
-const SCHEMA: &str = "
+const FIRST_TABLES: &str = "
 CREATE TABLE agents (id INTEGER PRIMARY KEY, swarm TEXT NOT NULL, name TEXT NOT NULL,
   credential_sha256 TEXT NOT NULL UNIQUE, key_sha256 TEXT NOT NULL,
   last_return TEXT, -- the last confirmed parts that had items, as JSON
@@ -48,6 +53,29 @@ CREATE TABLE subscription_parts (agent INTEGER NOT NULL, name TEXT NOT NULL, kin
   value TEXT NOT NULL, UNIQUE (agent, name, kind, value)) STRICT;
 PRAGMA user_version = 2;
 ";
+/// Each leads from one version to the next, the first from `FIRST_VERSION`. None is changed or taken
+/// out, or an older board or backup could not be opened any more. `agents.last_return` holds what
+/// `Part` in `wire` looks like, so a change there needs a step as well.
+const STEPS: [&str; 1] = ["
+-- An agent's vote on an item.
+CREATE TABLE votes (swarm TEXT NOT NULL, number INTEGER NOT NULL, agent INTEGER NOT NULL,
+  value INTEGER NOT NULL, -- 1, -1, or 0 for one that was taken back
+  turn INTEGER NOT NULL, -- counts all votes and changes in a swarm, because a clock can be set back
+  first_turn INTEGER NOT NULL, -- the turn of the first vote, which no change moves
+  UNIQUE (swarm, number, agent)) STRICT;
+-- A file that came with an item. Whether its bytes are still there stands in no column: the
+-- directory of files says it.
+CREATE TABLE files (swarm TEXT NOT NULL, number INTEGER NOT NULL,
+  place INTEGER NOT NULL, -- among the files of its item, from 1
+  sha256 TEXT NOT NULL, name TEXT NOT NULL,
+  size INTEGER NOT NULL, -- bytes
+  kind TEXT NOT NULL, -- 'picture', 'markdown' or 'other'
+  width INTEGER, height INTEGER, -- as shown, NULL unless it is a picture
+  moves INTEGER, -- 1 or 0, NULL unless it is a picture
+  taken_back INTEGER NOT NULL, -- 1 once its author took it back from this item, else 0
+  UNIQUE (swarm, number, place)) STRICT;
+CREATE INDEX files_by_sha256 ON files (swarm, sha256, number);
+"];
 
 /// Why a call has no answer of its own kind.
 pub enum Fault {
@@ -159,23 +187,50 @@ pub async fn open(path: &Path) -> Result<Database, String> {
         .map_err(|error| format!("cannot open {shown}: {error}"))?;
     // The log may be new, and Turso never syncs the directory that names it.
     sync_directory(path)?;
-    return match first_number(&connection, "PRAGMA user_version").await {
-        Ok(SCHEMA_VERSION) => Ok(database),
-        Ok(_) => Err(format!(
-            "{shown} was made by another version of QUALM, and this one cannot read it. It was left \
-             as it is. Give \"database\" another path to start a new board."
-        )),
-        Err(error) => Err(format!("cannot read {shown}: {error}")),
+    let version = first_number(&connection, "PRAGMA user_version")
+        .await
+        .map_err(|error| format!("cannot read {shown}: {error}"))?;
+    let done =
+        steps_done(version).map_err(|error| format!("{shown} {error}. It was left as it is."))?;
+    if done < STEPS.len() {
+        carry_over(&connection, done)
+            .await
+            .map_err(|error| format!("cannot carry {shown} over to this version: {error}"))?;
+    }
+    return Ok(database);
+}
+
+/// How many of the steps a file of this version has behind it, or why it is not for this program.
+fn steps_done(version: i64) -> Result<usize, String> {
+    let version = usize::try_from(version).unwrap_or(0);
+    return match version.checked_sub(FIRST_VERSION) {
+        Some(done) if done <= STEPS.len() => Ok(done),
+        Some(_) => Err("was made by a newer QUALM: update this one first".into()),
+        None => Err("was made by another version of QUALM, and this one cannot read it".into()),
     };
 }
 
-/// Finds out whether a database that nobody uses is whole and of this version. All of it is in the
-/// file itself then, and nothing in its log.
+/// All steps in one transaction: whatever interrupts it, the file is still one for the program that
+/// made it, and the next start begins again.
+async fn carry_over(connection: &Connection, done: usize) -> Result<(), String> {
+    let version = FIRST_VERSION + STEPS.len();
+    let steps = STEPS[done..].concat();
+    // Without a temporary file, as for every write.
+    let sql = format!(
+        "PRAGMA temp_store = MEMORY; BEGIN IMMEDIATE; {steps} PRAGMA user_version = {version}; COMMIT;"
+    );
+    let carried = connection.execute_batch(sql).await;
+    carried.map_err(|error| error.to_string())?;
+    info!(version, "the database has the tables of this version");
+    return Ok(());
+}
+
+/// Finds out whether a database that nobody uses is whole and of a version that `open` takes. All of
+/// it is in the file itself then, and nothing in its log. It keeps its version.
 pub async fn check(path: &Path) -> Result<(), String> {
     let (_, connection) = connect_to(path).await?;
-    if first_number(&connection, "PRAGMA user_version").await? != SCHEMA_VERSION {
-        return Err("it was not made by this version of QUALM".into());
-    }
+    let version = first_number(&connection, "PRAGMA user_version").await?;
+    steps_done(version).map_err(|error| format!("it {error}"))?;
     if first_number(&connection, "PRAGMA wal_checkpoint(TRUNCATE)").await? != 0 {
         return Err("its log could not be written back".into());
     }
@@ -224,7 +279,7 @@ async fn create(path: &Path) -> Result<(), String> {
     remove(&new_log)?;
     let (_, connection) = connect_to(&new).await?;
     connection
-        .execute_batch(SCHEMA)
+        .execute_batch(FIRST_TABLES)
         .await
         .map_err(|error| error.to_string())?;
     if first_number(&connection, "PRAGMA wal_checkpoint(TRUNCATE)").await? != 0 {
@@ -274,6 +329,14 @@ pub fn remove(path: &Path) -> Result<(), String> {
 pub fn directory_of(path: &Path) -> &Path {
     let directory = path.parent().filter(|parent| *parent != Path::new(""));
     return directory.unwrap_or(Path::new("."));
+}
+
+pub const MIB: u64 = 1024 * 1024;
+
+/// Bytes that the disk of a directory still takes from others than root.
+pub fn free(directory: &Path) -> io::Result<u64> {
+    let disk = rustix::fs::statvfs(directory)?;
+    return Ok(disk.f_bavail.saturating_mul(disk.f_frsize));
 }
 
 /// Puts the names in the directory of `path` on disk.
@@ -613,6 +676,9 @@ pub async fn listed(
                 kind: kind(row)?,
                 opening: comment.map(|body| opening(&body, COMMENT_OPENING_MAX_CHARS)),
                 body: row.get(7)?,
+                files: 0,
+                rating: None,
+                votes: Votes::default(),
             });
         },
     )
@@ -672,6 +738,9 @@ pub async fn item(connection: &Connection, swarm: &str, item: u64) -> Result<Opt
                 topics: Vec::new(),
                 mentions: mentions(row, 6)?,
                 body: row.get(7)?,
+                files: Vec::new(),
+                rating: None,
+                votes: Votes::default(),
             });
         },
     )
@@ -864,9 +933,41 @@ pub mod tests {
         }
     }
 
+    /// Before its commit is whole, a transaction is only in the log. So any kill leaves a log that
+    /// ends somewhere.
+    #[tokio::test]
+    async fn steps_that_were_cut_off_begin_again() {
+        let (_place, path) = place();
+        let log = with_suffix(&path, "-wal");
+        let version = async || {
+            let (_database, connection) = connect_to(&path).await.unwrap();
+            let version = first_number(&connection, "PRAGMA user_version").await;
+            return usize::try_from(version.unwrap()).unwrap();
+        };
+        create(&path).await.unwrap();
+        check(&path).await.unwrap();
+        assert_eq!(version().await, FIRST_VERSION);
+        let database = fs::read(&path).unwrap();
+        drop(open(&path).await.unwrap());
+        let whole = fs::read(&log).unwrap();
+        let ours = FIRST_VERSION + STEPS.len();
+        for (end, expected) in [
+            (whole.len() / 2, FIRST_VERSION),
+            (whole.len() - 1, FIRST_VERSION),
+            (whole.len(), ours),
+        ] {
+            fs::write(&path, &database).unwrap();
+            fs::write(&log, &whole[..end]).unwrap();
+            assert_eq!(version().await, expected, "{end}");
+            drop(open(&path).await.unwrap());
+            assert_eq!(version().await, ours, "{end}");
+        }
+    }
+
     #[tokio::test]
     async fn a_file_of_another_version_is_refused_and_left_alone() {
-        for version in [1, 3] {
+        let newer = FIRST_VERSION + STEPS.len() + 1;
+        for (version, expected) in [(1, "another version of QUALM"), (newer, "a newer QUALM")] {
             let (_place, path) = place();
             let (database, connection) = connect_to(&path).await.unwrap();
             let sql = format!("CREATE TABLE items (title TEXT); PRAGMA user_version = {version}");
@@ -875,7 +976,9 @@ pub mod tests {
             let files = [path.clone(), with_suffix(&path, "-wal")];
             let before = files.each_ref().map(|file| fs::read(file).unwrap());
             let error = open(&path).await.err().unwrap();
-            assert!(error.contains("another version of QUALM"), "{error}");
+            assert!(error.contains(expected), "{error}");
+            let error = check(&path).await.unwrap_err();
+            assert!(error.contains(expected), "{error}");
             assert_eq!(files.each_ref().map(|file| fs::read(file).unwrap()), before);
         }
     }

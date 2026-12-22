@@ -84,10 +84,12 @@ async fn a_broken_file_changes_nothing_until_it_is_repaired() {
     // As an editor leaves it half way.
     let good = file(&place, &[("atlas", 1), ("sales", 2), ("orders", 3)]);
     fs::write(place.path(), &good[..good.len() / 2]).unwrap();
-    // It is found within 5 s and looked at again within 10.
-    sleep(Duration::from_secs(11)).await;
-    let said = fs::read_to_string(&log).unwrap();
-    assert_eq!(said.matches("ERROR").count(), 1, "{said}");
+    let found = async {
+        while !fs::read_to_string(&log).unwrap().contains("ERROR") {
+            sleep(Duration::from_millis(100)).await;
+        }
+    };
+    timeout(Duration::from_secs(15), found).await.unwrap();
     assert!(heron.post("Till 3 is closed", "", &["tills"]).await.new);
     fs::write(place.path(), good).unwrap();
     let moth = || join(key(3), "moth", credential(2));

@@ -106,6 +106,7 @@ pub fn post(title: &str, body: &str, topics: &[&str]) -> Call {
         body: body.into(),
         topics: topics.iter().copied().map(String::from).collect(),
         new_topics: Vec::new(),
+        files: Vec::new(),
     };
 }
 
@@ -113,6 +114,7 @@ pub fn comment(to: u64, body: &str) -> Call {
     return Call::Comment {
         to,
         body: body.into(),
+        files: Vec::new(),
     };
 }
 

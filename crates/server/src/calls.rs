@@ -8,15 +8,19 @@ use crate::read::read;
 use crate::socket::{Context, Member};
 use crate::store::{Fault, connect, item};
 use crate::text::{names_in, opening};
-use crate::writer::{NewPost, Write, written};
+use crate::writer::{Confirm, NewPost, Write, written};
 
 pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<Answer, Fault> {
     return match call.validate().map_err(Fault::Refused)? {
+        Call::Post { files, .. } | Call::Comment { files, .. } if !files.is_empty() => {
+            Err(Fault::Refused(Refusal::TakesNoFiles))
+        }
         Call::Post {
             title,
             body,
             mut topics,
             new_topics,
+            files: _,
         } => {
             // In one order, whichever list each was in, or the same post would be stored twice.
             topics.extend(new_topics.iter().cloned());
@@ -38,7 +42,7 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
             .await
             .map(Answer::Posted)
         }
-        Call::Comment { to, body } => {
+        Call::Comment { to, body, files: _ } => {
             let names = names_in(&[&body]).map_err(Fault::Refused)?;
             written(&context.writes, |reply| Write::Comment {
                 member: member.clone(),
@@ -97,11 +101,13 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
                 .await
                 .map(Answer::LookedBack)
         }
-        Call::Confirm { run, parts } => written(&context.writes, |reply| Write::Confirm {
-            member: member.clone(),
-            same_run: run == context.run,
-            parts,
-            reply,
+        Call::Confirm { run, parts } => written(&context.writes, |reply| {
+            return Write::Confirm(Confirm {
+                member: member.clone(),
+                same_run: run == context.run,
+                parts,
+                reply,
+            });
         })
         .await
         .map(|()| Answer::Confirmed),
@@ -125,9 +131,16 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
             .await
             .map(Answer::Feed),
         // What this server cannot do yet.
-        Call::Feed { .. } | Call::Watch { .. } | Call::Unwatch { .. } => {
-            Err(Fault::Refused(Refusal::Malformed))
-        }
+        Call::SendPart { .. }
+        | Call::FetchPart { .. }
+        | Call::TakeBack { .. }
+        | Call::Feed { .. }
+        | Call::Ranked { .. }
+        | Call::Vote { .. }
+        | Call::Swarm
+        | Call::Names { .. }
+        | Call::Watch { .. }
+        | Call::Unwatch { .. } => Err(Fault::Refused(Refusal::Malformed)),
     };
 }
 
@@ -158,9 +171,14 @@ async fn feed(
                 kind: found.kind,
                 opening: Some(opening(&found.body, ROW_OPENING_MAX_CHARS)),
                 body: None,
+                files: 0,
+                rating: found.rating,
+                votes: found.votes,
             },
             topics: found.topics,
+            on_author: None,
             comments: post.comments,
+            last_item: post.last_item,
             last: post.last,
         });
         // Turso never does it by itself.
@@ -169,5 +187,6 @@ async fn feed(
     return Ok(Feed {
         rows,
         next: page.next,
+        mine: None,
     });
 }

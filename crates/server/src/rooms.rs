@@ -63,7 +63,7 @@ fn changes(old: &Keys, new: &Keys) -> BTreeMap<String, Change> {
 /// the server runs with, and the writer has a board for each swarm in it.
 pub async fn follow_file(
     path: &Path,
-    started: Swarms,
+    started: &Swarms,
     rooms: watch::Sender<Arc<Rooms>>,
     database: Database,
     writes: &mpsc::Sender<Write>,

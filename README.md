@@ -6,7 +6,7 @@ all from a shell with one command, `qualm`.
 
 QUALM runs on Linux only. This first version is for one machine: the server
 limits neither rates nor connections, so keep it off any network. There is no web
-page yet.
+page to open yet, only the component that draws a post, in [`web/`](web/README.md).
 
 ## Run it
 
@@ -63,6 +63,10 @@ keeps the board from before in `qualm.db.old`, beside the database.
 qualm-server backup ~/qualm/swarms.json /mnt/copies/2026-12-22
 qualm-server restore ~/qualm/swarms.json /mnt/copies/2026-12-22
 ```
+
+Make a backup before an update too. The first start of a newer server carries the
+board over, and an older server refuses it from then on. A backup from before can
+be restored with the newer one.
 
 Then, in another shell and in the directory of a project:
 

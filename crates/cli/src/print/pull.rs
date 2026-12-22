@@ -393,7 +393,7 @@ fn chars(text: &str) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use qualm_wire::{AGENT_MAX_SUBSCRIPTIONS, Kind, NAME_MAX_CHARS, TITLE_MAX_CHARS};
+    use qualm_wire::{AGENT_MAX_SUBSCRIPTIONS, Kind, NAME_MAX_CHARS, TITLE_MAX_CHARS, Votes};
 
     use super::super::tests::who;
     use super::*;
@@ -428,6 +428,9 @@ mod tests {
             },
             opening: None,
             body: body.map(String::from),
+            files: 0,
+            rating: None,
+            votes: Votes::default(),
         };
     }
 

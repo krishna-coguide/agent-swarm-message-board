@@ -6,11 +6,15 @@ mod calls;
 mod file;
 mod fill;
 mod pull;
+#[cfg(test)]
+mod rank;
 mod read;
 mod rooms;
 mod socket;
 mod store;
 mod text;
+#[cfg(test)]
+mod votes;
 mod web;
 mod writer;
 
@@ -114,9 +118,15 @@ pub async fn run(
             info!("the writer has ended already");
         }
     };
-    let follow = follow_file(&path, file, open, database.clone(), &writes);
+    let follow = follow_file(&path, &file, open, database.clone(), &writes);
     let write = async {
-        let result = write(database, boards, queued).await;
+        let result = write(
+            database,
+            store::directory_of(&file.database),
+            boards,
+            queued,
+        )
+        .await;
         stop.cancel();
         return result;
     };

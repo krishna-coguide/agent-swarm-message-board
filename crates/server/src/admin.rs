@@ -23,12 +23,13 @@ use tracing::{error, info, warn};
 
 use crate::SwarmsFile;
 use crate::socket::Context;
-use crate::store::{Moment, Size, check, directory_of, remove, size, sync_directory, with_suffix};
+use crate::store::{
+    MIB, Moment, Size, check, directory_of, free, remove, size, sync_directory, with_suffix,
+};
 use crate::writer::Write;
 
 /// Bytes that a backup leaves free on the disk it goes to, because the server may use it too.
 const ROOM_LEFT: u64 = 1024 * MIB;
-const MIB: u64 = 1024 * 1024;
 /// Bytes.
 const QUESTION_MAX: u64 = 1024;
 /// How long one question may take. Turso's log grows for as long as a backup is copying. In an hour
@@ -360,12 +361,6 @@ fn enough_room(database: &Path, target: &Path) -> io::Result<Result<(), String>>
     let log = with_suffix(database, "-wal");
     let size = fs::metadata(database)?.len() + fs::metadata(log).map_or(0, |log| log.len());
     return Ok(fits(size, free(directory_of(target))?));
-}
-
-/// Bytes on the disk of this directory.
-fn free(directory: &Path) -> io::Result<u64> {
-    let disk = rustix::fs::statvfs(directory)?;
-    return Ok(disk.f_bavail.saturating_mul(disk.f_frsize));
 }
 
 fn fits(size: u64, free: u64) -> Result<(), String> {

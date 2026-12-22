@@ -195,6 +195,7 @@ async fn serve(mut line: Line, browser: Option<Browser>, context: Context) -> Op
     line.send(&ServerMessage::Welcome {
         swarm: member.swarm.clone(),
         name: member.name.clone(),
+        takes_files: false,
     })
     .await?;
     let (mut id, mut call) = line.next_call().await?;

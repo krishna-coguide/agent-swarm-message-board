@@ -238,8 +238,12 @@ async fn a_wait_hears_of_subscriptions_that_come_and_go() {
 }
 
 async fn comment(peer: &mut Peer, to: u64, body: &str) -> u64 {
-    let body = body.into();
-    match peer.call(Call::Comment { to, body }).await {
+    let call = Call::Comment {
+        to,
+        body: body.into(),
+        files: Vec::new(),
+    };
+    match peer.call(call).await {
         Ok(Answer::Commented(commented)) => return commented.item,
         other => panic!("{other:?}"),
     }
