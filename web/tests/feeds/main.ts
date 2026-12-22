@@ -6,6 +6,7 @@ import { BegunSentence } from '../../src/feeds/begunSentence.svelte';
 import { carryOut } from '../../src/feeds/carryOut';
 import { Listed } from './listed.svelte';
 import { Shaped } from './shaped.svelte';
+import { Visit } from './visit.svelte';
 
 window.Shaped = Shaped;
 const session = new LiveSession('atlas', () => false);
@@ -23,3 +24,4 @@ window.lookAt = (feed) => {
   if (!session.board) throw new Error('nobody is let in yet');
   return new Listed(session.board, feed);
 };
+window.Visit = Visit;

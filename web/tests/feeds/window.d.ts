@@ -6,6 +6,7 @@ import type { carryOut } from '../../src/feeds/carryOut';
 import type { Press } from '../../src/feeds/press';
 import type { Listed } from './listed.svelte';
 import type { Shaped } from './shaped.svelte';
+import type { Visit } from './visit.svelte';
 
 declare global {
   interface Window {
@@ -19,5 +20,7 @@ declare global {
     listed: Listed;
     Shaped: typeof Shaped;
     shaped: Shaped;
+    Visit: typeof Visit;
+    visit: Visit;
   }
 }

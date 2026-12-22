@@ -593,6 +593,29 @@ test('something is on its way in one of them, until it is stored', async ({
   await expect.poll(isOnItsWay).toBe(false);
 });
 
+test('a feed of hers is to end as soon as there is a line', async ({
+  page,
+  swarms: { support },
+}) => {
+  support.feeds.set('morning', { topics: ['mail'], authors: [], posts: [], everything: false });
+  await page.goto('/together/');
+  const isOnItsWay = () => page.evaluate(() => window.together.isOnItsWay);
+  const isKnown = () =>
+    page.evaluate(() => window.together.session('support').board?.feeds?.has('morning'));
+  await expect.poll(isKnown).toBe(true);
+  expect(await isOnItsWay()).toBe(false);
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  support.onCall = ({ type }) => type !== 'unsubscribe' || promise;
+  await page.evaluate(() => {
+    const presses = window.together.session('support').mine?.presses;
+    void presses?.of('morning')?.shaping.end('morning');
+  });
+  expect(await isOnItsWay()).toBe(true);
+  resolve(true);
+  await expect.poll(isOnItsWay).toBe(false);
+  expect(support.feeds.size).toBe(0);
+});
+
 test('the answer is slow once the other tab is done: only a try that fails is no connection', async ({
   page,
   swarms: { support },

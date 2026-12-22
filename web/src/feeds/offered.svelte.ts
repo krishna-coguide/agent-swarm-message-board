@@ -48,6 +48,11 @@ export class Offered {
     private readonly shaping: () => Shaping,
   ) {}
 
+  /** Who is in the swarm may be asked about again. */
+  askAnew(): void {
+    this.looks.clear();
+  }
+
   private readonly isKnown = $derived.by(() => this.swarm.known !== null);
 
   /** As it was at her last key or press. */

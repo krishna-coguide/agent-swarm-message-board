@@ -85,7 +85,8 @@ export type Together = {
   isPostToCome(id: string | null): boolean;
   /** What closing the page would lose, in all of them. */
   readonly unkept: Unkept;
-  /** Something was sent, in whatever swarm, and nobody knows yet whether it is stored. */
+  /** Something was sent, in whatever swarm, and nobody knows yet whether it is stored, or a feed is to be
+   * changed, ended or brought back as soon as there is a line. */
   readonly isOnItsWay: boolean;
   /** She has signed out of it here, and the server knows. */
   forget(who: { swarm: string; name: string }): void;

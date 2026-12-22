@@ -27,7 +27,7 @@ export type Around = {
   /** Without an answer yet: from the moment of the press, or a second one would slip through. */
   readonly running: Pressed | null;
   /** It also clears the begun sentence that has become a feed: she may be on another page by then. */
-  carryOut(press: Press): Promise<Outcome | Refused>;
+  carryOut(press: Press, pressed: Pressed): Promise<Outcome | Refused>;
 };
 
 /** Her words, wherever they are kept. */
@@ -49,7 +49,7 @@ export class Shaping {
   private last = $state.raw<Moment['last']>(null);
   /** Those that have ended here, and what brings them back. */
   readonly ended = new SvelteMap<string, Follows>();
-  private readonly tried: Tried;
+  private tried: Tried;
 
   constructor(
     private readonly around: Around,
@@ -57,7 +57,7 @@ export class Shaping {
     /** Null: a new one. */
     readonly name: string | null = null,
   ) {
-    this.tried = new Tried(around.ask);
+    this.tried = $state.raw(new Tried(around.ask));
     if (name !== null) this.saw = words.wants;
   }
 
@@ -118,6 +118,11 @@ export class Shaping {
 
   /** What it would have brought. Null until the answer is there. */
   readonly rows = $derived.by(() => this.tried.rowsOf(this.wants));
+
+  /** Whatever was answered is forgotten, and asked for again while somebody looks at it. */
+  askAnew(): void {
+    this.tried = new Tried(this.around.ask);
+  }
 
   /** Of a single word, for the list she chooses from. Reactive. */
   rowsOf(part: Follows): Tries {
@@ -296,7 +301,7 @@ export class Shaping {
     this.last = null;
     this.done = null;
     const before = this.wants;
-    const outcome = await this.around.carryOut(press);
+    const outcome = await this.around.carryOut(press, pressed);
     this.marked = null;
     this.last = { pressed, outcome };
     const { name } = pressed;

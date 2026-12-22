@@ -281,7 +281,10 @@ export class LiveTogether implements Together {
 
   get isOnItsWay(): boolean {
     const all = this.known.flatMap(({ writing }) => writing?.unsettled ?? []);
-    return all.some(({ state }) => state.type !== 'refused');
+    return (
+      all.some(({ state }) => state.type !== 'refused') ||
+      this.known.some(({ mine }) => mine?.presses.isOnItsWay)
+    );
   }
 
   get draftBoard(): LiveBoard | null {

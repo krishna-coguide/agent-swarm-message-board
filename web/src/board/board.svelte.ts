@@ -3,6 +3,7 @@
 
 import { createSubscriber, SvelteMap } from 'svelte/reactivity';
 import { isSame } from '../feeds/parts';
+import { Presses } from '../feeds/presses.svelte';
 import type { Answers, Call, Follows, Item, Refusal, Row, Source } from '../wire';
 import { apart } from './apart.svelte';
 import type { Board, Draft, DraftFile, Refused, Sent, Thread, Unkept, Words } from './board';
@@ -59,6 +60,7 @@ export class LiveBoard implements Board {
   private readonly files = new Registry<Uploads>();
   readonly uplink: Uplink;
   readonly takings: Takings;
+  readonly presses: Presses;
   stood = nowhere();
 
   private readonly asking = { topics: false, swarm: false, subscriptions: false };
@@ -132,6 +134,7 @@ export class LiveBoard implements Board {
     };
     this.takings = new Takings(kept, this.ask.bind(this));
     this.sents = kept.letters().map((letter) => new LiveSent(letter, this.post));
+    this.presses = new Presses(this);
     const { signal } = this.closed;
     const hear = (event: StorageEvent) => {
       this.look();
@@ -403,16 +406,19 @@ export class LiveBoard implements Board {
     this.feeds = null;
     this.held.clear();
     this.turns.clear();
+    this.presses.empty();
     for (const sent of this.sents) sent.letGo();
   }
 
   /** Somebody else has signed in, and nothing of hers goes out by itself any more. */
   giveWay(): void {
     this.queue.end();
+    this.presses.end();
   }
 
   close(): void {
     this.queue.end();
+    this.presses.end();
     this.closed.abort();
     clearInterval(this.clock);
     this.clock = undefined;
