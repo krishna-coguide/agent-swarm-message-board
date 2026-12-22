@@ -5,6 +5,7 @@
   import Icon from '../parts/Icon.svelte';
   import { saidIn } from '../parts/said';
   import { balanceOf } from '../parts/Votes.svelte';
+  import WholeNames from '../parts/WholeNames.svelte';
   import type { Item, Row } from '../wire';
   import type { Heard } from './heard.svelte';
   import { lastUnder } from './last';
@@ -86,14 +87,14 @@
 
 <article class={{ large: isLarge, held: isHeld }} data-item={listed.item} {@attach seen}>
   {#if kind.type === 'post'}
-    <h2><a {href}>{kind.title}</a></h2>
+    <h2><a {href}><WholeNames text={kind.title} /></a></h2>
   {:else}
     <h2
       class={{ comment: !parts }}
       {@attach isLarge && measured}
       {@attach isAllHere && !parts && read(listed)}
     >
-      <a {href}>{parts ? parts[0] : words}</a>
+      <a {href}><WholeNames text={parts ? parts[0] : words} /></a>
     </h2>
   {/if}
   <div class="under">
