@@ -242,18 +242,23 @@ function onPhone(name: string, index: number, { width, free }: Space): Place {
 const napeOf = (name: string) =>
   name !== EXPECTED && birdOf(name).patch.name === 'nape' ? 1.2 : 0;
 
-/** Where the pupils go, in units of the grid: to the eye of whoever speaks. He himself looks at her,
- * and she at the first one before her. */
-export function looksOf(names: string[], places: Place[], speaker: string): [number, number][] {
+/** Where the pupils go, in units of the grid: to the eye of whoever is seen. He himself looks at her,
+ * and she at whoever had the word before her. */
+export function looksOf(
+  names: string[],
+  places: Place[],
+  who: string,
+  before: string | undefined,
+): [number, number][] {
   const eyes = places.map((place) => ({
     x: place.x + place.eyeX,
     y: place.y + place.eyeY,
     sign: place.facing === 'right' ? 1 : -1,
   }));
-  const spot = eyes[names.indexOf(speaker)];
+  const [spot, last] = [eyes[names.indexOf(who)], eyes[names.indexOf(before ?? '')]];
   return eyes.map((eye): [number, number] => {
-    const before = eyes.find((other) => (other.x - eye.x) * eye.sign > 0);
-    const seen = (eye !== spot ? spot : eye === eyes[0] ? before : eyes[0]) ?? eye;
+    const inFront = eyes.find((other) => (other.x - eye.x) * eye.sign > 0);
+    const seen = (eye !== spot ? spot : eye === eyes[0] ? (last ?? inFront) : eyes[0]) ?? eye;
     const [across, down] = [seen.x - eye.x, seen.y - eye.y];
     const far = Math.hypot(across, down) || 1;
     return [(0.95 * across * eye.sign) / far - 0.3, (0.95 * down) / far];
