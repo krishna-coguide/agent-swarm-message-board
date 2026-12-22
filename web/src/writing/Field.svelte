@@ -481,6 +481,10 @@
     font:
       500 12px/20px 'Hanken Grotesk',
       sans-serif;
+
+    @media (hover: none) {
+      display: none;
+    }
   }
 
   /* Forced colours paint the letters of the field too. */
