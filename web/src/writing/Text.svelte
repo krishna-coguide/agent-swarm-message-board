@@ -1,8 +1,10 @@
 <script lang="ts">
-  import { flushSync, type Snippet } from 'svelte';
+  import { flushSync, untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
+  import type { Uploads } from '../board/uploads.svelte';
   import Body from '../parts/Body.svelte';
-  import type { FileLine, Pieces } from '../parts/fileLine';
+  import type { Pieces } from '../parts/fileLine';
+  import Enclosure from './Enclosure.svelte';
   import { endOf, placeNear, pointIn } from './copy';
   import Field from './Field.svelte';
   import { History, type Kind } from './history';
@@ -13,6 +15,7 @@
     joinPieces,
     type Part,
     partsOf,
+    placeAfter,
     placeOf,
     replaced,
     splitPieces,
@@ -21,11 +24,15 @@
     without,
   } from './pieces';
 
+  /** Those of a text that was sent can only be shown. */
+  type Files = Pick<Uploads, 'names' | 'list' | 'shown'> &
+    Partial<Pick<Uploads, 'keep' | 'add' | 'again'>>;
   type Props = {
     /** The one text that is sent. A file is a line in it, and what is drawn here is read from it. */
     text: string;
     /** The files that a line can name. */
-    files?: readonly string[];
+    uploads: Files;
+    swarm: string;
     label: string;
     /** The label, if it is not said. */
     placeholder?: string;
@@ -44,16 +51,21 @@
     reading: boolean;
     /** It is on its way, or may be. */
     isLocked?: boolean;
+    isOffline: boolean;
+    /** What is written already goes beside the first picture, and what is asked there. */
+    isSaidBeside?: boolean;
+    asksWords?: string;
     /** Whoever is around it shows the offer: see `offered`. */
     isOfferOutside?: boolean;
     ontouch: () => void;
     onsend: () => void;
-    /** Draws a file, with the field for its words if it is a picture. */
-    enclosure?: Snippet<[FileLine, { isMarked: boolean; words: Snippet; takeOut: () => void }]>;
+    /** Files were pasted, or dropped at a place in the text: for `enclose`. */
+    onfiles: (chosen: File[], at?: number) => void;
   };
   let {
     text = $bindable(),
-    files = [],
+    uploads,
+    swarm,
     label,
     placeholder = label,
     note,
@@ -64,16 +76,20 @@
     isTooMany,
     reading,
     isLocked = false,
+    isOffline,
+    isSaidBeside = false,
+    asksWords = 'What does it show?',
     isOfferOutside,
     ontouch,
     onsend,
-    enclosure,
+    onfiles,
   }: Props = $props();
 
-  let box: HTMLElement;
+  let box: HTMLElement | null;
   let fields = $state<(Field | undefined)[]>([]);
   let isComposing = false;
 
+  const files = $derived(uploads.names);
   const pieces = $derived(splitPieces(text, files));
   const parts = $derived(partsOf(pieces));
   const read = $derived(readText(text));
@@ -124,14 +140,44 @@
     put(next, isMoved ? { ...caret, offset: caret.offset + words.length } : caret);
   }
 
-  /** Puts files where the caret is, and leads to where one goes on. */
-  export function enclose(lines: FileLine[]): void {
-    const { end } = moment();
-    put(...enclosed(pieces, spotAt(parts, end), lines));
+  /** Puts files where the caret is, or at a place in the text, and leads to where one goes on. */
+  export async function enclose(chosen: readonly File[], at = moment().end): Promise<void> {
+    if (reading || isLocked || !uploads.add) return;
+    const [before, into] = [text, uploads];
+    const added = await uploads.add(chosen);
+    // She has gone on to another text meanwhile.
+    if (uploads !== into || !box) return;
+    const lines = added.map(({ name, isPicture }) => ({ name, words: isPicture ? '' : null }));
+    const place = placeAfter(before, text, at);
+    const { start } = moment();
+    const [isWaiting, { length }] = [text === before, text];
+    const [first, ...others] = lines;
+    // Beside a picture there are neither lines nor names that tell somebody, so such a text stays.
+    const isWords = !text.includes('\n') && read.names.length === 0 && pieces.files.length === 0;
+    if (isSaidBeside && isWords && first?.words === '') {
+      const texts = ['', ...lines.map(() => '')];
+      const spot = { index: 0, isWords: true, offset: start };
+      put({ texts, files: [{ ...first, words: text }, ...others] }, spot);
+      return;
+    }
+    put(...enclosed(pieces, spotAt(parts, place), lines));
+    if (isWaiting) return;
+    // Some pictures are made anew first, and she has written on meanwhile, so she stays there.
+    const caret = start > place ? start + text.length - length : start;
+    select(caret, caret);
+  }
+
+  /** The picture beside whose words the caret stands. */
+  let beside = $state.raw<number | null>(null);
+
+  /** Takes that picture out: on a phone the button for it stands at the thumb. */
+  export function takesOut(): (() => void) | null {
+    const index = beside;
+    return index === null || isLocked ? null : () => takeOut(index);
   }
 
   // The fields stand in the page in the order of the parts.
-  const areas = () => [...box.querySelectorAll('textarea')];
+  const areas = () => [...(box?.querySelectorAll('textarea') ?? [])];
   const copyOf = (area: HTMLElement) => area.previousElementSibling as HTMLElement;
 
   let last = 0;
@@ -177,12 +223,29 @@
   const isIn = (spot: Pick<Spot, 'index' | 'isWords'>, part: Part) =>
     part.index === spot.index && part.isWords === spot.isWords;
 
+  /** The files follow the text: whatever has a line in it goes with it. */
+  function set(next: string): void {
+    text = next;
+    keepFiles();
+  }
+
+  function keepFiles(): void {
+    uploads.keep?.(pieces.files.map(({ name }) => name));
+  }
+
+  // A draft that is opened, brought back or thrown away.
+  const lines = $derived(pieces.files.map(({ name }) => name).join('/'));
+  $effect(() => {
+    void [uploads, lines];
+    untrack(keepFiles);
+  });
+
   function put(next: Pieces, spot: Spot, as: Kind = 'other'): void {
     if (reading || isLocked) return;
     remember();
     kind = as;
     const place = placeOf(partsOf(next), spot);
-    text = joinPieces(next);
+    set(joinPieces(next));
     record({ text, start: place, end: place });
     show(place, place);
   }
@@ -211,7 +274,7 @@
     const at = (offset = 0) => placeOf(nextParts, { ...part, offset });
     const now = { start: at(area?.selectionStart), end: at(area?.selectionEnd) };
     const { length } = parts;
-    text = joinPieces(next);
+    set(joinPieces(next));
     if (!isComposing) record({ text, ...now });
     else if (performance.now() - typedAt < REST_MS) typedAt = performance.now();
     // A line of a file was put in, or a new line became a space.
@@ -250,7 +313,7 @@
     if (isLocked || isComposing || text !== steps.now.text) return;
     const there = steps[way]();
     if (!there) return;
-    text = there.text;
+    set(there.text);
     show(there.start, there.end);
   }
 
@@ -402,6 +465,7 @@
   /** In the field with the caret the browser goes on marking, and may say so late. */
   function followSelection(): void {
     const [part, area] = [parts[current()], areas()[current()]];
+    beside = part?.isWords && area === document.activeElement ? part.index : null;
     if (!across || !part || !area || area !== document.activeElement) return;
     const head = placeOf(parts, { ...part, offset: headOf(area) });
     // The caret has gone somewhere without marking anything, by whatever key: nothing is marked any
@@ -420,10 +484,61 @@
 
   function onpaste(event: ClipboardEvent): void {
     const words = event.clipboardData?.getData('text/plain') ?? '';
+    const chosen = [...(event.clipboardData?.files ?? [])];
+    // Cells of a spreadsheet come as a picture too, and there the words count.
+    if (chosen.length > 0 && !words) {
+      event.preventDefault();
+      if (isLocked) return;
+      if (across) replaceMarked('');
+      onfiles(chosen);
+      return;
+    }
     const hasFile = files.length > 0 && words.includes('](<');
     if (!words || parts[current()]?.isWords || (!across && !hasFile)) return;
     event.preventDefault();
     replaceMarked(words.replaceAll(/\r\n?/g, '\n'));
+  }
+
+  /** Where a file would land that is held over the page: between two lines. */
+  let landing = $state.raw<{ place: number; y: number } | null>(null);
+
+  function landingAt(y: number): { place: number; y: number } | null {
+    if (!box) return null;
+    const { top } = box.getBoundingClientRect();
+    const all = areas();
+    const between = parts.flatMap((part, index) => {
+      const area = all[index];
+      if (!area || part.isWords) return [];
+      let offset = 0;
+      return [...copyOf(area).children].flatMap((line, row) => {
+        const { length } = part.text.split('\n')[row] ?? '';
+        const [from, to] = [offset, offset + length];
+        offset = to + 1;
+        const { top: above, bottom: below } = line.getBoundingClientRect();
+        return [
+          { place: placeOf(parts, { ...part, offset: from }), y: above },
+          { place: placeOf(parts, { ...part, offset: to }), y: below },
+        ];
+      });
+    });
+    const nearest = between.sort((a, b) => Math.abs(a.y - y) - Math.abs(b.y - y))[0];
+    return nearest ? { ...nearest, y: nearest.y - top } : null;
+  }
+
+  const hasFiles = ({ dataTransfer }: DragEvent) => dataTransfer?.types.includes('Files') ?? false;
+
+  function ondragover(event: DragEvent): void {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    landing = reading || isLocked ? null : landingAt(event.clientY);
+  }
+
+  function ondrop(event: DragEvent): void {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    const { place } = landing ?? {};
+    landing = null;
+    if (place !== undefined) onfiles([...(event.dataTransfer?.files ?? [])], place);
   }
 
   /** Where a press began that may go on into another field. */
@@ -466,6 +581,16 @@
     box.addEventListener('cut', oncopy, { signal });
     box.addEventListener('paste', onpaste, { signal });
     box.addEventListener('pointerdown', onpointerdown, { signal });
+    const area = box.closest<HTMLElement>('[data-drop]') ?? box;
+    area.addEventListener('dragover', ondragover, { signal });
+    area.addEventListener('drop', ondrop, { signal });
+    area.addEventListener(
+      'dragleave',
+      ({ relatedTarget }) => {
+        if (!area.contains(relatedTarget as Node | null)) landing = null;
+      },
+      { signal },
+    );
     box.addEventListener(
       'compositionstart',
       () => {
@@ -534,7 +659,7 @@
               text={part.text}
               looks={looksOf(part)}
               label="What {file.name} shows"
-              placeholder="What does it show?"
+              placeholder={asksWords}
               note={null}
               people={[]}
               find={null}
@@ -546,14 +671,29 @@
             />
           {/if}
         {/snippet}
-        {@render enclosure?.(file, {
-          isMarked: isMarked(index - 1),
-          words,
-          takeOut: () => takeOut(index - 1),
-        })}
+        {const listed = $derived(uploads.list.find(({ upload }) => upload.name === file.name))}
+        {#if listed}
+          <Enclosure
+            {file}
+            upload={listed.upload}
+            state={listed.state}
+            {swarm}
+            isMarked={isMarked(index - 1)}
+            {isLocked}
+            {isOffline}
+            {words}
+            takeOut={() => takeOut(index - 1)}
+            again={(chosen) => uploads.again?.(file.name, chosen)}
+          />
+        {/if}
       {/if}
       {#if part}
-        <div class={{ one: true, empty: !own && pieces.files.length > 0 }}>
+        <div
+          class={{
+            empty: !own && pieces.files.length > 0,
+            between: file?.words === null && pieces.files[index]?.words === null,
+          }}
+        >
           <Field
             bind:this={fields[index]}
             text={own}
@@ -583,9 +723,12 @@
         </div>
       {/if}
     {/each}
+    {#if landing}<span class="landing" style:top="{landing.y}px"></span>{/if}
   </div>
   {#if reading}
-    <div class="read"><Body body={text} mentions={read.names.filter(known)} /></div>
+    <div class="read">
+      <Body body={text} mentions={read.names.filter(known)} {swarm} files={uploads.shown} />
+    </div>
   {/if}
 </div>
 
@@ -600,6 +743,21 @@
     min-width: 0;
   }
 
+  .parts {
+    position: relative;
+  }
+
+  .landing {
+    position: absolute;
+    right: 0;
+    left: 0;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--text-1);
+    pointer-events: none;
+    translate: 0 -1px;
+  }
+
   .reading .parts {
     visibility: hidden;
   }
@@ -607,6 +765,23 @@
   .read {
     --body-size: 1em;
     --body-line: 1lh;
+  }
+
+  /* Nothing is written there yet, so it takes no line of its own until she goes there. */
+  .empty:not(:focus-within) {
+    height: 14px;
+    margin-block: -14px 0;
+    overflow: hidden;
+
+    &:first-child {
+      margin-block: 0 -14px;
+    }
+  }
+
+  /* Rows one below the other. */
+  .empty.between:not(:focus-within) {
+    height: 6px;
+    margin-block: -14px -12px;
   }
 
   .across :global {

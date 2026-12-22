@@ -100,7 +100,8 @@
     unsettled = now;
     for (const { call, on, state } of left) {
       if (state.type !== 'stored' || (isNewPost && call.type === 'post')) continue;
-      const topics = call.type === 'post' ? call.topics : on !== null && board.row(on)?.topics;
+      const topics =
+        call.type === 'post' ? call.topics : on !== null && board.row(on)?.listed.topics;
       untrack(() => moving.sit(board.me, topics || []));
     }
   });
@@ -139,6 +140,8 @@
 
   function press(event: KeyboardEvent) {
     if (isBehind || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+    // A large picture lies over the page.
+    if (document.querySelector('dialog[open]')) return;
     const does = actionOf(event);
     if (!does) return;
     event.preventDefault();

@@ -34,10 +34,10 @@ export class Best<From extends Source = Source> {
   }
 
   /** Why a post stands higher than its votes and its age say: a topic she follows, or its author. */
-  reasonFor({ listed, topics }: Row): { topic: string } | 'author' | null {
+  reasonFor({ listed: { author, topics } }: Row): { topic: string } | 'author' | null {
     const topic = topics.find((name) => this.#follows.some((held) => held.topics.includes(name)));
     if (topic) return { topic };
-    return this.#follows.some(({ authors }) => authors.includes(listed.author)) ? 'author' : null;
+    return this.#follows.some(({ authors }) => authors.includes(author)) ? 'author' : null;
   }
 
   async again(): Promise<void> {
