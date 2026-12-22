@@ -1,6 +1,6 @@
 use qualm_wire::{
-    Answer, Call, Feed, Kind, Listed, ROOM_DEFAULT_CHARS, ROW_OPENING_MAX_CHARS, Refusal, Row,
-    Source, Watched,
+    Answer, Call, Feed, Kind, Listed, Place, ROOM_DEFAULT_CHARS, ROW_OPENING_MAX_CHARS, Ranked,
+    RankedRow, Refusal, Row, Source, Watched,
 };
 use tokio::task::yield_now;
 use turso::Connection;
@@ -9,8 +9,11 @@ use crate::board::OnPage;
 use crate::files::{FilePart, Has, sync};
 use crate::pull::{Asked, again, look_back, overview, pull};
 use crate::read::read;
+use crate::search::search;
 use crate::socket::{Context, Member};
-use crate::store::{Fault, author_of, connect, item, names, place_and_author, there, within};
+use crate::store::{
+    Fault, author_of, connect, item, names, place_and_author, reader, there, within,
+};
 use crate::text::{names_in, opening};
 use crate::votes::Standing;
 use crate::writer::{Confirm, NewComment, NewPost, Write, written};
@@ -154,9 +157,9 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         }
         Call::Feed {
             source,
-            words: None,
+            words,
             before,
-        } => feed(context, member, source, before)
+        } => feed(context, member, source, words, before)
             .await
             .map(Answer::Feed),
         Call::SendPart {
@@ -174,15 +177,17 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
             let has = send_part(context, member, part).await?;
             Ok(Answer::Has { has })
         }
+        Call::Ranked { source, after } => ranked(context, member, source, after)
+            .await
+            .map(Answer::Ranked),
         Call::Watch { source } => watchable(context, member, &source)
             .await
             .map(|()| Answer::Watching),
         Call::Unwatch { .. } => Ok(Answer::Unwatched),
         // What this server cannot do yet.
-        Call::FetchPart { .. }
-        | Call::TakeBack { .. }
-        | Call::Feed { .. }
-        | Call::Ranked { .. } => Err(Fault::Refused(Refusal::Malformed)),
+        Call::FetchPart { .. } | Call::TakeBack { .. } | Call::Swap { .. } => {
+            Err(Fault::Refused(Refusal::Malformed))
+        }
     };
 }
 
@@ -211,33 +216,79 @@ async fn send_part(context: &Context, member: &Member, part: FilePart) -> Result
     .await;
 }
 
-/// The board says which items, and the texts are read here, where they hold up no write.
+/// The board, or a search, says which items. Texts are read here, where they hold up no write.
 async fn feed(
     context: &Context,
     member: &Member,
     source: Source,
+    words: Option<String>,
     before: Option<u64>,
 ) -> Result<Feed, Fault> {
     let connection = connect(&context.database)?;
-    let within = within(&connection, member, source).await?;
-    let page = written(&context.writes, |reply| Write::Page {
-        swarm: member.swarm.clone(),
-        within,
-        before,
-        reply,
-    })
-    .await?;
+    let swarm = member.swarm.clone();
+    let page = match words {
+        None => {
+            let within = within(&connection, member, source).await?;
+            written(&context.writes, |reply| Write::Page {
+                swarm,
+                within,
+                before,
+                reply,
+            })
+            .await?
+        }
+        Some(words) => {
+            let items = search(context, member, source, &words, before).await?;
+            written(&context.writes, |reply| Write::PageOf {
+                swarm,
+                items,
+                reply,
+            })
+            .await?
+        }
+    };
     let standing = member.room.standing.borrow().clone();
     let mut rows = Vec::new();
-    for on_page in page.items {
-        rows.push(row(&connection, member, &standing, on_page).await?);
+    for shown in page.items {
+        rows.push(row(&connection, member, &standing, shown).await?);
         // Turso never does it by itself.
         yield_now().await;
     }
     return Ok(Feed {
         rows,
         next: page.next,
-        mine: None,
+        talks_with: page.talks_with,
+    });
+}
+
+/// As `feed`, in another order.
+async fn ranked(
+    context: &Context,
+    member: &Member,
+    source: Source,
+    after: Option<Place>,
+) -> Result<Ranked, Fault> {
+    let connection = connect(&context.database)?;
+    let within = within(&connection, member, source).await?;
+    let reader = reader(&connection, member.agent).await?;
+    let page = written(&context.writes, |reply| Write::Ranked {
+        swarm: member.swarm.clone(),
+        within,
+        after,
+        reader,
+        reply,
+    })
+    .await?;
+    let standing = member.room.standing.borrow().clone();
+    let mut rows = Vec::new();
+    for (shown, rank) in page.items {
+        let row = row(&connection, member, &standing, shown).await?;
+        rows.push(RankedRow { row, rank });
+        yield_now().await;
+    }
+    return Ok(Ranked {
+        rows,
+        next: page.next,
     });
 }
 
@@ -270,11 +321,11 @@ pub async fn row(
             kind: found.kind,
             opening: Some(opening(&found.body, ROW_OPENING_MAX_CHARS)),
             body: None,
+            topics: found.topics,
             files: there(&found.files),
             rating: found.rating,
             votes: found.votes,
         },
-        topics: found.topics,
         on_author,
         to_author,
         comments: shown.comments,

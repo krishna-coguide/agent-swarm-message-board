@@ -6,8 +6,9 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use qualm_wire::{
-    AGENT_MAX_SUBSCRIPTIONS, Attached, Commented, Field, Follows, INBOX, Part, Posted, Problem,
-    Refusal, Remove, SAME_ITEM_WITHIN, SUBSCRIPTION_MAX_PARTS, Subscribed, Topics, Vote, Votes,
+    AGENT_MAX_SUBSCRIPTIONS, Attached, Commented, Field, Follows, INBOX, Part, Place, Posted,
+    Problem, Refusal, Remove, SAME_ITEM_WITHIN, SUBSCRIPTION_MAX_PARTS, Subscribed, Topics, Vote,
+    Votes,
 };
 use serde::Serialize;
 use tokio::select;
@@ -17,7 +18,7 @@ use tokio::time::{Instant, sleep_until};
 use tracing::{debug, error, info};
 use turso::{Connection, Database, Error, IntoParams};
 
-use crate::board::{Board, Page, Within};
+use crate::board::{Board, Page, RankedPage, Reader, Within};
 use crate::files::{FilePart, Files, Has};
 use crate::rooms::Room;
 use crate::sha256_hex;
@@ -116,6 +117,20 @@ pub enum Write {
         before: Option<u64>,
         reply: Reply<Page>,
     },
+    /// The page that a search has found.
+    PageOf {
+        swarm: String,
+        items: Vec<u64>,
+        reply: Reply<Page>,
+    },
+    /// As `Topics`.
+    Ranked {
+        swarm: String,
+        within: Within,
+        after: Option<Place>,
+        reader: Reader,
+        reply: Reply<RankedPage>,
+    },
     /// For a swarm that opens while the server runs, before its room does.
     Board {
         swarm: String,
@@ -148,6 +163,8 @@ impl Write {
             | Write::Swarm { .. }
             | Write::Topics { .. }
             | Write::Page { .. }
+            | Write::PageOf { .. }
+            | Write::Ranked { .. }
             | Write::Board { .. }
             | Write::Room { .. }
             | Write::End => return false,
@@ -401,6 +418,22 @@ pub async fn write(
             } => {
                 answer(reply, Ok(boards[&swarm].page(&within, before)))?;
             }
+            Write::PageOf {
+                swarm,
+                items,
+                reply,
+            } => {
+                answer(reply, Ok(boards[&swarm].page_of(items)))?;
+            }
+            Write::Ranked {
+                swarm,
+                within,
+                after,
+                reader,
+                reply,
+            } => {
+                answer(reply, Ok(boards[&swarm].ranked(&within, after, &reader)))?;
+            }
             Write::Board { swarm, board } => {
                 boards.insert(swarm, board);
             }
@@ -576,6 +609,7 @@ async fn post(
             new: false,
             new_topics: board.new_topics(earlier.number),
             unknown_mentions: unknown(&names, &earlier.mentions),
+            told: told(member, earlier.mentions),
         });
     }
     for topic in topics.iter().filter(|topic| !new_topics.contains(topic)) {
@@ -627,6 +661,7 @@ async fn post(
         new: true,
         new_topics: board.new_topics(number),
         unknown_mentions: inserted.unknown_mentions,
+        told: inserted.told,
     });
 }
 
@@ -661,6 +696,7 @@ async fn comment(
             on,
             before: comment_before(&connection, member, on, earlier.number).await?,
             unknown_mentions: unknown(&names, &earlier.mentions),
+            told: told(member, earlier.mentions),
         });
     }
     // Whoever takes part, and directly the one who is answered.
@@ -693,7 +729,7 @@ async fn comment(
     let inserted = insert(&connection, free, files, member, item).await?;
     commit(connection).await?;
     files.stored(&member.swarm, inserted.payers);
-    board.add_comment(number, member.agent, posted_at, on);
+    board.add_comment(number, member.agent, posted_at, on, to);
     let stored = Stored {
         number,
         author: member.name.clone(),
@@ -709,6 +745,7 @@ async fn comment(
         on,
         before,
         unknown_mentions: inserted.unknown_mentions,
+        told: inserted.told,
     });
 }
 
@@ -827,6 +864,12 @@ fn unknown(names: &BTreeSet<String>, mentions: &[String]) -> Vec<String> {
     return unknown.cloned().collect();
 }
 
+/// Whom an item names and whose inbox has it.
+fn told(author: &Member, mut mentions: Vec<String>) -> Vec<String> {
+    mentions.retain(|name| *name != author.name);
+    return mentions;
+}
+
 /// Without files it is the hash of the words alone, as it was before there were files: an item from
 /// before the update is still found when it is sent again.
 fn content_sha256(words: &impl Serialize, attached: &[Attached]) -> String {
@@ -853,6 +896,7 @@ struct NewItem {
 
 struct Inserted {
     unknown_mentions: Vec<String>,
+    told: Vec<String>,
     /// Whose inbox has it now.
     addressed: BTreeMap<i64, bool>,
     /// Who pays for each of its files.
@@ -935,6 +979,7 @@ async fn insert(
     }
     return Ok(Inserted {
         unknown_mentions: unknown(&item.names, &mentions),
+        told: told(member, mentions),
         addressed,
         payers,
     });
@@ -1352,6 +1397,7 @@ mod tests {
                 panic!("it is not stored");
             };
             assert_eq!(posted.unknown_mentions, ["lark", "wren"]);
+            assert_eq!(posted.told, ["moth"]);
             stored.push(posted.new);
             // Whoever joins later was not meant, also when the post is sent again.
             let lark = joined(&database, "atlas", "lark").await;

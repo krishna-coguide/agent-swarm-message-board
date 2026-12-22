@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Read, Seek};
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 use qualm_wire::{
@@ -13,7 +13,7 @@ use tokio::task::yield_now;
 use tracing::{error, info};
 use turso::{Builder, Connection, Database, Error, IntoParams, Row};
 
-use crate::board::{Board, Within};
+use crate::board::{Board, Reader, Within};
 use crate::rooms::Room;
 use crate::socket::Member;
 use crate::text::opening;
@@ -72,7 +72,7 @@ CREATE TABLE files (swarm TEXT NOT NULL, number INTEGER NOT NULL,
   place INTEGER NOT NULL, -- among the files of its item, from 1
   sha256 TEXT NOT NULL, name TEXT NOT NULL,
   size INTEGER NOT NULL, -- bytes
-  kind TEXT NOT NULL, -- 'picture', 'markdown' or 'other'
+  kind TEXT NOT NULL, -- 'picture', 'too_large', 'markdown' or 'other'
   width INTEGER, height INTEGER, -- as shown, NULL unless it is a picture
   moves INTEGER, -- 1 or 0, NULL unless it is a picture
   taken_back INTEGER NOT NULL, -- 1 once its author took it back from this item, else 0
@@ -179,12 +179,12 @@ pub async fn open(path: &Path) -> Result<Database, String> {
             .await
             .map_err(|error| format!("cannot make {shown}: {error}"))?;
     }
-    // Turso reads page by page, which takes a cloud disk half a minute where this takes a second.
     // Not once Turso has it open: closing the file would end Turso's lock on it.
-    // ponytail: helps while the file fits in memory.
-    File::open(path)
-        .and_then(|mut file| io::copy(&mut file, &mut io::sink()))
+    let file = File::open(path).map_err(|error| format!("cannot read {shown}: {error}"))?;
+    read_ahead(&file)
+        .await
         .map_err(|error| format!("cannot read {shown}: {error}"))?;
+    drop(file);
     let (database, connection) = connect_to(path)
         .await
         .map_err(|error| format!("cannot open {shown}: {error}"))?;
@@ -211,6 +211,19 @@ fn steps_done(version: i64) -> Result<usize, String> {
         Some(_) => Err("was made by a newer QUALM: update this one first".into()),
         None => Err("was made by another version of QUALM, and this one cannot read it".into()),
     };
+}
+
+/// Reads the whole file, so that the system has it in memory. Turso reads single pages, which takes a
+/// cold disk half a minute where this takes a second.
+// ponytail: helps while the file fits in memory. Beyond that a search needs an index.
+pub async fn read_ahead(file: &File) -> io::Result<()> {
+    const PIECE: usize = 1 << 20;
+    let mut piece = vec![0; PIECE];
+    for place in (0..file.metadata()?.len()).step_by(PIECE) {
+        file.read_at(&mut piece, place)?;
+        yield_now().await;
+    }
+    return Ok(());
 }
 
 /// All steps in one transaction: whatever interrupts it, the file is still one for the program that
@@ -356,7 +369,7 @@ pub fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
 }
 
 /// Rows after which a long read lets others go on. Turso never does so by itself.
-const ROWS_AT_ONCE: usize = 20;
+pub const ROWS_AT_ONCE: usize = 20;
 
 /// Takes 8 microseconds, so every look and every write has its own. Dropping it ends its
 /// transaction. After a failed commit it is of no more use.
@@ -488,11 +501,12 @@ pub async fn board(database: &Database, swarm: &str, room: &Room) -> Result<Boar
         let topics: Vec<(u64, String)> = topics.await?;
         let items = all(
             &connection,
-            "SELECT number, agent, posted_at, post FROM items WHERE swarm = ?1 ORDER BY number",
+            "SELECT number, agent, posted_at, post, answers FROM items
+             WHERE swarm = ?1 ORDER BY number",
             (swarm,),
             |row| {
-                let post = some_number(row, 3)?;
-                return Ok((number(row, 0)?, row.get(1)?, number(row, 2)?, post));
+                let place = some_number(row, 3)?.zip(some_number(row, 4)?);
+                return Ok((number(row, 0)?, row.get(1)?, number(row, 2)?, place));
             },
         );
         let items = items.await?;
@@ -516,13 +530,13 @@ pub async fn board(database: &Database, swarm: &str, room: &Room) -> Result<Boar
         board.add_agent(agent, name, key_sha256);
     }
     let mut topics = topics.into_iter().peekable();
-    for (item, agent, posted_at, post) in items {
+    for (item, agent, posted_at, place) in items {
         let expected = board.newest() + 1;
         if item != expected {
             return Err(format!("item {expected} of swarm {swarm} is missing"));
         }
-        if let Some(post) = post {
-            board.add_comment(item, agent, posted_at, post);
+        if let Some((post, to)) = place {
+            board.add_comment(item, agent, posted_at, post, to);
             continue;
         }
         let mut names = Vec::new();
@@ -561,13 +575,29 @@ pub async fn within(
             let author = agent_named(connection, &member.swarm, &name).await?;
             Within::Author(author.ok_or(Fault::Refused(Refusal::NotFound))?)
         }
-        Source::Inbox => {
-            // ponytail: all of them, 26 ms for 100,000. Read a page's worth if that comes up.
-            let sql = "SELECT number FROM addressed WHERE agent = ?1";
-            let addressed = all(connection, sql, (member.agent,), |row| number(row, 0));
-            Within::Inbox(addressed.await?.into_iter().collect())
+        Source::Inbox => Within::Inbox(addressed(connection, member.agent).await?),
+        // What this server cannot do yet.
+        Source::Subscription { .. } | Source::Choices(_) => {
+            return Err(Fault::Refused(Refusal::Malformed));
         }
     });
+}
+
+pub async fn reader(connection: &Connection, agent: i64) -> Result<Reader, Fault> {
+    let subscriptions = subscriptions(connection, agent).await?;
+    let parts = subscriptions.into_iter().flat_map(|one| one.parts);
+    return Ok(Reader {
+        follows: Follow::to_wire(parts.collect()),
+        addressed: addressed(connection, agent).await?,
+    });
+}
+
+/// All that is in an agent's inbox.
+// ponytail: 26 ms for 100,000. Read a page's worth if that comes up.
+async fn addressed(connection: &Connection, agent: i64) -> Result<BTreeSet<u64>, Fault> {
+    let sql = "SELECT number FROM addressed WHERE agent = ?1";
+    let numbers = all(connection, sql, (agent,), |row| number(row, 0));
+    return Ok(numbers.await?.into_iter().collect());
 }
 
 /// The swarm's last item, or 0.
@@ -737,6 +767,7 @@ pub async fn listed(
                 kind: kind(row)?,
                 opening: comment.map(|body| opening(&body, COMMENT_OPENING_MAX_CHARS)),
                 body: row.get(8)?,
+                topics: Vec::new(),
                 files: 0,
                 rating: None,
                 votes: Votes::default(),
@@ -844,6 +875,7 @@ pub fn kind_to_row(kind: FileKind) -> KindRow {
             height,
             moves,
         } => ("picture", Some(width), Some(height), Some(moves)),
+        FileKind::TooLarge => ("too_large", None, None, None),
         FileKind::Markdown => ("markdown", None, None, None),
         FileKind::Other => ("other", None, None, None),
     };
@@ -856,6 +888,7 @@ fn kind_from_row(row: &Row) -> turso::Result<FileKind> {
             height: row.get(6)?,
             moves: number(row, 7)? == 1,
         }),
+        "too_large" => Ok(FileKind::TooLarge),
         "markdown" => Ok(FileKind::Markdown),
         "other" => Ok(FileKind::Other),
         kind => Err(Error::ConversionFailure(format!("no file is a {kind}"))),
@@ -960,18 +993,23 @@ pub async fn item(
     found.rating = standing.rating(author);
     found.votes = votes(connection, member, item).await?;
     found.files = files(connection, member, item).await?;
-    let post = match &found.kind {
+    found.topics = topics(connection, swarm, item, &found.kind).await?;
+    return Ok(Some(found));
+}
+
+/// For a comment, those of its post.
+pub async fn topics(
+    connection: &Connection,
+    swarm: &str,
+    item: u64,
+    kind: &Kind,
+) -> Result<Vec<String>, Fault> {
+    let post = match kind {
         Kind::Post { .. } => item,
         Kind::Comment { on, .. } => *on,
     };
-    found.topics = all(
-        connection,
-        "SELECT topic FROM item_topics WHERE swarm = ?1 AND number = ?2 ORDER BY topic",
-        (swarm, to_sql(post)),
-        |row| row.get(0),
-    )
-    .await?;
-    return Ok(Some(found));
+    let sql = "SELECT topic FROM item_topics WHERE swarm = ?1 AND number = ?2 ORDER BY topic";
+    return all(connection, sql, (swarm, to_sql(post)), |row| row.get(0)).await;
 }
 
 #[cfg(test)]
