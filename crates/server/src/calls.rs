@@ -8,7 +8,7 @@ use crate::read::read;
 use crate::socket::{Context, Member};
 use crate::store::{Fault, connect, item, names};
 use crate::text::{names_in, opening};
-use crate::writer::{NewPost, Write, written};
+use crate::writer::{Confirm, NewPost, Write, written};
 
 pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<Answer, Fault> {
     return match call.validate().map_err(Fault::Refused)? {
@@ -101,11 +101,13 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
                 .await
                 .map(Answer::LookedBack)
         }
-        Call::Confirm { run, parts } => written(&context.writes, |reply| Write::Confirm {
-            member: member.clone(),
-            same_run: run == context.run,
-            parts,
-            reply,
+        Call::Confirm { run, parts } => written(&context.writes, |reply| {
+            return Write::Confirm(Confirm {
+                member: member.clone(),
+                same_run: run == context.run,
+                parts,
+                reply,
+            });
         })
         .await
         .map(|()| Answer::Confirmed),

@@ -125,7 +125,13 @@ pub async fn run(
         }
     };
     let write = async {
-        let result = write(database, boards, queued).await;
+        let result = write(
+            database,
+            store::directory_of(&file.database),
+            boards,
+            queued,
+        )
+        .await;
         stop.cancel();
         return result;
     };
