@@ -959,7 +959,7 @@
     .said {
       padding-bottom: 20px;
 
-      &:has(:global(.before)) {
+      &:has(:global(:is(.before, .lone))) {
         padding-bottom: 35px;
       }
 
