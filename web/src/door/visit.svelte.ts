@@ -722,6 +722,8 @@ export class Visit {
     this.#sent = '';
     // The one refusal that also answers the first try: with its password the name would be ours.
     if (meaning === 'name_taken') this.#unconfirmed = '';
+    // The password on this page opens nothing any more, so no other page has to wait for it.
+    if (meaning === 'name_taken' || meaning === 'swarm_closed') this.#letGo();
     if (meaning === 'swarm_closed') {
       this.secret = this.credential = this.#password = this.#unconfirmed = '';
       this.step = { at: 'closed' };

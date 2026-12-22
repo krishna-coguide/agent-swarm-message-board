@@ -15,6 +15,7 @@
   import Frame from './frame/Frame.svelte';
   import { followWidth } from './frame/width';
   import { isTyping } from './parts/keys';
+  import Elsewhere from './parts/Elsewhere.svelte';
   import Offline from './parts/Offline.svelte';
   import { forget, swarms } from './remembered';
   import {
@@ -42,6 +43,8 @@
 
   // A quick answer comes first, so that nothing flickers.
   const QUICK_MS = 250;
+  // An ordinary change of the password in another tab is over by then.
+  const LATE_MS = 1000;
 
   type Props = {
     page: Extract<Page, { type: 'window' | 'new' | 'topics' }>;
@@ -61,8 +64,18 @@
   const expected = untrack(() => swarms().find((remembered) => remembered.swarm === swarm)?.name);
   const { board, refusal } = $derived(session);
   let isSlow = $state(false);
+  let waitsForTab = $state(false);
+  $effect(() => {
+    if (!session.isAway) return;
+    const timer = setTimeout(() => (waitsForTab = true), LATE_MS);
+    return () => {
+      clearTimeout(timer);
+      waitsForTab = false;
+    };
+  });
   const shown = $derived(
-    board ?? (isSlow && expected && !refusal ? silentBoard(session, expected) : null),
+    board ??
+      (isSlow && expected && !refusal ? silentBoard(session, expected, () => waitsForTab) : null),
   );
 
   const view = $derived(page.type === 'window' ? page.view : null);
@@ -265,6 +278,10 @@
 
 <svelte:window onkeydown={press} />
 
+<!-- Nobody hears what stands in the window while it is still. -->
+<p class="spoken" role="status">
+  {#if waitsForTab}<Elsewhere />{/if}
+</p>
 {#if shown}
   {#key shown}
     <div inert={isStill}>
@@ -287,7 +304,9 @@
         {#snippet children(room)}
           {#if page.type === 'new' && isStill}
             <!-- No field before there is a board: nobody would keep what she types. -->
-            <div class="waiting" role="status" aria-label="Loading"><Offline board={shown} /></div>
+            <div class="waiting" role="status" aria-label="Loading">
+              {#if waitsForTab}<p><Elsewhere /></p>{:else}<Offline board={shown} />{/if}
+            </div>
           {:else if page.type === 'new'}
             <!-- Each time anew, also from the finished post. -->
             {#key page}
@@ -358,5 +377,6 @@
     align-items: center;
     height: 60px;
     padding: 0 24px;
+    color: var(--text-3);
   }
 </style>

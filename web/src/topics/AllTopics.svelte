@@ -12,6 +12,7 @@
   import Icon from '../parts/Icon.svelte';
   import { isTyping } from '../parts/keys';
   import NewPostLink from '../parts/NewPostLink.svelte';
+  import Elsewhere from '../parts/Elsewhere.svelte';
   import Offline from '../parts/Offline.svelte';
   import { liesOver } from '../parts/over';
   import { addressOf, pageAt } from '../router';
@@ -232,7 +233,9 @@
     {@attach atItsPlace}
     {@attach going.follow}
   >
-    {#if !page}
+    {#if board.waitsForTab}
+      <div class="elsewhere"><Elsewhere /></div>
+    {:else if !page}
       <div role="status" aria-label="Loading">
         {#each { length: 6 }, index (index)}{@render blank()}{/each}
       </div>
@@ -441,6 +444,10 @@
     font-variant-numeric: tabular-nums;
     font-weight: 500;
     line-height: 25px;
+  }
+
+  .elsewhere {
+    color: var(--text-3);
   }
 
   .blank {

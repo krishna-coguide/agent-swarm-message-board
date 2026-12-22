@@ -19,6 +19,8 @@ const heading = (page: Page) => page.getByRole('heading', { level: 1 });
 const newPassword = (page: Page) => page.getByLabel('Your new password');
 const press = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click();
 const window = (page: Page) => page.getByRole('button', { name: 'Settings' });
+/** Another tab holds a new password. */
+const waits = (page: Page) => page.locator('.rows').getByText('A new password is in another tab.');
 const door = (page: Page) => page.getByRole('heading', { name: /What is your name\?$/ });
 
 /** Opens the menu, and has the new password in the hand. */
@@ -182,20 +184,43 @@ test('the answer comes late: another tab waits without the door, another browser
   });
   await press(page, 'End the old one');
   await expect(door(elsewhere)).toBeVisible();
-  await expect(second.getByRole('status', { name: 'Loading' })).toBeVisible();
+  await expect(waits(second)).toBeVisible();
   // The old one has ended by now, and the page does not know it yet.
   await expect(heading(page)).toHaveAccessibleName('The new one works. The old one may, too.');
   await expect(page.getByRole('button', { name: 'End the old one' })).toBeVisible();
   const third = await context.newPage();
   await third.goto(`${server.origin}/s/atlas/`);
-  await expect(third.getByRole('status', { name: 'Loading' })).toBeVisible();
+  await expect(waits(third)).toBeVisible();
   held.resolve(null);
   await expect(heading(page)).toHaveAccessibleName('The old one has ended. Only this one works.');
   for (const tab of [second, third]) {
-    await expect(tab.getByRole('status', { name: 'Loading' })).toHaveCount(0);
+    await expect(waits(tab)).toHaveCount(0);
     await expect(window(tab)).toBeVisible();
   }
   expect(seen).toEqual([]);
+});
+
+test('the swarm is closed while a tab waits for her new password: it waits no longer', async ({
+  page,
+  context,
+  request,
+}) => {
+  await server.joined(page, 'dana');
+  const second = await context.newPage();
+  await second.goto(`${server.origin}/s/atlas/`);
+  await make(page);
+  await page.route('**/sign-in', async (route) => {
+    await request.fetch(route.request());
+    await route.fulfill({ status: 503 });
+  });
+  await press(page, 'Copy password');
+  await press(page, 'End the old one');
+  await expect(waits(second)).toBeVisible();
+  await server.closeSwarm();
+  await page.unroute('**/sign-in');
+  await expect(heading(page)).toHaveAccessibleName('This swarm is closed.');
+  // Its cookie is the old one, and that is all the server says to it.
+  await expect(door(second)).toBeVisible();
 });
 
 test('no answer: it says what is certain, asks before she leaves, and goes on by itself', async ({

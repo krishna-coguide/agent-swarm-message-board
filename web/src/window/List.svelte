@@ -44,6 +44,7 @@
   import type { Search } from '../frame/Frame.svelte';
   import Herself from '../frame/Herself.svelte';
   import InSwarm from '../frame/InSwarm.svelte';
+  import Elsewhere from '../parts/Elsewhere.svelte';
   import Offline from '../parts/Offline.svelte';
   import { begunIn } from '../parts/said';
   import Head from '../somebody/Head.svelte';
@@ -386,7 +387,7 @@
   place={isBest ? bestKeyOf(view) : key}
   {end}
   more={() => void (isBest ? best?.more() : list.more())}
-  children={groups || isOffline ? rows : null}
+  children={groups || isOffline || board.waitsForTab ? rows : null}
 />
 
 {#snippet topicRows(topics: readonly Topic[])}
@@ -408,7 +409,9 @@
 {/snippet}
 
 {#snippet rows()}
-  {#if isOffline}
+  {#if board.waitsForTab}
+    <p><Elsewhere /></p>
+  {:else if isOffline}
     {#if !board.isOutdated}<p>The search starts when the connection is back</p>{/if}
   {:else if groups}
     {#if !isFeed}{@render orders()}{/if}
