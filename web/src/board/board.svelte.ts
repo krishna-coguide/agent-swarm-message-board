@@ -1,7 +1,7 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { createSubscriber } from 'svelte/reactivity';
+import { createSubscriber, SvelteMap } from 'svelte/reactivity';
 import type { Answers, Call, Follows, Item, Refusal, Row, Source } from '../wire';
 import { apart } from './apart.svelte';
 import type { Board, Draft, DraftFile, Refused, Sent, Thread, Unkept, Words } from './board';
@@ -38,7 +38,7 @@ export class LiveBoard implements Board {
   takesFiles = $state.raw(false);
   private lastTopics = $state.raw<Answers['topics'] | null>(null);
   private lastBusy = $state.raw<Answers['swarm'] | null>(null);
-  following = $state.raw<Follows | null>(null);
+  feeds = $state.raw<ReadonlyMap<string, Follows> | null>(null);
   private sents = $state.raw<LiveSent[]>([]);
   private waits = $state.raw<Waits<LiveSent> | null>(null);
 
@@ -134,10 +134,20 @@ export class LiveBoard implements Board {
     window.addEventListener('storage', hear, { signal });
     // One that slept may not have heard of it.
     window.addEventListener('focus', () => this.look(), { signal });
-    document.addEventListener('visibilitychange', () => this.look(), { signal });
+    const seen = () => {
+      this.look();
+      // A terminal may have made or ended one, and nothing tells of it.
+      const isSeen = document.visibilityState === 'visible' && this.offlineSince === null;
+      if (isSeen) void this.learn('subscriptions');
+    };
+    document.addEventListener('visibilitychange', seen, { signal });
   }
 
   // What the window asks.
+
+  get following(): Follows | null {
+    return this.feeds && (this.feeds.get(FOLLOWING) ?? NOBODY);
+  }
 
   get topics(): Answers['topics'] | null {
     this.attend();
@@ -224,8 +234,11 @@ export class LiveBoard implements Board {
     if (answer === 'lost') throw new Error('these are sent until there is an answer');
     count?.(answer.type === 'voted' ? answer : null);
     this.hear(answer);
-    if ('name' in asked && asked.name === FOLLOWING && 'holds' in answer) {
-      this.follow(answer.holds ?? NOBODY);
+    if ('name' in asked && 'holds' in answer && this.feeds) {
+      const feeds = new SvelteMap(this.feeds);
+      if (answer.holds) feeds.set(asked.name, answer.holds);
+      else feeds.delete(asked.name);
+      this.hold(feeds);
     }
     return answer;
   }
@@ -380,7 +393,7 @@ export class LiveBoard implements Board {
     this.items.clear();
     this.lastTopics = null;
     this.lastBusy = null;
-    this.following = null;
+    this.feeds = null;
     for (const sent of this.sents) sent.letGo();
   }
 
@@ -418,17 +431,18 @@ export class LiveBoard implements Board {
         this.lastBusy = answer;
         break;
       case 'subscriptions':
-        this.follow(answer.subscriptions.find(({ name }) => name === FOLLOWING)?.follows ?? NOBODY);
+        this.hold(new SvelteMap(answer.subscriptions.map(({ name, follows }) => [name, follows])));
         break;
     }
   }
 
-  private follow(follows: Follows): void {
+  private hold(feeds: ReadonlyMap<string, Follows>): void {
     const before = this.following?.posts;
-    this.following = follows;
+    this.feeds = feeds;
     const inbox = this.list(INBOX, '');
     // Nobody may look at it now, and then it is asked for later.
-    if (String(before) !== String(follows.posts) && this.shared.lists.has(inbox)) inbox.connected();
+    if (String(before) !== String(this.following?.posts) && this.shared.lists.has(inbox))
+      inbox.connected();
   }
 
   private async learn(type: 'topics' | 'swarm' | 'subscriptions'): Promise<void> {
