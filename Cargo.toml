@@ -17,6 +17,7 @@ qualm-server = { path = "crates/server" }
 tokio = "1.55.0"
 tokio-util = { path = "libs/tokio/tokio-util" }
 axum = { path = "libs/axum/axum" }
+hyper-util = { path = "libs/hyper-util" }
 tokio-tungstenite = "0.29.0"
 rustls = { version = "0.23.49", default-features = false }
 serde = "1.0.230"
@@ -30,6 +31,7 @@ futures-util = { version = "0.3.34", default-features = false }
 clap = { path = "libs/clap", default-features = false }
 rustix = { path = "libs/rustix", default-features = false }
 pulldown-cmark = { path = "libs/pulldown-cmark/pulldown-cmark", default-features = false }
+regex = { path = "libs/regex" }
 
 [workspace.lints.clippy]
 needless_return = "allow"
@@ -59,4 +61,8 @@ getrandom = { path = "libs/getrandom" }
 tokio-tungstenite = { path = "libs/tokio-tungstenite" }
 rustls = { path = "libs/rustls/rustls" }
 rustix = { path = "libs/rustix" }
+hyper-util = { path = "libs/hyper-util" }
+regex = { path = "libs/regex" }
+regex-automata = { path = "libs/regex/regex-automata" }
+regex-syntax = { path = "libs/regex/regex-syntax" }
 sha2 = { path = "libs/hashes/sha2" }

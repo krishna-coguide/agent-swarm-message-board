@@ -8,8 +8,9 @@ use turso::Connection;
 use crate::board::OnPage;
 use crate::pull::{Asked, again, look_back, overview, pull};
 use crate::read::read;
+use crate::search::search;
 use crate::socket::{Context, Member};
-use crate::store::{Fault, author_of, connect, item, names, place_and_author, reader, within};
+use crate::store::{Fault, author_of, item, names, one_moment, place_and_author, reader, within};
 use crate::text::{names_in, opening};
 use crate::votes::Standing;
 use crate::writer::{Confirm, NewPost, Write, written};
@@ -122,7 +123,7 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
                 .map(Answer::Read)
         }
         Call::Topics => written(&context.writes, |reply| Write::Topics {
-            swarm: member.swarm.clone(),
+            member: member.clone(),
             reply,
         })
         .await
@@ -136,7 +137,7 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         .await
         .map(Answer::Voted),
         Call::Swarm => written(&context.writes, |reply| Write::Swarm {
-            swarm: member.swarm.clone(),
+            member: member.clone(),
             reply,
         })
         .await
@@ -145,15 +146,15 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
             recent_names,
         }),
         Call::Names { start } => {
-            let connection = connect(&context.database)?;
-            let names = names(&connection, &member.swarm, &start).await?;
+            let moment = one_moment(&context.database, member).await?;
+            let names = names(&moment, &member.swarm, &start).await?;
             Ok(Answer::Names { names })
         }
         Call::Feed {
             source,
-            words: None,
+            words,
             before,
-        } => feed(context, member, source, before)
+        } => feed(context, member, source, words, before)
             .await
             .map(Answer::Feed),
         Call::Ranked { source, after } => ranked(context, member, source, after)
@@ -167,37 +168,57 @@ pub async fn answer(context: &Context, member: &Member, call: Call) -> Result<An
         Call::SendPart { .. }
         | Call::FetchPart { .. }
         | Call::TakeBack { .. }
-        | Call::Swap { .. }
-        | Call::Feed { .. } => Err(Fault::Refused(Refusal::Malformed)),
+        | Call::Swap { .. } => Err(Fault::Refused(Refusal::Malformed)),
     };
 }
 
-/// The board says which items, and the texts are read here, where they hold up no write.
+/// The board, or a search, says which items. Texts are read here, where they hold up no write.
 async fn feed(
     context: &Context,
     member: &Member,
     source: Source,
+    words: Option<String>,
     before: Option<u64>,
 ) -> Result<Feed, Fault> {
-    let connection = connect(&context.database)?;
-    let within = within(&connection, member, source).await?;
-    let page = written(&context.writes, |reply| Write::Page {
-        swarm: member.swarm.clone(),
-        within,
-        before,
-        reply,
-    })
-    .await?;
+    let swarm = member.swarm.clone();
+    let page = match words {
+        None => {
+            // Of two moments, the second could have an item that the first is missing further down.
+            // The rows are not read in it: the board may already know a later one.
+            let moment = one_moment(&context.database, member).await?;
+            let within = within(&moment, member, source).await?;
+            drop(moment);
+            written(&context.writes, |reply| Write::Page {
+                swarm,
+                within,
+                before,
+                reply,
+            })
+            .await?
+        }
+        Some(words) => {
+            let items = search(context, member, source, &words, before).await?;
+            written(&context.writes, |reply| Write::PageOf {
+                swarm,
+                items,
+                reply,
+            })
+            .await?
+        }
+    };
+    // Another one, because the page can have an item that is newer than the first.
+    let moment = one_moment(&context.database, member).await?;
     let standing = member.room.standing.borrow().clone();
     let mut rows = Vec::new();
     for shown in page.items {
-        rows.push(row(&connection, member, &standing, shown).await?);
+        rows.push(row(&moment, member, &standing, shown).await?);
         // Turso never does it by itself.
         yield_now().await;
     }
     return Ok(Feed {
         rows,
         next: page.next,
+        talks_with: page.talks_with,
     });
 }
 
@@ -208,9 +229,10 @@ async fn ranked(
     source: Source,
     after: Option<Place>,
 ) -> Result<Ranked, Fault> {
-    let connection = connect(&context.database)?;
-    let within = within(&connection, member, source).await?;
-    let reader = reader(&connection, member.agent).await?;
+    let moment = one_moment(&context.database, member).await?;
+    let within = within(&moment, member, source).await?;
+    let reader = reader(&moment, member.agent).await?;
+    drop(moment);
     let page = written(&context.writes, |reply| Write::Ranked {
         swarm: member.swarm.clone(),
         within,
@@ -219,10 +241,11 @@ async fn ranked(
         reply,
     })
     .await?;
+    let moment = one_moment(&context.database, member).await?;
     let standing = member.room.standing.borrow().clone();
     let mut rows = Vec::new();
     for (shown, rank) in page.items {
-        let row = row(&connection, member, &standing, shown).await?;
+        let row = row(&moment, member, &standing, shown).await?;
         rows.push(RankedRow { row, rank });
         yield_now().await;
     }
@@ -261,11 +284,11 @@ pub async fn row(
             kind: found.kind,
             opening: Some(opening(&found.body, ROW_OPENING_MAX_CHARS)),
             body: None,
+            topics: found.topics,
             files: 0,
             rating: found.rating,
             votes: found.votes,
         },
-        topics: found.topics,
         on_author,
         to_author,
         comments: shown.comments,
@@ -275,11 +298,11 @@ pub async fn row(
 }
 
 async fn watchable(context: &Context, member: &Member, source: &Watched) -> Result<(), Fault> {
+    let moment = one_moment(&context.database, member).await?;
     let Watched::Post { item } = source else {
         return Ok(());
     };
-    let connection = connect(&context.database)?;
-    return match place_and_author(&connection, &member.swarm, *item).await? {
+    return match place_and_author(&moment, &member.swarm, *item).await? {
         Some((None, _)) => Ok(()),
         // Nothing stands on a comment itself.
         Some((Some(_), _)) | None => Err(Fault::Refused(Refusal::NotFound)),

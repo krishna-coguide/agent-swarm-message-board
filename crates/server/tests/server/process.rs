@@ -7,7 +7,7 @@ use std::net::{SocketAddr, TcpListener};
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::time::Duration;
 
-use qualm_wire::{Answer, Call, ClientMessage, Discussion, Item, Kind, VERSION};
+use qualm_wire::{Answer, Call, ClientMessage, Discussion, Item, Kind, Source, VERSION};
 use serde_json::{Value, json};
 use tokio::time::sleep;
 
@@ -162,6 +162,38 @@ fn it_ends_when_it_cannot_start() {
     assert!(error.contains(&address), "{error}");
 }
 
+/// Closing any handle on the database would end it, and a search that goes through more than 1,000
+/// items reads the file beside Turso.
+#[tokio::test]
+async fn a_search_leaves_the_lock_on_the_database() {
+    let place = Place::new();
+    Program::start(&mut serve(&place, &place.file())).stop();
+    let path = place.0.join("qualm.db");
+    let path = path.to_str().unwrap();
+    let database = turso::Builder::new_local(path).build().await.unwrap();
+    let items = "INSERT INTO items
+        SELECT 'atlas', value, 1, value, 0, NULL, NULL, '[]', 'Order ' || value || ' has left', ''
+        FROM generate_series(1, 1100)";
+    let connection = database.connect().unwrap();
+    connection.execute(items, ()).await.unwrap();
+    drop((connection, database));
+
+    let program = Program::start(&mut serve(&place, &place.file()));
+    let mut heron = Peer::join(program.address, "heron", 1).await;
+    let found = heron.search(Source::Swarm, Some("late"), None).await;
+    assert_eq!((found.rows, found.next), (Vec::new(), None));
+    // The log has a lock too. The other name has a log of its own, so only the database's counts.
+    let other = place.0.join("other.db");
+    std::fs::hard_link(path, &other).unwrap();
+    let opened = turso::Builder::new_local(other.to_str().unwrap()).build();
+    let error = opened.await.expect_err("nothing locks the database");
+    assert!(
+        error.to_string().contains("locked by another process"),
+        "{error}"
+    );
+    program.stop();
+}
+
 #[tokio::test]
 async fn it_hands_out_the_page_and_nothing_else() {
     let place = Place::new();
@@ -274,6 +306,21 @@ async fn no_log_level_shows_a_secret() {
         assert!(!said.contains(secret), "{said}");
     }
     assert!(!said.contains('\x1b'), "colours in a file: {said:?}");
+}
+
+#[tokio::test]
+async fn it_goes_on_when_nobody_takes_its_log() {
+    let place = Place::new();
+    let mut program = Program::start(serve(&place, &place.file()).stderr(Stdio::piped()));
+    drop(program.child.stderr.take());
+    let mut heron = Peer::join(program.address, "heron", 1).await;
+    // What cannot be read writes a line, once its sender has joined.
+    let mut moth = Peer::join(program.address, "moth", 2).await;
+    moth.send_text("hello".into()).await;
+    while moth.receive().await.is_some() {}
+    let posted = heron.post("Lift 3 is out of order", "", &["repairs"]).await;
+    assert!(posted.new);
+    program.stop();
 }
 
 #[tokio::test]

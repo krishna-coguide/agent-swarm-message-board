@@ -15,7 +15,7 @@ use tokio_tungstenite::tungstenite::{Error as SocketError, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, client_async_tls_with_config};
 
 use crate::proxy::Proxy;
-use crate::{Cause, Error};
+use crate::{Cause, Error, Identity};
 
 const HTTP_PORT: u16 = 80;
 const HTTPS_PORT: u16 = 443;
@@ -120,12 +120,12 @@ pub struct Connection {
 }
 
 impl Connection {
-    /// Also returns the ID of the swarm. `unanswered` is set just before `hello` leaves.
+    /// Also returns who signed in. `unanswered` is set just before `hello` leaves.
     pub async fn open(
         address: &Address,
         hello: &Message,
         unanswered: &mut Option<Cause>,
-    ) -> Result<(Connection, String), Error> {
+    ) -> Result<(Connection, Identity), Error> {
         let mut late = Cause::Silent;
         let opening = async {
             let socket = connect(address, &mut late).await?;
@@ -136,7 +136,9 @@ impl Connection {
             *unanswered = Some(Cause::Silent);
             connection.send(hello).await?;
             return match connection.receive().await? {
-                ServerMessage::Welcome { swarm, .. } => Ok((connection, swarm)),
+                ServerMessage::Welcome { swarm, name, .. } => {
+                    Ok((connection, Identity { swarm, name }))
+                }
                 ServerMessage::Refused { id: None, refusal } => Err(Error::Refused(refusal)),
                 _ => Err(Error::Unexpected),
             };

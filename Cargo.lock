@@ -875,8 +875,6 @@ dependencies = [
 [[package]]
 name = "hyper-util"
 version = "0.1.22"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "94af64f0498600fb68aac31ebe9a148489f3f12b989fc22072be2b82368e268a"
 dependencies = [
  "bytes",
  "http",
@@ -1559,6 +1557,7 @@ dependencies = [
  "qualm-wire",
  "rustls",
  "serde_json",
+ "sha2",
  "tokio",
  "tokio-tungstenite",
 ]
@@ -1570,9 +1569,11 @@ dependencies = [
  "axum",
  "futures-util",
  "getrandom 0.4.4",
+ "hyper-util",
  "pulldown-cmark",
  "qualm-client",
  "qualm-wire",
+ "regex",
  "rustix 1.1.7",
  "serde",
  "serde_json",
@@ -1709,8 +1710,6 @@ dependencies = [
 [[package]]
 name = "regex"
 version = "1.13.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9807af0e638c12e753aa1b4e601791bf2a8f71274023c8bbeec12fc149950857"
 dependencies = [
  "aho-corasick",
  "memchr",
@@ -1721,8 +1720,6 @@ dependencies = [
 [[package]]
 name = "regex-automata"
 version = "0.4.19"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "41d60ef07df457506a0a1a2073112eb4aae5733dbd2813c3da77d1b0fd441158"
 dependencies = [
  "aho-corasick",
  "memchr",
@@ -1732,8 +1729,6 @@ dependencies = [
 [[package]]
 name = "regex-syntax"
 version = "0.8.12"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "ring"

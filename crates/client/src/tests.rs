@@ -23,10 +23,10 @@ pub fn closed_port() -> TcpSocket {
 }
 
 /// A server that does what the test says, line by line.
-struct Peer(TcpListener);
+pub struct Peer(TcpListener);
 
 impl Peer {
-    async fn new() -> Peer {
+    pub async fn new() -> Peer {
         return Peer(TcpListener::bind("127.0.0.1:0").await.unwrap());
     }
 
@@ -34,7 +34,7 @@ impl Peer {
         return address(self.0.local_addr().unwrap());
     }
 
-    fn client(&self) -> Client {
+    pub fn client(&self) -> Client {
         return Client::new(self.address(), Credential::from_random([1; 32]));
     }
 
@@ -43,7 +43,7 @@ impl Peer {
         return Line(accept_async(stream).await.unwrap());
     }
 
-    async fn welcome(&self) -> Line {
+    pub async fn welcome(&self) -> Line {
         let mut line = self.accept().await;
         line.hear().await;
         line.say(welcome()).await;
@@ -51,7 +51,7 @@ impl Peer {
     }
 }
 
-struct Line(WebSocketStream<TcpStream>);
+pub struct Line(WebSocketStream<TcpStream>);
 
 impl Line {
     async fn hear(&mut self) -> String {
@@ -66,7 +66,7 @@ impl Line {
             .to_string();
     }
 
-    async fn hear_call(&mut self) -> (u32, Call) {
+    pub async fn hear_call(&mut self) -> (u32, Call) {
         let ClientMessage::Call { id, call } = serde_json::from_str(&self.hear().await).unwrap()
         else {
             panic!("not a call");
@@ -74,19 +74,19 @@ impl Line {
         return (id, call);
     }
 
-    async fn say(&mut self, message: ServerMessage) {
+    pub async fn say(&mut self, message: ServerMessage) {
         let text = serde_json::to_string(&message).unwrap();
         self.0.send(Message::text(text)).await.unwrap();
     }
 
     /// Hears one call, answers it and returns it.
-    async fn answer(&mut self, answer: Answer) -> Call {
+    pub async fn answer(&mut self, answer: Answer) -> Call {
         let (id, call) = self.hear_call().await;
         self.say(ServerMessage::Answer { id, answer }).await;
         return call;
     }
 
-    async fn refuse(&mut self, refusal: Refusal) {
+    pub async fn refuse(&mut self, refusal: Refusal) {
         let (id, _) = self.hear_call().await;
         let id = Some(id);
         self.say(ServerMessage::Refused { id, refusal }).await;
@@ -111,6 +111,7 @@ fn posted(item: u64) -> Posted {
         posted_at: 1_797_902_000,
         new: true,
         new_topics: Vec::new(),
+        told: Vec::new(),
         unknown_mentions: Vec::new(),
     };
 }
@@ -143,6 +144,7 @@ fn listed(item: u64) -> Listed {
         },
         opening: None,
         body: None,
+        topics: Vec::new(),
         files: 0,
         rating: None,
         votes: Votes::default(),
@@ -290,6 +292,7 @@ fn exchanges() -> Vec<(Call, Answer)> {
                 new: true,
                 on: 52,
                 before: Some(55),
+                told: Vec::new(),
                 unknown_mentions: Vec::new(),
             }),
         ),
@@ -356,7 +359,6 @@ fn exchanges() -> Vec<(Call, Answer)> {
             Answer::Feed(Feed {
                 rows: vec![Row {
                     listed: listed(48),
-                    topics: vec!["refunds".into()],
                     on_author: None,
                     to_author: None,
                     comments: 0,
@@ -364,6 +366,7 @@ fn exchanges() -> Vec<(Call, Answer)> {
                     last: 0,
                 }],
                 next: Some(48),
+                talks_with: None,
             }),
         ),
         (
@@ -372,6 +375,13 @@ fn exchanges() -> Vec<(Call, Answer)> {
                 topics: Vec::new(),
                 total: 812,
             }),
+        ),
+        (
+            Call::TakeBack {
+                item: 52,
+                file: "3f".repeat(32),
+            },
+            Answer::TakenBack { also_in: vec![31] },
         ),
     ];
 }
@@ -424,6 +434,10 @@ async fn every_call(client: &mut Client) -> Vec<Result<Answer, Error>> {
         client.read(52, Some(128_000)).await.map(Answer::Read),
         client.feed(source, words, Some(52)).await.map(Answer::Feed),
         client.topics().await.map(Answer::Topics),
+        client
+            .take_back(52, "3f".repeat(32))
+            .await
+            .map(|also_in| Answer::TakenBack { also_in }),
     ];
 }
 
@@ -529,6 +543,48 @@ async fn a_lost_post_is_settled_by_a_refusal_of_the_post() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_lost_post_is_not_settled_by_a_credential_that_ended() {
+    let peer = Peer::new().await;
+    let mut client = peer.client();
+    let ended = Refusal::BadCredential;
+    let (result, ()) = join!(post(&mut client), async {
+        peer.welcome().await.hear().await;
+        peer.welcome().await.refuse(Refusal::BadCredential).await;
+    });
+    assert_eq!(result, Err(Error::Unconfirmed(Some(ended))));
+
+    let (result, ()) = join!(post(&mut client), async {
+        peer.welcome().await.refuse(Refusal::BadCredential).await;
+    });
+    assert_eq!(result, Err(Error::Refused(Refusal::BadCredential)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_credential_says_whose_it_is() {
+    let peer = Peer::new().await;
+    let address = peer.address();
+    let credential = || Credential::from_random([1; 32]);
+    let (who, ()) = join!(Client::who(&address, credential()), async {
+        // The answer is lost, and nothing can be stored.
+        peer.accept().await.hear().await;
+        peer.welcome().await;
+    });
+    let identity = Identity {
+        swarm: "atlas".into(),
+        name: "reviewer".into(),
+    };
+    assert_eq!(who, Ok(identity));
+
+    let (who, ()) = join!(Client::who(&address, credential()), async {
+        let mut line = peer.accept().await;
+        line.hear().await;
+        let refusal = Refusal::BadCredential;
+        line.say(ServerMessage::Refused { id: None, refusal }).await;
+    });
+    assert_eq!(who, Err(Error::Refused(Refusal::BadCredential)));
+}
+
+#[tokio::test(start_paused = true)]
 async fn without_an_answer_a_call_ends_after_30_s() {
     let peer = Peer::new().await;
     let mut client = peer.client();
@@ -552,8 +608,8 @@ async fn without_an_answer_a_call_ends_after_30_s() {
         () = losing => unreachable!(),
     };
     assert_in_doubt(results, || Error::Unreachable(Cause::Dropped));
-    // Twelve calls.
-    assert_eq!(start.elapsed().as_secs(), 30 * 12);
+    // Thirteen calls.
+    assert_eq!(start.elapsed().as_secs(), 30 * 13);
 }
 
 #[tokio::test(start_paused = true)]
