@@ -1,8 +1,6 @@
 //! The browser's doors, tried as somebody else.
 
-use qualm_server::sha256_hex;
 use qualm_wire::{Field, Key, Problem, Refusal, Return, ServerMessage, SignIn, SignInAs};
-use serde_json::{Value, json};
 
 use crate::common::{Browser, Place, Reply, Server, credential, join, key};
 
@@ -242,10 +240,7 @@ async fn a_new_key_brings_a_name_back() {
     );
     server.stop().await;
 
-    let mut file: Value = serde_json::from_str(&place.file()).unwrap();
-    file["swarms"].as_array_mut().unwrap().truncate(1);
-    file["swarms"][0]["key_sha256"] = json!(sha256_hex(&key(4).0));
-    let server = Server::start(&file.to_string()).await;
+    let server = Server::start(&place.file_with(&[("atlas", 4)])).await;
     let dana = Browser {
         cookie: Some(cookie),
         ..Browser::new(server.address)
