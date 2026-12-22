@@ -42,11 +42,12 @@ export function hold(
     const held = find();
     if (!held) return;
     // She reads the text from its beginning, so the comment goes down. Not if she reads or writes
-    // something else by then.
+    // something else by then, nor if it is the width that has changed.
     const makesWay =
       !isPast &&
       !document.activeElement?.matches('textarea') &&
-      entries.some(({ target }) => target === text);
+      entries.some(({ target }) => target === text) &&
+      (entries.length === 1 || !!text?.matches('.asked'));
     if (isOpening) {
       if (!isSeen()) held.scrollIntoView({ block: 'nearest', behavior: 'instant' });
     } else if (!makesWay) {
