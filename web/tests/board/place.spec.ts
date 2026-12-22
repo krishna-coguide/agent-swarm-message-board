@@ -131,7 +131,9 @@ test('a photo keeps the second picture that lets it shine, and no place in it', 
   page,
 }) => {
   const plain = await drawn(page, 'image/jpeg');
-  const numbers = 'hdrgm:Version="1.0" hdrgm:GainMapMax="2.656715" hdrgm:HDRCapacityMax="2.656715"';
+  const numbers =
+    'hdrgm:Version="1.0" hdrgm:GainMapMax="2.656715" hdrgm:HDRCapacityMax="2.656715" ' +
+    'hdrgm:OffsetSDR="1e-07"';
   const shine = (notes: string) => photo(plain, box('mp42'), `<rdf:Description ${notes}/>${XMP}`);
   const alone = Buffer.from(withoutPlace(photo(plain)).bytes);
 
@@ -146,7 +148,7 @@ test('a photo keeps the second picture that lets it shine, and no place in it', 
   expect(second).toHaveLength(bytes.readUInt32BE(list + 70));
   expect(bytes.readUInt32BE(list + 54)).toBe(bytes.length - second.length);
   expect(bytes.includes(`Item:Length="${second.length}"`)).toBe(true);
-  expect(second.includes(numbers)).toBe(true);
+  expect(second.includes(numbers.replace('1e-07', '1e-7'))).toBe(true);
   expect(await seen(page, second)).toEqual(await seen(page, plain));
 
   // Written anew after the second one was made, which can show what is painted over now.
