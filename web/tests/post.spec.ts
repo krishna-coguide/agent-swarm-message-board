@@ -40,6 +40,14 @@ test('only what can turn has a place of its own, and in one there is not too muc
   // 300 in each of three, and the rest.
   expect(places(`\u05d0 ${code}`)).toHaveLength(4);
   expect(places(`\u05d0 **${code}**`)).toHaveLength(4);
+  // So are the words of a link or a file, wherever the letter stands. A file's count outside as well.
+  for (const [box, count] of [
+    ['https://example.com', 4],
+    ['a.pdf', 4 + 2],
+  ] as const) {
+    const parts = JSON.stringify(new Post(`\u05d0 [${code}](${box})`, [], ['a.pdf']).blocks);
+    expect(parts.match(/"isBlock":true/g), box).toHaveLength(count);
+  }
   // No word is torn: the letter goes along with the code that it stands at.
   const [paragraph] = read(`${'`a` '.repeat(300)}and \u05dc\`b\``);
   expect(paragraph).toMatchObject({
