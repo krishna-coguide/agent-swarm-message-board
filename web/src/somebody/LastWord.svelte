@@ -2,6 +2,7 @@
   import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
   import Age from '../parts/Age.svelte';
+  import WholeNames from '../parts/WholeNames.svelte';
   import type { Word } from './heard.svelte';
 
   type Props = {
@@ -35,7 +36,7 @@
       <b>{word.author}</b>
       <span><Age at={word.posted_at} /></span>
       <!-- A mark that turns letters round reaches neither the name nor the age. -->
-      <bdi>{parts[0]}<i>{parts[1]}</i></bdi>
+      <bdi><WholeNames text={parts[0] ?? ''} /><i>{parts[1]}</i></bdi>
     </p>
   {/if}
 </div>

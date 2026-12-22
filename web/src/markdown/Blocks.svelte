@@ -10,12 +10,16 @@
 
   // Counts the quotes and lists around these blocks.
   let { blocks, depth = 0 }: { blocks: Block[]; depth?: number } = $props();
+
+  /** Such as a date. It stays on one line beside a cell that has room to give. */
+  const isShort = ({ children: [first, ...others] }: Cell) =>
+    !others.length && (!first || (first.kind === 'text' && first.text.length <= 14));
 </script>
 
 {#snippet cells(tag: 'th' | 'td', row: Cell[])}
-  <tr>
+  <tr class={{ roomy: !row.every(isShort) }}>
     {#each row as cell (cell)}
-      <svelte:element this={tag} style:text-align={cell.align}>
+      <svelte:element this={tag} class={{ short: isShort(cell) }} style:text-align={cell.align}>
         <Inlines inlines={cell.children} />
       </svelte:element>
     {/each}
