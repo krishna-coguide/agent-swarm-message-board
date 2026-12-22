@@ -6,6 +6,7 @@
   import { stoppedAt } from '../parts/age';
   import { getNow } from '../parts/clock.svelte';
   import Icon from '../parts/Icon.svelte';
+  import { intoWords } from '../parts/intoWords';
   import type { Item } from '../wire';
   import { bodyProblem, namesProblem, titleProblem } from '../parts/limits';
   import Asked from './Asked.svelte';
@@ -240,14 +241,6 @@
     else field?.focus();
   });
 
-  /** Where nothing stands the text goes on. */
-  function intoText(event: MouseEvent): void {
-    const { target } = event;
-    if (reading || (target as Element).closest('button, input, textarea, [role="option"]')) return;
-    event.preventDefault();
-    field?.focus();
-  }
-
   function wake(): void {
     left = null;
     field?.focus();
@@ -363,7 +356,7 @@
       </div>
     </div>
   {/if}
-  <div class="card" data-part="card">
+  <div class="card" data-part="card" {@attach !reading && intoWords(() => field?.focus())}>
     <div class="top"></div>
     {#if !asked}
       {@render large(board.me)}
@@ -381,13 +374,11 @@
     <!-- On a phone it goes on under the step. -->
     <div
       class={{ page: true, asked }}
-      role="none"
       style:clip-path={isPhone && !asked ? `path("${outline}")` : null}
-      onmousedown={intoText}
     >
       <!-- There she goes up with her words. -->
       {#if asked && isPhone}{@render small()}{/if}
-      <div class="title" data-part="title">
+      <div class="title" data-part="title" {@attach intoWords(() => title?.focus())}>
         <Title
           bind:this={title}
           bind:text={() => text.title, (title) => change({ title })}

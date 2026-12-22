@@ -2,6 +2,7 @@
   import type { Attachment } from 'svelte/attachments';
   import type { Board, Draft } from '../board/board';
   import Icon from '../parts/Icon.svelte';
+  import { intoWords } from '../parts/intoWords';
   import { commentProblem, titleProblem } from '../parts/limits';
   import { namesOnly } from '../parts/name';
   import { reasonOf } from '../parts/refusal';
@@ -201,7 +202,12 @@
 </script>
 
 <div class="table">
-  <form class={{ reply: !isPost, told: isTold }} style:margin-bottom="{spare}px" onsubmit={send}>
+  <form
+    class={{ reply: !isPost, told: isTold }}
+    style:margin-bottom="{spare}px"
+    onsubmit={send}
+    {@attach intoWords(() => field?.focus())}
+  >
     <!-- Who comes is said here, always in the same place: after her own post nothing else tells it. -->
     <p class="heard" role="status">{arrival}</p>
     <div class="head" style:height={above ? `${above}px` : null}>
