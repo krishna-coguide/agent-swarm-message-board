@@ -129,15 +129,15 @@ for (const what of ['call', 'answer'] as const) {
   });
 }
 
-test('an own comment after a gap is shown, not counted in the gap', async ({ page, server }) => {
+test('an own comment before a gap stays where it was written', async ({ page, server }) => {
   server.most = 5;
   for (let count = 1; count <= 30; count += 1) server.store('heron', 1, `${count}`);
   await page.reload();
   await expect(page.getByRole('button', { name: '26 more' })).toBeVisible();
   await write(page, 'Same here');
-  await expect(comments(page).last()).toHaveText('Same here');
+  await expect(comments(page)).toHaveText(['Since noon', '1', '2', '3', '4', 'Same here']);
   await expect(onTheirWay(page)).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /^\d+ more$/ })).toHaveText('7 more');
+  await expect(page.getByRole('button', { name: '26 more' })).toBeVisible();
 });
 
 test('the inbox counts what is not read, and less when it is', async ({ page, server }) => {

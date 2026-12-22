@@ -8,6 +8,7 @@ const EMPTY = {
   topics: [],
   new_topics: [],
   to: null,
+  about: null,
   changedAt: 7,
 };
 const REFUSAL = { code: 'cannot_store' } as const;
@@ -91,7 +92,7 @@ test('a refused comment is lost nowhere: not to a new text, a reload or a second
   expect(later.draft(on)).toMatchObject({ body: 'refused\n\nthe next, longer', to: 55 });
 });
 
-test('a post the server refuses keeps its title and topics, and no word of the next', () => {
+test('a post the server refuses keeps its title and topics, and loses none of the next', () => {
   const kept = new Kept('atlas', 'dana');
   const call = {
     type: 'post' as const,
@@ -100,7 +101,7 @@ test('a post the server refuses keeps its title and topics, and no word of the n
     topics: ['release'],
     new_topics: ['relase'],
   };
-  kept.keepDraft(null, { ...EMPTY, title: 'Second', body: 'two' });
+  kept.keepDraft(null, { ...EMPTY, title: 'Second', body: 'two', topics: ['release', 'builds'] });
   kept.takeBack(
     { id: 'a', call, on: null, by: 'dana', at: 7, after: 60, refusal: REFUSAL },
     kept.draft(null),
@@ -108,7 +109,7 @@ test('a post the server refuses keeps its title and topics, and no word of the n
   expect(new Kept('atlas', 'dana').draft(null)).toMatchObject({
     title: 'First',
     body: 'one\n\nSecond\n\ntwo',
-    topics: ['release'],
+    topics: ['release', 'builds'],
     new_topics: ['relase'],
     to: null,
   });

@@ -82,9 +82,9 @@ pub async fn written<T>(
     };
 }
 
-/// The only one that writes. Ends when it is told to, when the last sender is gone, or with an error
-/// when the disk may hold something other than what the server shows. `boards` has one for each
-/// swarm, and hears of a write after its commit and before anyone else does.
+/// The only one that writes. Ends when it is told to, or with an error when the disk may hold
+/// something other than what the server shows. `boards` has one for each swarm, and hears of a write
+/// after its commit and before anyone else does.
 // ponytail: one commit for each write, about 200 a second. Group them if the queue fills.
 pub async fn write(
     database: Database,
