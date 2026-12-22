@@ -1,7 +1,7 @@
 import { remember, swarms } from '../remembered';
 import type { Session } from './board';
 import { LiveBoard } from './board.svelte';
-import { Connection } from './connection';
+import { Connection, socketOf } from './connection';
 
 /** One swarm in this page, whoever is signed in to it. */
 export class LiveSession implements Session {
@@ -53,10 +53,4 @@ export class LiveSession implements Session {
     this.connection?.close();
     this.board?.close();
   }
-}
-
-function socketOf(swarm: string): string {
-  const url = new URL(`/s/${swarm}/socket`, location.href);
-  url.protocol = url.protocol.replace('http', 'ws');
-  return url.href;
 }

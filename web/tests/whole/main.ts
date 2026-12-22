@@ -1,11 +1,15 @@
 import { mount } from 'svelte';
 import { LiveSession } from '../../src/board/session.svelte';
-import { forget } from '../../src/remembered';
+import { LiveCount } from '../../src/board/count.svelte';
+import { forget, swarms } from '../../src/remembered';
 import Whole from './Whole.svelte';
 
 const session = new LiveSession('atlas');
+const others = swarms()
+  .filter(({ swarm }) => swarm !== 'atlas')
+  .map((remembered) => ({ ...remembered, count: new LiveCount(remembered) }));
 const signOut = () => {
   forget('atlas');
   session.close();
 };
-mount(Whole, { target: document.body, props: { session, signOut } });
+mount(Whole, { target: document.body, props: { session, signOut, others } });
