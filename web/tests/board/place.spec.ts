@@ -55,16 +55,26 @@ function exif(): Buffer {
 }
 const XMP = `<x:xmpmeta><exif:GPSLatitude>${PLACE}</exif:GPSLatitude></x:xmpmeta>`;
 
+const segment = (marker: number, content: Buffer) =>
+  Buffer.concat([big(0xff00 + marker, 2), big(content.length + 2, 2), content]);
+
+/** The list of pictures: where the second one begins, counted from the beginning of this. */
+function places(second: number): Buffer {
+  return Buffer.concat([
+    ...[text('II*\0'), little(8, 4), little(1, 2)],
+    ...[little(0xb002, 2), little(7, 2), little(32, 4), little(26, 4), little(0, 4)],
+    ...[Buffer.alloc(24), little(second, 4), little(0, 4), text(PLACE)],
+  ]);
+}
+
 function photo(jpeg: Buffer, behind: Buffer = text(PLACE), notes = XMP): Buffer {
-  const segment = (marker: number, content: Buffer) =>
-    Buffer.concat([big(0xff00 + marker, 2), big(content.length + 2, 2), content]);
+  const rest = Buffer.concat([segment(0xfe, text(PLACE)), jpeg.subarray(2)]);
   return Buffer.concat([
     jpeg.subarray(0, 2),
     segment(0xe1, Buffer.concat([text('Exif\0\0'), exif()])),
     segment(0xe1, text(`http://ns.adobe.com/xap/1.0/\0${notes}`)),
-    segment(0xe2, text(`MPF\0${PLACE}`)),
-    segment(0xfe, text(PLACE)),
-    jpeg.subarray(2),
+    segment(0xe2, Buffer.concat([text('MPF\0'), places(places(0).length + rest.length)])),
+    rest,
     behind,
   ]);
 }
@@ -138,6 +148,12 @@ test('a photo keeps the second picture that lets it shine, and no place in it', 
   expect(bytes.includes(`Item:Length="${second.length}"`)).toBe(true);
   expect(second.includes(numbers)).toBe(true);
   expect(await seen(page, second)).toEqual(await seen(page, plain));
+
+  // Written anew after the second one was made, which can show what is painted over now.
+  const file = photo(plain, shine(numbers));
+  const from = file.indexOf(plain.subarray(2));
+  const pieces = [file.subarray(0, from), segment(0xfe, text('longer')), file.subarray(from)];
+  expect(Buffer.from(withoutPlace(Buffer.concat(pieces)).bytes)).toEqual(alone);
 
   // Torn, or with something in its notes that is not a known number: the photo goes without it.
   for (const behind of [

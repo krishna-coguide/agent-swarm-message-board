@@ -85,8 +85,9 @@ type Walked = {
   turn: number;
   /** What a program has written about it. Never kept, only looked into. */
   notes: string;
-  /** Where it ends. */
+  /** Where it ends, and where it says itself that the second one begins. */
   end: number;
+  second: number | null;
 };
 
 /** Null if it does not go on to its end as a JPEG does. */
@@ -95,6 +96,7 @@ function walkJpeg(file: Uint8Array): Walked | null {
   const parts: Uint8Array[] = [];
   let turn: number | null = null;
   let notes = '';
+  let second: number | null = null;
   let at = 2;
   while (at + 2 <= file.length) {
     if (file[at] !== 0xff) return null;
@@ -103,7 +105,7 @@ function walkJpeg(file: Uint8Array): Walked | null {
       at += 1;
       continue;
     }
-    if (marker === 0xd9) return { parts, turn: turn ?? 1, notes, end: at + 2 };
+    if (marker === 0xd9) return { parts, turn: turn ?? 1, notes, end: at + 2, second };
     if (at + 4 > file.length) return null;
     let end = at + 2 + view.getUint16(at + 2);
     if (end < at + 4 || end > file.length) return null;
@@ -111,6 +113,10 @@ function walkJpeg(file: Uint8Array): Walked | null {
     if (isExif) turn ??= turnIn(file.subarray(at + 10, end));
     if (marker === 0xe1 && textAt(file, at + 4, NOTES.length) === NOTES)
       notes += new TextDecoder().decode(file.subarray(at + 4 + NOTES.length, end));
+    if (marker === 0xe2 && textAt(file, at + 4) === 'MPF\0') {
+      const place = secondIn(file.subarray(at + 8, end));
+      second = place && at + 8 + place;
+    }
     if (marker === 0xda) {
       end = endOfScan(file, end);
       if (end < 0) return null;
@@ -126,7 +132,9 @@ function cutJpeg(file: Uint8Array): Cut | null {
   if (!first) return null;
   // Whatever comes after the end is dropped, but for the picture that lets a photo shine.
   const rest = file.subarray(first.end);
-  const second = cutShine(rest);
+  // If it begins elsewhere now, a program has written the first one anew. Something can be painted
+  // over in that, and the old second one would still show it.
+  const second = first.second === first.end ? cutShine(rest) : null;
   const start = [BEGIN, exifWith(first.turn)];
   if (second) {
     start.push(notesOnSecond(second.length));
@@ -174,25 +182,38 @@ function endOfScan(file: Uint8Array, start: number): number {
   return -1;
 }
 
-const TURN = 0x0112;
-
-/** How the photo has to be turned to stand upright, from 1 to 8. 1 is upright. */
-function turnIn(tiff: Uint8Array): number {
+/** Where the entry of this kind stands in the first list of a TIFF. */
+function entryIn(tiff: Uint8Array, kind: number): number | null {
   const view = viewOf(tiff);
   const isLittle = tiff[0] === 0x49;
-  if (tiff.length < 8) return 1;
+  if (tiff.length < 8) return null;
   const list = view.getUint32(4, isLittle);
-  if (list + 2 > tiff.length) return 1;
+  if (list + 2 > tiff.length) return null;
   const last = Math.min(
     list + 2 + 12 * view.getUint16(list, isLittle),
     list + 2 + 12 * Math.floor((tiff.length - list - 2) / 12),
   );
-  for (let entry = list + 2; entry < last; entry += 12) {
-    if (view.getUint16(entry, isLittle) !== TURN) continue;
-    const turn = view.getUint16(entry + 8, isLittle);
-    return turn >= 1 && turn <= 8 ? turn : 1;
-  }
-  return 1;
+  for (let entry = list + 2; entry < last; entry += 12)
+    if (view.getUint16(entry, isLittle) === kind) return entry;
+  return null;
+}
+
+const TURN = 0x0112;
+
+/** How the photo has to be turned to stand upright, from 1 to 8. 1 is upright. */
+function turnIn(tiff: Uint8Array): number {
+  const entry = entryIn(tiff, TURN);
+  const turn = entry === null ? 1 : viewOf(tiff).getUint16(entry + 8, tiff[0] === 0x49);
+  return turn >= 1 && turn <= 8 ? turn : 1;
+}
+
+/** Where the second picture begins, as the list of pictures in the first one says it. */
+function secondIn(tiff: Uint8Array): number | null {
+  const [view, isLittle] = [viewOf(tiff), tiff[0] === 0x49];
+  const entry = entryIn(tiff, 0xb002);
+  // It leads to 16 bytes for each picture.
+  const second = entry === null ? tiff.length : view.getUint32(entry + 8, isLittle) + 16;
+  return second + 16 > tiff.length ? null : view.getUint32(second + 8, isLittle);
 }
 
 /** The turn alone, or nothing for a photo that stands upright by itself. */
