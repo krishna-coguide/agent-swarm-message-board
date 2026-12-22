@@ -2,12 +2,12 @@ import { SvelteMap } from 'svelte/reactivity';
 import { LIMITS } from '../board/contract';
 import type { Follows } from '../wire';
 import type { Refused } from './carryOut';
-import { type Counted, counted, type Rows } from './count';
+import { type Counted, counted } from './count';
 import { saidOf, UNNAMED } from './names';
 import { carriedOver, countOf, isNothing, isSame, NOTHING, plus, shared, without } from './parts';
 import type { Feeds, Outcome, Press } from './press';
 import type { Hand, Moment, Pressed } from './smallLine';
-import { type AskRows, Tried } from './tried.svelte';
+import { type AskRows, Tried, type Tries } from './tried.svelte';
 
 /** Whoever holds the presses outlives the page of the feed. If she comes back while one is under way,
  * she gets the open sentence again and no second one. */
@@ -87,18 +87,19 @@ export class Shaping {
   readonly rows = $derived.by(() => this.tried.rowsOf(this.wants));
 
   /** Of a single word, for the list she chooses from. Reactive. */
-  rowsOf(part: Follows): Rows | null {
+  rowsOf(part: Follows): Tries {
     return this.tried.rowsOf(part);
   }
 
   /** With the word under her hand and without it, once both answers are there. */
   private readonly compared = $derived.by(() => {
     const { hand, wants, rows } = this;
-    if (!hand || hand.type === 'ends' || !rows) return null;
+    if (!hand || hand.type === 'ends' || !rows || rows === 'refused') return null;
     const isNew = hand.type === 'adds';
     const other = isNew ? plus(wants, hand.part) : without(wants, hand.part);
     const others = this.tried.rowsOf(other, true);
-    return others && { hand, withIt: isNew ? others : rows, without: isNew ? rows : others };
+    if (!others || others === 'refused') return null;
+    return { hand, withIt: isNew ? others : rows, without: isNew ? rows : others };
   });
 
   /** The numbers of the rows that would go with the word under her hand. */
@@ -135,14 +136,15 @@ export class Shaping {
     const { isOffline, running } = this.around;
     // The first word has nothing to be compared with.
     const isFirst = isNothing(wants) && compared;
-    let counts: Counted | null = rows && !isNothing(wants) ? counted([rows], now) : null;
+    let counts: Counted | null =
+      rows && rows !== 'refused' && !isNothing(wants) ? counted([rows], now) : null;
     if (compared) {
       const { withIt, without } = compared;
       counts = counted(isFirst ? [withIt] : [withIt, without], now);
     }
     return {
       name,
-      // Until both answers are there the line stays as it was.
+      // Without both answers the line speaks of the sentence as it stands.
       hand: hand?.type === 'ends' ? hand : isFirst ? null : (compared?.hand ?? null),
       counted: counts,
       choosing: this.choosing && { fitsNothing: this.around.fitsNothing },

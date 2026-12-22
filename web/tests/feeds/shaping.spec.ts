@@ -104,6 +104,42 @@ test('until the answer is there the line stays, and a question that nobody waits
   await expect.poll(() => sentence.page.evaluate(() => window.shaped.takenBack)).toEqual(['ab']);
 });
 
+test('a question is refused: the line speaks of the sentence, never of the word before', async ({
+  sentence,
+}) => {
+  await sentence.open('ab cde', 'morning');
+  const point = (topic: string) =>
+    sentence.does(({ shaping }, part) => shaping.point({ type: 'takesOut', part }), about(topic));
+  const asked = () => sentence.page.evaluate(() => window.shaped.asked.filter((a) => a === 'cde'));
+  await sentence.does((shaped) => shaped.refused.push('cde'));
+  await point('cde');
+  await sentence.shows({ line: '2 in the last 7 days without cde, 5 with.' });
+  await point('ab');
+  await expect.poll(asked).toHaveLength(1);
+  await sentence.shows({ line: '5 in the last 7 days, all of them today.' });
+  // She comes back to it, and it is asked for once more.
+  await sentence.does((shaped) => {
+    shaped.shaping.point(null);
+    shaped.refused = [];
+  });
+  await point('ab');
+  await sentence.shows({ line: '3 in the last 7 days without ab, 5 with.' });
+});
+
+test('a single word whose question is refused says so, and holds no other back', async ({
+  sentence,
+}) => {
+  await sentence.open('ab', 'morning');
+  const found = () => sentence.page.evaluate(() => window.shaped.found);
+  await sentence.does((shaped, looksAt) => {
+    shaped.refused.push('cde');
+    shaped.looksAt = looksAt;
+  }, about('cde'));
+  await expect.poll(found).toBe('refused');
+  await sentence.does((shaped, looksAt) => (shaped.looksAt = looksAt), about('f'));
+  await expect.poll(found).toHaveLength(2);
+});
+
 test('a word that is taken out comes back to its old place', async ({ sentence }) => {
   await sentence.open('ab cde f', 'morning');
   await sentence.does(({ shaping }, part) => shaping.takeOut(part), about('ab'));
