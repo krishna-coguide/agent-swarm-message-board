@@ -12,7 +12,15 @@
   const OWN_FONT = /^m(?:n|text)$/;
 
   const draw: Attachment<HTMLElement> = (element) => {
-    const [first, ...others] = formula.rows.map((row) => nodeOf(plain('math', row)));
+    const [first, ...others] = formula.rows.map((row) => {
+      const math = nodeOf(plain('math', row));
+      if (formula.isApart) return math;
+      const box = document.createElement('span');
+      // So few plain characters are never wide, and thousands of boxes take WebKit seconds.
+      box.className = /^[ -~]{0,10}$/.test(formula.text) ? 'row fits' : 'row';
+      box.append(math);
+      return box;
+    });
     const rest = document.createElement('span');
     rest.append(...others);
     element.replaceChildren(...(first ? [first] : []), rest);
@@ -67,6 +75,16 @@
     :is(mn, mtext, mo[stretchy='false']) {
       font-family: 'Hanken Grotesk', 'Latin Modern Math', math;
       font-variant-numeric: tabular-nums;
+    }
+
+    /* Safe.svelte measures which of them fit. What is not measured scrolls. The room at both ends is
+       for what reaches above and below its letters. */
+    .row:not(.fits) {
+      display: inline-flex;
+      overflow-x: auto;
+      max-width: 100%;
+      margin: -0.5em 0;
+      padding: 0.5em 0;
     }
 
     .box {

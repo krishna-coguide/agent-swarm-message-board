@@ -71,3 +71,50 @@ test('signs stand in their order, and no empty place hides the rest', async ({ b
     expect(Math.abs(to.y - from.y), id).toBeLessThan(10);
   }
 });
+
+test('what is wider than its line can be scrolled to', async ({ board, page }) => {
+  const wide = `Pay $${'W'.repeat(35)}7$ coins.`;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await board.show({ body: 'Pay $x + 7$ coins.' });
+  // Firefox breaks it by itself.
+  const last = board.post().getByText('7', { exact: true });
+  await expect(last).toBeInViewport();
+  await board.show({ body: wide });
+  await expect(last).toBeAttached();
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport();
+  // In a window that was wide at first, and in what stands around it.
+  await page.setViewportSize({ width: 1440, height: 844 });
+  await board.show({
+    body: `**${wide}**\n\n### ${wide}\n\n> - ${wide}\n\n[${wide}](https://shop.example)`,
+  });
+  await expect(last).toHaveCount(3);
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const one of await last.all()) {
+    await one.scrollIntoViewIfNeeded();
+    await expect(one).toBeInViewport();
+  }
+});
+
+test('a formula is measured again once its font is there', async ({ board, page }) => {
+  await page.route('**/latin-modern-math*', async (route) => {
+    await expect(board.post().locator('math')).toBeAttached();
+    await route.continue();
+  });
+  const isThere = page.waitForResponse('**/latin-modern-math*');
+  // In another font it has room.
+  await page.setViewportSize({ width: 640, height: 844 });
+  await board.show({ body: `Pay $\\boxed{${'\\sum '.repeat(30)}7}$ coins.` });
+  await isThere;
+  await expect(async () => {
+    // What reaches out of the post is cut off, also if the window has room for it.
+    const ends = await board.post().evaluate((post) => {
+      const last = [...post.querySelectorAll('mn')].at(-1);
+      last?.scrollIntoView({ inline: 'nearest' });
+      return [last, post.querySelector('.markdown')].map(
+        (one) => one?.getBoundingClientRect().right,
+      );
+    });
+    expect(ends[0]).toBeLessThanOrEqual((ends[1] ?? 0) + 1);
+  }).toPass({ timeout: 5_000 });
+});

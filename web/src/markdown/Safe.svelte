@@ -1,11 +1,62 @@
 <script lang="ts">
+  import type { Attachment } from 'svelte/attachments';
   import type { HTMLAttributes } from 'svelte/elements';
 
   let { children, ...rest }: HTMLAttributes<HTMLElement> = $props();
+
+  /** A row of a formula is no text that breaks. One that reaches out of the page would be cut off there
+   * without a word, so it scrolls. The others do not: a box takes the place of the widest bracket. */
+  const watchFormulas: Attachment<HTMLElement> = (element) => {
+    let width = 0;
+    let isFontAsked = false;
+    const look = (nodes: Iterable<Node>) => {
+      const page = element.getBoundingClientRect();
+      const rows = Array.from(nodes).flatMap((node) =>
+        node instanceof Element ? [...node.querySelectorAll('.row > math')] : [],
+      );
+      // First all are measured and then all are changed, or each would be laid out anew.
+      const areWide = rows.map((row) => {
+        const { left, right } = row.getBoundingClientRect();
+        return (right > page.right + 1 || left < page.left - 1) && !row.closest('table');
+      });
+      rows.forEach(({ parentElement: box }, at) => {
+        box?.classList.toggle('fits', !areWide[at]);
+        box?.classList.toggle('scroll-box', areWide[at]);
+        // As ScrollBox says them.
+        for (const [name, value] of Object.entries({
+          role: 'group',
+          'aria-label': 'Formula',
+          tabindex: '0',
+        }))
+          if (areWide[at]) box?.setAttribute(name, value);
+          else box?.removeAttribute(name);
+      });
+      if (!rows.length || isFontAsked) return;
+      isFontAsked = true;
+      // It comes later and changes how wide they are, of which WebKit says nothing. Without it they
+      // stay as they were measured.
+      document.fonts.load("1em 'Latin Modern Math'").then(lookAtAll, () => undefined);
+    };
+    const lookAtAll = () => look([element]);
+    // A long file comes in many steps: only what is new is measured with each.
+    const additions = new MutationObserver((changes) =>
+      look(changes.flatMap(({ addedNodes }) => [...addedNodes])),
+    );
+    additions.observe(element, { childList: true, subtree: true });
+    const resizes = new ResizeObserver(() => {
+      if (element.clientWidth !== width) lookAtAll();
+      width = element.clientWidth;
+    });
+    resizes.observe(element);
+    return () => {
+      additions.disconnect();
+      resizes.disconnect();
+    };
+  };
 </script>
 
 <!-- Around everything that is drawn of what somebody has written, a post as well as a file. -->
-<div class="markdown" {...rest}>{@render children?.()}</div>
+<div class="markdown" {...rest} {@attach watchFormulas}>{@render children?.()}</div>
 
 <style>
   .markdown {
