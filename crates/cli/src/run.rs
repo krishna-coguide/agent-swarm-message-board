@@ -19,7 +19,9 @@ use crate::attach;
 use crate::failure::{Code, Failure, because, reached};
 use crate::help;
 use crate::join;
-use crate::print::follow::{Followed, Following, Remaining, Removed, USUAL_FEED, wait_ends_with};
+use crate::print::follow::{
+    Followed, Following, Remaining, Removed, USUAL_FEED, still_heard, wait_ends_with,
+};
 use crate::print::look::{AllTopics, Discussed, Looking, NameStatus, Names, Screen, Status};
 use crate::print::pull::{Asked, How, OUTPUT_MAX_CHARS, Pull, room};
 use crate::print::skip::Skipped;
@@ -599,6 +601,7 @@ fn no_such_post(posts: &[u64], flag: &str) -> Failure {
 }
 
 async fn take_away(mut agent: Agent, name: String, parts: Follows) -> Result<u8, Failure> {
+    let heard = (!parts.posts.is_empty()).then(|| still_heard(&parts.posts));
     let result = agent
         .client
         .unsubscribe(name.clone(), Remove::Parts(parts))
@@ -621,13 +624,20 @@ async fn take_away(mut agent: Agent, name: String, parts: Follows) -> Result<u8,
     })?;
     let is_there = holds.is_some();
     let remaining = Remaining::new(name.clone(), holds.unwrap_or_default(), &agent.who);
-    return say(&if agent.json {
-        print::json(&remaining)
-    } else if is_there {
-        remaining.text()
-    } else {
-        no_feed(&name)
-    });
+    if agent.json {
+        if let Some(heard) = heard {
+            tell(&print::note(&heard, None, true));
+        }
+        return say(&print::json(&remaining));
+    }
+    let mut text = match is_there {
+        true => remaining.text(),
+        false => no_feed(&name),
+    };
+    if let Some(heard) = heard {
+        text += &format!("{heard}\n");
+    }
+    return say(&text);
 }
 
 /// Its position goes with the feed, so the way back is printed before anything is sent.

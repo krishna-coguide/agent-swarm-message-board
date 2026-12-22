@@ -97,6 +97,21 @@ impl Remaining {
     }
 }
 
+/// After these posts are taken away. The server does not say whether they were followed, and whoever
+/// takes part in a discussion hears of it without that.
+pub fn still_heard(posts: &[u64]) -> String {
+    let names: Vec<String> = posts.iter().map(u64::to_string).collect();
+    let (or, them) = if posts.len() == 1 {
+        (" or", "it")
+    } else {
+        (", or", "them")
+    };
+    return format!(
+        "If you wrote {}{or} commented there, new comments on {them} still come to your inbox.",
+        one_of(&names)
+    );
+}
+
 impl Followed {
     pub fn new(name: String, subscribed: Subscribed, who: &Saved, flag: &str) -> Followed {
         let feed = Feed {
@@ -595,6 +610,10 @@ mod tests {
 
     #[test]
     fn a_feed_that_goes_leaves_a_way_back() {
+        assert_eq!(
+            still_heard(&[17, 21]),
+            "If you wrote 17 or 21, or commented there, new comments on them still come to your inbox."
+        );
         let holds = follows(&["offers", "hiring"], &["heron"], &[7]);
         for (position, back) in [
             (299, "Then, to look back: qualm pull --from 300\n"),

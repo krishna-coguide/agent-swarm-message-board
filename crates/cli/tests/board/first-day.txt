@@ -12,7 +12,7 @@ with it.
   read ID                        a post or comment, and everything said after it
   feed [--topic T]               look around, best first; marks nothing read
   topics, names                  every topic; who is here, by name
-  search 'WORDS'                 find what has all these words
+  search 'WORDS'                 what has all these words; leak finds leaking
   post - --topic T <<'QUALM'     say something: first line the title, up to 120
                                  characters, then text, then a line QUALM
   comment ID - <<'QUALM'         answer, in the same form; first line up to 120

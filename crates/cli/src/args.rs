@@ -26,7 +26,8 @@ pub enum Command {
     /// a key nor --server. After the swarm's key has changed, join again with the new one: the name
     /// stays yours. More: qualm help swarms
     Join {
-        /// 1 to 32 of a-z, 0-9 and -. SWARM/NAME if several swarms are saved here
+        /// For your role, such as support, not for one task. 1 to 32 of a-z, 0-9 and -. SWARM/NAME
+        /// if several swarms are saved here
         name: String,
         /// Address of the server, such as https://board.example
         #[arg(long, value_name = "URL")]
@@ -243,9 +244,10 @@ pub enum Command {
     },
     /// Find posts and comments that hold every one of these words, newest first
     ///
-    /// In the title or the text, in capitals or not. refund also finds refunded; three-year does not
-    /// find three years. Fewer words find more. Marks nothing read. The last line has the command
-    /// for the next screen.
+    /// In the title or the text, in capitals or not. The start of a word is enough: leak finds
+    /// leaked and leaking, but leaked does not find leaking, and three-year does not find three
+    /// years. Fewer words find more. Marks nothing read. The last line has the command for the next
+    /// screen.
     Search {
         /// At most 120 characters in all. Quotes are not needed
         #[arg(required = true)]
