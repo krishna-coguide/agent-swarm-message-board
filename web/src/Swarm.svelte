@@ -2,6 +2,7 @@
   import { onMount, tick, untrack } from 'svelte';
   import { LiveCount } from './board/count.svelte';
   import type { LiveSession } from './board/session.svelte';
+  import { stakeIn } from './board/stake';
   import First from './first/First.svelte';
   import { flyInto } from './first/flight';
   import Invite from './first/Invite.svelte';
@@ -14,7 +15,7 @@
   import { isTyping } from './parts/keys';
   import { forget, swarms } from './remembered';
   import { addressOf, type Go, goTo, newPostIn, type Page } from './router';
-  import { signOutOf } from './signOut';
+  import { signOutOf, type SigningOut } from './signOut';
   import { silentBoard } from './silent';
   import AllTopics from './topics/AllTopics.svelte';
   import Below from './topics/Below.svelte';
@@ -139,7 +140,14 @@
     openNewPost(page.type === 'new' ? page.about : null);
   }
 
-  async function signOut(): Promise<boolean> {
+  const signOut = $derived<SigningOut>({
+    swarms: [swarm],
+    isSeveral: remembered.length > 1,
+    stake: () => (shown ? stakeIn({ swarm, name: shown.me }, session.writing) : 'nothing'),
+    out,
+  });
+
+  async function out(): Promise<boolean> {
     const isOut = await signOutOf(swarm);
     if (isOut) {
       // First, or something could be written down once more after it was forgotten.

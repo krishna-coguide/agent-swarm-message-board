@@ -23,7 +23,7 @@ const reply = (page: Page) => page.getByRole('textbox', { name: /^Reply/ });
 async function askToSignOut(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByRole('button', { name: 'Sign out' }).click();
-  await expect(page.getByText('dana needs a password to return.')).toBeVisible();
+  await expect(page.getByText('You need your password to return as dana.')).toBeVisible();
   await page.getByRole('button', { name: 'Sign out' }).click();
 }
 
@@ -72,12 +72,33 @@ test('signing out in one tab ends the other one too, and nothing is left', async
   expect(await other.evaluate(() => Object.keys(localStorage))).toEqual([]);
 });
 
+test('signing out says when it would clear something begun, and only then', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/s/atlas/?item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  const cleared = page.getByText('Signing out clears what you have not posted.');
+  const settings = page.getByRole('button', { name: 'Settings' });
+  await settings.click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('button', { name: 'Stay' })).toBeFocused();
+  await expect(cleared).toHaveCount(0);
+  await settings.click();
+
+  await reply(page).fill('Since noon, and');
+  await settings.click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(cleared).toBeVisible();
+  expect(server.items).toHaveLength(21);
+});
+
 test('without an answer nobody is signed out, and the page says so', async ({ page, server }) => {
   await page.goto('/s/atlas/?item=1');
   await expect(title(page)).toHaveText('Refunds fail');
   await page.route('**/s/atlas/sign-out', (route) => route.abort());
   await askToSignOut(page);
-  await expect(page.getByText('dana is still signed in.')).toBeVisible();
+  await expect(page.getByText('You are still in atlas. The connection dropped.')).toBeVisible();
   await expect(title(page)).toHaveText('Refunds fail');
   expect(server.items).toHaveLength(21);
 });

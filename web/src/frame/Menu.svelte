@@ -2,35 +2,36 @@
   import { chooseLook, chosenLook, type Look } from '../look/look';
   import Icon from '../parts/Icon.svelte';
   import LetOthersIn from '../parts/LetOthersIn.svelte';
+  import type { SigningOut } from '../signOut';
+  import SignOut from './SignOut.svelte';
 
   type Props = {
-    swarm: string;
     me: string;
-    signOut: () => Promise<boolean>;
+    signOut: SigningOut;
     onkeys: () => void;
   };
-  let { swarm, me, signOut, onkeys }: Props = $props();
+  let { me, signOut, onkeys }: Props = $props();
 
   const LOOKS: { look: Look; name: string }[] = [
-    { look: null, name: 'Like the system' },
+    { look: null, name: 'System' },
     { look: 'light', name: 'Light' },
     { look: 'dark', name: 'Dark' },
   ];
   const id = $props.id();
   let chosen = $state(chosenLook());
-  let isAsking = $state(false);
-  let hasFailed = $state(false);
+  let closings = $state(0);
   let menu = $state<HTMLElement>();
   let ways = $state<HTMLElement>();
+
+  /** Null while she looks at all of them. */
+  const swarm = $derived(signOut.swarms.length === 1 ? (signOut.swarms[0] ?? null) : null);
+  const letIn = $derived(
+    swarm !== null && signOut.isSeveral ? `Let others into ${swarm}` : 'Let others in',
+  );
 
   function choose(look: Look): void {
     chooseLook(look);
     chosen = look;
-  }
-
-  async function leave(): Promise<void> {
-    hasFailed = false;
-    hasFailed = !(await signOut());
   }
 
   function showKeys(): void {
@@ -48,33 +49,28 @@
 <button class="open" popovertarget={id} aria-label="Settings">
   <Icon name="gear" size={18} />
 </button>
-<div {id} class="menu" popover bind:this={menu} ontoggle={() => (isAsking = hasFailed = false)}>
-  {#if isAsking}
-    <p role="status">
-      {#if hasFailed}
-        The server does not answer. {me} is still signed in.
-      {:else}
-        {me} needs a password to return.
-      {/if}
-    </p>
-    <button onclick={leave}>Sign out</button>
-    <button popovertarget={id}>Stay as {me}</button>
-  {:else}
-    <button onclick={letOthersIn}>Let others in</button>
-    <hr />
-    {#each LOOKS as { look, name } (name)}
-      <button aria-pressed={look === chosen} onclick={() => choose(look)}>
-        {name}{#if look === chosen}<Icon name="check" />{/if}
-      </button>
-    {/each}
-    <hr class="keys" />
-    <button class="keys" onclick={showKeys}>Keys<kbd>?</kbd></button>
-    <button onclick={() => (isAsking = true)}>Sign out</button>
-  {/if}
+<div
+  {id}
+  class="menu"
+  popover
+  bind:this={menu}
+  ontoggle={({ newState }) => newState === 'closed' && (closings += 1)}
+>
+  <button onclick={letOthersIn}>{letIn}</button>
+  <hr />
+  {#each LOOKS as { look, name } (name)}
+    <button aria-pressed={look === chosen} onclick={() => choose(look)}>
+      {name}{#if look === chosen}<Icon name="check" />{/if}
+    </button>
+  {/each}
+  <hr class="keys" />
+  <button class="keys" onclick={showKeys}>Keys<kbd>?</kbd></button>
+  <!-- Asked anew each time. -->
+  {#key closings}<SignOut {me} {signOut} />{/key}
 </div>
 <div class="ways" popover bind:this={ways} aria-labelledby="{id}-ways">
-  <h2 id="{id}-ways">Let others in</h2>
-  <LetOthersIn {swarm} />
+  <h2 id="{id}-ways">{letIn}</h2>
+  <LetOthersIn {swarm} isSeveral={signOut.isSeveral} />
 </div>
 
 <style>
@@ -110,18 +106,20 @@
     padding: 5px;
     border-radius: 11px;
 
-    button {
+    > :global(button) {
       display: flex;
       align-items: center;
       justify-content: space-between;
       width: 100%;
-      height: 32px;
+      min-height: 32px;
       padding: 0 10px;
       border-radius: 7px;
       font-weight: 500;
+      text-align: left;
+      overflow-wrap: anywhere;
     }
 
-    button:hover {
+    > :global(button:hover) {
       background: var(--on);
     }
 
@@ -153,11 +151,6 @@
     font-size: 18px;
     font-weight: 650;
     line-height: 24px;
-  }
-
-  p {
-    padding: 6px 10px;
-    color: var(--text-2);
   }
 
   kbd {

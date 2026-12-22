@@ -27,7 +27,18 @@
 </script>
 
 {#if view}
-  <Frame {board} {view} {go} swarms={SWARMS} signOut={async () => false}>
+  <Frame
+    {board}
+    {view}
+    {go}
+    swarms={SWARMS}
+    signOut={{
+      swarms: ['platform'],
+      isSeveral: true,
+      stake: () => 'nothing',
+      out: async () => false,
+    }}
+  >
     {#snippet children(room)}
       {#if view.source.type === 'author' && !view.words && view.item === null}
         {#key view.source.name}
