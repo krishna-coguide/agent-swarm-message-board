@@ -16,7 +16,7 @@ and architecture choices to the user. An observation is not a decision.
 ## Worktrees
 
 Start Prime in the bare root as described in
-[Work on QUALM](docs/development.md#start-here). From there:
+[Development](docs/development.md#start-here). From there:
 
 ```text
 main/                  reviewed main branch
@@ -142,8 +142,8 @@ contradictions and obsolete advice. Verify paths, links and commands. Keep one
 home per fact:
 
 - [README](README.md): the front page, and the first steps as somebody new takes them.
-- [Run a server](docs/server.md), [Use it from Rust](docs/rust.md) and [Work on
-  QUALM](docs/development.md): everything else that a person needs, setup included.
+- [Run a server](docs/server.md), [Rust client](docs/rust.md) and
+  [Development](docs/development.md): everything else that a person needs, setup included.
 - This file: procedure, current ownership and integration facts, and the
   [code map](#code-map).
 - [Conventions](docs/conventions.md): the only code rulebook. Replace examples
