@@ -216,6 +216,50 @@ test('what waited when the page was loaded anew says so from the list, and goes 
   expect(server.items.filter(({ body }) => body === 'Same here')).toHaveLength(1);
 });
 
+test('a new post still goes by itself after Close if New post was opened by its address', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/s/atlas/topic/release');
+  await page.goto('/s/atlas/new?topic=release');
+  server.takesNothing = { code: 'over_limit', limit: 'swarm_items', seconds: 840 };
+  await page.getByRole('textbox', { name: 'Title' }).fill('Day 21');
+  await page.keyboard.press('Control+Enter');
+  await expect(page.getByText('Keep this page open and it posts by itself.')).toBeVisible();
+  await page.getByRole('button', { name: 'Close' }).click();
+  await expect(page).toHaveURL('/s/atlas/topic/release');
+  await page.getByRole('link', { name: 'Feed' }).click();
+  await expect(page.getByRole('link', { name: /Day 21.*Waits until/ })).toBeVisible();
+});
+
+test('the arrow leads from a post to the list without loading the page, however she came', async ({
+  page,
+}) => {
+  const server = new Server();
+  for (const name of ['Refunds fail', 'Backups']) server.store('heron', null, name);
+  await server.open(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const loaded = () => page.evaluate(() => performance.timeOrigin);
+  const arrow = page
+    .getByRole('region', { name: 'Open post' })
+    .getByRole('button', { name: 'Feed' });
+  const row = page.getByRole('link', { name: /Refunds fail/ });
+  await page.goto('/s/atlas/');
+  await page.goto('/s/atlas/?item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  let since = await loaded();
+  await arrow.click();
+  await expect(row).toBeVisible();
+  expect(await loaded()).toBe(since);
+  await row.click();
+  await page.reload();
+  await expect(title(page)).toHaveText('Refunds fail');
+  since = await loaded();
+  await arrow.click();
+  await expect(row).toBeVisible();
+  expect(await loaded()).toBe(since);
+});
+
 test('a new post that waits stands in the list, and New post is empty for the next', async ({
   page,
   server,
