@@ -231,6 +231,28 @@ test('without a cookie the door stands there at once, and says welcome back only
   await expect(page.getByRole('status')).toHaveText('I cannot see that it is you.');
 });
 
+test('no answer, and nobody known here: the door says so, and what she types stays when it comes', async ({
+  page,
+  server,
+}) => {
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  server.onHello = () => answered;
+  server.refusal = { code: 'bad_credential' };
+  let isAway = true;
+  await page.route('**/index.html', (route) => (isAway ? route.abort() : route.fulfill()));
+  await page.goto('/s/atlas/new');
+  const says = page.getByRole('status');
+  await expect(says).toHaveText('No connection. I keep trying.');
+  const name = page.getByRole('textbox', { name: 'Name', exact: true });
+  await name.fill('dana');
+  isAway = false;
+  await expect(says).toHaveText('There we are. Have a seat, dana.');
+  answer();
+  await expect(page.getByRole('heading')).toHaveText(/What do we call you\?$/);
+  await expect(name).toHaveValue('dana');
+});
+
 test('a slow server: the window stands there, still, and fills', async ({ page, server }) => {
   await page.goto('/s/atlas/');
   await expect(title(page)).toHaveText('Night 20');
