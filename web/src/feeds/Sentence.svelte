@@ -44,6 +44,8 @@
   const canAdd = $derived(!wants.everything && countOf(wants) < LIMITS.subscription_max_parts);
 
   type Word = Exclude<Piece, { type: 'house' }>;
+  /** `caretAt`: so many of its letters stand before the caret. */
+  type NamePiece = { text: string; caretAt: number | null };
   type Token =
     | { type: 'house'; text: string }
     | {
@@ -52,7 +54,7 @@
         part: Follows;
         isNew: boolean;
         isLeaving: boolean;
-        pieces: string[];
+        pieces: NamePiece[];
         end: string;
       }
     | { type: 'caret'; isBeforeNew?: true };
@@ -63,10 +65,16 @@
       .map(textOf)
       .join('');
 
-  /** What she types is the beginning of the marked name: then the caret stands in it. */
-  const startsNew = $derived(
-    typed !== '' && adds !== null && nameOf(adds).startsWith(typed.toLowerCase()),
-  );
+  const letters = $derived(typed.trim().toLowerCase());
+  /** The marked name has none of her letters. */
+  const isWithout = $derived(adds !== null && !nameOf(adds).includes(letters));
+  /** Behind her letters, where they stand in the marked name first. If it has none of them it stands
+   * there alone, and hers come back with the next key. Null: she has typed nothing. */
+  const caretInNew = $derived.by(() => {
+    if (!adds || !letters) return null;
+    const name = nameOf(adds);
+    return isWithout ? name.length : name.indexOf(letters) + letters.length;
+  });
 
   /** The caret stands behind the last word, behind the marked one, or before the one that would come. */
   const tokens = $derived.by((): Token[] => {
@@ -79,9 +87,10 @@
       const part = partOf(piece, wants);
       const isNew = adds !== null && isSame(part, adds);
       const isLeaving = leaves !== null && isSame(part, leaves);
-      if (isNew && !startsNew) all.push(...beforeNew(all.pop()));
-      const left = textOf(piece).slice(isNew && startsNew ? typed.length : 0);
-      const pieces = piecesOf(left);
+      if (isNew && caretInNew === null) all.push(...beforeNew(all.pop()));
+      const name = textOf(piece);
+      const caret = isNew ? caretInNew : isLeaving && isByKeys ? name.length : null;
+      const pieces = piecesOf(name, caret);
       all.push({ type: 'word', word: piece, part, isNew, isLeaving, pieces, end: '' });
     }
     if (choosing && !adds) all.push({ type: 'house', text: beforeNext(wants) });
@@ -108,10 +117,13 @@
   }
 
   /** A name stays whole. Only one that may be longer than a line breaks, after a hyphen. */
-  function piecesOf(name: string): string[] {
-    if (name.length <= WHOLE_MAX) return [name];
-    const ends = [...hyphensIn(name), name.length];
-    return ends.map((end, at) => name.slice(ends[at - 1] ?? 0, end));
+  function piecesOf(name: string, caret: number | null): NamePiece[] {
+    const ends = name.length > WHOLE_MAX ? [...hyphensIn(name), name.length] : [name.length];
+    return ends.map((end, at) => {
+      const start = ends[at - 1] ?? 0;
+      const isHere = caret !== null && caret > start && caret <= end;
+      return { text: name.slice(start, end), caretAt: isHere ? caret - start : null };
+    });
   }
 
   /** What stays on one line with its end. */
@@ -149,11 +161,14 @@
       return () => {
         if (!choosing) shaping.choose();
         const part = offered.beside(by);
-        if (part) shaping.point({ type: 'adds', part });
+        // Up out of the list nothing is marked any more.
+        if (part || by < 0) shaping.point(part && { type: 'adds', part });
       };
     if (key === 'Escape')
       return choosing && (typed || !isNothing(wants)) ? () => shaping.stopChoosing() : onleave;
     if (key === 'Enter') return () => adds && shaping.take(adds);
+    // She sees her letters again before one of them goes.
+    if (key === 'Backspace' && typed && isWithout) return () => shaping.point(null);
     // Held down it takes her letters, and no word after them.
     if (key === 'Backspace' && !typed) return () => repeat || goBack();
     if (choosing) return undefined;
@@ -204,7 +219,7 @@
   onclick={onpress}
 >
   {#snippet caret(isBeforeNew = false)}
-    {#if !shaping.isNaming && !shaping.isEnded}<span class="typed">{typed}</span><span
+    {#if !shaping.isNaming && !shaping.isEnded}<span class="typed">{adds ? '' : typed}</span><span
         class={['caret', isBeforeNew && 'before']}
       ></span>{/if}
   {/snippet}
@@ -216,15 +231,17 @@
       onclick={() => isTouched && !one.isNew && mark(one.part)}
     >
       {#each one.pieces as piece, at (at)}{#if at > 0}<wbr />{/if}<span
-          class={['piece', piece.length > WHOLE_MAX && 'long']}
+          class={['piece', piece.text.length > WHOLE_MAX && 'long']}
         >
           {#if at === 0 && one.word.type === 'author'}<span class="bird">
               <Bird name={one.word.name} size={24} />
-            </span>{/if}{#if at === 0 && one.isNew && startsNew}{@render caret()}{/if}<span>
-            {piece}
-          </span>{#if at === one.pieces.length - 1}{#if !one.isNew}{@render cross(
+            </span>{/if}<span>
+            {piece.text.slice(0, piece.caretAt ?? undefined)}
+          </span>{#if piece.caretAt !== null}{@render caret()}<span>
+              {piece.text.slice(piece.caretAt)}
+            </span>{/if}{#if at === one.pieces.length - 1}{#if !one.isNew}{@render cross(
                 one,
-              )}{/if}{#if one.isLeaving && isByKeys}{@render caret()}{/if}<span class="end">
+              )}{/if}<span class="end">
               {one.end}
             </span>{/if}
         </span>{/each}

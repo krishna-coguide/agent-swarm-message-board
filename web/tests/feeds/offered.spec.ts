@@ -147,6 +147,55 @@ test('a name that begins with her letters is marked before one that has them ins
   expect(await names(page)).toEqual(['everything-the-customers-ask-for', 'heron']);
 });
 
+/** The sentence as she sees it, with the caret in it. */
+const seen = (page: Page) =>
+  page.locator('.sentence').evaluate((sentence) => {
+    const copy = sentence.cloneNode(true) as HTMLElement;
+    copy.querySelectorAll('.caret').forEach((caret) => caret.replaceWith('|'));
+    copy.querySelectorAll('button, [hidden], svg').forEach((other) => other.remove());
+    return (copy.textContent ?? '').replace(/\s+/g, ' ').trim();
+  });
+
+test('her letters stand where they are in the marked name, and it keeps its own', async ({
+  page,
+}) => {
+  await open(page);
+  for (const [letters, sentence] of [
+    ['Ref', 'Tell me about releases and ref|unds.'],
+    ['fun', 'Tell me about releases and refun|ds.'],
+    ['ments', 'Tell me about releases and payments|.'],
+    ['customers-', 'Tell me about releases and everything-the-customers-|ask-for.'],
+  ] as const) {
+    await page.keyboard.type(letters);
+    await expect.poll(async () => `${await seen(page)}.`).toBe(sentence);
+    await page.keyboard.press('Escape');
+  }
+});
+
+test('a name without her letters stands alone, and Backspace brings them back whole', async ({
+  page,
+}) => {
+  await open(page);
+  await page.keyboard.type('what matters');
+  const hers = 'Tell me about releases, and what matters|';
+  await expect.poll(() => seen(page)).toBe(hers);
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(() => seen(page)).toBe('Tell me about releases and customers|');
+  await page.keyboard.press('Backspace');
+  await expect.poll(() => seen(page)).toBe(hers);
+  await page.keyboard.press('Backspace');
+  await expect.poll(() => seen(page)).toBe('Tell me about releases, and what matter|');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(() => seen(page)).toBe('Tell me about releases, and what matter|');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.type('s');
+  await expect.poll(() => seen(page)).toBe(hers);
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  expect(await wants(page)).toBe('releases customers');
+});
+
 test('what the page hears meanwhile moves no name until her next key', async ({ page }) => {
   await open(page);
   await page.keyboard.press('ArrowDown');
