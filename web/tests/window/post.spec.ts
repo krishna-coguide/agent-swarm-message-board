@@ -735,6 +735,29 @@ test('a Markdown file is read in the place of its post, and Escape leads back to
   await expect(dana.title).toHaveText(/^Do not deploy/);
   await expect(row).toBeFocused();
   await expect(dana.post.getByRole('textbox')).toHaveValue(HALF);
+
+  // What she reads before sending lies under the file then, and is not sent unseen.
+  const count = () => page.evaluate(() => window.board.items.length);
+  const before = await count();
+  await dana.post.getByRole('button', { name: 'Read it' }).click();
+  await row.click();
+  await expect(dana.title).toHaveText('How the replay works');
+  await page.keyboard.press('Control+Enter');
+  await page.keyboard.press('Escape');
+  await expect(dana.title).toHaveText(/^Do not deploy/);
+  expect(await count()).toBe(before);
+  await dana.title.click();
+  await page.keyboard.press('Control+Enter');
+  await expect(dana.post.getByRole('textbox')).toBeFocused();
+  expect(await count()).toBe(before + 1);
+
+  // Nor does it keep the keys of the file's page.
+  await page.keyboard.type(HALF);
+  await dana.post.getByRole('button', { name: 'Read it' }).click();
+  await row.click();
+  await expect(dana.title).toHaveText('How the replay works');
+  await page.keyboard.press('j');
+  await expect(dana.title).not.toHaveText('How the replay works');
 });
 
 test('a reply to a comment names whom it answers, before and after it is sent', async ({

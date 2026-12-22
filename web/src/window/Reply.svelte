@@ -7,7 +7,7 @@
   import { getNow } from '../parts/clock.svelte';
   import Icon from '../parts/Icon.svelte';
   import { hearPress, intoWords } from '../parts/intoWords';
-  import { hasOwnEnter, SEND_KEYS } from '../parts/keys';
+  import { isForRead, SEND_KEYS } from '../parts/keys';
   import { splitPieces } from '../parts/fileLine';
   import Outdated from '../parts/Outdated.svelte';
   import { commentProblem, namesProblem } from '../parts/limits';
@@ -203,7 +203,7 @@
   /** While she reads there is no field that hears it. */
   function press(event: KeyboardEvent): void {
     const isSend = event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.repeat;
-    if (!isReading || !isSend || hasOwnEnter(event, '.post form')) return;
+    if (!isSend || !isForRead(event, '.post form')) return;
     // Firefox would press the button that has the focus.
     event.preventDefault();
     if (!canSend) return;
