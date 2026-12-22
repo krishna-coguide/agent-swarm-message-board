@@ -1,7 +1,11 @@
 <script lang="ts">
+  import { getAround } from './around';
+  import Opened from './Opened.svelte';
   import type { Picture } from './tree';
 
   let { picture }: { picture: Picture } = $props();
+
+  const around = getAround();
 
   // Kept in here, so that a click counts for this picture and for no other in its place.
   let stage = $state<'closed' | 'loading' | 'open' | 'lost'>('closed');
@@ -40,12 +44,14 @@
   {/if}
   <figcaption>
     <p id={description}>
-      {picture.description}{#if picture.title}{` "${picture.title}"`}{/if}
+      {picture.description}{#if picture.title}{` "${picture.title}"`}{/if}{#if around.isOpened && picture.hidden}
+        <Opened text={picture.hidden} isExact />
+      {/if}
     </p>
     <!-- The button stands beside the site, so that everybody sees whom the click tells. -->
     <p class="small">
       <a href={picture.address} title={picture.address} target="_blank" rel="noopener noreferrer">
-        {picture.site}
+        {around.isOpened ? picture.address : picture.site}
       </a>
       <span role="status">{stage === 'lost' ? 'This picture did not load.' : ''}</span>
       <button

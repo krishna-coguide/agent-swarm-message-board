@@ -14,31 +14,40 @@ export interface Styled<Child> {
   children: Child[];
 }
 
+// What nobody sees in the words, the title and the address of a link, a picture or a file. It is taken
+// out of them, because it could part a link from its site.
+type Hiding = { hidden?: string | undefined };
+
 // A link inside a link is not valid, so the text of a link has a type without links.
 export type LinkText = Phrase | Styled<LinkText>;
 
 export type Inline =
   | Phrase
   | Styled<Inline>
-  | {
+  | ({
       kind: 'link';
       address: string;
       site: string;
       isLong: boolean;
       title: string;
       children: LinkText[];
-    }
+    } & Hiding)
   // A whole block as it was written, because a browser could not lay out what it says in time.
   | { kind: 'unbroken'; text: string }
   // A file of the post among words, or one that already stands further up. `isNamed`: its words are
   // its name.
-  | { kind: 'file'; name: string; isNamed: boolean; children: LinkText[] };
+  | ({ kind: 'file'; name: string; isNamed: boolean; children: LinkText[] } & Hiding);
 
 // Drawn as its description and its site. Only a click loads it, from an https address.
-export type Picture = { address: string; site: string; description: string; title: string };
+export type Picture = {
+  address: string;
+  site: string;
+  description: string;
+  title: string;
+} & Hiding;
 
 // A file that goes with the post, by its name. `sentence` is empty if the text says nothing about it.
-export type Attached = { name: string; sentence: string };
+export type Attached = { name: string; sentence: string } & Hiding;
 
 export type CodePart = Text | { kind: 'coloured'; classes: string; children: CodePart[] };
 

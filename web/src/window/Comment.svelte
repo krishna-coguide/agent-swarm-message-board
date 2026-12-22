@@ -22,6 +22,9 @@
     lines: number[];
     /** The address names it. */
     isFound: boolean;
+    /** What nobody sees in it is said where it stands. */
+    isOpened?: boolean;
+    onhidden?: (count: number) => void;
     /** Stands in the place of its age. */
     note?: string | null;
     onreply: () => void;
@@ -34,6 +37,8 @@
     step,
     lines,
     isFound,
+    isOpened = false,
+    onhidden,
     note = null,
     onreply,
   }: Props = $props();
@@ -46,7 +51,8 @@
   // A short one is shown whole, however many blocks it has.
   const LONG_CHARS = 400;
 
-  let isOpen = $state(false);
+  let isUnfolded = $state(false);
+  const isOpen = $derived(isUnfolded || isOpened);
   const isLong = $derived(comment.body.length >= LONG_CHARS);
   const isMine = $derived(comment.votes.mine === 'up');
 
@@ -111,10 +117,12 @@
       swarm={board.swarm}
       files={comment.files}
       folded={isLong && !isOpen && !isFound ? 'block' : null}
-      onfound={() => (isOpen = true)}
+      {isOpened}
+      {onhidden}
+      onfound={() => (isUnfolded = true)}
     />
     {#if isLong && !isOpen && !isFound}
-      <div class="rest"><Unfold onclick={() => (isOpen = true)} /></div>
+      <div class="rest"><Unfold onclick={() => (isUnfolded = true)} /></div>
     {/if}
   </div>
 </article>

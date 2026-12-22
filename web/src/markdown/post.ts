@@ -10,6 +10,7 @@ import {
   MAX_DEPTH,
   PAPER_TIMES,
 } from './bounds';
+import { hiddenIn, withoutHidden } from './hidden';
 import { type InlineToken, lex, namesInPlain } from './lex';
 import type {
   Block,
@@ -143,7 +144,10 @@ export class Post {
         else blocks.push({ kind: 'pictures', pictures });
       } else if (this.unplaced.delete(name)) {
         this.unnamed.delete(name);
-        blocks.push({ kind: 'files', files: [{ name, sentence: this.readSentence(token, name) }] });
+        blocks.push({
+          kind: 'files',
+          files: [{ name, sentence: this.readSentence(token, name), hidden: hiddenOf(token) }],
+        });
       } else {
         blocks.push({ kind: 'paragraph', children: this.readInlines([token]) });
       }
@@ -250,7 +254,8 @@ export class Post {
       const children = this.readLinkText(token.tokens);
       const title = this.readTitle(token);
       if (title) children.push(this.text(title));
-      return { kind: 'file', name, isNamed: token.text === name, children };
+      const isNamed = token.text === name;
+      return { kind: 'file', name, isNamed, children, hidden: hiddenOf(token) };
     }
     const url = webAddress(token);
     if (!url) return this.text(token.raw);
@@ -278,8 +283,11 @@ export class Post {
   private readPlace(token: Tokens.Link | Tokens.Image, url: URL) {
     this.addCharacters(url.href.length + url.host.length);
     // A reference has its title at its definition. Drawn at each use, 64 KB would be megabytes.
-    const title = token.title && token.raw.endsWith(')') ? this.text(decode(token.title)).text : '';
-    return { address: url.href, site: url.host, title };
+    const title =
+      token.title && token.raw.endsWith(')')
+        ? this.text(withoutHidden(decode(token.title))).text
+        : '';
+    return { address: url.href, site: url.host, title, hidden: hiddenOf(token) };
   }
 
   // Nothing in it may part the link from the site behind it.
@@ -390,9 +398,17 @@ function webAddress(token: Tokens.Link | Tokens.Image): URL | null {
   return url?.protocol === 'https:' || url?.protocol === 'http:' ? url : null;
 }
 
+/** A reference has its address and its title at its definition, and that is drawn too. */
+function hiddenOf({ raw, href }: Tokens.Link | Tokens.Image): string | undefined {
+  const found = hiddenIn(raw, href.includes('\u00ad'));
+  return found.map(([run]) => run).join('') || undefined;
+}
+
 function withoutGaps(text: string): string {
   // The last one has no ink, but ends an isolation: the text could then turn the site round.
-  return text.replace(BLANK, ' ').replace(WITHOUT_WIDTH, '$1').replaceAll('\u2069', '');
+  return withoutHidden(text.replace(BLANK, ' '))
+    .replace(WITHOUT_WIDTH, '$1')
+    .replaceAll('\u2069', '');
 }
 
 function writtenNumber(item: Tokens.ListItem): number {

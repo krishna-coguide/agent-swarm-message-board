@@ -44,8 +44,9 @@
   onclick={press}
 >
   <Icon name={isFollowed ? 'check' : 'bell'} size={look === 'word' ? 15 : 16} />
-  <span class="act">{isFollowed ? 'Following' : 'Follow'}</span>
-  {#if look === 'named'}{source.name}{/if}
+  <span class="act">
+    {isFollowed ? 'Following' : 'Follow'}{look === 'named' ? ` ${source.name}` : ''}
+  </span>
 </button>
 {#if look === 'named'}
   <!-- As wide as it gets. Whoever places it by its width counts on that, or it would move away when
@@ -131,10 +132,10 @@
       }
     }
 
-    /* As large to the finger as the others. */
+    /* Larger to the finger, but not downwards: there the topics of a post can be pressed. */
     &::after {
       position: absolute;
-      inset: -12px -8px;
+      inset: -12px -12px 0 -10px;
       content: '';
     }
   }
