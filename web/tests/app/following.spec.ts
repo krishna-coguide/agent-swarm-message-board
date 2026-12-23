@@ -1,7 +1,7 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import type { Server } from '../board/server';
 import { laterOpen } from '../press';
 import { about, hearFeeds, test } from './morning';
@@ -415,6 +415,45 @@ test('their order stays when more rows come in below', async ({ page, server }) 
   await expect(rows(page)).toHaveText([/New price/, /New one of hers/, /New release/]);
   await expect(sentence(page)).toHaveAccessibleName(/pricing and other, everything by heron/);
 });
+
+/** What of it stands on each line, and how far the last letter of any of them reaches. */
+const linesOf = (word: Locator) =>
+  word.evaluate((word) => {
+    const lines: string[] = [];
+    let [last, right] = [-Infinity, 0];
+    const texts = document.createTreeWalker(word, NodeFilter.SHOW_TEXT);
+    for (let text = texts.nextNode(); text; text = texts.nextNode())
+      for (let at = 0; at < (text.nodeValue ?? '').length; at += 1) {
+        const range = new Range();
+        range.setStart(text, at);
+        range.setEnd(text, at + 1);
+        const letter = range.getBoundingClientRect();
+        const said = range.toString();
+        if (letter.width === 0 || !/[a-z0-9-]/.test(said)) continue;
+        if (letter.top > last + 10) lines.push('');
+        last = letter.top;
+        right = Math.max(right, letter.right);
+        lines.push(`${lines.pop() ?? ''}${said}`);
+      }
+    return { lines, right };
+  });
+
+for (const width of [1440, 1024, 820, 360])
+  test(`at ${width} a name without a hyphen stays in the column, and breaks at the same letter once it is open`, async ({
+    page,
+    server,
+  }) => {
+    const name = 'reconciliationofpaymentsovernigh';
+    await page.setViewportSize({ width, height: 800 });
+    await open(page, server, about(['releases', name], ['kestrel']));
+    const edge = await place(page).evaluate((list) => list.getBoundingClientRect().right);
+    const closed = await linesOf(place(page).locator('.sentence b', { hasText: name }));
+    expect(closed.lines.join('')).toBe(name);
+    expect(closed.right).toBeLessThan(edge);
+    await sentence(page).click({ position: { x: 5, y: 5 } });
+    await expect(words(page)).toHaveCount(3);
+    expect((await linesOf(words(page).filter({ hasText: name }))).lines).toEqual(closed.lines);
+  });
 
 test('at nineteen her feeds stand below it, and behind them nothing comes in unseen', async ({
   page,
