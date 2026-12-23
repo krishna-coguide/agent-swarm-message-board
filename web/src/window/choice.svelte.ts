@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { untrack } from 'svelte';
+import { SvelteMap } from 'svelte/reactivity';
 import type { Board, List, Refused } from '../board/board';
 import { nowhere, type Stood } from '../board/stood';
 import type { View } from '../router';
@@ -30,7 +31,7 @@ export class Choice {
   #before: { item: number | null } | null = null;
   readonly #names: Names;
   /** The members whose names begin with a word of this search. */
-  #members = $state.raw<Record<string, string[]>>({});
+  readonly #members = new SvelteMap<string, string[]>();
   /** The list whose row in the side was pressed, until it has let in what waits. */
   pressed = $state.raw<string | null>(null);
   /** Changes each time something is let in. */
@@ -89,19 +90,19 @@ export class Choice {
     else if (this.#before) {
       this.lastOpen = this.#before.item;
       this.#before = null;
-      this.#members = {};
+      this.#members.clear();
     }
   }
 
   /** Null until they are known. */
   membersOf(word: string): string[] | null {
-    return this.#members[word] ?? null;
+    return this.#members.get(word) ?? null;
   }
 
   async findMembers(word: string, signal: AbortSignal): Promise<void> {
-    if (this.#members[word]) return;
+    if (this.#members.has(word)) return;
     const found = await this.#names.find(word, signal).catch(() => []);
-    if (!signal.aborted) this.#members = { ...this.#members, [word]: found };
+    if (!signal.aborted) this.#members.set(word, found);
   }
 
   /** What waits in a list comes in, and the list is at its top again. Says how much that was. */

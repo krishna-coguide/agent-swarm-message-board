@@ -771,7 +771,7 @@ test('closing the page asks for words that are kept nowhere, and otherwise not',
   await expect.poll(asks).toBe(true);
 });
 
-test('nothing can be reached: the head says since when', async ({
+test('nothing can be reached: the foot of the list says since when', async ({
   page,
   swarms: { platform, support },
 }) => {
@@ -779,6 +779,53 @@ test('nothing can be reached: the head says since when', async ({
   await page.goto('/');
   await expect(page.getByText(/^No connection since/)).toBeVisible();
 });
+
+for (const [address, width] of [
+  ['/', 1440],
+  ['/', 390],
+  ['/inbox', 1440],
+] as const)
+  test(`${address}, ${width} wide: only when every swarm is gone the foot says so, over nothing that is lit, and nothing moves`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    for (const server of [platform, support])
+      for (let at = 1; at <= 12; at += 1) store(server, `@dana look at ${at}`, at);
+    await page.setViewportSize({ width, height: 700 });
+    await page.goto(address);
+    const list = page.locator('section.list');
+    const rows = list.locator('a[data-item]');
+    await expect(rows.first()).toBeVisible();
+    await list.locator('.rows').evaluate((box) => box.scrollTo(0, box.scrollHeight));
+    await expect(rows.last()).toBeInViewport({ ratio: 1 });
+    const says = list.getByText(/^No connection since/);
+    const parts = [list.getByRole('heading', { level: 1 }), rows.last()];
+    const places = () => Promise.all(parts.map((part) => part.boundingBox()));
+    const drop = async (server: Server) => {
+      server.onHello = () => false;
+      await server.cut();
+      await expect(async () => {
+        await waitOnce(page);
+        expect(server.visitors).toBe(0);
+      }).toPass();
+    };
+    await drop(support);
+    await page.clock.runFor(1000);
+    await expect(says).toHaveCount(0);
+    const stood = await places();
+    await drop(platform);
+    await expect(async () => {
+      await waitOnce(page);
+      await expect(says).toBeVisible({ timeout: 100 });
+    }).toPass();
+    expect(await places()).toEqual(stood);
+    // Reached from above it comes to rest over the line.
+    await list.locator('.rows').evaluate((box) => box.scrollTo(0, 0));
+    await rows.last().evaluate((row) => row.scrollIntoView({ block: 'nearest' }));
+    const [last, line] = [await rows.last().boundingBox(), await says.locator('..').boundingBox()];
+    expect((last?.y ?? 0) + (last?.height ?? 0)).toBeLessThanOrEqual(line?.y ?? 0);
+    expect(line?.height).toBe(44);
+  });
 
 test('nobody has posted: said only if every swarm lets her look', async ({
   page,
@@ -871,8 +918,9 @@ for (const [where, swarm, list] of [
       await waitOnce(page);
       await expect(offline).toBeInViewport({ ratio: 1, timeout: 100 });
     }).toPass();
-    await expect(name).not.toBeInViewport();
-    await expect(back).toBeInViewport();
+    // It ends in dots before it.
+    const [way, line] = [await back.boundingBox(), await offline.boundingBox()];
+    expect((way?.x ?? 0) + (way?.width ?? 0)).toBeLessThanOrEqual(line?.x ?? 0);
     expect(await topOf()).toBe(top);
     server.onHello = () => true;
     await expect(async () => {

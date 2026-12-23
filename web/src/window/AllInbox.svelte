@@ -7,7 +7,6 @@
   import type { LiveTogether } from '../board/together.svelte';
   import Herself from '../frame/Herself.svelte';
   import NewPostLink from '../parts/NewPostLink.svelte';
-  import Offline from '../parts/Offline.svelte';
   import type { SigningOut } from '../signOut';
   import { offlineSinceIn } from '../silent';
   import { isUnheard, Standing } from '../unheard/standing.svelte';
@@ -16,6 +15,7 @@
   import Fresh from './Fresh.svelte';
   import { isSame, litAmong, type Placed, placedOf, rowsAt } from './gathered.svelte';
   import Late from './Late.svelte';
+  import OfflineFoot from './OfflineFoot.svelte';
   import PlacedRows from './PlacedRows.svelte';
   import Shelf from './Shelf.svelte';
   import { textsIn } from './texts.svelte';
@@ -106,7 +106,6 @@
   {#if groups && inbox.waiting && offlineSince === null}
     <Fresh waiting={inbox.waiting} {letIn} />
   {/if}
-  <Offline board={{ offlineSince, isOutdated: together.isTooOld }} />
   <NewPostLink href={newPost} isPale={!isShown} />
   <Herself />
 {/snippet}
@@ -122,10 +121,13 @@
   end={groups && list.hasMore ? list.rows?.length : null}
   more={() => list.more()}
   children={isShown ? rows : null}
-  foot={late}
+  {foot}
 />
 
-{#snippet late()}<Late boards={together.boards} {open} {isCommon} />{/snippet}
+{#snippet foot()}
+  <OfflineFoot board={{ offlineSince, isOutdated: together.isTooOld }} />
+  <Late boards={together.boards} {open} {isCommon} />
+{/snippet}
 
 <!-- It is no call: it has no heading and counts in no number. -->
 {#snippet why(some: typeof unheard)}

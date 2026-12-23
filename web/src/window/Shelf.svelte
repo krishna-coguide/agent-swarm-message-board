@@ -186,7 +186,9 @@
     position: relative;
     flex: 1;
     overflow: auto;
-    padding: 0 0 24px 10px;
+    /* The last 44 are for the line that lies there while there is no connection. */
+    padding: 0 0 44px 10px;
+    scroll-padding-bottom: 44px;
     box-shadow: inset -1px 0 var(--edge);
     scrollbar-width: none;
   }
@@ -211,7 +213,7 @@
   }
 
   /* From the start, or the rows would move when something new stands beside it. */
-  .rows > :global(.low + :is(h2, .order)) {
+  .rows > :global(.corner + :is(h2, .order)) {
     padding-bottom: 13px;
   }
 
@@ -355,7 +357,7 @@
     }
 
     .rows {
-      padding: 0 0 12px;
+      padding: 0 0 44px;
       box-shadow: none;
     }
 
@@ -363,7 +365,7 @@
       padding-inline: 18px;
     }
 
-    .rows > :global(.low + :is(h2, .order)) {
+    .rows > :global(.corner + :is(h2, .order)) {
       padding-bottom: 5px;
     }
 

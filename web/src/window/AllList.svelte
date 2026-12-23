@@ -8,7 +8,6 @@
   import type { Search } from '../frame/Frame.svelte';
   import Herself from '../frame/Herself.svelte';
   import NewPostLink from '../parts/NewPostLink.svelte';
-  import Offline from '../parts/Offline.svelte';
   import { besideAll } from '../router';
   import type { SigningOut } from '../signOut';
   import { offlineSinceIn } from '../silent';
@@ -23,6 +22,7 @@
   import Late from './Late.svelte';
   import Orders from './Orders.svelte';
   import Queued, { queuedIn } from './Queued.svelte';
+  import OfflineFoot from './OfflineFoot.svelte';
   import PlacedRows from './PlacedRows.svelte';
   import SearchHead from './SearchHead.svelte';
   import Shelf from './Shelf.svelte';
@@ -148,7 +148,6 @@
   {#if isShown && list.waiting && offlineSince === null}
     <Fresh waiting={list.waiting} {letIn} />
   {/if}
-  <Offline board={{ offlineSince, isOutdated: together.isTooOld }} />
   <NewPostLink href={newPost} isPale={!isShown && !words} />
   {#if !words}<Herself />{/if}
 {/snippet}
@@ -163,13 +162,16 @@
   places={common.places}
   place={isBest ? BEST_PLACE : placeOf(words)}
   {open}
-  foot={late}
+  {foot}
   {end}
   more={() => (isBest ? best : list)?.more()}
   children={isShown || (words ? found.isOffline : isUnheard(together)) ? rows : null}
 />
 
-{#snippet late()}<Late boards={together.boards} {open} isCommon />{/snippet}
+{#snippet foot()}
+  <OfflineFoot board={{ offlineSince, isOutdated: together.isTooOld }} />
+  <Late boards={together.boards} {open} isCommon />
+{/snippet}
 
 {#snippet field()}
   <SearchHead name={head} {words} {search} {newPost} />

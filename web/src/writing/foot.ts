@@ -28,7 +28,7 @@ export type Foot =
   | { says: 'near'; topic: string; near: NearTopic }
   | { says: 'refused'; refusal: Refusal; isOffline: boolean }
   /** The words of a draft lie there from an earlier time. `missing` is what they need, in words. */
-  | { says: 'left'; missing: string | null }
+  | { says: 'left'; missing: string | null; isOffline: boolean }
   | { says: 'thrown away'; isFileRefused: boolean }
   /** Nobody is let in where it is to go. `was`: it was sent before, and not taken. */
   | { says: 'shut'; why: Shut; was: 'queued' | 'refused' | null }
@@ -114,12 +114,15 @@ export function footOf(facts: Facts): Foot {
   const ask = where
     ? `Where? ${where === 'swarm' ? 'Choose a swarm' : 'Add a topic'}`
     : 'Add a topic';
-  if (facts.isLeft)
-    return { says: 'left', missing: facts.problem ?? (facts.topics > 0 ? null : ask) };
+  const isOffline = facts.isOffline || where === 'offline';
+  if (facts.isLeft) {
+    const missing = facts.problem ?? (facts.topics > 0 ? null : ask);
+    return { says: 'left', missing, isOffline };
+  }
   if (facts.isThrownAway) return { says: 'thrown away', isFileRefused: facts.isFileRefused };
   if (facts.shut === 'unknown') return { says: 'waits' };
   if (shut) return { says: 'shut', why: shut, was: null };
-  if (facts.isOffline || where === 'offline') return { says: 'offline' };
+  if (isOffline) return { says: 'offline' };
   if (where === 'unreached') return { says: 'unreached' };
   if (facts.problem) return { says: 'problem', problem: facts.problem };
   if (facts.unfinished) return { says: 'unfinished', topic: facts.unfinished };
