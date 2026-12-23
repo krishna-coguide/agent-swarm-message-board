@@ -236,7 +236,7 @@
     if (!isStill || waiting.length > 0 || !areas()[last]?.checkVisibility()) {
       const moved = (caret: number) => (caret > end ? caret + text.length - length : caret);
       select(moved(now.start), moved(now.end), isOutside);
-    }
+    } else areas()[last]?.closest('figure')?.scrollIntoView({ block: 'nearest' });
     if (isStill) left = moment();
   }
 

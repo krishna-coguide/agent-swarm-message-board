@@ -592,6 +592,11 @@
       margin-right: var(--signs);
     }
 
+    /* They lie over its lower edge, and the line she writes in must not lie under them. */
+    &:not(.open) .box {
+      scroll-padding-bottom: 44px;
+    }
+
     /* Beside them it has hardly ever room, and would leave a gap where it was. */
     &:not(.open) .box :global(.facts:not(.sized) .size) {
       display: none;
