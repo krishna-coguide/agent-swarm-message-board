@@ -1111,30 +1111,57 @@ test('what she has written takes the offer to follow away from the start, but no
   await expect(offer).toHaveCount(0);
 });
 
-test('what she has just sent has its words all the time while it is stored', async ({
+test('what she has just sent stands as it is drawn all the time while it is stored', async ({
   dana,
   page,
 }) => {
   await dana.open(`?item=${BACKUP}`);
   await page.evaluate(() => (window.board.fate = 'silence'));
-  await dana.post.getByRole('textbox').fill('Thank you, all of you.');
+  await dana.post.getByRole('textbox').fill('- @heron-ops, thank you.\n- All of you.');
   await page.keyboard.press('Control+Enter');
-  const said = dana.post.getByText('Thank you, all of you.');
-  await expect(said).toBeVisible();
+  const point = dana.post.getByRole('listitem').filter({ hasText: 'All of you.' });
+  await expect(point).toBeVisible();
   await page.evaluate(() => {
     const seen = new Set<boolean>();
-    new MutationObserver(() =>
-      seen.add(document.body.innerText.includes('Thank you, all of you.')),
-    ).observe(document.body, { childList: true, subtree: true });
+    const isDrawn = () =>
+      [...document.querySelectorAll('.comments li')].some(({ textContent }) =>
+        textContent.includes('All of you.'),
+      );
+    new MutationObserver(() => seen.add(isDrawn())).observe(document.body, {
+      childList: true,
+      subtree: true,
+    });
     Object.assign(window, { seen });
     window.board.fate = 'stored';
     window.board.unsettled[0]?.retry();
   });
   const stored = dana.post.getByRole('article', { name: 'Comment by dana' });
-  await expect(stored.locator('.markdown > p:not(.first)')).toHaveText('Thank you, all of you.');
+  // Only the server says that this is somebody.
+  await expect(stored.getByRole('listitem').getByRole('link', { name: 'heron-ops' })).toBeVisible();
   expect(
     await page.evaluate(() => [...(window as unknown as { seen: Set<boolean> }).seen]),
   ).toEqual([true]);
+});
+
+test('the end of what she has just sent stays in sight when its names get their birds', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 700 });
+  await dana.open(`?item=${BACKUP}`);
+  await page.evaluate(() => (window.board.fate = 'silence'));
+  const line = `- ${'@heron-ops '.repeat(8)}and @tern-lead with @heron-ops`;
+  await dana.post.getByRole('textbox').fill(`${`${line}\n`.repeat(12)}- All of you.`);
+  await page.keyboard.press('Control+Enter');
+  const last = dana.post.getByRole('listitem').filter({ hasText: 'All of you.' });
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await page.evaluate(() => {
+    window.board.fate = 'stored';
+    window.board.unsettled[0]?.retry();
+  });
+  const stored = dana.post.getByRole('article', { name: 'Comment by dana' });
+  await expect(stored.getByRole('link', { name: 'tern-lead' })).toHaveCount(12);
+  await expect(last).toBeInViewport({ ratio: 1 });
 });
 
 test('the fifty-first and the first beside twenty feeds are refused with a word', async ({
