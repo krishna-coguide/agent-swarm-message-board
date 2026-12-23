@@ -286,12 +286,14 @@
     }
   }
 
+  /* It lies as the row that comes in its place (`Row`), with a title and what is below that on one line
+   * each. */
   .blank {
     display: grid;
-    grid-template-columns: 36px 1fr;
-    gap: 0 14px;
-    height: 65px;
-    padding: 12px 20px 12px 14px;
+    grid-template-columns: var(--row-bird) 1fr;
+    gap: 0 var(--row-gap);
+    height: calc(2 * var(--row-above) + var(--row-title) + 21px);
+    padding: var(--row-above) var(--row-right) var(--row-above) var(--row-left);
 
     i {
       display: block;
@@ -300,7 +302,7 @@
     }
 
     .tile {
-      height: 36px;
+      height: var(--row-bird);
       border-radius: 9px;
     }
 

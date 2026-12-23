@@ -362,17 +362,50 @@
 </a>
 
 <style>
-  .row {
-    --right: 20px;
+  /* How a row lies in its list, and the grey one that stands there until it comes, in `Shelf`. */
+  :global(:root) {
+    --row-above: 12px;
+    --row-right: 20px;
+    --row-left: 14px;
+    --row-bird: 36px;
+    --row-gap: 14px;
+    --row-title: 20px;
+  }
 
+  :global([data-width='middle']),
+  :global([data-width='narrow']) {
+    --row-right: 14px;
+    --row-left: 12px;
+    --row-bird: 32px;
+    --row-gap: 12px;
+  }
+
+  :global([data-width='narrow']) {
+    --row-right: 12px;
+    --row-left: 10px;
+  }
+
+  :global([data-width='phone']) {
+    --row-above: 13px;
+    --row-right: 18px;
+    --row-left: 18px;
+    --row-title: 21px;
+  }
+
+  .row {
     display: grid;
-    grid-template-columns: 36px 1fr;
-    gap: 0 14px;
-    padding: 12px var(--right) 12px 14px;
+    grid-template-columns: var(--row-bird) 1fr;
+    gap: 0 var(--row-gap);
+    padding: var(--row-above) var(--row-right) var(--row-above) var(--row-left);
     border-radius: 11px 0 0 11px;
     color: var(--text-2);
     text-decoration: none;
     scroll-margin: 12px;
+  }
+
+  .bird :global(svg) {
+    width: var(--row-bird);
+    height: var(--row-bird);
   }
 
   .row:hover {
@@ -400,7 +433,7 @@
     display: block;
     margin-bottom: 3px;
     font-size: 14.5px;
-    line-height: 20px;
+    line-height: var(--row-title);
     text-align: left;
     text-wrap: pretty;
     overflow-wrap: anywhere;
@@ -1018,28 +1051,7 @@
     fill: currentColor;
   }
 
-  :global([data-width='middle']) .row,
-  :global([data-width='narrow']) .row {
-    --right: 14px;
-
-    grid-template-columns: 32px 1fr;
-    gap: 0 12px;
-    padding: 12px var(--right) 12px 12px;
-  }
-
-  :global([data-width='middle']) .bird :global(svg),
-  :global([data-width='narrow']) .bird :global(svg) {
-    width: 32px;
-    height: 32px;
-  }
-
   :global([data-width='narrow']) {
-    .row {
-      --right: 12px;
-
-      padding: 12px var(--right) 12px 10px;
-    }
-
     .facts {
       --gap: 6px;
     }
@@ -1052,9 +1064,6 @@
 
   :global([data-width='phone']) {
     .row {
-      --right: 18px;
-
-      padding: 13px var(--right) 13px 18px;
       border-radius: 0;
     }
 
@@ -1070,21 +1079,20 @@
 
     .title {
       font-size: 15.5px;
-      line-height: 21px;
     }
   }
 
   /* Free on all sides, and its words stand where they did. */
   .row[aria-selected='true'] {
     margin-right: 8px;
-    padding-right: calc(var(--right) - 8px);
+    padding-right: calc(var(--row-right) - 8px);
     border-radius: 11px;
     background: var(--on);
   }
 
   :global([data-width='phone']) .row[aria-selected='true'] {
     margin-left: 8px;
-    padding-left: 10px;
+    padding-left: calc(var(--row-left) - 8px);
     border-radius: 12px;
   }
 

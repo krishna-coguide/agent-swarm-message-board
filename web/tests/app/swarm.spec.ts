@@ -851,6 +851,38 @@ test('no answer, and nobody known here: the door says so, and what she types sta
   await expect(name).toHaveValue('dana');
 });
 
+for (const width of [1440, 1024, 820, 761, 390])
+  test(`${width} wide, the grey rows lie as those that come in their place`, async ({
+    page,
+    server,
+  }) => {
+    for (const title of ['One', 'Two', 'Three'])
+      server.store('moss', null, title).topics = ['grey'];
+    const held = Promise.withResolvers<boolean>();
+    server.onCall = (call) => (call.type === 'feed' ? held.promise : true);
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/s/atlas/topic/grey');
+    const list = page.locator('section.list');
+    /** The bird or what stands for it, and the height of the row. */
+    const lies = (rows: Locator, bird: string) =>
+      rows.evaluateAll(
+        (all, bird) =>
+          all.slice(0, 3).map((row) => {
+            const { left, top, width, height } = (
+              row.querySelector(bird) ?? row
+            ).getBoundingClientRect();
+            const box = row.getBoundingClientRect();
+            return { left, width, height, row: box.height, down: top - box.top };
+          }),
+        bird,
+      );
+    await expect(list.locator('.blank')).toHaveCount(6);
+    const blanks = await lies(list.locator('.blank'), '.tile');
+    held.resolve(true);
+    await expect(list.locator('a[data-item]')).toHaveCount(3);
+    expect(blanks).toEqual(await lies(list.locator('a[data-item]'), 'svg'));
+  });
+
 test('a slow server: the window stands there, still, and fills', async ({ page, server }) => {
   await page.goto('/s/atlas/');
   await expect(title(page)).toHaveText('Night 20');
