@@ -1,7 +1,7 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { mark, remember, swarms } from '../remembered';
+import { mark, markRefused, remember, swarms } from '../remembered';
 import type { Session, Silence, Unkept } from './board';
 import { LiveBoard } from './board.svelte';
 import { Connection, socketOf } from './connection';
@@ -214,6 +214,9 @@ export class LiveSession implements Session {
     this.board = null;
     this.last?.empty();
     if (refusal === null) return;
+    // Whoever has signed out by now leaves nothing behind.
+    const who = swarms().find(({ swarm }) => swarm === this.swarm);
+    if (who && who.name === (this.last?.me ?? who.name)) markRefused(who);
     for (const board of [this.last, ...this.left]) if (board) board.stood = nowhere();
   }
 }

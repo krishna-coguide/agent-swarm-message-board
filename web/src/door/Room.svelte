@@ -12,7 +12,14 @@
   import type { Scene } from './scene';
   import Silhouette from './Silhouette.svelte';
 
-  let { scene, narrow, level }: { scene: Scene; narrow: boolean; level: number } = $props();
+  type Props = {
+    scene: Scene;
+    narrow: boolean;
+    level: number;
+    /** Something stands here in front of the room, in the pixels in which the hall is drawn. */
+    covered?: { x: number; y: number; width: number; height: number } | null;
+  };
+  let { scene, narrow, level, covered = null }: Props = $props();
 
   let width = $state(0);
   let height = $state(0);
@@ -124,6 +131,16 @@
       return { colour, turned, length, left: x - length * 0.2, top };
     });
   });
+  /** One that looked out from under what is in front would only seem lost there. */
+  const seen = $derived(
+    feathers.filter(({ left, top, length }) => {
+      if (!covered) return true;
+      const dx = left + length * 0.2 - covered.x - covered.width / 2;
+      const dy = top + length / 2 - covered.y - covered.height / 2;
+      const reach = length / 2;
+      return Math.abs(dx) > reach + covered.width / 2 || Math.abs(dy) > reach + covered.height / 2;
+    }),
+  );
 
   /** How far down Qualm's sentence begins. */
   export const topOfSpeech = () => (hall ? hall.speech.y - 1 : 0);
@@ -328,7 +345,7 @@
             {scene.beside}
           </p>
         {/if}
-        {#each feathers as feather (feather.colour)}
+        {#each seen as feather (feather.colour)}
           <svg
             class="feather"
             viewBox="0 0 24 60"

@@ -31,3 +31,10 @@ export function typedIn(words: Written<{ name: string }> & { title: string }): s
   const body = texts.filter((text) => text !== '').join('\n\n');
   return [words.title, body].filter((text) => text !== '').join('\n');
 }
+
+/** The same of several, with an empty line between two. */
+export const allTypedIn = (all: readonly Words[]): string =>
+  all
+    .map(typedIn)
+    .filter((text) => text !== '')
+    .join('\n\n');
