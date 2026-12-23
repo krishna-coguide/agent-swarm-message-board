@@ -28,6 +28,8 @@
     home: string | null;
     /** False: the text goes nowhere yet, so the file waits for nothing that would have to be said. */
     isPlaced: boolean;
+    /** Another row stands below it. */
+    goesOn: boolean;
     /** It lies in what is selected. */
     isMarked: boolean;
     isLocked: boolean;
@@ -44,6 +46,7 @@
     state: status,
     home,
     isPlaced,
+    goesOn,
     isMarked,
     isLocked,
     isStuck,
@@ -171,7 +174,7 @@
     <span class="actions">{@render actions()}</span>
     {@render way()}
   </div>
-  <div class="remarks">{@render remarks()}</div>
+  <div class={{ remarks: true, on: goesOn }}>{@render remarks()}</div>
 {/if}
 
 <style>
@@ -333,7 +336,7 @@
   .remarks:not(:empty) {
     margin: calc(6px - var(--file-below, 14px)) 0 14px;
 
-    &:has(+ :global(.between)) {
+    &.on {
       margin-bottom: var(--remarks-below, 26px);
     }
   }

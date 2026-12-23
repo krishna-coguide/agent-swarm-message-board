@@ -4,6 +4,7 @@
 import { expect, type Page } from '@playwright/test';
 import { Server } from '../board/server';
 import { press, T, test, waitOnce } from '../board/swarms';
+import { later } from '../press';
 
 const store = (server: Server, title: string, at: number, up = 0) => {
   const item = server.store('heron', null, title, ['talk'], T + at);
@@ -748,6 +749,7 @@ test('out of the first and not out of the second: that one is named, and what sh
   await reply(page).fill('Stays');
   await lists(page).getByRole('button', { name: 'Settings' }).click();
   await press(page, 'Sign out of both');
+  await later(page);
   await press(page, 'Sign out');
   await expect(page.getByRole('alert')).toHaveText(
     'You are still in support. The connection dropped.',
@@ -861,6 +863,7 @@ test('another tab signs moss in where a swarm closes: signing out of all clears 
   await expect(title(page)).toHaveCount(0);
   await lists(page).getByRole('button', { name: 'Settings' }).click();
   await press(page, 'Sign out of both');
+  await later(page);
   await press(page, 'Sign out');
   await expect(page).toHaveURL(/enter\?back/);
   const kept = await page.evaluate(() => Object.keys(localStorage));

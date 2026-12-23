@@ -33,7 +33,7 @@
 </script>
 
 <div bind:clientWidth={wide}>
-  <button type="button" class="back" onclick={way.go}>
+  <button type="button" class="back" data-leads onclick={way.go}>
     <Icon name="back" size={20} /><span>{way.label}</span>
   </button>
   {#if isNamed}

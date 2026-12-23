@@ -77,6 +77,13 @@
       cursor: default;
     }
 
+    /* Room for one digit from the start: icon, gap, digit and padding. Else 'Disagree' would come to
+     * lie where the number was, and a quick second press would meet it. */
+    &:first-child {
+      justify-content: center;
+      min-width: calc(42px + 1ch);
+    }
+
     & + & {
       border-left: 1px solid var(--edge);
       border-radius: 0 8px 8px 0;

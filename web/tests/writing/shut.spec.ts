@@ -394,6 +394,38 @@ for (const isReloaded of [false, true])
     expect(support.items).toHaveLength(1);
   });
 
+test('closed while a file it needs is sent once more, the page loaded anew, and soon open again: it goes only by her own hand', async ({
+  page,
+  swarms: { support },
+}) => {
+  await write(page);
+  await addPlan(page);
+  await expect(button(page, 'Post to support')).toBeEnabled();
+  const { promise, resolve } = Promise.withResolvers<null>();
+  support.onCall = ({ type }) => {
+    if (type !== 'send_part') return true;
+    resolve(null);
+    return new Promise(() => {});
+  };
+  support.takesNothing = { code: 'files_missing', files: [...support.files] };
+  support.files.clear();
+  await button(page, 'Post to support').click();
+  await promise;
+  support.turnOut({ code: 'swarm_closed' });
+  await expect.poll(() => page.evaluate(() => window.together.silent.length)).toBe(1);
+  support.onCall = () => true;
+  support.takesNothing = support.refusal = null;
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => window.together.boards.length)).toBe(2);
+  await page.clock.runFor(10_000);
+  expect(posts(support)).toHaveLength(1);
+  await button(page, 'Close').click();
+  await expect(page.locator('footer')).toContainText('Retrying is safe.');
+  await button(page, 'Retry').click();
+  await expect.poll(() => posts(support).length).toBe(2);
+  expect(support.items).toHaveLength(1);
+});
+
 test('new key while a post is on its way: once she is in soon, it goes by itself', async ({
   page,
   swarms: { support },

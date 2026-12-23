@@ -364,6 +364,7 @@
           renewal={crowd ? null : (renewal ?? asked)}
           isAway={session?.isAway}
           waitsForTab={session?.waitsForTab}
+          hasLine={board?.offlineSince === null}
         />
       {/if}
     {/key}

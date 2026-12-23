@@ -11,6 +11,7 @@
   import { waitIn, waitOf } from '../parts/busy';
   import { getNow } from '../parts/clock.svelte';
   import { copyText } from '../parts/copy';
+  import { keepWriting } from '../parts/double';
   import Icon from '../parts/Icon.svelte';
   import { hearPress, intoWords } from '../parts/intoWords';
   import { isForRead } from '../parts/keys';
@@ -563,6 +564,7 @@
   data-drop
   data-part="sight"
   onscroll={(event) => (scrolled = event.currentTarget.scrollTop)}
+  {@attach keepWriting}
 >
   {#if asked}
     <div
@@ -691,6 +693,7 @@
       <Foot
         {foot}
         reason={reason ?? null}
+        isOdd={topicRow?.hasOdd() ?? false}
         {offer}
         topics={isPhone ? topicRow?.offers() : null}
         places={isPhone ? whereRow?.offers() : null}

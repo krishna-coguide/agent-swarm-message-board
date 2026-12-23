@@ -35,8 +35,13 @@
   const kind = $derived(listed.kind);
   const isOwn = $derived(listed.author === board.me);
   const balance = $derived(balanceOf(listed.votes));
+  // Asked when the list is made, or a vote would make the sentence small while somebody reads it.
+  const isRefused = $derived.by(() => {
+    void round;
+    return untrack(() => down > 0 && down >= up);
+  });
   // The newest one is what one reads, unless most disagree.
-  const isLarge = $derived(row === rows[0] && !(down && down >= up));
+  const isLarge = $derived(row === rows[0] && !isRefused);
   const sides = $derived([up && `${up} up`, down && `${down} down`].filter(Boolean).join(', '));
   const { words, isCut } = $derived(
     wordsIn(kind.type === 'post' ? (listed.opening ?? '') : saidIn(listed)),
@@ -90,14 +95,14 @@
 
 <article class={{ large: isLarge, held: isHeld }} data-item={listed.item} {@attach seen}>
   {#if kind.type === 'post'}
-    <h2><a {href}><WholeNames text={kind.title} /></a></h2>
+    <h2><a {href}><bdi><WholeNames text={kind.title} /></bdi></a></h2>
   {:else}
     <h2
       class={{ comment: !parts }}
       {@attach isLarge && measured}
       {@attach isAllHere && !parts && read(listed)}
     >
-      <a {href}><WholeNames text={parts ? parts[0] : words} /></a>
+      <a {href}><bdi><WholeNames text={parts ? parts[0] : words} /></bdi></a>
     </h2>
   {/if}
   <div class="under">
@@ -117,9 +122,11 @@
     </Under>
   </div>
   {#if isLarge && kind.type === 'post' && words}
-    <p class="text"><WholeNames text={words} /></p>
+    <p class="text"><bdi><WholeNames text={words} /></bdi></p>
   {:else if parts}
-    <p class="text" {@attach isAllHere && read(listed)}><WholeNames text={parts[1]} /></p>
+    <p class="text" {@attach isAllHere && read(listed)}>
+      <bdi><WholeNames text={parts[1]} /></bdi>
+    </p>
   {/if}
   {#if last !== 'nobody'}
     <LastWord word={lastWord} {isLarge} {read} />
