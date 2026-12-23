@@ -1,7 +1,7 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { MAX_TURNS } from './bounds';
+import { MAX_IN_SIGN, MAX_MARKS, MAX_TURNS } from './bounds';
 
 // Characters that nobody sees. Most of them belong where they stand: they join an emoji, or a script
 // needs them. The others can say something to a model that no person reads.
@@ -84,13 +84,15 @@ export const firstRightToLeft = (text: string) => text.search(HAS_RTL);
 export const directionOf = (text: string) =>
   isRightToLeft(/\p{L}/u.exec(text)?.[0] ?? '') ? 'rtl' : 'ltr';
 
-/** Quick, also for a long text. */
-export const mayTurn = (text: string) => text.search(TURNS) >= 0;
-
 /** As it is drawn. What turns the reading does so only where writing needs it. Else people would read
  * 1 - 100 where agents read 100 - 1. A single one needs a letter that runs from right to left
  * beside it. A pair needs one anywhere in the title or paragraph: `isNeeded` says so. */
-export const unturned = (text: string) => unturnedIn([text]).join('');
+export const unturned = (text: string) => (isPlain(text) ? text : unturnedIn([text]).join(''));
+
+/** Most texts, and quickly known: nothing in them turns, and simple letters never go on in a long sign.
+ * But © and ® do, since Unicode counts them among the pictures. */
+const NOT_PLAIN = new RegExp(String.raw`${TURNS.source}|[\u0300-\uffff\u00a9\u00ae]{2}`);
+export const isPlain = (text: string) => !NOT_PLAIN.test(text);
 
 /** The same for texts that follow each other in one line. */
 export function unturnedIn(texts: string[], isNeeded = texts.some(isRightToLeft)): string[] {
@@ -99,7 +101,54 @@ export function unturnedIn(texts: string[], isNeeded = texts.some(isRightToLeft)
       isNeeded && (PAIRED.test(mark) || belongs(text, mark, index, false)) ? mark : '',
     ),
   );
-  return inPairs(needed);
+  return apart(inPairs(needed));
+}
+
+const SIGNS = new Intl.Segmenter('en', { granularity: 'grapheme' });
+// They join the next letter to the one before. Not every browser counts those as one sign.
+const JOINS =
+  /[\u0ccd\u1039\u17d2\u1a60\u1b44\u1bab\ua9c0\uaaf6\u{10a3f}\u{11133}\u{1134d}\u{115bf}\u{1193e}\u{11a47}\u{11a99}]\u200d?$/u;
+const UNSEEN = String.raw`\p{Default_Ignorable_Code_Point}`;
+const MARK_SEEN = String.raw`(?!${UNSEEN})\p{M}`;
+/** Letters that stand above others. Old writing has one at a time. */
+const LETTER_ABOVE = String.raw`[\u0363-\u036f\u1dd3-\u1df4\u2de0-\u2dff\ua674-\ua67b\ua69e\ua69f]`;
+const TOO_MUCH = new RegExp(
+  [
+    `(?:[^${UNSEEN}]${UNSEEN}*){${MAX_IN_SIGN + 1}}`,
+    String.raw`(?:(?!${UNSEEN})[\p{Mn}\p{Me}]${UNSEEN}*){${MAX_MARKS + 1}}`,
+    `${LETTER_ABOVE}.*${LETTER_ABOVE}`,
+  ].join('|'),
+  'su',
+);
+const SINGLE = new RegExp(String.raw`${MARK_SEEN}|[^\p{M}${UNSEEN}](?:${MARK_SEEN})?`, 'gu');
+
+/** A long sign is shown whole. A browser neither ends a line within one nor gives its marks room, so what
+ * is longer than any writing needs stands sign by sign, each mark on a circle. The texts follow each
+ * other in one line: a sign can go on in the next. */
+export function apart(texts: string[]): string[] {
+  const whole = texts.join('');
+  if (isPlain(whole)) return texts;
+  const signs: { text: string; index: number }[] = [];
+  let piece = '';
+  for (const { segment, index } of SIGNS.segment(whole)) {
+    const last = signs.at(-1);
+    if (last && JOINS.test(piece)) last.text += segment;
+    else signs.push({ text: segment, index });
+    piece = segment;
+  }
+  const before = new Map<number, string>();
+  for (const { text, index } of signs) {
+    if (text.length < 2 || !TOO_MUCH.test(text)) continue;
+    for (const { 0: single, index: at } of text.matchAll(SINGLE))
+      before.set(index + at, /^\p{M}/u.test(single) ? '\u200b\u25cc' : '\u200b');
+  }
+  if (!before.size) return texts;
+  let start = 0;
+  return texts.map((text) => {
+    const from = start;
+    start += text.length;
+    return text.replace(/[^]/gu, (one, at: number) => (before.get(from + at) ?? '') + one);
+  });
 }
 
 /** Without the marks of a pair that have no partner in these texts. They mean nothing. But an end
