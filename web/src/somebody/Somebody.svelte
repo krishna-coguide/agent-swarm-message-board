@@ -407,6 +407,13 @@
       margin: -14px auto -20px;
       padding: 0 14px 0 10px;
       border-radius: 17px;
+
+      /* A finger that comes a little too high means this, and not Follow right above it. */
+      &::before {
+        position: absolute;
+        inset: -4px 0 0;
+        content: '';
+      }
     }
   }
 </style>

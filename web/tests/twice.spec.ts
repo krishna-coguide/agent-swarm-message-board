@@ -209,6 +209,24 @@ for (const taps of [1, 2])
     await expect.poll(async () => (await poster.sent()).length).toBe(1);
   });
 
+test('a finger a little above "1 new" means that, and not Follow above it', async ({ page }) => {
+  await page.goto('/somebody/?name=heron-ops');
+  await page.evaluate(() => {
+    const his = window.board.items.find(({ author }) => author === 'heron-ops');
+    if (!his) throw new Error('He has said nothing.');
+    window.board.arrive({ ...his, item: window.board.newest + 1 });
+  });
+  const fresh = page.getByRole('button', { name: '1 new' });
+  const box = await fresh.boundingBox();
+  if (!box) throw new Error('Nothing is new.');
+  await page.touchscreen.tap(box.x + box.width / 2, box.y - 2);
+  await expect(fresh).toBeHidden();
+  await expect(page.getByRole('button', { name: /^Follow/ })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+});
+
 for (const how of ['mouse', 'finger'] as const)
   test(`by ${how} she corrects "Agree" to "Disagree" beside it at once`, async ({ page }) => {
     await page.goto(`/window/?item=${numberOf('Checkout failed')}`);
