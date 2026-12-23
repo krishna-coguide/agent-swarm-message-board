@@ -107,7 +107,7 @@
     <!-- No two files of a post have the same name. -->
     {#each inPieces(shown) as { first, small } (first.file.name + (small ? ' and those after it' : ''))}
       {#if small}
-        <div class="few">
+        <div class={{ few: true, said: first.sentence }}>
           {#each small as it (it.file.name)}{@render one(it, true)}{/each}
         </div>
         {#each small as { file } (file.name)}
@@ -155,6 +155,20 @@
     display: flex;
     flex-wrap: wrap;
     gap: 10px;
+    margin-top: 16px;
+
+    &.said {
+      display: block;
+    }
+  }
+
+  /* A picture with its sentence has 4 above and below it, one without has not. */
+  .few:not(.said) + :is(.said, .gone),
+  :is(.said, .gone) + .few:not(.said) {
+    margin-top: 20px;
+  }
+
+  .said + .gone {
     margin-top: 16px;
   }
 

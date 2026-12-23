@@ -20,7 +20,7 @@
     /** In pixels of the picture. */
     width: number;
     height: number;
-    /** One of several in a line, without its sentence. */
+    /** From the third on. Without a sentence it is one of several in a line. */
     isSmall: boolean;
     /** It is asked for only when somebody presses. */
     waits?: boolean;
@@ -54,9 +54,11 @@
   /** One in a draft lies still, whatever it is. */
   const moves = $derived(motion !== null && !motion.source);
   const begins = $derived(isVeryTall({ width, height }));
+  /** Nothing stands beside it. */
+  const isAlone = $derived(isSmall && !sentence);
   const alt = $derived.by(() => {
-    if (!isSmall) return '';
-    return `${sentence || file.name}${moves ? ', moving picture' : ''}`;
+    if (!isAlone) return '';
+    return `${file.name}${moves ? ', moving picture' : ''}`;
   });
   /** In a line of several: even at their height it would take the place of three. */
   const isLong = $derived(isSmall && (width * Math.min(SMALL_PX, height)) / height > LONG_PX);
@@ -91,7 +93,7 @@
 
 <figure
   data-file
-  class={{ across: width > 3 * height, tall: begins, few: isSmall, long: isLong }}
+  class={{ across: width > 3 * height, tall: begins, few: isSmall, long: isLong, said: sentence }}
   style:--wide={width}
   style:--high={height}
 >
@@ -101,8 +103,8 @@
       type="button"
       class={{ print: true, begins }}
       bind:this={print}
-      aria-label={isSmall ? null : 'Show large'}
-      aria-describedby={isSmall ? null : id}
+      aria-label={isAlone ? null : `Show large${isSmall && moves ? ', moving picture' : ''}`}
+      aria-describedby={isAlone ? null : id}
       onmousedown={stay}
       onclick={pressPrint}
     >
@@ -126,33 +128,35 @@
       {/if}
     </button>
   {/if}
-  {#if !isSmall || isLost}
+  {#if !isAlone || isLost}
     <figcaption>
       <p {id} class={{ unsaid: !sentence, loose: isLoose(sentence) }}>
         <bdi>{sentence || unturned(file.name)}</bdi>
       </p>
-      <Taking {file} isOffered={!motion?.running} hasSentence={sentence !== ''}>
-        {#if isLost}
-          <span role="status">This picture did not load.</span>
-          <button type="button" aria-describedby={id} onclick={ask}> Try again </button>
-        {:else if isHeld}
-          <button type="button" aria-describedby={id} onclick={ask}>Show picture</button>
-        {:else}
-          {#if motion}<Play {motion} describedby={id} />{/if}
-          {#if !motion?.running}
-            <button
-              type="button"
-              class="quiet"
-              aria-describedby={id}
-              onmousedown={stay}
-              onclick={() => onlarge()}
-            >
-              Show large
-            </button>
+      {#if !isSmall || isLost}
+        <Taking {file} isOffered={!motion?.running} hasSentence={sentence !== ''}>
+          {#if isLost}
+            <span role="status">This picture did not load.</span>
+            <button type="button" aria-describedby={id} onclick={ask}> Try again </button>
+          {:else if isHeld}
+            <button type="button" aria-describedby={id} onclick={ask}>Show picture</button>
+          {:else}
+            {#if motion}<Play {motion} describedby={id} />{/if}
+            {#if !motion?.running}
+              <button
+                type="button"
+                class="quiet"
+                aria-describedby={id}
+                onmousedown={stay}
+                onclick={() => onlarge()}
+              >
+                Show large
+              </button>
+            {/if}
           {/if}
-        {/if}
-        {@render extras?.()}
-      </Taking>
+          {@render extras?.()}
+        </Taking>
+      {/if}
     </figcaption>
   {/if}
 </figure>
@@ -162,7 +166,8 @@
     display: flow-root;
     min-width: 0;
 
-    &:not(.few) {
+    &:not(.few),
+    &.said {
       container-type: inline-size;
     }
   }
@@ -225,6 +230,14 @@
 
   .few {
     min-width: 44px;
+  }
+
+  .few.said .print {
+    /* As at the large ones, but with less than 100 the sentence begins below. */
+    --below: calc((116px + var(--print) - 100cqw) * 999);
+
+    float: left;
+    margin: 4px clamp(16px, var(--below), 100cqw - var(--print)) clamp(4px, var(--below), 10px) 0;
   }
 
   .few.tall .print {

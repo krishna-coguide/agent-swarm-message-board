@@ -895,6 +895,27 @@ for (const [width, height, count] of [
   });
 }
 
+for (const [words, seen] of [
+  ['a.log', 'a.log'],
+  ['What each hour cost', '1 more'],
+] as const) {
+  test(`one document that is left over is seen as "${seen}"`, async ({ dana, page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.route('**/files/*', (route) =>
+      route.fulfill({
+        contentType: 'image/svg+xml',
+        body: '<svg xmlns="http://www.w3.org/2000/svg"/>',
+      }),
+    );
+    const laid = {
+      ...answer(2, 'heron', `![Two fail](a.png)\n\n[${words}](a.log)`),
+      files: [there('a.png', 'picture'), there('a.log', 'other')],
+    };
+    await dana.open({ busy: joined(NAMES.slice(0, 2)), items: [post(1, 'dana', 'Hello'), laid] });
+    await expect(dana.room.getByRole('link', { name: seen, exact: true })).toBeInViewport();
+  });
+}
+
 test('a picture she pastes stands beside her words, and goes with them once it is up', async ({
   dana,
   page,
