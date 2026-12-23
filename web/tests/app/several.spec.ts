@@ -489,7 +489,7 @@ test('another tab begins something in the second swarm while the first answers: 
   await expect(page.getByRole('button', { name: 'Stay' })).toBeFocused();
   expect(outs).toHaveLength(1);
   expect(await kept()).toBe(true);
-  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign out of support' }).click();
   await expect.poll(kept).toBe(false);
 });
 
@@ -527,7 +527,7 @@ test('and more has come since: her press asks once more, and the one before it d
   await expect(page.getByText('Signing out clears what you have not posted.')).toBeVisible();
   expect(first.outs).toEqual(['/s/platform/sign-out']);
   expect(await keeps(page)).toBe(true);
-  await answer(page).click();
+  await page.getByRole('button', { name: 'Sign out of support' }).click();
   await expect.poll(() => keeps(page)).toBe(false);
 });
 
@@ -614,11 +614,13 @@ test('another tab begins a feed in the second swarm while the first answers: the
   await expect.poll(() => first.outs).toEqual(['/s/platform/sign-out']);
   await beginFeed(other);
   first.answer(true);
-  await expect(page.getByText('Signing out clears the feed you have begun.')).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveText(
+    /^You are still in support\.\s*Signing out clears the feed you have begun\.$/,
+  );
   await expect(page.getByRole('button', { name: 'Stay' })).toBeFocused();
   expect(first.outs).toHaveLength(1);
   expect(await hasFeed(page)).toBe(true);
-  await answer(page).click();
+  await page.getByRole('button', { name: 'Sign out of support' }).click();
   await expect.poll(() => hasFeed(page)).toBe(false);
 });
 

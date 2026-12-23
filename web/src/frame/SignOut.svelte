@@ -24,7 +24,8 @@
   /** Another one each time, as each question is. */
   const nothing = (): Lost => ({ stakes: [], hasFeed: false, changed: [], files: [] });
 
-  let stage = $state<'row' | 'asked' | 'dropped'>('row');
+  /** `left`: some are gone, and what is left would lose more than she was told. */
+  let stage = $state<'row' | 'asked' | 'left' | 'dropped'>('row');
   /** What stands there would be lost. Another one with each question. */
   let named = $state.raw(nothing());
   const above = $derived(said ? goesWith(said) : []);
@@ -39,8 +40,8 @@
 
   const all = $derived(signOut.swarms.length > 1 ? allOf(signOut.swarms.length) : null);
   const which = $derived(all ?? signOut.swarms[0]);
-  /** Once some are gone, whatever is left is said by its name. */
-  const isNamed = $derived(signOut.isSeveral || stage === 'dropped');
+  /** She has answered already, so what is left is said by its name. */
+  const isGoingOn = $derived(stage === 'left' || stage === 'dropped');
 
   function ask(): void {
     named = signOut.stake();
@@ -70,17 +71,22 @@
   async function leave(): Promise<void> {
     if (answered === named) return;
     const question = (answered = named);
+    let isSomeOut = false;
     for (const swarm of [...signOut.swarms]) {
       // Another tab can have kept something since. Nothing goes that does not stand here.
       const now = signOut.stake();
       const isSaid = isIn(goesWith(now), [...above, ...goesWith(named)]);
       if (!isSaid || !isIn(now.files, named.files)) {
         named = now;
+        if (isSomeOut) stage = 'left';
         return;
       }
       const isOut = await signOut.out(swarm);
       if (answered !== question) return;
-      if (isOut) continue;
+      if (isOut) {
+        isSomeOut = true;
+        continue;
+      }
       stage = 'dropped';
       named = nothing();
       return;
@@ -93,21 +99,25 @@
 {#if stage === 'row'}
   <button bind:this={row} onclick={ask}>
     {#if sign !== null}<Icon name="out" size={sign} />{/if}
-    Sign out{isNamed || sign === null ? ` of ${which}` : ''}
+    Sign out{signOut.isSeveral || sign === null ? ` of ${which}` : ''}
   </button>
 {:else}
   <!-- With something else to say it comes anew: a second press goes through it, and the focus is on what
     changes nothing. -->
   {#key named}
     <Question name="Sign out">
-      {#if stage === 'dropped'}
-        <p>You are still in {inWords.format(signOut.swarms)}. The connection dropped.</p>
+      {#if isGoingOn}
+        <p>
+          You are still in {inWords.format(signOut.swarms)}.{stage === 'dropped'
+            ? ' The connection dropped.'
+            : ''}
+        </p>
       {:else}
         <p>
           {#if all}
             You need {all} passwords to return.
           {:else}
-            You need your password to return{isNamed ? ` to ${which}` : ''} as {me}.
+            You need your password to return{signOut.isSeveral ? ` to ${which}` : ''} as {me}.
           {/if}
         </p>
       {/if}
@@ -122,7 +132,7 @@
             Stay
           </button>
           <button onclick={leave} onkeydown={press}>
-            Sign out{stage === 'dropped' ? ` of ${which}` : ''}
+            Sign out{isGoingOn ? ` of ${which}` : ''}
           </button>
         {:else}
           <button
