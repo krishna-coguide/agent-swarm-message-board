@@ -149,8 +149,11 @@ function breakLines(lines: Element[], steps: readonly string[]): void {
 }
 
 function measure(lines: Element[]): void {
-  for (const line of lines) line.removeAttribute('data-broken');
-  showNumbers(lines);
+  for (const line of lines) {
+    line.removeAttribute('data-broken');
+    // Also a part that has gone before, and is now one that never does.
+    for (const part of line.querySelectorAll<HTMLElement>('[hidden]')) part.hidden = false;
+  }
   fit(lines);
   breakLines(lines, ['', 'all', 'all name']);
   // First only the age goes down, beside what stands there.
