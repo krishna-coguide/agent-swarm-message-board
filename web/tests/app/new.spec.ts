@@ -602,6 +602,37 @@ test.describe('whoever wrote on the sheet has gone', () => {
     await expect(title(page)).toHaveValue('');
   }
 
+  const bird = (page: Page, name: string) =>
+    page.locator(`.write [data-part="me"] svg[data-name="${name}"]`);
+
+  test('the new sheet has the bird of who is in now', async ({ page, swarms }) => {
+    await begin(page);
+    await empty(page);
+    await expect(bird(page, 'dana')).toBeVisible();
+    await signIn(page, [{ platform: 'moss', support: 'moss' }], swarms);
+    await expect(bird(page, 'moss')).toBeVisible();
+    await expect(bird(page, 'dana')).toHaveCount(0);
+  });
+
+  test('moss is in where she was last, and her words still stand there: the bird is hers', async ({
+    page,
+    swarms,
+  }) => {
+    await page.goto('/new');
+    await page.evaluate(() => localStorage.setItem('last', 'support'));
+    await begin(page);
+    await signIn(page, [{ support: 'moss' }], swarms);
+    await swarms.support.cut();
+    // At the foot of the side, once support has let him in.
+    await expect(async () => {
+      await page.clock.runFor(1_000);
+      await expect(page.locator('svg[data-name="moss"]')).toBeVisible({ timeout: 100 });
+    }).toPass({ intervals: [20] });
+    await expect(title(page)).toHaveValue('Only for me');
+    await expect(bird(page, 'dana')).toBeVisible();
+    await expect(bird(page, 'moss')).toHaveCount(0);
+  });
+
   test('undo gives moss nothing of hers', async ({ page, swarms }) => {
     await begin(page);
     await empty(page);
