@@ -175,6 +175,39 @@ test('the arrow never begins a line, however closely the name fits', async ({ pa
   }
 });
 
+test('on the phone "200+ new" does not lie on the arrow, however closely the name fits', async ({
+  page,
+  swarms,
+}) => {
+  const swarm = 'customer-support';
+  const server = new Server(swarm);
+  server.mostRows = 2;
+  await server.open(page);
+  fill({ platform: swarms.platform, [swarm]: server });
+  await page.addInitScript((swarm) => localStorage.setItem(`name/${swarm}`, 'dana'), swarm);
+  await page.setViewportSize({ width: 410, height: 760 });
+  await page.goto(`/s/${swarm}/following`);
+  await expect(rows(page)).toHaveCount(2);
+  await server.cut();
+  for (let nth = 3; nth < 13; nth += 1)
+    server.store('heron', null, `Release ${nth}`, ['releases'], T + nth);
+  const fresh = list(page).getByRole('button', { name: '200+ new' });
+  await expect(async () => {
+    await waitOnce(page);
+    await expect(fresh).toBeVisible({ timeout: 100 });
+  }).toPass();
+  const isClear = async () => {
+    const [pill, at] = [await fresh.boundingBox(), await arrow(page).boundingBox()];
+    return (
+      pill !== null && at !== null && (pill.x >= at.x + at.width || pill.y >= at.y + at.height)
+    );
+  };
+  for (let width = 410; width > 385; width -= 1) {
+    await page.setViewportSize({ width, height: 760 });
+    await expect.poll(isClear, { message: `at ${width}` }).toBe(true);
+  }
+});
+
 test('she follows nothing in support: its head stands above the open sentence, and what she begins stays there', async ({
   page,
   swarms,
