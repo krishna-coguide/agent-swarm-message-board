@@ -40,6 +40,7 @@ test('the last swarm is closed: all she began stands at its door, and one press 
   });
   await open(page);
   await expect(says(page)).toHaveText('This is yours.');
+  await expect(page.getByText('What you had begun is still in this browser.')).toBeVisible();
   await expect(page.getByRole('article')).toHaveText([
     /Night shift.*Who comes\?/s,
     'hours.txt is no longer here.',
@@ -55,6 +56,28 @@ test('the last swarm is closed: all she began stands at its door, and one press 
   await press(page, 'Sign out');
   await expect(page.getByRole('heading')).toHaveCount(0);
   expect(await kept(page)).toEqual([]);
+});
+
+test('one was on its way when support closed: only its sheet says so, and the copy is without that', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const call = { type: 'comment', to: 1, body: 'I can call them', files: [] };
+    const letter = { id: 'one', call, by: 'dana', at: 2 };
+    localStorage.setItem('of/support/dana/sent/one', JSON.stringify(letter));
+    const text = { title: '', body: 'Who comes?', topics: [], new_topics: [], changedAt: 1 };
+    localStorage.setItem('of/support/dana/draft/2/5', JSON.stringify(text));
+  });
+  await open(page);
+  await expect(page.getByRole('article')).toHaveText([
+    /^Not confirmed\. It may be there already\.\s*I can call them$/,
+    'Who comes?',
+  ]);
+  await expect(page.getByText('What you wrote is still in this browser.')).toBeVisible();
+  await expect(page.getByText('Signing out clears words that may not have arrived.')).toBeVisible();
+  await press(page, 'Copy your words');
+  await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
+  await expectCopied(page, 'I can call them\n\nWho comes?');
 });
 
 test('nothing of whoever is remembered there is left: a goodbye, and not a word of what another one began', async ({

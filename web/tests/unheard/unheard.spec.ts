@@ -49,12 +49,7 @@ async function addFile(page: Page, path: string, body: string): Promise<void> {
     uploads.keep(added.map(({ name }) => name));
   }, body);
 }
-/** It goes out, and the swarm does not take it. */
-async function refuse(page: Page, support: Server): Promise<void> {
-  const isReady = () =>
-    page.evaluate(() => window.together.session('support').board?.uploads(null).isReady);
-  await expect.poll(isReady).toBe(true);
-  support.takesNothing = { code: 'near_topic', topic: 'x', near: { name: 'y', posts: 1, last: 1 } };
+async function send(page: Page): Promise<void> {
   await page.evaluate(() => {
     const { board } = window.together.session('support');
     if (!board) throw new Error('nobody is in');
@@ -66,6 +61,14 @@ async function refuse(page: Page, support: Server): Promise<void> {
     uploads.startAnew();
     draft.body = '';
   });
+}
+/** It goes out, and the swarm does not take it. */
+async function refuse(page: Page, support: Server): Promise<void> {
+  const isReady = () =>
+    page.evaluate(() => window.together.session('support').board?.uploads(null).isReady);
+  await expect.poll(isReady).toBe(true);
+  support.takesNothing = { code: 'near_topic', topic: 'x', near: { name: 'y', posts: 1, last: 1 } };
+  await send(page);
   const isRefused = () =>
     page.evaluate(
       () => window.together.session('support').board?.unsettled[0]?.state.type === 'refused',
@@ -147,6 +150,37 @@ test('closed: her words stand there whole, and are copied letter for letter', as
   await expectCopied(page, `Hours\n${TYPED}`);
   await expect(texts.nth(1).getByRole('button')).toHaveText('Copied');
 });
+
+for (const isRefused of [false, true])
+  test(`a post ${isRefused ? 'that support has refused' : 'without an answer when it closed'}: ${isRefused ? 'it is certainly not there' : 'it may be there already, and both sentences say so'}`, async ({
+    page,
+    swarms: { support },
+  }) => {
+    await open(page);
+    await begin(page, 'Three customers wrote', '');
+    if (isRefused) await refuse(page, support);
+    else {
+      const { promise: isSent, resolve: sent } = Promise.withResolvers<null>();
+      support.onCall = ({ type }) => {
+        if (type !== 'post') return true;
+        sent(null);
+        return new Promise(() => {});
+      };
+      await send(page);
+      await isSent;
+    }
+    await reply(page, 'I can call the hotel');
+    support.turnOut(CLOSED);
+    await row(page).click();
+    const post = room(page).getByRole('article', { name: 'New post' });
+    await expect(post).toContainText('Three customers wrote');
+    await expect(room(page).getByText('Not confirmed')).toHaveCount(isRefused ? 0 : 1);
+    await expect(post.getByText('Not confirmed')).toHaveCount(isRefused ? 0 : 1);
+    const lost = isRefused ? 'what you have not posted' : 'words that may not have arrived';
+    await expect(room(page)).toContainText(`Signing out clears ${lost}.`);
+    await post.getByRole('button').click();
+    await expectCopied(page, 'Three customers wrote');
+  });
 
 test('signing out asks first: Stay and Escape leave everything, a double press too', async ({
   page,
