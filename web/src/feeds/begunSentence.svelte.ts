@@ -20,9 +20,11 @@ const isBegun = object<Begun>({ wants: isFollows, called: isString });
 /** The sentence of a feed that has no name yet. This browser keeps it like a draft: what she did last,
  * in whichever tab, stands in all of them. */
 export class BegunSentence {
-  private begun = $state.raw(NONE);
-  /** What it says while nothing is begun: nothing, or what she follows if she goes on from that. */
-  private from = NONE;
+  /** Null: nothing is begun, and it says what it would start from. */
+  private begun = $state.raw<Begun | null>(NONE);
+  /** Nothing, or what she follows if she goes on from that. Asked each time, so an untouched sentence never
+   * says anything else than the list it stands over. */
+  private from = $state.raw(() => NOTHING);
   /** The browser has no room for it, so it would be lost with the page. Reactive. */
   isUnkept = $state.raw(false);
   private readonly key: string;
@@ -35,11 +37,11 @@ export class BegunSentence {
   }
 
   get wants(): Follows {
-    return this.begun.wants;
+    return this.begun?.wants ?? this.from();
   }
 
   get called(): string {
-    return this.begun.called;
+    return this.begun?.called ?? '';
   }
 
   /** While somebody sees it. Returns what ends the listening. */
@@ -55,20 +57,21 @@ export class BegunSentence {
   }
 
   /** One that is begun already stays, unless it says the same. */
-  startFrom(wants: Follows): void {
+  startFrom(from: () => Follows): void {
     this.look();
     const isBegun = this.seen !== null || this.isUnkept;
-    this.from = { wants, called: '' };
-    if (!isBegun || this.isLikeFrom(this.begun)) this.drop(this.from);
+    this.from = from;
+    if (!isBegun || this.isLikeFrom(this)) this.drop(null);
   }
 
   /** Without any word in it there is none, and the name goes too. Nor is there one that says again what it
    * started from. */
   change(change: Partial<Begun>): void {
     this.look();
-    const begun = { ...this.begun, ...change };
+    const { wants, called } = this;
+    const begun = { wants, called, ...change };
     if (isNothing(begun.wants)) return this.drop();
-    if (this.isLikeFrom(begun)) return this.drop(begun);
+    if (this.isLikeFrom(begun)) return this.drop(null);
     this.begun = begun;
     this.isUnkept = !this.keep(begun);
   }
@@ -81,10 +84,10 @@ export class BegunSentence {
   }
 
   private isLikeFrom({ wants, called }: Begun): boolean {
-    return !called && isSame(wants, this.from.wants);
+    return !called && isSame(wants, this.from());
   }
 
-  private drop(leaves = NONE): void {
+  private drop(leaves: Begun | null = NONE): void {
     // One that had no room may have another beside it, which another tab has kept.
     if (localStorage.getItem(this.key) === this.seen) localStorage.removeItem(this.key);
     this.seen = null;
@@ -100,8 +103,8 @@ export class BegunSentence {
     // Not put in again, or whatever hangs on her words would be asked for with every letter of the name.
     if (lies === this.seen) return;
     this.seen = lies;
-    const kept = lies === null ? this.from : parse(lies, isBegun);
-    if (kept) this.begun = kept;
+    if (lies === null) this.begun = null;
+    else this.begun = parse(lies, isBegun) ?? this.begun;
   }
 
   private keep(begun: Begun): boolean {

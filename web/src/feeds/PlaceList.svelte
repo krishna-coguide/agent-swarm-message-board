@@ -2,29 +2,31 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import type { Board } from '../board/board';
+  import { FOLLOWING } from '../frame/leads';
   import Offline from '../parts/Offline.svelte';
   import { begunIn } from '../parts/said';
   import { addressOf, type View } from '../router';
-  import type { Row as RowOf } from '../wire';
+  import type { Follows, Row as RowOf } from '../wire';
   import { bestKeyOf, type Choice, isUnread, keyOf } from '../window/choice.svelte';
   import Fresh from '../window/Fresh.svelte';
   import { litAmong, postOf } from '../window/gathered.svelte';
   import Late from '../window/Late.svelte';
   import { nameOf } from '../window/List.svelte';
-  import { wayBack } from '../somebody/way';
-  import { wayToHers } from '../somebody/wayToHers';
+  import type { WayBack } from '../somebody/way';
   import Orders from '../window/Orders.svelte';
   import Row from '../window/Row.svelte';
   import Shelf from '../window/Shelf.svelte';
   import { Texts } from '../window/texts.svelte';
   import { broughtBy } from './brought';
+  import { byLastHeard } from './choices';
   import EndLine from './EndLine.svelte';
   import OpenSentenceShown from './OpenSentence.svelte';
   import PlaceHead, { type Stands } from './PlaceHead.svelte';
   import type { OpenSentence } from './presses.svelte';
   import type { Reading } from './reading.svelte';
+  import { isShortened } from './sentence';
 
   type Props = {
     board: Board;
@@ -43,7 +45,13 @@
     /** While it is open it stands here, with what it would have brought. */
     sentence: OpenSentence | null;
     /** Out of it. */
-    out: { label: string; go: () => void };
+    out: WayBack;
+    /** All she follows: the sentence is what the place is. */
+    isFollowing: boolean;
+    /** The list stays whole below the open sentence. */
+    isLiving: boolean;
+    /** Where she came from, for the phone. */
+    way: WayBack;
     onopen: (at: 'sentence' | 'plus' | 'more') => void;
     onbringback: () => void;
     letIn: () => void;
@@ -61,6 +69,9 @@
     stands,
     sentence,
     out,
+    isFollowing,
+    isLiving,
+    way,
     onopen,
     onbringback,
     letIn,
@@ -71,8 +82,6 @@
   const looked = $derived(reading.before?.looked ?? null);
   const since = $derived(typeof looked === 'number' ? { at: looked } : looked);
   let isFreshBelow = $state(false);
-  /** Where she came from, for the phone. It stays while a post covers the list. */
-  const way = untrack(() => wayToHers(board.me) ?? wayBack(board.swarm));
 
   /** The whole feed in the other order: without the line, for it says nothing of what is new. */
   const best = $derived.by(() => {
@@ -82,9 +91,10 @@
 
   let stood: readonly RowOf[] | null = null;
   let wasOpen = $state(false);
-  /** Below the open sentence. Until there is an answer, what stood there stays. */
+  /** Below the open sentence. Until there is an answer, what stood there stays. The rows always read it, so
+   * what it writes beside is never behind. */
   const tried = $derived.by(() => {
-    if (!sentence) return (stood = null);
+    if (!sentence || isLiving) return (stood = null);
     const { rows } = sentence.shaping;
     if (Array.isArray(rows)) stood = rows;
     stood ??= untrack(() => best ?? [...(above ?? []), ...below]);
@@ -96,7 +106,7 @@
     if (!sentence) return false;
     const { isEnded, leaving, wants } = sentence.shaping;
     if (isEnded || leaving.includes(row.listed.item)) return true;
-    return !wants.everything && broughtBy(wants, row) === null;
+    return !isLiving && !wants.everything && broughtBy(wants, row) === null;
   }
   // Of the sentence that is open, or else of the list.
   const follows = $derived(sentence?.shaping.wants ?? reading.follows);
@@ -118,9 +128,40 @@
 
   const hasNews = $derived(above !== null && reading.waiting !== 0 && board.offlineSince === null);
   /** On the phone it would lie right above the plus of the sentence, so it stands beside Newest and Best. */
-  const isNearThumb = $derived(
-    hasNews && isPhone && reading.name !== 'following' && reading.hasOrders,
-  );
+  const isNearThumb = $derived(hasNews && isPhone && !isFollowing && reading.hasOrders);
+
+  const isThere = $derived(above !== null);
+  let asTheyCame: Follows | null = null;
+  /** Of many things the large sentence names those that were heard last. Once, when the list is made, and
+   * never under her eyes. Null: it is not known yet which. Without a line that may take hours, so it names
+   * those that came first, and stays with them. */
+  const said = $derived.by(() => {
+    const made = reading.follows;
+    void choice.round;
+    if (!isFollowing || !isShortened(made)) return made;
+    if (!isThere && board.offlineSince !== null) asTheyCame = made;
+    if (asTheyCame === made) return made;
+    if (!isThere) return null;
+    return untrack(() => {
+      const { rows } = board.list(FOLLOWING, '');
+      const heard = Array.isArray(rows) ? rows : [];
+      return { ...made, ...byLastHeard(made, heard, board.topics?.topics ?? []) };
+    });
+  });
+
+  // Behind a post, on the phone: what comes in above it leaves the row she comes back to at its height.
+  $effect.pre(() => {
+    void [best, above, below];
+    if (!isPhone || view.item === null) return;
+    const openRow = () => document.querySelector('.rows [data-item][aria-current]');
+    const before = openRow()?.getBoundingClientRect().top;
+    if (before === undefined) return;
+    void tick().then(() => {
+      const row = openRow();
+      const box = row?.closest('.rows');
+      if (row && box) box.scrollTop += row.getBoundingClientRect().top - before;
+    });
+  });
 
   let opened = $state<OpenSentenceShown>();
   export function toSentence(): void {
@@ -143,7 +184,9 @@
 {#snippet head()}
   <PlaceHead
     name={nameOf(view)}
-    follows={reading.follows}
+    follows={said ?? reading.follows}
+    isLarge={isFollowing}
+    isLate={said === null}
     back={way}
     {newPost}
     {fresh}
@@ -165,7 +208,10 @@
     offered={sentence.offered}
     name={nameOf(view)}
     back={out}
-    beside={offline}
+    beside={isLiving ? (isFreshBelow ? undefined : fresh) : offline}
+    living={isLiving && above ? rows : null}
+    end={best ? reading.best.next : reading.end}
+    more={() => void (best ? reading.best.more() : reading.more())}
     foot={late}
     {open}
     openedAt={(name) => {

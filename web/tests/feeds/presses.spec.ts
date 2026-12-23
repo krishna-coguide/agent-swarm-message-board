@@ -576,7 +576,10 @@ test('the words she follows under a name of their own: she is led to it, and not
   page,
   server,
 }) => {
-  await page.evaluate((wants) => window.session.mine?.presses.startFrom(wants), about('refunds'));
+  await page.evaluate(
+    (wants) => window.session.mine?.presses.startFrom(() => wants),
+    about('refunds'),
+  );
   await visit(page, null);
   await page.evaluate(() => window.visit.sentence.shaping.type('evening', false));
   await press(page, 'keep');

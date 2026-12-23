@@ -168,7 +168,7 @@ test('after signing out nothing is left behind', async ({ page }) => {
 });
 
 const startFrom = (page: Page, ...topics: string[]) =>
-  page.evaluate((wants) => window.sentence.startFrom(wants), about(...topics));
+  page.evaluate((wants) => window.sentence.startFrom(() => wants), about(...topics));
 
 test('at what she follows it is begun once it says something else, and no longer once it says the same', async ({
   page,
@@ -181,7 +181,8 @@ test('at what she follows it is begun once it says something else, and no longer
   // In another order it is the same.
   await change(page, { wants: about('pricing', 'releases') });
   expect(await kept(page)).toBe(null);
-  expect(await seen(page)).toMatchObject({ topics: ['pricing', 'releases'] });
+  // Each in its old place.
+  expect(await seen(page)).toMatchObject({ topics: ['releases', 'pricing'] });
 });
 
 test('with a name typed it is begun, though it says the same', async ({ page }) => {

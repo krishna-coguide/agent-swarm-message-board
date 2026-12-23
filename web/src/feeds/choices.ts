@@ -94,22 +94,34 @@ export function beside(groups: readonly Group[], hand: Hand | null, by: 1 | -1):
 
 const groupsOf = (groups: Group[]) => groups.filter(({ parts }) => parts.length > 0);
 
-/** Who was heard last stands first, topics before people. All posts are one word, at the end. */
-function followedIn({ topics, following, heard }: Known): Follows[] {
+/** Who was heard last stands first, among the topics and among the people. `heard`: the first page of all
+ * she follows. */
+export function byLastHeard(
+  following: Follows,
+  heard: Rows,
+  topics: readonly Topic[],
+): Pick<Follows, 'topics' | 'authors'> {
   const lastOf = (name: string) => topics.find((topic) => topic.name === name)?.last ?? 0;
   const postIn = (name: string) =>
     heard.find(({ listed }) => listed.kind.type === 'post' && listed.topics.includes(name));
   const rowBy = (name: string) => heard.find(({ listed }) => listed.author === name);
   const heardAt = (row: Rows[number] | undefined) => row?.listed.posted_at ?? 0;
+  return {
+    topics: following.topics.toSorted(
+      (a, b) => heardAt(postIn(b)) - heardAt(postIn(a)) || lastOf(b) - lastOf(a) || byText(a, b),
+    ),
+    authors: following.authors.toSorted(
+      (a, b) => heardAt(rowBy(b)) - heardAt(rowBy(a)) || byText(a, b),
+    ),
+  };
+}
+
+/** Topics before people. All posts are one word, at the end. */
+function followedIn({ topics: known, following, heard }: Known): Follows[] {
+  const { topics, authors } = byLastHeard(following, heard, known);
   return [
-    ...following.topics
-      .toSorted(
-        (a, b) => heardAt(postIn(b)) - heardAt(postIn(a)) || lastOf(b) - lastOf(a) || byText(a, b),
-      )
-      .map(topicPart),
-    ...following.authors
-      .toSorted((a, b) => heardAt(rowBy(b)) - heardAt(rowBy(a)) || byText(a, b))
-      .map(authorPart),
+    ...topics.map(topicPart),
+    ...authors.map(authorPart),
     ...(following.posts.length > 0 ? [{ ...NOTHING, posts: following.posts }] : []),
   ];
 }

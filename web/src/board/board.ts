@@ -186,7 +186,7 @@ export type Board = {
   /** All her subscriptions by name, `following` among them, as last heard. Null until they are known. */
   readonly feeds: ReadonlyMap<string, Follows> | null;
   /** What she does with the sentence of one of them. */
-  readonly presses: Pick<Presses, 'of'>;
+  readonly presses: Pick<Presses, 'of' | 'startFrom'>;
   /** What one of them held last, also once it has ended. Null if this page has never heard of it. */
   lastHeld(feed: string): Follows | null;
   /** What the subscription `following` holds. */

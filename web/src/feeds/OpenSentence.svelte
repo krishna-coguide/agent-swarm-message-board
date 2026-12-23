@@ -31,6 +31,10 @@
     onleave: () => void;
     /** What the sentence brings. While she chooses, the names stand in its place. */
     children: Snippet;
+    /** Instead of it a list that lives, and where more of it comes by itself. */
+    living?: Snippet | null;
+    end?: unknown;
+    more?: () => void;
   };
   let {
     shaping: given,
@@ -43,6 +47,9 @@
     openedAt,
     onleave,
     children,
+    living = null,
+    end = null,
+    more = () => {},
   }: Props = $props();
 
   // Taken out of the page, the button under her focus still says that it has lost it.
@@ -82,6 +89,8 @@
   {head}
   {foot}
   {open}
+  end={living && end}
+  {more}
   isSearch={false}
   places={shaping.choosing ? {} : places}
   place={shaping.choosing ? 'names' : shaping.needsRoom ? 'feeds' : 'posts'}
@@ -106,6 +115,8 @@
       onend={(name) => void shaping.end(name)}
       onbringback={(name) => void shaping.bringBack(name)}
     />
+  {:else if living}
+    {@render living()}
   {:else}
     <!-- The second click of a double one on a name would open the post that has come there. -->
     <div {@attach shaping.done?.type === 'added' && notAtOnce}>{@render children()}</div>

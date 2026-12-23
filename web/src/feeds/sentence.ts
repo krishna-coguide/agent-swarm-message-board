@@ -26,11 +26,13 @@ export function sentenceOf({ topics, authors, posts, everything }: Follows): Pie
   );
 }
 
+export const isShortened = ({ topics, authors, posts, everything }: Follows): boolean =>
+  !everything && topics.length + authors.length + Math.min(posts.length, 1) > MOST_THINGS;
+
 /** Where she only reads it: of many things the first ones, and how many more there are. */
 export function shortSentenceOf(follows: Follows): Piece[] {
-  const { topics, authors, posts, everything } = follows;
-  const things = topics.length + authors.length + Math.min(posts.length, 1);
-  if (everything || things <= MOST_THINGS) return sentenceOf(follows);
+  if (!isShortened(follows)) return sentenceOf(follows);
+  const { topics, authors, posts } = follows;
   const fromAuthors = Math.min(authors.length, Math.max(1, MOST_THINGS - topics.length));
   const first = {
     topics: topics.slice(0, MOST_THINGS - fromAuthors),

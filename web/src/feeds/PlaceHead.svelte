@@ -40,6 +40,8 @@
     stands: Stands;
     /** She comes out of the open sentence, and the focus would be lost with that. */
     takesFocus?: boolean;
+    /** Which of many things it names is not known yet. Its room stays. */
+    isLate?: boolean;
     /** `more`: "12 more", for a sentence without words. */
     onopen: (at: 'sentence' | 'plus' | 'more') => void;
     onbringback: () => void;
@@ -54,6 +56,7 @@
     isFreshBelow = $bindable(false),
     stands,
     takesFocus = false,
+    isLate = false,
     onopen,
     onbringback,
   }: Props = $props();
@@ -140,7 +143,7 @@
   </div>
   <!-- Both lie in one place, so its height stays whichever is seen. -->
   <div class={['said', isLarge && 'large']}>
-    <div class={['sentence', line && 'unseen']}>
+    <div class={['sentence', (line || isLate) && 'unseen']}>
       <!-- A button round the words would not break as they do. A screen reader finds them in its name, and
            not once more below. -->
       <button

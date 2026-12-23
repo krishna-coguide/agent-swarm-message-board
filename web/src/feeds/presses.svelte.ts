@@ -48,8 +48,8 @@ export class Presses {
   }
 
   /** Before the one without a name is opened: the words it starts with, if she has not begun one. */
-  startFrom(wants: Follows): void {
-    this.begun.startFrom(wants);
+  startFrom(from: () => Follows): void {
+    this.begun.startFrom(from);
   }
 
   /** Something she has pressed would be lost with the page. What she makes anew is kept as begun. */
@@ -79,6 +79,9 @@ export class Presses {
 /** Why a question was taken back. */
 const PRESSED = Symbol('a press goes first');
 
+/** `hasMoved`: she has opened something else since she pressed. */
+type OnKept = (name: string, hasMoved: boolean) => void;
+
 export class OpenSentence {
   readonly shaping: Shaping;
   readonly offered: Offered;
@@ -86,7 +89,10 @@ export class OpenSentence {
   private changed = $state.raw<Follows>(NOTHING);
   private isOver = $state.raw(false);
   /** Called with its name once `Keep` has made it or changed it. Null: she is elsewhere. */
-  private onkept: ((name: string) => void) | null = null;
+  private onkept: OnKept | null = null;
+  /** Where she is on the page, and where she was when she pressed. */
+  private where: () => unknown = () => null;
+  private pressedAt: unknown = null;
   private wasLeft = false;
   private hasNames = false;
   private questions = new AbortController();
@@ -114,11 +120,12 @@ export class OpenSentence {
   }
 
   /** She is at it, also while a post from below it is open. Gives back what she calls when she goes. */
-  attend(onkept: (name: string) => void): () => void {
+  attend(onkept: OnKept, where: () => unknown = () => null): () => void {
     // Hours can lie between, if a press waited for the line.
     if (this.wasLeft) this.askAnew();
     this.wasLeft = false;
     this.onkept = onkept;
+    this.where = where;
     const stop = this.name === null ? this.begun.listen() : () => {};
     return () => {
       stop();
@@ -227,6 +234,7 @@ export class OpenSentence {
 
   readonly carryOut = async (press: Press, pressed: Pressed): Promise<Outcome | Refused> => {
     this.running = pressed;
+    this.pressedAt = this.where();
     const { promise, resolve } = Promise.withResolvers<undefined>();
     this.pressing = promise;
     this.questions.abort(PRESSED);
@@ -249,7 +257,7 @@ export class OpenSentence {
     // that has to count.
     if ((isKept && this.name === null) || (!this.onkept && isWell(pressed, outcome)))
       this.drop(this);
-    if (isKept) this.onkept?.(pressed.name);
+    if (isKept) this.onkept?.(pressed.name, this.where() !== this.pressedAt);
   }
 
   /** She has changed the sentence since, and is not led away from it. */

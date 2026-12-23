@@ -6,8 +6,11 @@
   import type { Board } from '../board/board';
   import { once } from '../board/once.svelte';
   import type { Room } from '../frame/Frame.svelte';
+  import { FOLLOWING } from '../frame/leads';
   import { getNow } from '../parts/clock.svelte';
   import { addressOf, goTo, newPostIn, type View } from '../router';
+  import { wayToHers } from '../somebody/wayToHers';
+  import { wayBack } from '../somebody/way';
   import { bestKeyOf, type Choice, keyOf } from '../window/choice.svelte';
   import Columns from '../window/Columns.svelte';
   import { nameOf } from '../window/List.svelte';
@@ -32,12 +35,14 @@
     file?: number;
   };
   let { board, boards, choice, feed, view, room, file }: Props = $props();
-  const FOLLOWING = 'following';
-  const toFollowing: View = {
-    source: { type: 'subscription', name: FOLLOWING },
+  const placeOf = (name: string): View => ({
+    source: { type: 'subscription', name },
     words: '',
     item: null,
-  };
+  });
+  const isFollowing = $derived(feed === FOLLOWING.name);
+  /** Where she came from. It stays while a post covers the list. */
+  const way = untrack(() => wayToHers(board.me) ?? wayBack(board.swarm));
   const isPhone = $derived(room.width === 'phone');
   let columns = $state<Columns>();
   let listed = $state<PlaceList>();
@@ -82,8 +87,18 @@
 
   /** Its sentence stands open in the place of the list. */
   let isOpened = $state.raw(false);
+  let sentence = $state.raw<OpenSentence | null>(null);
+  /** The open sentence says what the list of all she follows is made of, so that stays below it, whole. */
+  const isLiving = $derived(
+    isFollowing &&
+      isOpened &&
+      sentence !== null &&
+      !sentence.shaping.choosing &&
+      !sentence.shaping.needsRoom &&
+      isSame(sentence.wants, reading.follows),
+  );
   // Out of her sight it may become what the feed is by now.
-  const isCovered = $derived(isOpened || (isPhone && view.item !== null));
+  const isCovered = $derived((isOpened && !isLiving) || (isPhone && view.item !== null));
   // What she sees counts as looked at: not behind a post or below an open sentence, and anew when
   // another list has come there.
   $effect(() => {
@@ -109,17 +124,24 @@
     if (heard === 'feeds') reading.catchUp();
   }
 
-  /** The one that is open, or that brings back a feed that has ended elsewhere. */
-  let sentence = $state.raw<OpenSentence | null>(null);
   let leaveSentence = () => {};
   onDestroy(() => leaveSentence());
-  /** Always from the start: what it holds may be older than the feed. Only one with a press on its way
-   * is the same again. */
+  /** The one that opens, or that brings back a feed that has ended elsewhere. In Following it is that of a
+   * new one. Otherwise it begins from the start, for what it holds may be older than the feed: only one with
+   * a press on its way is the same again. */
   function attend(): OpenSentence | null {
     leaveSentence();
     const going = new AbortController();
-    const opened = board.presses.of(feed);
-    const stop = opened?.attend(() => void closeKept(opened, going.signal));
+    const opened = board.presses.of(isFollowing ? null : feed);
+    const stop = opened?.attend(
+      (name, hasMoved) => {
+        if (!isFollowing) void closeKept(opened, going.signal);
+        // She reads or writes there by now, and finds it in the side.
+        else if (hasMoved) letGo();
+        else goTo(addressOf(board.swarm, placeOf(name)), 'push');
+      },
+      () => view,
+    );
     sentence = opened;
     leaveSentence = () => {
       going.abort();
@@ -134,13 +156,18 @@
     isOpened = false;
   }
 
-  async function openSentence(at: 'sentence' | 'plus' | 'more'): Promise<void> {
-    if (feed === FOLLOWING || !attend()) return;
+  async function openSentence(at: 'sentence' | 'plus' | 'more', isPressed = true): Promise<void> {
+    if (isFollowing) {
+      // It begins with what she follows now, and so does the list.
+      reading.catchUp();
+      board.presses.startFrom(() => (at === 'more' ? NOTHING : reading.follows));
+    }
+    if (!attend()) return;
     if (at === 'plus') sentence?.shaping.choose();
     isOpened = true;
     await tick();
     // A finger would get a keyboard.
-    if (!isTouched) listed?.toSentence();
+    if (isPressed && !isTouched) listed?.toSentence();
   }
   let isTouched = false;
 
@@ -155,12 +182,27 @@
     choice.round += 1;
     if (!shaping.choosing && !shaping.running && isSame(shaping.wants, holds)) letGo();
   }
-  const isEnded = $derived(sentence?.shaping.isEnded ?? false);
-  const out = $derived(
-    isEnded
-      ? { label: nameOf(toFollowing), go: () => goTo(addressOf(board.swarm, toFollowing), 'push') }
-      : { label: nameOf(view), go: letGo },
+  const out = $derived.by(() => {
+    if (followsNothing) return way;
+    if (!sentence?.shaping.isEnded) return { label: nameOf(view), go: letGo };
+    const following = placeOf(FOLLOWING.name);
+    return {
+      label: nameOf(following),
+      go: () => goTo(addressOf(board.swarm, following), 'push'),
+    };
+  });
+
+  /** When she came. Whoever takes back the last thing here keeps the list until she goes. */
+  const followsNothing = $derived(
+    isFollowing &&
+      board.feeds !== null &&
+      !board.feeds.has(FOLLOWING.name) &&
+      isNothing(reading.follows),
   );
+  const coming = new AbortController();
+  onDestroy(() => coming.abort());
+  // There is no list to read then: the sentence stands open with the names to choose from.
+  void once(() => followsNothing || null, coming.signal).then(() => openSentence('more', false));
 
   /** Where she was when it came back. The line says so until she goes on. */
   let backAt = $state.raw<View | null>(null);
@@ -173,7 +215,8 @@
   }
   const now = getNow();
   const stands = $derived.by((): Stands => {
-    if (!reading.isEnded) return { type: backAt === view ? 'back' : 'sentence' };
+    // Who follows nothing any more has ended nothing.
+    if (!reading.isEnded || isFollowing) return { type: backAt === view ? 'back' : 'sentence' };
     const isOffline = board.offlineSince !== null;
     const moment = sentence?.shaping.momentAt(now());
     if (!moment) return { type: 'ended', isResting: isOffline, said: null };
@@ -185,8 +228,10 @@
 
   /** Also what the key `n` does. */
   async function letIn(): Promise<void> {
-    if (isOpened || reading.waiting === 0) return;
+    if ((isOpened && !isLiving) || reading.waiting === 0) return;
     await reading.renew();
+    // What was answered before that has not got what has just come in.
+    sentence?.shaping.askAnew();
     choice.round += 1;
     listed?.toTop();
     const newest = reading.fresh?.find(({ listed }) => listed.author !== board.me);
@@ -199,7 +244,7 @@
     if (choice.pressed !== keyOf(view)) return;
     choice.pressed = null;
     untrack(() => {
-      letGo();
+      if (!followsNothing) letGo();
       void letIn();
     });
   });
@@ -243,6 +288,9 @@
       {newPost}
       {stands}
       sentence={isOpened ? sentence : null}
+      {isFollowing}
+      {isLiving}
+      {way}
       {out}
       onopen={(at) => void openSentence(at)}
       onbringback={() => void bringBack()}

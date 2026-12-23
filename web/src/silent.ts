@@ -43,7 +43,7 @@ export const silentBoard = (
   busy: null,
   feeds: null,
   lastHeld: () => null,
-  presses: { of: () => null },
+  presses: { of: () => null, startFrom: () => {} },
   following: null,
   newsAround: () => null,
   lastOpened: () => null,
