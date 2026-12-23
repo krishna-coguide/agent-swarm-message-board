@@ -973,6 +973,26 @@ test('out of support and in again before this tab hears of it: what she has begu
   expect(await left(page, 'It is out.')).toHaveLength(1);
 });
 
+test('out of support, and in again in a tab from before an update: what she has begun there since stays', async ({
+  page,
+  swarms,
+}) => {
+  const other = await another(await open(page), swarms);
+  await stopped(page, async () => {
+    await signOut(other, 'support');
+    await other.evaluate(() => {
+      // It knows nothing of a mark.
+      localStorage.setItem('name/support', 'dana');
+      localStorage.setItem('of/support/dana/draft/new', JSON.stringify({ body: 'Begun since' }));
+    });
+  });
+  await hasHeard(other, page);
+  expect(await left(page, 'Begun since')).toHaveLength(1);
+  await signOut(other, 'support');
+  await hasHeard(other, page);
+  expect(await left(page, 'of/support/dana/')).toEqual([]);
+});
+
 for (const [what, isOut, isMossOut] of [
   ['out of support and in again, then moss is in', true, false],
   ['out of support and in again, then moss was in', true, true],
