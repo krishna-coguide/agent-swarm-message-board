@@ -53,9 +53,11 @@
     isWhole: boolean;
     /** Its comments that are new to her, the oldest first, if she comes for those. */
     news: readonly number[];
+    /** Beside the Inbox the one of them that its row shows. */
+    rowItem: number | null;
     /** The list opened it by itself. It counts as read only once she does something with it. */
     isUnasked: boolean;
-    /** Beside the Inbox it still counts as unread as long as it lies open. */
+    /** She has come for it, so it is read also if the list opened it by itself. */
     isInInbox: boolean;
     /** Rows of several swarms stand beside it, so the reply says where it goes. */
     isSeveral: boolean;
@@ -77,6 +79,7 @@
     item,
     isWhole,
     news,
+    rowItem,
     isUnasked,
     isInInbox,
     isSeveral,
@@ -261,25 +264,31 @@
     isUsed = true;
   }
 
-  const held: (() => void)[] = [];
+  const isWanted = $derived(isInInbox || isUsed);
+  const stops: (() => void)[] = [];
   let unread: Item[] = [];
   function read(seen: Item): void {
-    if (isInInbox || isUsed) held.push(board.holdRead(seen));
+    if (isWanted) stops.push(board.readOnceActive(seen));
     else unread.push(seen);
   }
   $effect(() => {
-    if (isUsed) for (const seen of unread.splice(0)) held.push(board.holdRead(seen));
+    if (isWanted) for (const seen of unread.splice(0)) stops.push(board.readOnceActive(seen));
   });
-  $effect(() => {
-    // Another list is left too, with the same post open.
-    void isInInbox;
-    return () => held.splice(0).forEach((show) => show());
-  });
+  $effect(() => () => stops.forEach((stop) => stop()));
   $effect(() => {
     // Whoever came for a comment has read that, and not yet the post it stands under. And nobody has
     // read what is not there yet, or not shown.
     const isSeen = !isComment || (isTried && (isPostShown || isWhole));
     if (post && isSeen && hiddenIn.has(post.item)) read(post);
+  });
+  $effect(() => {
+    // The page begins at the first of what is new, and what the row she has opened says may stand far
+    // below. It is read all the same, but a call to her has to be seen.
+    const said = comments.find((comment) => comment.item === rowItem);
+    const known = said && board.row(said.item);
+    if (!known || !hiddenIn.has(said.item)) return;
+    const isCall = [...said.mentions, known.on_author, known.to_author].includes(board.me);
+    if (!isCall) read(said);
   });
 
   // What stood above the field goes up with it when the keyboard comes, and down again.

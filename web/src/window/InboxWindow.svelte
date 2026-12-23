@@ -14,7 +14,7 @@
   import AllInbox from './AllInbox.svelte';
   import Columns from './Columns.svelte';
   import type { CommonInbox } from './common.svelte';
-  import type { Placed } from './gathered.svelte';
+  import { isSame, type Placed } from './gathered.svelte';
 
   type Props = {
     together: LiveTogether;
@@ -94,7 +94,9 @@
     const first = isFromSide ? null : come.first;
     if (first) void listed?.toRow(placeOf(first.board.swarm, first.item));
     else listed?.toTop();
-    const next = first ?? come.newest;
+    // The open one, read by now, may stand below all that is new.
+    const other = isFromSide ? inbox.news.find((one) => !isSame(one, open)) : null;
+    const next = first ?? come.newest ?? other;
     if (next) columns?.showFresh(placeOf(next.board.swarm, next.item));
   }
 

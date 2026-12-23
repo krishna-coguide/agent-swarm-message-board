@@ -60,7 +60,7 @@ export const silentBoard = (
   isBadlyRated: false,
   isRead: () => true,
   markRead: () => {},
-  holdRead: () => () => {},
+  readOnceActive: () => () => {},
   ask: () => new Promise(() => {}),
   draft: () => {
     throw new Error('nothing is open yet');

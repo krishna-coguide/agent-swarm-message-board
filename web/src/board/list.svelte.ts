@@ -12,7 +12,7 @@ import { isNewer } from './kept';
 import { type AskPage, ListKeeper, type Rows } from './list';
 import type { Mark, Named } from './named';
 import { besides, waitingIn } from './followed';
-import { keyOf, type Live, type Shared } from './shared';
+import type { Live, Shared } from './shared';
 import { LiveTalks } from './talks.svelte';
 
 /** Rows in one answer. */
@@ -300,8 +300,7 @@ export class LiveList implements List, Live {
 
   private isNewer(row: Named): boolean {
     if (row.author === this.shared.me || !this.mark || !isNewer(row, this.mark)) return false;
-    const isOpen = this.source.type === 'inbox' && this.shared.held.has(keyOf(row));
-    return isOpen || !this.shared.isRead(row);
+    return !this.shared.isRead(row);
   }
 
   private hearTalksWith(heard: TalksWith | null): void {

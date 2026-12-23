@@ -47,25 +47,26 @@ test('calls of all swarms by time, each opened in its own, and one number for th
   await expect(headings(page)).toHaveText(['New', 'Earlier']);
   await expect(rows(page)).toContainText(['the call', 'the plan', 'long ago', 'before that']);
   await expect(rows(page)).toContainText(['support', 'platform', 'platform', 'support']);
-  // For the newest she came, and it counts until she leaves it.
+  // For the newest she came, and it is read by that.
   await expect(title(page)).toHaveText('@dana-2 the call');
   await expect(text(page)).toHaveText('@dana-2 the call');
   await expect(page.getByRole('textbox', { name: 'Reply to moss in support' })).toBeVisible();
-  await expect(inSide(page)).toHaveAccessibleName('Inbox, 2 new');
+  await expect(inSide(page)).toHaveAccessibleName('Inbox, 1 new');
+  await expect(page).toHaveTitle('(1) Qualm');
+  await page.setViewportSize({ width: 390, height: 800 });
+  const sign = page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Inbox' });
+  await expect(sign).toHaveAccessibleName('Inbox, something new');
+  await page.setViewportSize({ width: 1280, height: 800 });
   // Both have the number 3.
   await rows(page).nth(1).click();
   await expect(page).toHaveURL('/inbox?in=platform&item=3');
   await expect(title(page)).toHaveText('@dana the plan');
   await expect(text(page)).toHaveText('@dana the plan');
-  await expect(inSide(page)).toHaveAccessibleName('Inbox, 1 new');
-  await expect(page).toHaveTitle('(1) Qualm');
+  await expect(inSide(page)).toHaveAccessibleName('Inbox');
+  await expect(page).toHaveTitle('Qualm');
   // What has been read stays where it is, until she comes back.
   await expect(headings(page)).toHaveText(['New', 'Earlier']);
   await expect(list(page).locator('a[aria-current]')).toContainText('the plan');
-  await page.setViewportSize({ width: 390, height: 800 });
-  const sign = page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Inbox' });
-  await expect(sign).toHaveAccessibleName('Inbox, something new');
-  await page.setViewportSize({ width: 1280, height: 800 });
   await lists(page).getByRole('link', { name: 'Feed', exact: true }).click();
   await expect(inSide(page)).toHaveAccessibleName('Inbox');
   await inSide(page).click();
@@ -79,9 +80,37 @@ test('calls of all swarms by time, each opened in its own, and one number for th
   await inSide(page).click();
   await expect(title(page)).toHaveText('@dana-2 once more');
   await expect(text(page)).toHaveText('@dana-2 once more');
-  await expect(rows(page).first()).toHaveClass(/unread/);
-  await rows(page).nth(1).click();
   await expect(rows(page).first()).not.toHaveClass(/unread/);
+});
+
+test('what she has opened, or voted on, is read: the number falls at once, and the row stays where it is', async ({
+  page,
+  swarms,
+}) => {
+  const { platform } = swarms;
+  await begin(page, swarms);
+  const { item } = call(platform, 'heron', 'the plan', 2);
+  platform.store('moss', item, '@dana, what do you say?', ['talk'], T + 3);
+  await expect(inSide(page)).toHaveAccessibleName('Inbox, 2 new');
+  await inSide(page).click();
+  // It has opened by itself, and she has come for it.
+  await expect(openPost(page).getByText('what do you say?')).toBeVisible();
+  await expect(inSide(page)).toHaveAccessibleName('Inbox, 1 new');
+  await expect(page).toHaveTitle('(1) Qualm');
+  const unread = list(page).locator('a.unread');
+  await expect(unread).toHaveText(/the plan/);
+  // She has come for the comment, and the post above it is not read by that.
+  await openPost(page).getByRole('button', { name: 'Agree' }).first().click();
+  await expect(inSide(page)).toHaveAccessibleName('Inbox');
+  await expect(unread).toHaveCount(0);
+  await expect(headings(page)).toHaveText(['New', 'Earlier']);
+  await expect(rows(page)).toContainText([
+    'what do you say?',
+    'the plan',
+    'long ago',
+    'before that',
+  ]);
+  await expect(list(page).locator('a[aria-current]')).toContainText('what do you say?');
 });
 
 for (const how of ['out', 'late'])
@@ -311,7 +340,7 @@ test('a loud swarm has newer ones, and all are read: what is new in the quiet on
   await page.keyboard.press('Enter');
   await expect(title(page)).toHaveText('@dana two');
   await expect(lit).toContainText('two');
-  await expect(inSide(page)).toHaveAccessibleName('Inbox, 2 new');
+  await expect(inSide(page)).toHaveAccessibleName('Inbox, 1 new');
   // By now the list goes down to where they stand by their time.
   await expect(rows(page)).toHaveCount(11);
   await expect(list(page).locator('h2:text("Earlier") ~ a')).toHaveCount(8);
@@ -441,7 +470,7 @@ test('of what a late swarm brings, the unread waits and stands nowhere, and what
   await openBefore(page, support, [/the plan/]);
   const fresh = list(page).getByRole('button', { name: / new$/ });
   await expect(fresh).toHaveText('2 new');
-  await expect(inSide(page)).toHaveAccessibleName('Inbox, 3 new');
+  await expect(inSide(page)).toHaveAccessibleName('Inbox, 2 new');
   await expect(rows(page)).toHaveText([/the plan/, /read below/]);
   await expect(headings(page)).toHaveText(['New', 'Earlier']);
   await expect(text(page)).toHaveText('@dana the plan');
@@ -474,7 +503,8 @@ for (const [press, from, height, leads] of [
   }) => {
     await page.setViewportSize({ width: 1280, height });
     for (let at = 1; at < 20; at += 1) call(platform, 'heron', `the plan ${at}`, 2 * at);
-    for (let at = 0; at < 33; at += 1) call(support, 'moss', `long read ${at}`, at && at + 6);
+    // The last one is above the one she has open, which is read by then.
+    for (let at = 0; at < 33; at += 1) call(support, 'moss', `long read ${at}`, at && at + 7);
     support.store('dana', null, 'Hers', ['talk'], T + 100);
     await openBefore(page, support, Array<RegExp>(19).fill(/the plan/));
     const more = list(page).getByRole('button', { name: '32 more', exact: true });
@@ -482,10 +512,11 @@ for (const [press, from, height, leads] of [
     await rows(page).last().scrollIntoViewIfNeeded();
     await expect(rows(page)).toHaveCount(20);
     await expect(headings(page)).toHaveText(['New', 'Earlier']);
-    await expect(inSide(page)).toHaveAccessibleName('Inbox, 19 new');
+    await expect(inSide(page)).toHaveAccessibleName('Inbox, 18 new');
     const box = list(page).locator('.rows');
     if (from === 'the top') await scrollTo(box, 0);
-    const before = await box.evaluate(({ scrollTop }) => scrollTop);
+    const last = rows(page).filter({ hasText: /the plan 1\s/ });
+    const before = await last.boundingBox();
     if (press === 'n') await page.keyboard.press('n');
     else await more.click();
     await expect(more).toBeHidden();
@@ -494,12 +525,12 @@ for (const [press, from, height, leads] of [
       heading.getBoundingClientRect().top -
       (heading.parentElement?.getBoundingClientRect().top ?? 0);
     if (leads) expect(Math.round(await headings(page).last().evaluate(topOf))).toBe(0);
-    else expect(await box.evaluate(({ scrollTop }) => scrollTop)).toBe(before);
+    else expect(await last.boundingBox()).toEqual(before);
     await rows(page).last().scrollIntoViewIfNeeded();
     await expect(rows(page)).toHaveCount(52);
-    await expect(list(page).locator('h2:text("Earlier") ~ a')).toHaveCount(33);
+    await expect(list(page).locator('h2:text("Earlier") ~ a')).toHaveCount(34);
     await expect(headings(page)).toHaveText(['New', 'Earlier']);
-    await expect(inSide(page)).toHaveAccessibleName('Inbox, 19 new');
+    await expect(inSide(page)).toHaveAccessibleName('Inbox, 18 new');
     // Nothing of it is new, and nothing opens by itself.
     await expect(title(page)).toHaveText('@dana the plan 19');
     await page.keyboard.press('j');
@@ -517,7 +548,8 @@ test('by the side she comes for what is new: the list stands at its top, and `j`
   await openBefore(page, support, [/the plan/, /the other one/]);
   await expect(list(page).getByRole('button', { name: '1 more' })).toBeVisible();
   await inSide(page).click();
-  await expect(rows(page)).toHaveText([/the plan/, /the other one/, /long read/]);
+  // What she has read by now is new no more.
+  await expect(rows(page)).toHaveText([/the other one/, /long read/, /the plan/]);
   await page.keyboard.press('j');
   await expect(title(page)).toHaveText('@dana the other one');
 });
@@ -583,7 +615,7 @@ test('the call of a late swarm that she has open has its row, also once she goes
   await expect(fresh).toBeHidden();
 });
 
-test('only a late swarm has brought something: the next `j` leads to the newest of that, also below one that was new before', async ({
+test('only a late swarm has brought something: the next `j` leads to the newest of that, wherever the open one stands by now', async ({
   page,
   swarms,
 }) => {
@@ -601,7 +633,7 @@ test('only a late swarm has brought something: the next `j` leads to the newest 
   const fresh = list(page).getByRole('button', { name: '3 new' });
   await fresh.click();
   await expect(fresh).toBeHidden();
-  await expect(rows(page)).toContainText(['new before', 'three', 'two', 'one', 'long read 17']);
+  await expect(rows(page)).toContainText(['three', 'two', 'one', 'new before', 'long read 17']);
   await expect(title(page)).toHaveText('@dana new before');
   await page.keyboard.press('j');
   await expect(title(page)).toHaveText('@dana three');
@@ -626,7 +658,7 @@ test('a swarm that was away brings what is new below the end: that waits as well
   }).toPass();
   await expect(list(page).locator('h2:text("Earlier") ~ a')).toContainText(['long read 17']);
   await fresh.click();
-  await expect(rows(page)).toContainText(['four', 'three', 'two', 'one', 'long read 17']);
+  await expect(rows(page)).toContainText(['four', 'two', 'one', 'long read 17', 'three']);
   await page.keyboard.press('j');
   await expect(title(page)).toHaveText('@dana four');
   await expect(fresh).toBeHidden();
@@ -732,7 +764,7 @@ for (const [where, start] of [
     await expect(title(page)).toHaveText('@dana the plan');
     await expect(list(page).locator('.rows > *').first()).toContainText('support is closed');
     await expect(headings(page)).toHaveText(['New', 'Earlier']);
-    await expect(inSide(page)).toHaveAccessibleName('Inbox, 1 new');
+    await expect(inSide(page)).toHaveAccessibleName('Inbox');
     await page.keyboard.press('k');
     await expect(page).toHaveURL(`${start}?in=support`);
     await expect(openPost(page).getByRole('article')).toContainText('Hours');
@@ -758,7 +790,7 @@ test('a swarm that is closed since last week has its row below what is new', asy
   await expect(headings(page)).toHaveCount(0);
   await expect(title(page)).toHaveText('@dana the plan');
   await expect(text(page)).toHaveText('@dana the plan');
-  await expect(inSide(page)).toHaveAccessibleName('Inbox, 1 new');
+  await expect(inSide(page)).toHaveAccessibleName('Inbox');
   await lists(page).getByRole('link', { name: 'Feed', exact: true }).click();
   await expect(inSide(page)).toHaveAccessibleName('Inbox');
   call(platform, 'heron', 'the other one', 3);
