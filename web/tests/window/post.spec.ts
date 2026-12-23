@@ -783,28 +783,39 @@ test('nobody asks what a picture shows that is not there, and no letter is lost 
   await expect(words).not.toBeInViewport();
 });
 
-test('where a picture leaves no room, Take out does not lie under the arrow', async ({
-  dana,
-  page,
-}) => {
-  await page.setViewportSize({ width: 820, height: 900 });
-  await page.routeWebSocket('**/s/platform/socket', () => {});
-  await dana.open(`?item=${CHECKOUT}`);
-  const before = await page.evaluate(() => window.board.items.length);
-  await dana.post.getByRole('textbox').evaluate(async (field) => {
-    const canvas = new OffscreenCanvas(640, 400);
-    canvas.getContext('2d');
-    const clipboardData = new DataTransfer();
-    clipboardData.items.add(new File([await canvas.convertToBlob()], 'hours.png'));
-    field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true }));
+for (const { where, width, name, isComment, words } of [
+  { where: 'the arrow', width: 820, name: 'hours.png', isComment: false, words: '' },
+  { where: 'the cross', width: 1440, name: 'hours-of-march.png', isComment: true, words: '' },
+  { where: 'the eye', width: 1440, name: 'hours-of-march.png', isComment: false, words: 'Look:\n' },
+])
+  test(`where a picture leaves no room, Take out does not lie under ${where}`, async ({
+    dana,
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.routeWebSocket('**/s/platform/socket', () => {});
+    await dana.open(`?item=${CHECKOUT}`);
+    const before = await page.evaluate(() => window.board.items.length);
+    if (isComment) await dana.post.getByRole('button', { name: 'Reply to wren-2' }).first().click();
+    const field = dana.post.getByRole('textbox');
+    await field.fill(words);
+    await field.evaluate(async (field, name) => {
+      const canvas = new OffscreenCanvas(640, 400);
+      canvas.getContext('2d');
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(new File([await canvas.convertToBlob()], name));
+      field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true }));
+    }, name);
+    const takeOut = dana.post.getByRole('button', { name: `Take out ${name}` });
+    // By hand, because `click` would wait until nothing lies over it.
+    const box = await takeOut.boundingBox();
+    if (box) await page.mouse.click(box.x + box.width - 4, box.y + box.height / 2);
+    // Under "Read it" the button would be out of sight too.
+    await expect
+      .poll(() => page.evaluate((on) => window.board.draft(on).body, CHECKOUT))
+      .toBe(words.trim());
+    expect(await page.evaluate(() => window.board.items.length)).toBe(before);
   });
-  const takeOut = dana.post.getByRole('button', { name: 'Take out hours.png' });
-  // By hand, because `click` would wait until nothing lies over it.
-  const box = await takeOut.boundingBox();
-  if (box) await page.mouse.click(box.x + box.width - 4, box.y + box.height / 2);
-  await expect(takeOut).toHaveCount(0);
-  expect(await page.evaluate(() => window.board.items.length)).toBe(before);
-});
 
 test('on the phone a tap on a topic below Follow opens the topic', async ({ dana, page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
