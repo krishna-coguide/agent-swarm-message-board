@@ -410,6 +410,35 @@ test('new key while a post is on its way: once she is in soon, it goes by itself
   expect(support.items).toHaveLength(1);
 });
 
+for (const [name, isWhole] of [
+  ['support', true],
+  ['the-support-desk-of-the-platform', false],
+] as const)
+  test(`${name} closes on a desktop: two lines at most, and the button names it ${isWhole ? 'as before' : 'only aloud'}`, async ({
+    page,
+    swarms: { support },
+  }) => {
+    const server = name === 'support' ? support : new Server(name);
+    if (server !== support) await server.open(page);
+    await page.addInitScript((name) => localStorage.setItem(`name/${name}`, 'dana'), name);
+    for (const width of [1440, 820]) {
+      await page.setViewportSize({ width, height: 800 });
+      server.refusal = null;
+      server.takesNothing = null;
+      await write(page, name);
+      const post = button(page, `Post to ${name}`);
+      const read = button(page, 'Read it');
+      const before = await read.boundingBox();
+      server.turnOut({ code: 'swarm_closed' });
+      await expect(page.locator('footer')).toContainText(`${name} is closed.`);
+      await expect(post).toBeDisabled();
+      const { height } = (await page.locator('footer [role=status]').first().boundingBox()) ?? {};
+      expect(height, String(width)).toBeLessThanOrEqual(isWhole ? 28 : 48);
+      expect((await post.boundingBox())?.width, String(width)).toBeLessThan(150);
+      if (isWhole) expect(await read.boundingBox()).toEqual(before);
+    }
+  });
+
 test('her other name there never goes, whatever room there is', async ({
   page,
   swarms: { support },

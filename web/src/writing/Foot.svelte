@@ -94,18 +94,19 @@
   const AND = new Intl.ListFormat('en-GB');
   const OR = new Intl.ListFormat('en-GB', { type: 'disjunction' });
 
-  const saysShut = (why: Shut): string => {
+  /** What stands before the name of the swarm, and after it. */
+  const aroundName = (why: Shut): [before: string, after: string] => {
     switch (why) {
       case 'new key':
-        return `${swarm} has a new key.`;
+        return ['', ' has a new key.'];
       case 'signed out':
-        return `${swarm} needs your password again.`;
+        return ['', ' needs your password again.'];
       case 'closed':
-        return `${swarm} is closed.`;
+        return ['', ' is closed.'];
       case 'too many open':
-        return `${swarm} is open ten times as ${who}.`;
+        return ['', ` is open ten times as ${who}.`];
       case 'new password':
-        return `A new password for ${swarm} is in another tab.`;
+        return ['A new password for ', ' is in another tab.'];
     }
   };
 
@@ -116,10 +117,14 @@
     closed: 'Choose another topic',
   };
 
+  /** What is said first, with the room around it, on one line and on two. */
+  const [ONE_LINE_PX, TWO_LINES_PX] = [28, 48];
   let width = $state(0);
   /** On a phone a second row would lift the foot while she writes. Where something has no room, the name
    * of the swarm goes, which the topic line says too, and before it the eye, but only while nothing can be
-   * posted: it is her last look before what she cannot take back. In what she reads it is the way out. */
+   * posted: it is her last look before what she cannot take back. In what she reads it is the way out.
+   * Elsewhere only the name goes, and only if why nobody is let in there has no room on one line. If two
+   * are not enough either, the name there may break. */
   let tight = $derived.by(() => {
     void [width, foot, swarm, hasText, reading, offer, topics, places];
     return 0;
@@ -128,9 +133,13 @@
     void [tight, width, foot, swarm, hasText, reading, offer, topics, places];
     const rows = [...footer.querySelectorAll('button')].map(({ offsetTop }) => offsetTop);
     if (isPhone && isSwarmSaid && tight < 2 && new Set(rows).size > 1) tight += 1;
+    if (isPhone || !barred) return;
+    const said = footer.querySelector('.first')?.clientHeight ?? 0;
+    if (tight === 0 && said > ONE_LINE_PX) tight = 2;
+    else if (tight === 2 && said > TWO_LINES_PX) tight = 3;
   };
-  const hasEye = $derived(tight === 0 || reading || canPost(foot));
-  const isShort = $derived(tight === 2 || (tight === 1 && canPost(foot)));
+  const hasEye = $derived(!isPhone || tight === 0 || reading || canPost(foot));
+  const isShort = $derived(tight >= 2 || (tight === 1 && canPost(foot)));
 
   // The foot stands right under what is open above it. If a press closed that first, the button would
   // move away under it, and no click would come. On a phone the keyboard stays as well.
@@ -171,6 +180,11 @@
   });
 </script>
 
+{#snippet shut(why: Shut)}
+  {const [before, after] = $derived(aroundName(why))}
+  {before}<span class={{ whole: tight < 3 }}>{swarm}</span>{after}
+{/snippet}
+
 <footer data-part="leaves" bind:clientWidth={width} {@attach fit}>
   <div class={{ says: true, one: foot.says === 'left' && !foot.missing }}>
     <p class="first" role="status">
@@ -185,7 +199,7 @@
           </span>{/if}
       {:else if foot.says === 'unconfirmed'}
         <b>Not confirmed.</b>
-        {foot.shut ? saysShut(foot.shut) : (reason ?? 'It may be there already.')}
+        {#if foot.shut}{@render shut(foot.shut)}{:else}{reason ?? 'It may be there already.'}{/if}
       {:else if foot.says === 'queued'}
         <b>{wait?.[0]}</b>
         {wait?.[1]}
@@ -212,9 +226,9 @@
         {#if foot.was}
           <!-- To a closed swarm it never goes any more. -->
           <b>{foot.why === 'closed' ? 'Not posted.' : 'Not posted yet.'}</b>
-          {saysShut(foot.why)}
+          {@render shut(foot.why)}
         {:else}
-          <b>{saysShut(foot.why)}</b>
+          <b>{@render shut(foot.why)}</b>
         {/if}
         {#if foot.why === 'new password'}Go on there.{/if}
       {:else if foot.says === 'problem' || foot.says === 'left' || foot.says === 'no topic'}
@@ -421,6 +435,13 @@
   b {
     color: var(--text-1);
     font-weight: 600;
+  }
+
+  /* It breaks before the name, and in it only if that alone is longer than a line. */
+  .whole {
+    display: inline-block;
+    max-width: 100%;
+    overflow-wrap: anywhere;
   }
 
   .why {
