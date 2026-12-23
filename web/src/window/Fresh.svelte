@@ -7,17 +7,21 @@
   type Props = {
     /** `many`: more than 200. */
     waiting: number | 'many';
+    /** Said only if nothing new waits: so many that are not new to her. */
+    waitingRead?: number;
     letIn: () => void;
     /** Only the arrow and the number. */
     isShort?: boolean;
   };
-  let { waiting, letIn, isShort = false }: Props = $props();
+  let { waiting, waitingRead = 0, letIn, isShort = false }: Props = $props();
 
-  const count = $derived(waiting === 'many' ? '200+' : waiting);
+  const all = $derived(waiting || (waitingRead > 200 ? 'many' : waitingRead));
+  const count = $derived(all === 'many' ? '200+' : all);
+  const word = $derived(waiting ? 'new' : 'more');
 </script>
 
-<button class="fresh" data-key="n" aria-label="{count} new" onclick={letIn}>
-  <Icon name="send" size={14} />{count}{isShort ? '' : ' new'}
+<button class="fresh" data-key="n" aria-label="{count} {word}" onclick={letIn}>
+  <Icon name="send" size={14} />{count}{isShort ? '' : ` ${word}`}
 </button>
 
 <style>

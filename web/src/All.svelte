@@ -51,7 +51,8 @@
 
   const remembered = $derived.by(() => {
     // One that lets her in no more goes from the second when another tab signs out of it.
-    void [together.boards, together.silent];
+    // And a new post's sheet begins anew with the bird of whoever is in by then.
+    void [together.boards, together.silent, together.draft.sheet];
     return swarms();
   });
   const { boards } = $derived(together);
