@@ -197,9 +197,12 @@ test('opened without a line: the rows of the place stay below it', async ({ page
 
 test('without a line: what stood there stays, also below other words', async ({ page, server }) => {
   await open(page, server);
+  const first = () => rows(page).first().boundingBox();
+  const before = await first();
   server.onHello = () => false;
   await server.cut();
   await expect(place(page).getByText(/^No connection since/)).toBeVisible();
+  expect(await first()).toEqual(before);
   await expect(rows(page)).toHaveCount(4);
   await place(page).locator('[data-word]', { hasText: 'kestrel' }).hover();
   await button(page, 'Take kestrel out').click();

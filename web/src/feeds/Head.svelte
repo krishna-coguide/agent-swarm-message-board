@@ -85,6 +85,8 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
+    /* What comes beside the way out is higher, and moves nothing. */
+    height: 24px;
     margin: 0 0 6px -5px;
   }
 
@@ -117,6 +119,7 @@
     }
 
     .top {
+      height: 48px;
       margin-bottom: 2px;
     }
 
