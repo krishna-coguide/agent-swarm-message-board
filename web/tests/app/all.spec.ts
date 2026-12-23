@@ -1144,6 +1144,146 @@ for (const width of [1440, 390])
     }
   });
 
+const outside = (page: Page) =>
+  page.getByRole('status').filter({ hasText: /can't be reached|No connection/ });
+/** In three swarms, each with a post that calls her. */
+async function inThree(page: Page, { platform, support }: Record<string, Server>) {
+  const office = new Server('office');
+  await office.open(page);
+  await page.addInitScript(() => localStorage.setItem('name/office', 'dana'));
+  for (const [server, title] of [
+    [platform, 'Refunds fail'],
+    [support, 'Promises'],
+    [office, 'Night shift'],
+  ] as const)
+    server?.store('heron', null, `@dana ${title}`, ['talk'], T);
+  return office;
+}
+
+for (const width of [1440, 390])
+  for (const start of ['/', '/inbox'])
+    test(`${width} wide at ${start}: the foot names who can't be reached, and nothing moves`, async ({
+      page,
+      swarms,
+    }) => {
+      const office = await inThree(page, swarms);
+      const says = outside(page);
+      await page.setViewportSize({ width, height: 700 });
+      await page.goto(start);
+      const last = page.locator('section.list a[data-item]').last();
+      await expect(row(page, 'Night shift')).not.toHaveCount(0);
+      const stood = await last.boundingBox();
+      await expect(says).toHaveCount(0);
+      await drop(page, swarms.support, says);
+      await expect(says).toHaveText(/^\s*support can't be reached, since \d\d:\d\d\s*$/);
+      const both = page.getByText("office and support can't be reached");
+      await drop(page, office, both.filter({ visible: true }));
+      await expect(says).not.toContainText('since');
+      expect((await says.boundingBox())?.height).toBe(44);
+      swarms.support.onHello = () => true;
+      await expect(async () => {
+        await waitOnce(page);
+        await expect(says).toHaveText(/^\s*office can't be reached, since \d\d:\d\d\s*$/, {
+          timeout: 100,
+        });
+      }).toPass();
+      await drop(page, swarms.support, both.filter({ visible: true }));
+      await drop(page, swarms.platform, page.getByText(/^No connection since \d\d:\d\d$/));
+      await expect(says).toHaveCount(1);
+      expect(await last.boundingBox()).toEqual(stood);
+    });
+
+for (const start of ['/', '/inbox'])
+  test(`at ${start} a swarm with a row of its own is not named at the foot too`, async ({
+    page,
+    swarms,
+  }) => {
+    const office = await inThree(page, swarms);
+    const says = outside(page);
+    const why = page.locator('section.list').getByText("support can't be reached", { exact: true });
+    await page.goto(start);
+    await expect(row(page, 'Night shift')).not.toHaveCount(0);
+    await drop(page, swarms.support, says);
+    swarms.platform.store('heron', null, '@dana Day shift', ['talk'], T + 9);
+    await press(page, '1 new');
+    await expect(why).toBeVisible();
+    await expect(says).toHaveCount(0);
+    await drop(page, office, says);
+    await expect(says).toHaveText(/^\s*office can't be reached, since/);
+    await expect(why).toBeVisible();
+    // Nobody is let in there any more: that has a row, whatever else is out.
+    swarms.platform.turnOut({ code: 'key_changed' });
+    await expect(page.getByText('platform has a new key')).toBeVisible();
+    await expect(says).not.toContainText('platform');
+  });
+
+test('in a search the foot names nobody: below the field it stands who was not searched', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  store(platform, 'Refunds fail', 1);
+  store(support, 'Refunds wait', 2);
+  const missing = page.getByText("support wasn't searched");
+  await page.goto('/');
+  await expect(row(page, 'Refunds wait')).toBeVisible();
+  await drop(page, support, outside(page));
+  await goTo(page, '/?words=fail');
+  await expect(missing).toBeVisible();
+  await expect(outside(page)).toHaveCount(0);
+});
+
+test('one is out in the Inbox of whom nobody has called yet: the foot names it there too', async ({
+  page,
+  swarms: { support },
+}) => {
+  for (const start of ['/inbox', '/s/platform/inbox']) {
+    support.onHello = () => true;
+    await page.goto(start);
+    await expect(page.getByText('Nobody has written that or answered you yet.')).toBeVisible();
+    await drop(page, support, outside(page));
+    await expect(outside(page)).toHaveText(/^\s*support can't be reached, since \d\d:\d\d\s*$/);
+    await expect(page.getByText('Nobody has written that or answered you yet.')).toBeVisible();
+  }
+});
+
+test('names are said whole at the foot, or their swarms are counted', async ({
+  page,
+  swarms: { support },
+}) => {
+  const other = 'customer-support-escalation-emea';
+  const [first, second] = [new Server(LONGEST), new Server(other)];
+  for (const server of [first, second]) await server.open(page);
+  await page.addInitScript(
+    (names) => names.forEach((swarm) => localStorage.setItem(`name/${swarm}`, 'dana')),
+    [LONGEST, other],
+  );
+  const says = outside(page);
+  const both = says.getByText(`${other} and ${LONGEST} can't be reached`).filter({ visible: true });
+  const two = says.getByText("Two swarms can't be reached");
+  const fits = () =>
+    says.evaluate((strip) => {
+      const words = strip.firstElementChild?.getBoundingClientRect();
+      const { top, bottom, height } = strip.getBoundingClientRect();
+      return height === 44 && words && words.top >= top && words.bottom <= bottom;
+    });
+  store(support, 'Promises', 1);
+  await page.setViewportSize({ width: 820, height: 700 });
+  await page.goto('/');
+  await expect(row(page, 'Promises')).toBeVisible();
+  await drop(page, first, says);
+  await expect(says).toContainText(`${LONGEST} can't be reached,`);
+  expect(await fits()).toBe(true);
+  await drop(page, second, two);
+  expect(await fits()).toBe(true);
+  await page.setViewportSize({ width: 390, height: 700 });
+  await expect(both).toBeVisible();
+  await expect(two).toHaveCount(0);
+  expect(await fits()).toBe(true);
+  await page.setViewportSize({ width: 820, height: 700 });
+  await expect(two).toBeVisible();
+  await expect(both).toHaveCount(0);
+});
+
 test('a new post in support, which has never answered: that one is named, and not the whole window', async ({
   page,
   swarms: { support },

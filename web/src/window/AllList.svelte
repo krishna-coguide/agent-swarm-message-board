@@ -10,7 +10,7 @@
   import NewPostLink from '../parts/NewPostLink.svelte';
   import { besideAll } from '../router';
   import type { SigningOut } from '../signOut';
-  import { offlineSinceIn } from '../silent';
+  import { offlineSinceIn, outIn } from '../silent';
   import { isUnheard, Standing } from '../unheard/standing.svelte';
   import Unheard from '../unheard/Unheard.svelte';
   import { woven } from '../unheard/woven';
@@ -169,7 +169,11 @@
 />
 
 {#snippet foot()}
-  <OfflineFoot board={{ offlineSince, isOutdated: together.isTooOld }} />
+  <!-- In a search it stands below the field who was not searched. -->
+  <OfflineFoot
+    board={{ offlineSince, isOutdated: together.isTooOld }}
+    out={words ? [] : outIn(together, standing.rows)}
+  />
   <Late boards={together.boards} {open} isCommon />
 {/snippet}
 

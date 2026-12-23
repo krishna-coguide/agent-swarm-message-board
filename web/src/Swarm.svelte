@@ -34,7 +34,7 @@
     type View,
   } from './router';
   import { signingOut, type SigningOut } from './signOut';
-  import { offlineSinceIn, silentBoard } from './silent';
+  import { offlineSinceIn, outIn, silentBoard } from './silent';
   import AllTopics from './topics/AllTopics.svelte';
   import Below from './topics/Below.svelte';
   import { Topics } from './topics/made.svelte';
@@ -401,6 +401,7 @@
               me={shown.me}
               list={calls}
               line={{ offlineSince: offlineSinceIn(together), isOutdated: together.isTooOld }}
+              out={outIn(together)}
               newPost={newPostIn(swarm, null)}
             />
           {:else if isInbox && isSeveral && page.type === 'window'}

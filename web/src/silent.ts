@@ -62,6 +62,22 @@ export const silentBoard = (
   },
 });
 
+export type Out = { readonly swarm: string; readonly since: number };
+
+/** Those of her swarms that can't be reached while another one can. `said`: a row in the list says it
+ * of them already. */
+export function outIn(
+  together: Pick<Together, 'boards' | 'silent'>,
+  said: readonly { readonly swarm: string }[] = [],
+): Out[] {
+  if (offlineSinceIn(together) !== null) return [];
+  return together.silent.flatMap(({ swarm, silence }) =>
+    silence.type === 'unreached' && !said.some((row) => row.swarm === swarm)
+      ? [{ swarm, since: silence.since }]
+      : [],
+  );
+}
+
 /** Since when none of her swarms can be reached, in ms. */
 export function offlineSinceIn({
   boards,
