@@ -6,9 +6,18 @@
   import Outdated from './parts/Outdated.svelte';
 
   let { unkept }: { unkept: Unkept } = $props();
+
+  /** The list leaves room for it. Asked with `:has` instead, Chromium works out the style of the whole
+   * page anew for every comment that is drawn. */
+  function marksPage(): () => void {
+    document.body.dataset.updated = '';
+    return () => {
+      delete document.body.dataset.updated;
+    };
+  }
 </script>
 
-<div class="updated"><Outdated {unkept} isApart /></div>
+<div class="updated" {@attach marksPage}><Outdated {unkept} isApart /></div>
 
 <style>
   .updated {
@@ -66,7 +75,7 @@
     box-shadow: inset 0 1px var(--edge);
   }
 
-  :global(body:has(.updated) section.list .rows) {
+  :global(body[data-updated] section.list .rows) {
     padding-bottom: 72px;
   }
 

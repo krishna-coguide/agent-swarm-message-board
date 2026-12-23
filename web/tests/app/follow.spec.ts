@@ -92,13 +92,15 @@ test('what came while she was away is let in, also if comments further up are st
   await expect(page.getByText('Old 30', { exact: true })).toHaveCount(0);
 });
 
-test('what is new on a post she follows is read only once its text is there', async ({ page }) => {
-  await page.addInitScript(() => {
+/** The texts of the comments wait while `holdsTexts` is set. That of the post does not: without it
+ * nothing below it is to be seen. */
+const letsHoldTexts = (page: Page) =>
+  page.addInitScript(() => {
     const held: (() => void)[] = [];
     const { postMessage } = Worker.prototype;
-    Worker.prototype.postMessage = function (this: Worker, question: unknown) {
+    Worker.prototype.postMessage = function (this: Worker, question: { body: string }) {
       const ask = () => postMessage.call(this, question);
-      if (window.holdsTexts) held.push(ask);
+      if (window.holdsTexts && question.body !== 'Backups') held.push(ask);
       else ask();
     };
     window.letTextsCome = () => {
@@ -106,6 +108,9 @@ test('what is new on a post she follows is read only once its text is there', as
       for (const ask of held.splice(0)) ask();
     };
   });
+
+test('what is new on a post she follows is read only once its text is there', async ({ page }) => {
+  await letsHoldTexts(page);
   const server = new Server();
   server.store('heron', null, 'Backups');
   server.following = [1];
@@ -147,3 +152,43 @@ test('of thirty new ones only those that she could see are read', async ({ page 
   expect(left).toBeGreaterThan(10);
   expect(left).toBeLessThan(30);
 });
+
+for (const way of ['a key', 'the wheel'])
+  test(`'Show it' is at her own words at once, and ${way} by then leaves her where she goes`, async ({
+    page,
+  }) => {
+    await letsHoldTexts(page);
+    const server = new Server();
+    server.store('heron', null, 'Backups');
+    for (let count = 1; count <= 60; count += 1) server.store('pip', 1, 'It holds.\n\n'.repeat(4));
+    const { item: another } = server.store('heron', null, 'Refunds');
+    server.takesNothing = { code: 'over_limit', limit: 'items', seconds: 840 };
+    await server.open(page);
+    await page.goto('/s/atlas/?item=1');
+    await page.getByRole('textbox', { name: /^Reply/ }).fill('I look at it.');
+    await page.keyboard.press('Control+Enter');
+    await expect(page.getByText(/^Waits until/)).toBeVisible();
+    await page.goto(`/s/atlas/?item=${another}`);
+    // It is read before the others, and held it would hold them all.
+    await expect(page.locator('.post .markdown > :not(.first)')).toHaveText('Refunds');
+    await page.evaluate(() => (window.holdsTexts = true));
+    await page.getByRole('link', { name: 'Show it' }).click();
+
+    const hers = page.getByRole('article', { name: /not posted yet/ });
+    // In the second frame in which she is there. On the way it would not be in sight yet.
+    const isInSight = await hers.evaluate(async (row) => {
+      for (let frame = 1; frame <= 2; frame += 1) await new Promise(requestAnimationFrame);
+      const box = row.closest('.scroll')?.getBoundingClientRect();
+      return box !== undefined && row.getBoundingClientRect().bottom <= box.bottom;
+    });
+    expect(isInSight).toBe(true);
+    if (way === 'a key') await page.keyboard.press('PageUp');
+    else {
+      await page.locator('.post .scroll').hover();
+      await page.mouse.wheel(0, -900);
+    }
+    await expect(hers).not.toBeInViewport();
+    await page.evaluate(() => window.letTextsCome());
+    await expect(page.locator('.comments').locator('.first, .markdown:empty')).toHaveCount(0);
+    await expect(hers).not.toBeInViewport();
+  });

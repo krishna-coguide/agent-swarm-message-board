@@ -439,6 +439,7 @@
   /** A page further, or back. */
   export function turn(pages: 1 | -1): void {
     use();
+    letGo();
     if (scroll) scroll.scrollBy({ top: pages * (scroll.clientHeight - LINES_KEPT_PX) });
   }
 
@@ -500,28 +501,41 @@
     goToEnd(waiting);
   }
 
+  /** She goes elsewhere while the page is on its way to the end. */
+  let letGo = () => {};
   /** The last comment stands above the field, or hers if those after it are not shown. Of new ones
    * the page shows as many as have room, with hers below them, and does not move if all have. */
-  function goToEnd(news: readonly number[] = []): void {
-    const comments = scroll?.querySelector<HTMLElement>('.comments');
-    if (!comments) return;
+  function goToEnd(news: readonly number[] = [], isArriving = false): void {
+    letGo();
+    const box = scroll;
+    const comments = box?.querySelector<HTMLElement>('.comments');
+    if (!box || !comments) return;
+    const from = box.scrollTop;
+    let isAtOnce = isArriving;
+    /** The page glides only in a talk she is in already, and a page at most. The whole way counts:
+     * while texts come in it is gone in small steps. */
+    const goBy = (by: number): ScrollToOptions => {
+      const top = box.scrollTop + by;
+      isAtOnce ||= Math.abs(top - from) > box.clientHeight;
+      return { top, behavior: isAtOnce ? 'instant' : 'auto' };
+    };
     const [first, newest] = [news.at(0), news.at(-1)].map((item) =>
       comments.querySelector(`[data-comment="${item}"]`),
     );
     const end = newest && unsettled.length ? comments.lastElementChild : newest;
     const toEnd = () => {
-      if (scroll && first && end) {
-        const isWhole = end.getBoundingClientRect().bottom <= scroll.getBoundingClientRect().bottom;
-        const by = hiddenOf(scroll, first, end);
-        if (!isWhole && by > 0) scroll.scrollTo({ top: scroll.scrollTop + by });
+      const below = (element: Element) =>
+        element.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom;
+      if (first && end) {
+        const by = hiddenOf(box, first, end);
+        if (below(end) > 0 && by > 0) box.scrollTo(goBy(by));
         return;
       }
       const hers = isOpenEnded && comments.lastElementChild?.previousElementSibling;
-      if (hers) hers.scrollIntoView({ block: 'nearest' });
-      else if (scroll) {
-        const { scrollHeight, clientHeight } = scroll;
-        const below = (last?.offsetHeight ?? 0) + (room?.offsetHeight ?? 0);
-        scroll.scrollTo({ top: scrollHeight - below - clientHeight });
+      if (hers) hers.scrollIntoView({ block: 'nearest', behavior: goBy(below(hers)).behavior });
+      else {
+        const rest = (last?.offsetHeight ?? 0) + (room?.offsetHeight ?? 0);
+        box.scrollTo(goBy(box.scrollHeight - rest - box.clientHeight - box.scrollTop));
       }
     };
     const watcher = new ResizeObserver(toEnd);
@@ -533,12 +547,18 @@
       flushSync();
       toEnd();
     });
-    const stay = () => {
+    const leaving = new AbortController();
+    const { signal } = leaving;
+    letGo = () => {
+      leaving.abort();
+      letGo = () => {};
       watcher.disconnect();
       stop();
+      // It glides, and would go on to where the end was.
+      box.scrollTo({ top: box.scrollTop, behavior: 'instant' });
     };
     for (const type of ['wheel', 'touchmove'])
-      scroll?.addEventListener(type, stay, { passive: true, once: true });
+      box.addEventListener(type, () => letGo(), { passive: true, signal });
   }
 
   /** She has asked for the newest, and they are not there yet. */
@@ -564,7 +584,10 @@
   const atItsPlace: Attachment<HTMLElement> = (comments) => {
     const box = comments.parentElement;
     // She came for her own words, which stand at the end.
-    if (location.hash === HERS) return goToEnd();
+    if (location.hash === HERS) {
+      goToEnd([], true);
+      return () => letGo();
+    }
     const wanted = untrack(() => (isComment || news.length ? 0 : top));
     if (!box || wanted === 0) return;
     return onceDrawn(box, () => {
