@@ -350,7 +350,7 @@ test('she does not sign out with a press from before she could read the question
   page,
 }) => {
   await page.clock.install();
-  await page.addInitScript(() => Object.assign(window, { isAll: true, stake: 'begun' }));
+  await page.addInitScript(() => Object.assign(window, { isAll: true, stakes: ['begun'] }));
   await page.setViewportSize({ width: 1440, height: 844 });
   await page.goto('/window/');
   await page.getByRole('button', { name: 'Settings' }).tap();
@@ -375,7 +375,7 @@ test('a double tap on "Sign out" does not go past what is named only then', asyn
   await expect(answer).toHaveCSS('pointer-events', 'auto');
   await atOnce(page);
   await later(page);
-  await page.evaluate(() => (window.stake = 'begun'));
+  await page.evaluate(() => (window.stakes = ['begun']));
   await answer.tap();
   await expect(page.getByRole('alert')).toContainText(
     'Signing out clears what you have not posted.',

@@ -99,7 +99,7 @@ const left = (page: Page, word: string) =>
     return all.filter((one) => one.includes(word));
   }, word);
 const stakeOf = (page: Page, swarm: string) =>
-  page.evaluate((swarm) => window.together.stake([swarm]).stake, swarm);
+  page.evaluate((swarm) => window.together.stake([swarm]).stakes, swarm);
 
 /** What New post shows while no swarm is open. */
 const shown = (page: Page) =>
@@ -575,8 +575,8 @@ test.describe('a post that was begun without a swarm, and that support does not 
     });
     const files = () =>
       page.evaluate(() => window.together.uploads.list.map(({ upload }) => upload.source?.size));
-    expect((await stake(page, 'support')).stake).toBe('nothing');
-    expect((await stake(page, 'platform', 'support')).stake).toBe('begun');
+    expect((await stake(page, 'support')).stakes).toEqual([]);
+    expect((await stake(page, 'platform', 'support')).stakes).toEqual(['begun']);
     await signOut(page, 'support');
     expect((await shown(page)).body).toMatch(/^The next/);
     expect(await files()).toEqual([4]);
@@ -648,7 +648,7 @@ test.describe('a post that was begun without a swarm, and that support does not 
     });
 
     test('signed out of support it stays, and does not go out any more', async ({ page }) => {
-      expect((await stake(page, 'support')).stake).toBe('nothing');
+      expect((await stake(page, 'support')).stakes).toEqual([]);
       await signOut(page, 'support');
       expect(await shown(page)).toEqual(RELEASE);
     });
@@ -876,7 +876,7 @@ test.describe('a post that was begun without a swarm, and that support does not 
     const id = await send(page, support);
     // As if she had come into platform only since.
     await page.evaluate((id) => localStorage.removeItem(`of/platform/dana/anywhere/${id}`), id);
-    expect((await stake(page, 'support')).stake).toBe('begun');
+    expect((await stake(page, 'support')).stakes).toEqual(['begun']);
     await signOut(page, 'support');
     expect(await shown(page)).toEqual(EMPTY);
     expect(await page.evaluate(() => Object.values(localStorage).join())).not.toContain('Release');
@@ -890,7 +890,7 @@ test.describe('a post that was begun without a swarm, and that support does not 
     support.refusal = { code: 'swarm_closed' };
     await page.reload();
     await expect(silent(page)).toHaveText(/swarm_closed.*with words of hers/s);
-    expect((await stake(page, 'support')).stake).toBe('nothing');
+    expect((await stake(page, 'support')).stakes).toEqual([]);
     await signOut(page, 'support');
     expect(await shown(page)).toEqual(RELEASE);
   });
@@ -915,7 +915,7 @@ test.describe('a post that was begun without a swarm, and that support does not 
       await expect.poll(() => refused(page)).toBe(1);
       await page.reload();
       await expect.poll(() => refused(page)).toBe(1);
-      expect(await stake(page, 'support')).toEqual({ stake: 'nothing', files: ['hours.txt'] });
+      expect(await stake(page, 'support')).toEqual({ stakes: [], files: ['hours.txt'] });
     });
 
     test('taken back it is there again', async ({ page }) => {
@@ -1010,7 +1010,7 @@ test('two tabs leave two of three swarms at the same moment: it stays until she 
   await hasHeard(two, one);
   for (const tab of [one, two]) await expect.poll(() => shown(tab)).toEqual(RELEASE);
   expect(await lies(one)).toHaveLength(1);
-  expect(await stakeOf(one, 'works')).toBe('begun');
+  expect(await stakeOf(one, 'works')).toEqual(['begun']);
   await signOut(one, 'works');
   await expect.poll(() => shown(two)).toEqual(EMPTY);
   await two.evaluate(() => localStorage.removeItem('mark'));
@@ -1039,8 +1039,8 @@ test('moss comes in where she has left: he never sees it, and before it goes she
   await write(page, RELEASE_WORDS);
   await signOut(page, 'support');
   await page.evaluate(() => localStorage.setItem('name/support', 'moss'));
-  expect(await stakeOf(page, 'support')).toBe('nothing');
-  expect(await stakeOf(page, 'platform')).toBe('begun');
+  expect(await stakeOf(page, 'support')).toEqual([]);
+  expect(await stakeOf(page, 'platform')).toEqual(['begun']);
   await signOut(page, 'platform');
   expect(await shown(page)).toEqual(EMPTY);
   expect(await left(page, 'Release')).toEqual([]);
@@ -1207,26 +1207,26 @@ test('what signing out would lose: this one only with the last, also from both a
 }) => {
   await open(page);
   const stake = (...swarms: string[]) =>
-    page.evaluate((swarms) => window.together.stake(swarms).stake, swarms);
-  expect(await stake('platform', 'support')).toBe('nothing');
+    page.evaluate((swarms) => window.together.stake(swarms).stakes, swarms);
+  expect(await stake('platform', 'support')).toEqual([]);
   await write(page, RELEASE_WORDS);
-  expect(await stake('platform')).toBe('nothing');
-  expect(await stake('support')).toBe('nothing');
-  expect(await stake('platform', 'support')).toBe('begun');
+  expect(await stake('platform')).toEqual([]);
+  expect(await stake('support')).toEqual([]);
+  expect(await stake('platform', 'support')).toEqual(['begun']);
   await write(page, { title: '', body: '' });
   await page.evaluate(() => localStorage.setItem('anywhere/a', 'of a page that nobody knows'));
-  expect(await stake('platform', 'support')).toBe('begun');
+  expect(await stake('platform', 'support')).toEqual(['begun']);
   await page.evaluate(() => localStorage.removeItem('anywhere/a'));
   await fill(page);
   await write(page, RELEASE_WORDS);
   expect(await lies(page)).toEqual([]);
-  expect(await stake('platform', 'support')).toBe('begun');
+  expect(await stake('platform', 'support')).toEqual(['begun']);
   await page.evaluate(() => {
     const draft = window.together.session('support').board?.draft(null);
     if (draft) draft.body = 'In support';
   });
-  expect(await stake('platform')).toBe('nothing');
-  expect(await stake('support')).toBe('begun');
+  expect(await stake('platform')).toEqual([]);
+  expect(await stake('support')).toEqual(['begun']);
 });
 
 test('the last swarm is closed: signing out at its door would lose it', async ({
@@ -1444,9 +1444,9 @@ test.describe('a photo that is still being read', () => {
   test('signing out of the last swarm would lose it', async ({ page }) => {
     await open(page);
     const read = await choosePhoto(page);
-    expect(await stakeOf(page, 'support')).toBe('nothing');
+    expect(await stakeOf(page, 'support')).toEqual([]);
     await signOut(page, 'support');
-    expect(await stakeOf(page, 'platform')).toBe('begun');
+    expect(await stakeOf(page, 'platform')).toEqual(['begun']);
     await signOut(page, 'platform');
     await read();
     expect(await left(page, 'photo.png')).toEqual([]);

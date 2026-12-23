@@ -79,7 +79,7 @@ export type Together = {
   /** What signing out of these swarms would lose. `draft` goes once nobody is left who was in when she
    * began it. If its words stay, `files` names those that would not: no server of the others has them,
    * nor this page. Asked at the press and not kept, because another tab may have written since. */
-  stake(leaving: readonly string[]): { stake: Stake; files: readonly string[] };
+  stake(leaving: readonly string[]): { stakes: readonly Stake[]; files: readonly string[] };
   /** What signing out there would clear of her words, the latest first, also while nobody is let in: what
    * is not posted, and each New post that was begun without a swarm if nobody else is left who was in
    * then. Without a text that this page cannot read, which `stake` counts. */

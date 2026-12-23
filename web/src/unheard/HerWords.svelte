@@ -31,10 +31,11 @@
   const now = getNow();
   const says = $derived(saysOf(one, now()));
   /** Asked anew whenever her words change. */
-  const cleared = $derived.by(() => {
+  const lost = $derived.by(() => {
     void all;
-    return clearedBy(signOut.stake().stake);
+    return signOut.stake();
   });
+  const cleared = $derived(clearedBy(lost));
 
   /** What was copied last. */
   let copied = $state<string | null>(null);
@@ -90,7 +91,7 @@
   </div>
   <div class="end">
     {#if cleared}<p>{cleared}</p>{/if}
-    <SignOut me={one.name} {signOut} sign={null} said={cleared} />
+    <SignOut me={one.name} {signOut} sign={null} said={lost} />
   </div>
 </div>
 

@@ -4,7 +4,7 @@
 <script lang="ts">
   import { onDestroy, tick } from 'svelte';
   import Icon from '../parts/Icon.svelte';
-  import { allOf, clearedBy, type SigningOut, without } from '../signOut';
+  import { allOf, clearedBy, type Lost, type SigningOut, without } from '../signOut';
   import Question from './Question.svelte';
 
   type Props = {
@@ -12,19 +12,26 @@
     signOut: SigningOut;
     /** How large it is in the rows around it. Null for a button that is no row. */
     sign?: number | null;
-    /** The sentence that stands above it already. */
-    said?: string | null;
+    /** What stands above it already would be cleared. Null if nothing is said there. */
+    said?: Lost | null;
   };
   let { me, signOut, sign = 16, said = null }: Props = $props();
 
   const inWords = new Intl.ListFormat('en-GB');
+  const isIn = <One,>(some: readonly One[], all: readonly One[]) =>
+    some.every((one) => all.includes(one));
 
   let stage = $state<'row' | 'asked' | 'dropped'>('row');
-  /** A sentence each, as they stand there. Empty if nothing would be lost. Another list with each
-   * question. */
-  let losses = $state.raw<string[]>([]);
+  /** What stands there would be lost. Another one with each question. */
+  let named = $state.raw<Lost>({ stakes: [], files: [] });
+  const above = $derived(said?.stakes ?? []);
+  const losses = $derived(
+    [isIn(named.stakes, above) ? null : clearedBy(named), without(named)].filter(
+      (loss) => loss !== null,
+    ),
+  );
   /** The question that she has answered with Sign out. */
-  let answered: string[] | null = null;
+  let answered: Lost | null = null;
   let row = $state<HTMLButtonElement>();
 
   const all = $derived(signOut.swarms.length > 1 ? allOf(signOut.swarms.length) : null);
@@ -32,15 +39,8 @@
   /** Once some are gone, whatever is left is said by its name. */
   const isNamed = $derived(signOut.isSeveral || stage === 'dropped');
 
-  function losing(): string[] {
-    const { stake, files } = signOut.stake();
-    return [clearedBy(stake), without(files)]
-      .filter((loss) => loss !== null)
-      .filter((loss) => loss !== said);
-  }
-
   function ask(): void {
-    losses = losing();
+    named = signOut.stake();
     stage = 'asked';
   }
 
@@ -65,20 +65,20 @@
   /** One after the other: whatever the server has not answered stays, and is named. Once the question
    * is closed no other one goes. */
   async function leave(): Promise<void> {
-    if (answered === losses) return;
-    const question = (answered = losses);
+    if (answered === named) return;
+    const question = (answered = named);
     for (const swarm of [...signOut.swarms]) {
       // Another tab can have kept something since. Nothing goes that does not stand here.
-      const now = losing();
-      if (now.some((loss) => !losses.includes(loss))) {
-        losses = now;
+      const now = signOut.stake();
+      if (!isIn(now.stakes, [...above, ...named.stakes]) || !isIn(now.files, named.files)) {
+        named = now;
         return;
       }
       const isOut = await signOut.out(swarm);
       if (answered !== question) return;
       if (isOut) continue;
       stage = 'dropped';
-      losses = [];
+      named = { stakes: [], files: [] };
       return;
     }
   }
@@ -92,7 +92,7 @@
 {:else}
   <!-- With something else to say it comes anew: a second press goes through it, and the focus is on what
     changes nothing. -->
-  {#key losses}
+  {#key named}
     <Question name="Sign out">
       {#if stage === 'dropped'}
         <p>You are still in {inWords.format(signOut.swarms)}. The connection dropped.</p>
