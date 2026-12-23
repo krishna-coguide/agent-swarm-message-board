@@ -19,6 +19,7 @@ import { isIn } from './begun';
 import { LiveBest } from './best.svelte';
 import type { MergedBest, MergedList, PlacedRow, Together, Unkept, Words } from './board';
 import type { LiveBoard } from './board.svelte';
+import { LIMITS } from './contract';
 import type { Letter } from './delivery';
 import type { Held } from './held.svelte';
 import { Kept } from './kept';
@@ -449,6 +450,7 @@ class LiveMergedList implements MergedList {
       this.merged,
       () => this.parts,
       ({ swarm, post }) => this.listOf(swarm)?.isOurs(post) ?? false,
+      LIMITS.feed_max_rows,
     );
   }
 
