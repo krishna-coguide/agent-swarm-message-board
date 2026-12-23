@@ -11,6 +11,8 @@
     nameWidth?: number | null;
     /** What stands beside the name. */
     beside: Snippet;
+    /** Above the name. */
+    above?: Snippet;
     /** In the place of the name and what is beside it. */
     head?: Snippet;
     /** Right below the head, and stays there while the rows scroll. */
@@ -35,6 +37,7 @@
     name,
     nameWidth = null,
     beside,
+    above,
     head,
     note,
     isSearch,
@@ -98,6 +101,7 @@
   {#if head}
     {@render head()}
   {:else}
+    {@render above?.()}
     <header>
       <h1
         tabindex="-1"
