@@ -87,6 +87,7 @@
   /** From three on the table keeps its height without the one before, and the sentence its place. On
    * the phone the title of another post does. */
   const isLone = $derived(!before && !isAlone && (isPhone ? 'opening' in now : isSeated));
+  const isGreeting = $derived(isUngreeted && note?.type === 'joined');
   const edge = $derived(edgeOf(width));
   const GAP = 24;
   const SHARED = 240;
@@ -169,33 +170,37 @@
     <!-- It goes with its sentence. -->
     {const about = untrack(() => topic)}
     <div in:rise out:sink>
-      <p class={{ who: true, high: isLone && isPhone }}>
-        <span class="whose">
-          <b>{item.author}</b>{#if about}<span>&nbsp;in <b>#{about}</b></span>{/if}
-        </span>
-        {#if isHidden && 'mentions' in item}
-          <span class="hidden">
-            {#if laid.files.length}<Hidden {item} {laid} swarm={board.swarm} />{/if}
-            {#if laid.text || isCut}<a href={rest}>Read the rest</a>{/if}
+      <p class={{ who: true, high: isLone && isPhone, greeting: isGreeting }}>
+        <span class="names">
+          <span class="whose">
+            <b>{item.author}</b>{#if about}<span>&nbsp;in <b>#{about}</b></span>{/if}
           </span>
-        {/if}
-        {#if note?.type === 'waiting'}
-          <button
-            type="button"
-            class="note"
-            in:fade={{ duration: lasts(300) }}
-            onmousedown={(event) => event.preventDefault()}
-            onclick={onhear}
-          >
-            <b>{note.name}</b> has answered
-          </button>
-        {:else if note?.type === 'addressee'}
-          <span class="note">Reply to <b>{note.name}</b></span>
-        {:else if note}
-          <span class="note" in:fade={{ duration: lasts(300) }}>
-            <b>{note.name}</b> has joined{isUngreeted ? '. Say hello' : ''}
-          </span>
-        {/if}
+          {#if isHidden && 'mentions' in item}
+            <span class="hidden">
+              {#if laid.files.length}<Hidden {item} {laid} swarm={board.swarm} />{/if}
+              {#if laid.text || isCut}<a href={rest}>Read the rest</a>{/if}
+            </span>
+          {/if}
+          {#if note?.type === 'waiting'}
+            <button
+              type="button"
+              class="note"
+              in:fade={{ duration: lasts(300) }}
+              onmousedown={(event) => event.preventDefault()}
+              onclick={onhear}
+            >
+              <b>{note.name}</b> has answered
+            </button>
+          {:else if note?.type === 'addressee'}
+            <span class="note">Reply to <b>{note.name}</b></span>
+          {:else if note}
+            <span class="note" in:fade={{ duration: lasts(300) }}>
+              <b>{note.name}</b> has joined
+            </span>
+          {/if}
+        </span>{#if isGreeting}<span class="hello" in:fade={{ duration: lasts(300) }}>
+            . Say hello
+          </span>{/if}
       </p>
       {#if laid.sentence}
         <!-- A link that is cut off comes into sight with the focus, and goes with it. -->
@@ -264,9 +269,25 @@
   }
 
   /* A short name stays whole, and two long ones share the room. Before the note is what is left. */
-  .who:not(.before) {
+  .names {
     display: grid;
+    flex: auto;
     grid-template-columns: minmax(0, auto) auto 1fr minmax(0, auto);
+    min-width: 0;
+  }
+
+  /* Before a name gets shorter ". Say hello" goes to a line that nobody sees. */
+  .greeting {
+    flex-wrap: wrap;
+    row-gap: 8px;
+    box-sizing: content-box;
+    height: 1lh;
+    /* Room for the ring of what is pressed there. */
+    clip-path: inset(-5px);
+  }
+
+  .hello {
+    margin: 0 6px 0 -6px;
   }
 
   /* Where the topic has no room it goes to a line that nobody sees. */
@@ -414,6 +435,10 @@
       margin-right: 0;
     }
 
+    .hello {
+      margin: 0;
+    }
+
     /* The row of "Let others in". The line of the one before is inert as it goes. */
     .now:not(:has(.before:not([inert]))) + .now .who:not(.high, :has(.note)) {
       padding-right: 120px;
@@ -427,6 +452,10 @@
       gap: 9px 8px;
       align-content: start;
       height: 51px;
+
+      .names {
+        display: contents;
+      }
 
       .whose {
         margin-right: auto;
