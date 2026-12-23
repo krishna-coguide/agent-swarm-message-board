@@ -129,30 +129,36 @@ export function placeAfter(before: string, after: string, place: number): number
   return same === place ? place : Math.max(0, place + after.length - before.length);
 }
 
+/** From the words of a picture on it is the place below that picture, and below all that lie directly
+ * under it. */
+export function belowFiles({ texts, files }: Pieces, spot: Spot): Spot {
+  if (!spot.isWords) return spot;
+  let index = spot.index + 1;
+  while (files[index] && !texts[index]?.trim()) index += 1;
+  return { index, isWords: false, offset: 0 };
+}
+
 /** Between her lines, where the caret stands: behind a word that it stands in, and without the empty
  * lines that she has made room with. The spot is where she goes on. */
 export function enclosed(
   { texts, files }: Pieces,
-  { index, isWords, offset }: Spot,
+  { index, offset }: Spot,
   put: FileLine[],
 ): [Pieces, Spot] {
-  const text = isWords ? '' : at(texts, index);
+  const text = at(texts, index);
   const rest = /\S$/.test(text.slice(0, offset)) ? /^\S*/.exec(text.slice(offset)) : null;
   const seam = offset + (rest?.[0].length ?? 0);
   const above = text.slice(0, seam).replace(/\n+$/, '');
   const below = text.slice(seam).replace(/^\n+/, '');
   const between = Array.from({ length: put.length - 1 }, () => '');
-  // From the words of a picture on it is the place below that picture.
-  const inside = isWords ? [...put.map(() => '')] : [above, ...between, below];
-  const first = isWords ? index + 1 : index;
   const spot =
     put[0]?.words === null
-      ? { index: first + put.length, isWords: false, offset: 0 }
-      : { index: first, isWords: true, offset: 0 };
+      ? { index: index + put.length, isWords: false, offset: 0 }
+      : { index, isWords: true, offset: 0 };
   return [
     {
-      texts: texts.toSpliced(first, isWords ? 0 : 1, ...inside),
-      files: files.toSpliced(first, 0, ...put),
+      texts: texts.toSpliced(index, 1, above, ...between, below),
+      files: files.toSpliced(index, 0, ...put),
     },
     spot,
   ];

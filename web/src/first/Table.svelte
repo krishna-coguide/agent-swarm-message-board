@@ -201,7 +201,8 @@
   });
   const letters = $derived(lettersFor(shown || invitation.words, { width, isPhone }));
   const uploads = $derived(morning.on === null ? null : board.uploads(morning.on));
-  /** She has just put in the first file, and its line does not stand there yet. */
+  /** Files are being read for the line, which may hold none yet, or none any more. `uploads` alone
+   * does not say so: there each is done a moment before its line stands here. */
   let isAdding = $state(false);
   let withFiles = $state<WithFiles>();
   /** Files stand in the line, with her words beside the first one. */
@@ -389,16 +390,15 @@
     if (isOtherBegun) return onnewpost?.({ files: chosen, line: field });
     flushSync(regain);
     if (!board.takesFiles) isFileRefused = true;
-    else if (holds !== null) await withFiles?.enclose(chosen, at);
     else if (isPost) {
       // A first sentence has no room for them, and New post has. She goes there at once: some pictures
       // are made anew first, and by then she is in the middle of a word.
       onnewpost?.({ files: chosen, line: field });
     } else {
-      begin();
+      if (holds === null) begin();
       // Another field takes the place of the line at once, or her next letters would fall on nothing.
       const { selectionStart = 0, selectionEnd = 0 } = field ?? {};
-      const isWriting = field === document.activeElement;
+      const isWriting = holds === null && field === document.activeElement;
       flushSync(() => (isAdding = true));
       if (isWriting) {
         focus();
@@ -406,8 +406,9 @@
         if (next instanceof HTMLTextAreaElement)
           next.setSelectionRange(selectionStart, selectionEnd);
       }
-      await withFiles?.enclose(chosen);
-      isAdding = false;
+      await withFiles?.enclose(chosen, at);
+      // Others may still be read, and she can have taken out all that lay there.
+      isAdding = uploads?.isAdding ?? false;
     }
   }
 
