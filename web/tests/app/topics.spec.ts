@@ -304,6 +304,44 @@ test('with one swarm the head says only what it is', async ({ page, swarms }) =>
   await expect(page.getByText('No topic is called promises')).toBeVisible();
 });
 
+test('a topic too old for the list is lit where it stands with something new', async ({
+  page,
+  swarms,
+}) => {
+  fill(swarms);
+  const { platform } = swarms;
+  platform.store('heron', null, 'The first notes', ['release-notes'], T);
+  platform.followedTopics = ['release-notes'];
+  platform.oldTopics = ['release-notes'];
+  await page.goto('/s/platform/topics');
+  await expect(total(page)).toHaveText('91');
+  platform.store('heron', null, 'The second notes', ['release-notes'], T + 300);
+  await page.reload();
+  const card = box(page).getByRole('article').filter({ hasText: 'The second notes' });
+  await expect(card).toBeVisible();
+  await page.keyboard.press('/');
+  await field(page).fill('release');
+  await expect(card.locator('.name')).toHaveClass(/hit/);
+  await expect(card.locator('.name')).toHaveClass(/best/);
+  await expect(card).not.toHaveClass(/silent/);
+});
+
+test('letters typed before the topics have come light the name once they are there', async ({
+  page,
+  swarms,
+}) => {
+  fill(swarms);
+  const { platform } = swarms;
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  platform.onCall = ({ type }) => type !== 'topics' || promise;
+  await page.goto('/s/platform/topics');
+  await expect(page.getByRole('status', { name: 'Loading' })).toBeVisible();
+  await page.keyboard.press('/');
+  await field(page).fill('topic-89');
+  resolve(true);
+  await expect(box(page).locator('.name.best')).toHaveText('topic-89');
+});
+
 test('the swarms without room in the head come when they are asked for, and no topic goes for them', async ({
   page,
   swarms,

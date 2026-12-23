@@ -60,8 +60,10 @@ export const isSame = (a: Place, b: Place) =>
  * same place for a year: neither who is talking counts nor what she opened last. */
 export function places(typed: string, { hers, pages, topics }: Known): Place[] {
   const letters = lettersOf(typed);
+  // First what fits: there can be hundreds in each swarm, and only a few of them do.
   const others = topics
-    .toSorted(byPosts)
+    .filter(({ name }) => fitOf(name, letters))
+    .sort(byPosts)
     .map(asPlace)
     .filter((topic) => !hers.some((place) => isSame(place, topic)));
   const found = [hers, pages, others].flatMap((group) =>

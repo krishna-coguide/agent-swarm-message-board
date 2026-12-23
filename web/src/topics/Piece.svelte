@@ -33,7 +33,7 @@
   }: Props = $props();
 
   const isLoud = $derived(voices > 5);
-  const isFound = $derived(typing.hits.includes(name));
+  const isFound = $derived(typing.isHit(name));
 </script>
 
 <article

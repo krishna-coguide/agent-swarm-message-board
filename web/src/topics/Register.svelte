@@ -29,7 +29,7 @@
   const letters = $derived(
     lettersOf(topics).map(({ letter, topics }) => ({
       letter,
-      topics: topics.map(({ name }) => ({ name, news: newsIn(name), voices: voicesIn(name) })),
+      topics: topics.map(({ name }) => ({ name, news: newsIn(name), said: saidIn(name) })),
     })),
   );
 
@@ -43,11 +43,7 @@
     return news ? `${news === 'many' ? '50+' : news} new` : '';
   }
 
-  /** While she types, or it would say twice how many there are. */
-  function voicesIn(name: string): number {
-    const topic = typing.hits.includes(name) && talking.find((one) => one.name === name);
-    return topic ? voicesOf(topic) : 0;
-  }
+  const saidIn = (name: string) => talking.find((one) => one.name === name);
 </script>
 
 <div class={{ register: true, phone: isPhone, typed: isTyped }}>
@@ -55,7 +51,10 @@
     <section>
       <h2>{letter}</h2>
       <ul>
-        {#each topics as { name, news, voices } (name)}
+        {#each topics as { name, news, said } (name)}
+          <!-- While she types, or it would say twice how many there are. Not in `letters`, or each letter
+               would make the row of every topic anew. -->
+          {const voices = $derived(said && typing.isHit(name) ? voicesOf(said) : 0)}
           <li>
             <a
               class={{ news, best: typing.isLitAt(name, 'register') }}

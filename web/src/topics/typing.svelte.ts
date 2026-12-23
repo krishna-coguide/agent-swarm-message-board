@@ -43,8 +43,9 @@ export class Typing {
   away = $state.raw<{ says: string; arrow: '↑' | '↓'; show: () => void } | null>(null);
   /** With the field at the head of the page: what is found, in the order in which it stands there. */
   onPage = $state.raw<readonly string[] | null>(null);
-  /** Of what is found the names in sight. One can stand on the page twice, in the register too. */
-  inSight = $state.raw<readonly (readonly [string, Standing])[]>([]);
+  /** Where the name that Enter opens is lit on the page: it can stand there twice, in the register too. Each
+   * name asks for it, so it is said only when it changes. */
+  litAt = $state<`${Standing} ${string}` | null>(null);
   /** Brings a topic of the page into sight. Null while no page stands there. */
   show: ((name: string) => void) | null = null;
 
@@ -72,13 +73,18 @@ export class Typing {
   );
   /** A member who came once the light had gone elsewhere. */
   readonly late = $derived.by(() => this.drawn.late.find(({ kind }) => kind === 'member') ?? null);
-  /** All topics of this swarm that fit. */
-  readonly hits = $derived.by((): readonly string[] => {
+  /** Those of the page's list that fit. Hundreds of names ask for it, so it hangs on no answer. */
+  readonly #fitting = $derived.by((): readonly string[] => {
     const { swarm } = this.board;
     const topics = this.shown()?.topics.map(({ name, posts }) => ({ name, posts, swarm })) ?? [];
     const found = placesFor(this.words, { hers: [], pages: [], topics });
-    return [...found, ...this.#beside].map(({ name }) => name);
+    return found.map(({ name }) => name);
   });
+  /** All topics of this swarm that fit. */
+  readonly hits = $derived.by((): readonly string[] => [
+    ...this.#fitting,
+    ...this.#beside.map(({ name }) => name),
+  ]);
   /** What the arrows go through where no list stands under the field: each name of the page once. */
   readonly ways = $derived.by((): readonly Goal[] | null => {
     if (!this.onPage) return null;
@@ -184,9 +190,14 @@ export class Typing {
     return unsaid?.kind === 'topic' && unsaid.swarm === this.board.swarm && unsaid.name === name;
   }
 
+  /** Of a topic of this page. One that is too old for its list can stand there with something new. */
+  isHit(name: string): boolean {
+    const hasNews = () => this.shown()?.news.includes(name) === true;
+    return this.#fitting.includes(name) || (hasNews() && this.hits.includes(name));
+  }
   /** Only where she sees it. Elsewhere the field says where Enter goes. */
   isLitAt(name: string, at: Standing): boolean {
-    return this.lit === name && this.inSight.some(([seen, where]) => seen === name && where === at);
+    return this.litAt === `${at} ${name}`;
   }
 
   get swarm(): string {

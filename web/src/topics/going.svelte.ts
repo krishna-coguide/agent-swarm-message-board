@@ -18,8 +18,7 @@ export class Going {
   readonly follow: Attachment<HTMLElement> = (box) => {
     const { typing } = this;
     if (!typing.words.trim()) {
-      typing.away = typing.onPage = null;
-      typing.inSight = [];
+      typing.away = typing.onPage = typing.litAt = null;
       return;
     }
     const { hits } = typing;
@@ -39,11 +38,9 @@ export class Going {
       void this.isCut();
       const isNamed = (name: string) => !this.hasList() && typing.isUnsaid(name);
       typing.away = beyond(box, found, isNamed, (name) => typing.show?.(name));
-      const seen = [...found].flatMap(([name, links]) => {
-        const link = links.find((link) => isSeen(link, box));
-        return link ? [[name, standingOf(link)] as const] : [];
-      });
-      if (String(seen) !== String(typing.inSight)) typing.inSight = seen;
+      const { lit } = typing;
+      const link = lit === null ? null : found.get(lit)?.find((link) => isSeen(link, box));
+      typing.litAt = link ? `${standingOf(link)} ${lit}` : null;
     };
     // Also when only the light moves, or the line about the connection comes or goes. In `follow` it would
     // begin anew with what it has said itself.

@@ -8,7 +8,7 @@
   /** The name of a topic, with the letters in it that somebody types. */
   let { name, typing, at }: { name: string; typing: Typing; at: Standing } = $props();
 
-  const isHit = $derived(typing.hits.includes(name));
+  const isHit = $derived(typing.isHit(name));
   const [before, letters, after] = $derived(lettersIn(name, isHit ? typing.words : ''));
 </script>
 
