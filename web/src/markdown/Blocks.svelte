@@ -165,7 +165,8 @@
   }
 
   /* Nothing that one sees, hears or copies, and no place to end a line. */
-  .led::before {
+  .led:not(.task)::before,
+  .task.led > :global(.tick + *)::before {
     content: '\2060' / '';
   }
 
