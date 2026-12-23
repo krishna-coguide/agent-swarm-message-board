@@ -12,6 +12,7 @@
   import FullNote from '../window/FullNote.svelte';
   import { type Around, companyOf, NOBODY } from './company';
   import Faces from './Faces.svelte';
+  import type { Awaited } from './Somebody.svelte';
   import Facts from './Facts.svelte';
   import { DRAWN_FOR, facesOf, HIS_SIZE, NAME_ROOM } from './places';
 
@@ -20,11 +21,12 @@
     name: string;
     /** Null until all of it is known. */
     around: Around | null;
+    awaited: Awaited | null;
     isPhone: boolean;
     /** Whether his name can be seen below the way back. */
     onseen: (isSeen: boolean) => void;
   };
-  let { board, name, around: known, isPhone, onseen }: Props = $props();
+  let { board, name, around: known, awaited, isPhone, onseen }: Props = $props();
 
   // What is measured in another typeface leaves a face out, or puts one over the name. It is not
   // measured again, because nobody comes or goes any more.
@@ -41,7 +43,11 @@
   const isOwn = $derived(name === board.me);
   const source = $derived({ type: 'author', name } as const);
   let full = $state.raw<Full | null>(null);
-  const isBadly = $derived(rowsOf(board.list(source, ''))[0]?.listed.rating?.badly);
+  const isBadly = $derived(!awaited && rowsOf(board.list(source, ''))[0]?.listed.rating?.badly);
+  /** Pale it would say that she does not follow him, and that is known only once his swarm has answered. */
+  const canFollow = $derived(
+    !isOwn && (!awaited || (awaited.silence?.type === 'unreached' && board.following !== null)),
+  );
   const talksWith = $derived(around?.talksWith ?? NOBODY);
 
   let wide = $state(DRAWN_FOR);
@@ -109,11 +115,11 @@
       {/if}
     </div>
   {/if}
-  <div class="facts"><Facts {board} {name} /></div>
+  <div class="facts"><Facts {board} {name} {awaited} /></div>
   {#if isOwn && isBadly}
     <p class="heard">Whoever you name or answer still hears you.</p>
   {/if}
-  {#if !isOwn}
+  {#if canFollow}
     <div class="follow">
       <Follow {board} {source} onfull={(why) => (full = why)} />
       {#if full}<p class="full" role="status"><span><FullNote {full} /></span></p>{/if}

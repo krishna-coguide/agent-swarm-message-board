@@ -43,10 +43,11 @@
 <script lang="ts">
   import { getAbortSignal, tick, untrack } from 'svelte';
   import type { Board } from '../board/board';
-  import { addressOf, newPostIn, topicIn } from '../router';
+  import { newPostIn, topicIn } from '../router';
   import { apartOf } from './apart';
   import type { Row as RowOf, Topic } from '../wire';
   import { bestKeyOf, type Choice, isUnread, keyOf, rowsOf } from './choice.svelte';
+  import { getAddressOf } from '../parts/common';
   import { hyphensIn } from '../parts/name';
   import NewPostLink from '../parts/NewPostLink.svelte';
   import type { Search } from '../frame/Frame.svelte';
@@ -104,6 +105,7 @@
     letIn,
   }: Props = $props();
 
+  const addressOf = getAddressOf();
   const list = $derived(board.list(view.source, view.words));
   const isInbox = $derived(view.source.type === 'inbox' && !view.words);
   const isFeed = $derived(view.source.type === 'swarm' && !view.words);

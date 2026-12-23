@@ -1,15 +1,23 @@
 <!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
+<script lang="ts" module>
+  import type { Silence } from '../board/board';
+
+  /** Among several swarms his page comes whole, once. Until then only he stands there, and why the rest
+   * does not. */
+  export type Awaited = { silence: Silence | null };
+</script>
+
 <script lang="ts">
   import { getAbortSignal, untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import type { Board } from '../board/board';
   import type { Room } from '../frame/Frame.svelte';
-  import { isCommon } from '../parts/common';
+  import { getAddressOf, isCommon } from '../parts/common';
   import Icon from '../parts/Icon.svelte';
   import { isTyping } from '../parts/keys';
-  import { addressOf, goTo, newPostIn } from '../router';
+  import { goTo, newPostAmong, newPostIn } from '../router';
   import { type Choice, keyOf, rowsOf } from '../window/choice.svelte';
   import { type Around, NOBODY, speakingWith } from './company';
   import Portrait from './Portrait.svelte';
@@ -24,24 +32,32 @@
     /** Another name is another page: made anew with `{#key}`. */
     name: string;
     room: Room;
+    /** Why nobody hears of his swarm, where several are read together. */
+    silence?: Silence | null;
   };
-  let { board, choice, name, room }: Props = $props();
+  let { board, choice, name, room, silence = null }: Props = $props();
 
   const source = $derived({ type: 'author', name } as const);
   const list = $derived(board.list(source, ''));
-  const rows = $derived(rowsOf(list));
+  const isPlaced = isCommon();
+  const addressOf = getAddressOf();
+  /** The side goes on without a swarm that is late. */
+  const topicsHere = $derived(room.moving.answerOf(board) ?? board.topics);
+  const isLoaded = $derived(
+    list.rows !== null && (!isPlaced || (topicsHere !== null && board.following !== null)),
+  );
+  const awaited = $derived(isPlaced && !isLoaded ? { silence } : null);
+  const rows = $derived(isLoaded ? rowsOf(list) : []);
   const heard = $derived(new Heard(board, getAbortSignal()));
-  const isLoaded = $derived(list.rows !== null);
   const isSilent = $derived(isLoaded && rows.length === 0);
   const isPhone = $derived(room.width === 'phone');
   /** Beside an open post the same list stands in another form, with a place of its own. */
   const place = $derived(`page of ${name}`);
 
-  const isPlaced = isCommon();
-  const way = untrack(() => wayBack(board.swarm, name));
+  const way = untrack(() => wayBack(isPlaced ? null : board.swarm, { swarm: board.swarm, name }));
 
   let round = $state(0);
-  const isKnown = $derived(isLoaded && room.moving.answerOf(board) !== null);
+  const isKnown = $derived(isLoaded && topicsHere !== null);
   // Taken when both are there and when new ones are let in. Until then nobody comes or goes.
   const around = $derived.by(() => {
     // After more than 200 new ones the list comes a moment later.
@@ -55,7 +71,7 @@
   function gather(): Around {
     return {
       talksWith: list.talksWith ?? NOBODY,
-      speaking: speakingWith(name, rows, room.moving.answerOf(board)?.topics ?? []),
+      speaking: speakingWith(name, rows, topicsHere?.topics ?? []),
       rating: rows[0]?.listed.rating ?? null,
     };
   }
@@ -173,7 +189,7 @@
       case 'n':
         return letIn;
       case 'c':
-        return () => goTo(newPostIn(board.swarm, null), 'push');
+        return () => goTo(isPlaced ? newPostAmong(null) : newPostIn(board.swarm, null), 'push');
       case 'Escape':
         return goBack;
     }
@@ -194,7 +210,14 @@
     />
   {/if}
   <div class="wall">
-    <Portrait {board} {name} {around} {isPhone} onseen={(isSeen) => (isNameSeen = isSeen)} />
+    <Portrait
+      {board}
+      {name}
+      {around}
+      {awaited}
+      {isPhone}
+      onseen={(isSeen) => (isNameSeen = isSeen)}
+    />
   </div>
   {#if !isSilent}
     <section

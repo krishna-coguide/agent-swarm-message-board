@@ -4,6 +4,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import type { Board } from '../board/board';
+  import { isCommon } from '../parts/common';
   import Icon from '../parts/Icon.svelte';
   import type { Follows, Source } from '../wire';
   import FullNote from './FullNote.svelte';
@@ -22,6 +23,7 @@
 
   const isPost = $derived(source.type === 'post');
   const whom = $derived(source.type === 'post' ? 'this post' : source.name);
+  const isAmong = isCommon();
   const isNamed = $derived(look === 'named' || isPost);
   const isFollowed = $derived.by(() => {
     if (!board.following) return false;
@@ -65,7 +67,7 @@
 <button
   type="button"
   class={{ quiet: look === 'word' }}
-  aria-label={isNamed ? undefined : `Follow ${whom}`}
+  aria-label={isNamed ? undefined : `Follow ${whom}${isAmong ? ` in ${board.swarm}` : ''}`}
   aria-pressed={isFollowed}
   disabled={board.offlineSince !== null || board.following === null}
   onclick={press}

@@ -5,7 +5,8 @@
   import { untrack } from 'svelte';
   import type { Board } from '../board/board';
   import type { Room } from '../frame/Frame.svelte';
-  import { addressOf, type Go, newPostIn, topicIn, type View } from '../router';
+  import { getAddressOf, isCommon } from '../parts/common';
+  import { type Go, newPostAmong, newPostIn, topicIn, type View } from '../router';
   import { type Choice, keyOf, rowsOf } from './choice.svelte';
   import Columns from './Columns.svelte';
   import List, { nameIn } from './List.svelte';
@@ -26,6 +27,9 @@
   };
   let { board, boards = [board], choice, view, go, room, file, nobody }: Props = $props();
   const { width, moving } = $derived(room);
+  /** Somebody's sentences, read from among several swarms. */
+  const isAmong = isCommon();
+  const addressOf = getAddressOf();
   let columns = $state<Columns>();
   let listed = $state<List>();
 
@@ -88,6 +92,12 @@
     return view.source.type === 'swarm' ? null : { source: FEED, words: '', item: open };
   });
 
+  const newPost = $derived(
+    isAmong
+      ? newPostAmong(open === null ? null : { swarm: board.swarm, item: open })
+      : newPostIn(board.swarm, open, topicIn(view)),
+  );
+
   /** Also what the key `n` does. */
   function letIn(): void {
     const count = choice.letIn(view);
@@ -119,9 +129,10 @@
   isSearch={view.words !== ''}
   isUnasked={view.item === null}
   {isInbox}
+  isSeveral={isAmong}
   author={view.source.type === 'author' && !view.words ? view.source.name : null}
   enter={() => listed?.enter()}
-  newPost={newPostIn(board.swarm, open, topicIn(view))}
+  {newPost}
   {letIn}
   kept={choice.kept}
 >

@@ -3,15 +3,18 @@
 
 <script lang="ts">
   import type { Board } from '../board/board';
+  import { LATE_MS } from '../board/presence.svelte';
   import { getNow } from '../parts/clock.svelte';
   import { isCommon } from '../parts/common';
   import Elsewhere from '../parts/Elsewhere.svelte';
   import Icon from '../parts/Icon.svelte';
   import Offline from '../parts/Offline.svelte';
   import { rowsOf } from '../window/choice.svelte';
-  import { type Fact, factsOf, silentIn } from './facts';
+  import type { Awaited } from './Somebody.svelte';
+  import { awaitedIn, type Fact, factsOf, silentIn } from './facts';
 
-  let { board, name }: { board: Board; name: string } = $props();
+  type Props = { board: Board; name: string; awaited: Awaited | null };
+  let { board, name, awaited }: Props = $props();
 
   /** Only while everything fits in the first answer is it known when a name first wrote. */
   const PAGE_ROWS = 50;
@@ -22,7 +25,17 @@
   const list = $derived(board.list({ type: 'author', name }, ''));
   const rows = $derived(rowsOf(list));
   const rating = $derived(rows[0]?.listed.rating ?? null);
+  /** Before that it would only flash by. */
+  let isLate = $state(false);
+  $effect(() => {
+    const late = setTimeout(() => (isLate = true), LATE_MS);
+    return () => clearTimeout(late);
+  });
   const facts = $derived.by((): Fact[] => {
+    if (awaited) {
+      const { silence } = awaited;
+      return silence || isLate ? awaitedIn(board.swarm, silence, board.me, now()) : [];
+    }
     // While it is on its way nothing is said, neither good nor bad.
     if (!list.rows) return [];
     const oldest = rows.at(-1)?.listed.posted_at;
@@ -33,8 +46,8 @@
 </script>
 
 {#each facts as fact, index (index)}
-  {const isBadly = $derived(rating?.badly && !index)}
-  <p class={{ badly: isBadly }}>
+  {const isBadly = $derived(rating?.badly && !awaited && !index)}
+  <p class={{ badly: isBadly, quiet: awaited }}>
     {#each fact as { words, swarm, end }, at (at)}
       {at ? ' ' : ''}<span class="part">
         {#if isBadly && !at}<Icon name="low" size={14} />{/if}{words}
@@ -45,8 +58,10 @@
     {/each}
   </p>
 {/each}
-{#if board.waitsForTab}<div><Elsewhere /></div>{/if}
-<Offline {board} />
+{#if !awaited}
+  {#if board.waitsForTab}<div><Elsewhere /></div>{/if}
+  <Offline {board} />
+{/if}
 
 <style>
   p {
@@ -86,6 +101,10 @@
     color: var(--text-3);
     font-size: 13px;
     line-height: 18px;
+  }
+
+  .quiet {
+    color: var(--text-3);
   }
 
   .badly {

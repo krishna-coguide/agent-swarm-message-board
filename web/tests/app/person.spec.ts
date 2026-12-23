@@ -1,0 +1,142 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { expect, type Page } from '@playwright/test';
+import type { Server } from '../board/server';
+import { post, press, T, test, waitOnce } from '../board/swarms';
+
+const open = (page: Page) => page.getByRole('region', { name: 'Open post' });
+const title = (page: Page) => open(page).getByRole('heading', { level: 1 });
+const reply = (page: Page) => page.getByRole('textbox', { name: /^Reply/ });
+const facts = (page: Page) => page.locator('.facts');
+const sentences = (page: Page) => page.getByRole('article');
+const lists = (page: Page) => page.getByRole('navigation', { name: 'Lists' });
+const follow = (page: Page) => page.getByRole('button', { name: /^Follow heron/ });
+const votes = ({ calls }: Server) => calls.filter(({ type }) => type === 'vote');
+
+test.beforeEach(({ swarms: { platform, support } }) => {
+  platform.name = support.name = 'dana';
+  post(platform, 'heron', 'Refunds fail', T);
+  post(support, 'heron', 'Promises', T + 10).rating = { good: 8, bad: 1, badly: false };
+});
+
+test('from the feed of all she goes to the heron of that swarm, and Back leads to where she was', async ({
+  page,
+}) => {
+  await page.goto('/?in=support&item=1');
+  await open(page).getByRole('link', { name: 'heron' }).first().click();
+  await expect(page).toHaveURL('/by/heron?in=support');
+  await expect(facts(page)).toHaveText('8 members of support say good, 1 bad');
+  await expect(sentences(page)).toHaveCount(1);
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+  await sentences(page).getByRole('link').click();
+  await expect(page).toHaveURL('/by/heron?in=support&item=1');
+  await expect(page.getByRole('textbox', { name: 'Reply to heron in support' })).toBeVisible();
+  await page.getByRole('link', { name: 'Back to heron' }).click();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL('/?in=support&item=1');
+  await expect(title(page)).toHaveText('Promises');
+});
+
+test('Follow follows the heron of this swarm, and no other of that name', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  platform.followedAuthors = ['heron'];
+  await page.goto('/by/heron?in=support');
+  await expect(follow(page)).toHaveAccessibleName('Follow heron in support');
+  await expect(follow(page)).toHaveAttribute('aria-pressed', 'false');
+  await follow(page).click();
+  await expect(follow(page)).toHaveAttribute('aria-pressed', 'true');
+  expect(support.followedAuthors).toEqual(['heron']);
+  expect(platform.followedAuthors).toEqual(['heron']);
+  await expect(lists(page).getByRole('link', { name: /^heron in/ })).toHaveCount(2);
+});
+
+for (const from of ['/?in=platform&item=1', '/?words=promises'])
+  test(`his swarm lets her in no more: all of him goes, no post opens in his place, and Back leads to ${from}`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    await page.goto('/');
+    await page.goto('/?in=platform&item=1');
+    await expect(title(page)).toHaveText('Refunds fail');
+    // What was open before a search opens again after it.
+    await page.evaluate((from) => void navigation.navigate(from), from);
+    await expect(page).toHaveURL(from);
+    await page.evaluate(() => void navigation.navigate('/by/heron?in=support'));
+    await sentences(page).getByRole('link').click();
+    await reply(page).pressSequentially('I can call them');
+    support.turnOut({ code: 'key_changed' });
+    await expect(page).toHaveURL('/');
+    await expect(page.getByText('support has a new key')).toBeVisible();
+    await expect(page.getByText('Promises')).toHaveCount(0);
+    await expect(title(page)).toHaveCount(0);
+    await page.keyboard.type('ur');
+    await expect(reply(page)).toHaveCount(0);
+    expect(votes(platform)).toEqual([]);
+    const kept = () => Object.values(localStorage).some((text) => text.includes('I can call them'));
+    expect(await page.evaluate(kept)).toBe(true);
+    await page.goBack();
+    await expect(page).toHaveURL(from);
+  });
+
+test('signed out of his swarm in another tab, with one left: she stays in the feed of all, and nothing opens', async ({
+  page,
+  context,
+  swarms: { platform },
+}) => {
+  await page.goto('/by/heron?in=support');
+  await sentences(page).getByRole('link').click();
+  await expect(title(page)).toHaveText('Promises');
+  const other = await context.newPage();
+  await other.route('**/other', (route) => route.fulfill({ contentType: 'text/html', body: '' }));
+  await other.goto('/other');
+  await other.evaluate(() => localStorage.removeItem('name/support'));
+  await expect(page.getByRole('region', { name: 'Feed' })).toContainText('Refunds fail');
+  await expect(page).toHaveURL('/');
+  await page.keyboard.type('ur');
+  await expect(title(page)).toHaveCount(0);
+  expect(votes(platform)).toEqual([]);
+});
+
+test('New post from his page has no place yet, and closed it leads back to him', async ({
+  page,
+}) => {
+  await page.goto('/by/heron?in=support');
+  await expect(sentences(page)).toHaveCount(1);
+  await page.keyboard.press('c');
+  await expect(page).toHaveURL('/new');
+  await expect(page.getByRole('button', { name: 'Post', exact: true })).toBeVisible();
+  await expect(page.getByText('support', { exact: true })).toHaveCount(1);
+  await press(page, 'Close');
+  await expect(page).toHaveURL('/by/heron?in=support');
+});
+
+test('until his swarm has answered the page says only what it knows, and then comes whole', async ({
+  page,
+  swarms: { support },
+}) => {
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  support.onHello = () => promise;
+  await page.goto('/by/heron?in=support');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('heron');
+  await expect(facts(page)).toHaveText('');
+  await waitOnce(page);
+  await expect(facts(page)).toHaveText('support');
+  // She may follow him.
+  await expect(follow(page)).toHaveCount(0);
+  resolve(false);
+  await expect(facts(page).locator('p')).toHaveText([
+    "support can't be reached",
+    /since \d\d:\d\d, trying again/,
+  ]);
+  support.onHello = () => true;
+  await expect(async () => {
+    await waitOnce(page);
+    await expect(sentences(page)).toHaveCount(1, { timeout: 100 });
+  }).toPass();
+  await expect(facts(page)).toHaveText('8 members of support say good, 1 bad');
+  await expect(follow(page)).toBeEnabled();
+});

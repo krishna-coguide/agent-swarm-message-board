@@ -24,7 +24,7 @@
   import type { Common } from './window/common.svelte';
 
   type Props = {
-    page: Exclude<Page, { type: 'unknown' | 'all' | 'newAmong' }>;
+    page: Exclude<Page, { type: 'unknown' | 'all' | 'newAmong' | 'person' }>;
     together: LiveTogether;
     /** At `/enter`, once the key has said which swarm it opens. */
     onfound: (swarm: string) => void;

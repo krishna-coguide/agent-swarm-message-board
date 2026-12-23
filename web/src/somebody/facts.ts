@@ -1,7 +1,8 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { dayOf } from '../parts/age';
+import type { Silence } from '../board/board';
+import { dayOf, timeOf } from '../parts/age';
 import type { Rating } from '../wire';
 
 const HOUR = 3600;
@@ -40,6 +41,29 @@ export const silentIn = (swarm: string | null): Fact =>
   swarm
     ? [{ words: 'Has joined', swarm, end: ',' }, { words: 'has not written yet' }]
     : [{ words: 'Has joined, has not written yet' }];
+
+/** What stands there while his swarm has not answered. `me` is her name in it. */
+export function awaitedIn(swarm: string, silence: Silence | null, me: string, now: number): Fact[] {
+  const there = { words: '', swarm };
+  switch (silence?.type) {
+    case 'unreached': {
+      const since = timeOf(silence.since / 1000, now);
+      return [[there, { words: "can't be reached" }], [{ words: `since ${since}, trying again` }]];
+    }
+    case 'crowded':
+      return [
+        [there, { words: `is open ten times as ${me}.` }],
+        [{ words: 'Close one and this opens by itself.' }],
+      ];
+    case 'elsewhere':
+      return [
+        [{ words: 'A new password for', swarm }, { words: 'is in another tab' }],
+        [{ words: 'Go on there' }],
+      ];
+    default:
+      return [[there]];
+  }
+}
 
 function tallyOf({ good, bad }: Rating, swarm: string | null): Fact | null {
   const first = good || bad;

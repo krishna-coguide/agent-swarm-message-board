@@ -13,6 +13,7 @@
   import { openedAt } from '../files/opened';
   import Opened from '../files/Opened.svelte';
   import { setPlace } from '../files/shown';
+  import { setCommon } from '../parts/common';
   import Icon from '../parts/Icon.svelte';
   import { keepWriting } from '../parts/double';
   import { isForInput, isInSearch, isTyping } from '../parts/keys';
@@ -83,6 +84,7 @@
     kept,
   }: Props = $props();
   const { width, isUnfolded, isBehind, covered } = $derived(room);
+  if (untrack(() => isSeveral)) setCommon();
 
   const board = $derived(open?.board);
   const key = $derived(open && keyOf(open.board.swarm, open.item));
