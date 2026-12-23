@@ -55,6 +55,31 @@ test('a window that is loaded stays as it is when its line finds no room any mor
   await expect.poll(() => server.visitors).toBe(1);
 });
 
+test('in her only swarm the foot says of that what it says of any other cut, before any call too', async ({
+  page,
+}) => {
+  const server = await open(page);
+  for (const [address, stands] of [
+    ['/s/atlas/', 'Refunds fail'],
+    ['/s/atlas/inbox', 'Nobody has written that or answered you yet.'],
+  ] as const) {
+    server.refusal = null;
+    await page.goto(address);
+    await expect(page.getByText(stands).first()).toBeVisible();
+    server.refusal = TEN;
+    let tries = 0;
+    server.onHello = () => (tries += 1);
+    await server.cut();
+    // By the second one it has heard why the first was in vain.
+    await expect(async () => {
+      await page.clock.runFor(1_000);
+      expect(tries).toBeGreaterThan(1);
+    }).toPass();
+    await expect(page.getByText(/^No connection since \d\d:\d\d$/)).toBeVisible();
+    await expect(page.getByText('open ten times')).toHaveCount(0);
+  }
+});
+
 test('files wait while ten are open, and go on when one closes', async ({ page }) => {
   const server = await open(page);
   await page.goto('/s/atlas/?item=1');

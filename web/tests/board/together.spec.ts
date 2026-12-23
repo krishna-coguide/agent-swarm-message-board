@@ -303,6 +303,22 @@ test('signed out in another tab: the swarm is gone here too', async ({ page, swa
   await expect.poll(() => support.visitors).toBe(0);
 });
 
+test('signed out: what she looked for there is forgotten too', async ({
+  page,
+  swarms: { support },
+}) => {
+  post(support, 'mail-desk', 'Promises', T);
+  await page.goto('/together/');
+  await expect(posts(page)).toHaveCount(1);
+  // As whoever remembers what was open there.
+  const board = await page.evaluateHandle(() => window.together.session('support').board);
+  const words = () => board.evaluate((board) => board?.stood.topics.words);
+  await board.evaluate((board) => void (board && (board.stood.topics.words = 'refunds')));
+  expect(await words()).toBe('refunds');
+  await page.evaluate(() => window.together.forget({ swarm: 'support', name: 'dana' }));
+  expect(await words()).toBe('');
+});
+
 test('signed out, and only then it refuses her: nothing is written for her again', async ({
   page,
   swarms,

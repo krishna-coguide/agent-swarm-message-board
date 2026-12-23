@@ -438,8 +438,16 @@
   /** A page further, or back. */
   export function turn(pages: 1 | -1): void {
     use();
+    const behavior = pages < 0 ? letGo() : 'auto';
+    if (scroll) scroll.scrollBy({ top: pages * (scroll.clientHeight - LINES_KEPT_PX), behavior });
+  }
+
+  /** The browser does it only for what has the focus. */
+  export function turnTo(edge: 'start' | 'end'): void {
+    use();
+    if (edge === 'end') return goToEnd([], { isAtOnce: true, isPastHers: true });
     letGo();
-    if (scroll) scroll.scrollBy({ top: pages * (scroll.clientHeight - LINES_KEPT_PX) });
+    scroll?.scrollTo({ top: 0, behavior: 'instant' });
   }
 
   async function showPost() {
@@ -472,7 +480,8 @@
   $effect(() => {
     if (!followed) return;
     if (followed.state.type === 'stored') followed = null;
-    untrack(() => goToEnd());
+    // At once, in the frame it comes in: later, a press meets what has moved under it by then.
+    untrack(() => goToEnd([], { isAtOnce: true }));
     const acting = new AbortController();
     const { signal } = acting;
     const act = (event: Event) => {
@@ -500,31 +509,36 @@
     goToEnd(waiting);
   }
 
-  /** Set while the page is on its way to the end. */
-  let endWay: (() => void) | null = null;
-  /** She goes elsewhere by then. */
-  function letGo(): void {
-    if (!endWay) return;
-    endWay();
+  /** Set while the page is on its way to the end. Says how she can go elsewhere by then: at once as
+   * long as texts come in. They stop a glide in WebKit, and during one no browser keeps what she sees
+   * in its place. */
+  let endWay: (() => ScrollBehavior) | null = null;
+  /** She goes back up by then. */
+  function letGo(): ScrollBehavior {
+    if (!endWay) return 'auto';
+    const behavior = endWay();
     endWay = null;
     // It glides, and would go on to where the end was.
     scroll?.scrollTo({ top: scroll.scrollTop, behavior: 'instant' });
+    return behavior;
   }
 
-  /** The last comment stands above the field, or hers if those after it are not shown. Of new ones
-   * the page shows as many as have room, with hers below them, and does not move if all have. */
-  function goToEnd(news: readonly number[] = [], isArriving = false): void {
-    // For one reply it is asked three times. A glide that began anew each time would still move the talk
-    // when she presses something in it.
+  /** The last comment stands above the field. If those after it are not shown, hers does, or the row
+   * that says so. Of new ones the page shows as many as have room, with hers below them, and does not
+   * move if all have. */
+  function goToEnd(
+    news: readonly number[] = [],
+    { isAtOnce = false, isPastHers = false } = {},
+  ): void {
+    // The glide of the way before goes on: stopped and begun anew it would move the talk for longer.
     endWay?.();
     const box = scroll;
     const comments = box?.querySelector<HTMLElement>('.comments');
     if (!box || !comments) return;
     // Read once it is needed: before the watcher asks it would have the whole talk laid out.
     let from: number | null = null;
-    let isAtOnce = isArriving;
-    /** The page glides only in a talk she is in already, and a page at most. The whole way counts:
-     * while texts come in it is gone in small steps. */
+    /** The page glides a page at most. The whole way counts: while texts come in it is gone in small
+     * steps. */
     const goBy = (by: number): ScrollToOptions => {
       const top = box.scrollTop + by;
       from ??= box.scrollTop;
@@ -543,18 +557,22 @@
         if (below(end) > 0 && by > 0) box.scrollTo(goBy(by));
         return;
       }
-      const hers = isOpenEnded && comments.lastElementChild?.previousElementSibling;
-      if (hers) hers.scrollIntoView({ block: 'nearest', behavior: goBy(below(hers)).behavior });
-      else {
-        const rest = (last?.offsetHeight ?? 0) + (room?.offsetHeight ?? 0);
-        box.scrollTo(goBy(box.scrollHeight - rest - box.clientHeight - box.scrollTop));
-      }
+      const hers = !isPastHers && isOpenEnded && comments.lastElementChild?.previousElementSibling;
+      const rest = (last?.offsetHeight ?? 0) + (room?.offsetHeight ?? 0);
+      const by = hers ? below(hers) : box.scrollHeight - rest - box.clientHeight - box.scrollTop;
+      // There is more below the end, and she may have gone on to it.
+      if (by <= 0) return;
+      const way = goBy(by);
+      if (hers) hers.scrollIntoView({ block: 'nearest', behavior: way.behavior });
+      else box.scrollTo(way);
     };
+    let elsewhere: ScrollBehavior = 'instant';
     const watcher = new ResizeObserver(toEnd);
     watcher.observe(comments);
     // The last text may grow below the edge, and of that nobody tells the watcher. What is folded in
     // it gets its button only now.
     const stop = onceDrawn(comments, () => {
+      elsewhere = 'auto';
       watcher.disconnect();
       flushSync();
       toEnd();
@@ -565,9 +583,21 @@
       leaving.abort();
       watcher.disconnect();
       stop();
+      return elsewhere;
     };
-    for (const type of ['wheel', 'touchmove'])
-      box.addEventListener(type, () => letGo(), { passive: true, signal });
+    // Whoever goes down wants to the end. That she goes up has to be known before the page moves: with
+    // the next text it is taken back, and `scroll` would tell of nothing.
+    const passive = { passive: true, signal };
+    box.addEventListener('wheel', ({ deltaY }) => deltaY < 0 && letGo(), passive);
+    // The highest place of the finger. It trembles.
+    let highest = 0;
+    const touch = ({ type, touches: [finger] }: TouchEvent) => {
+      const y = finger?.clientY ?? 0;
+      if (type === 'touchmove' && y > highest + 10) letGo();
+      highest = type === 'touchmove' ? Math.min(highest, y) : y;
+    };
+    box.addEventListener('touchstart', touch, passive);
+    box.addEventListener('touchmove', touch, passive);
   }
 
   /** She has asked for the newest, and they are not there yet. */
@@ -594,7 +624,7 @@
     const box = comments.parentElement;
     // She came for her own words, which stand at the end.
     if (location.hash === HERS) {
-      goToEnd([], true);
+      goToEnd([], { isAtOnce: true });
       return () => letGo();
     }
     const wanted = untrack(() => (isComment || news.length ? 0 : top));

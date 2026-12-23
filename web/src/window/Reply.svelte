@@ -166,10 +166,17 @@
     if (isNarrow) event.preventDefault();
   }
 
-  function addFiles(chosen: File[], at?: number): void {
+  async function addFiles(chosen: File[], at?: number): Promise<void> {
+    if (!chosen.length) return;
     touch();
-    if (board.takesFiles) void field?.enclose(chosen, at);
-    else isFileRefused = true;
+    if (!board.takesFiles) isFileRefused = true;
+    else {
+      if (isReading) {
+        isReading = false;
+        await tick();
+      }
+      await field?.enclose(chosen, at);
+    }
   }
 
   export async function focus(): Promise<void> {
@@ -357,7 +364,7 @@
       multiple
       hidden
       onchange={({ currentTarget }) => {
-        addFiles([...(currentTarget.files ?? [])]);
+        void addFiles([...(currentTarget.files ?? [])]);
         currentTarget.value = '';
       }}
     />

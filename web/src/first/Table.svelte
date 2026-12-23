@@ -19,7 +19,7 @@
   import { sleeps } from '../parts/sleeps';
   import { filesProblem } from '../writing/filesProblem';
   import { breakAt, findUnheard, joinAt, readText } from '../writing/marks';
-  import { isPost as isPostSent, sendWith } from '../writing/sent';
+  import { type Brought, isPost as isPostSent, sendWith } from '../writing/sent';
   import Invite from './Invite.svelte';
   import { laidIn, shortened } from './laid';
   import { edgeOf, lettersFor, linesOf } from './letters';
@@ -42,7 +42,7 @@
     lie: Attachment<HTMLElement>;
     lieHers: Attachment<HTMLElement>;
     /** Leads to New post, with what is begun there. */
-    onnewpost?: () => void;
+    onnewpost?: (brought?: Brought) => void;
     /** The height of what was said. */
     above: number;
     /** And of what is written. */
@@ -386,20 +386,26 @@
   }
 
   async function addFiles(chosen: File[], at?: number): Promise<void> {
-    if (isOtherBegun) return onnewpost?.();
+    if (isOtherBegun) return onnewpost?.({ files: chosen, line: field });
     flushSync(regain);
     if (!board.takesFiles) isFileRefused = true;
     else if (holds !== null) await withFiles?.enclose(chosen, at);
     else if (isPost) {
-      // A first sentence has no room for them, and New post has. Some pictures are made anew first, and
-      // meanwhile somebody may have posted here, or she writes there already.
-      const into = board.uploads(null);
-      into.append(await into.add(chosen));
-      if (button) onnewpost?.();
+      // A first sentence has no room for them, and New post has. She goes there at once: some pictures
+      // are made anew first, and by then she is in the middle of a word.
+      onnewpost?.({ files: chosen, line: field });
     } else {
       begin();
-      isAdding = true;
-      await tick();
+      // Another field takes the place of the line at once, or her next letters would fall on nothing.
+      const { selectionStart = 0, selectionEnd = 0 } = field ?? {};
+      const isWriting = field === document.activeElement;
+      flushSync(() => (isAdding = true));
+      if (isWriting) {
+        focus();
+        const next = document.activeElement;
+        if (next instanceof HTMLTextAreaElement)
+          next.setSelectionRange(selectionStart, selectionEnd);
+      }
       await withFiles?.enclose(chosen);
       isAdding = false;
     }
@@ -580,16 +586,18 @@
       <div class="said" aria-live="polite" bind:offsetHeight={above}>
         {#if isPost}
           <p class="who" aria-live="off">
-            {#if !others.length || shown}
-              <b>{board.me}</b>{#if isAlone}, the first one here{/if}
-            {:else}
-              <b>{others[0]}</b> has joined
-            {/if}
-            {#if shown && faster}
-              <span class="note">
-                <b>{faster}</b> has {now ? 'posted' : 'joined'}{line ? '' : '. Say hello'}
+            <span class="names">
+              <span class="whose">
+                {#if !others.length || shown}
+                  <b>{board.me}</b>{#if isAlone}, the first one here{/if}
+                {:else}
+                  <b>{others[0]}</b> has joined
+                {/if}
               </span>
-            {/if}
+              {#if shown && faster}
+                <span class="note"><b>{faster}</b> has {now ? 'posted' : 'joined'}</span>
+              {/if}
+            </span>{#if shown && faster && !line}<span class="hello">. Say hello</span>{/if}
           </p>
         {:else if now}
           <Said
@@ -911,16 +919,44 @@
     font-weight: 650;
   }
 
+  /* As in Said.svelte. */
   .who {
     display: flex;
+    flex-wrap: wrap;
+    height: 1lh;
+    overflow-y: clip;
     font-size: 15px;
     font-weight: 500;
     line-height: 22px;
     white-space: pre;
   }
 
+  .names {
+    display: grid;
+    flex: auto;
+    grid-template-columns: minmax(0, auto) 1fr minmax(0, auto);
+    min-width: 0;
+  }
+
+  .hello {
+    margin: 0 6px 0 -6px;
+  }
+
+  .whose {
+    display: flex;
+    min-width: 0;
+  }
+
   .note {
-    margin: 0 6px 0 auto;
+    display: flex;
+    grid-column: 3;
+    margin: 0 6px 0 12px;
+  }
+
+  .whose > b,
+  .note > b {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   /* For screen readers. */
@@ -1491,10 +1527,18 @@
 
     .who {
       line-height: 21px;
+
+      &:not(:has(.note)) {
+        padding-right: 120px;
+      }
     }
 
     .note {
       margin-right: 0;
+    }
+
+    .hello {
+      margin: 0;
     }
 
     form:not(.reply) {

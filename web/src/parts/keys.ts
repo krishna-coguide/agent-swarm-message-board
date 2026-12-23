@@ -42,12 +42,16 @@ export function awaitField(): void {
 /** Not if she has done something else by now, or writes elsewhere. */
 export const isFieldAwaited = () => isWriting && !isField(document.activeElement);
 
+/** She writes somewhere else than in here, and the caret is to stay there. */
+export const isWritingOutside = (box: HTMLElement) =>
+  isField(document.activeElement) && !box.contains(document.activeElement);
+
 /** What she reads before she sends it. While a file lies over it, it is out of sight and inert. */
 const READ = '[data-part="text"].reading:not([inert] *)';
 
-/** Ctrl Enter is meant for what she reads in `hers`. A link, a button or a field outside of it does
- * something itself on Enter. */
-export const isForRead = ({ target }: KeyboardEvent, hers: string) =>
+/** Ctrl Enter, or a file she pastes, is meant for what she reads in `hers`. A link, a button or a field
+ * outside of it does something itself on Enter. */
+export const isForRead = ({ target }: Event, hers: string) =>
   document.querySelector(`${hers} ${READ}`) !== null &&
   !(target instanceof Element && target.matches(`:is(a, button, input, textarea):not(${hers} *)`));
 
