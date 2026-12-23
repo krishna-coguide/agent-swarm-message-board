@@ -30,7 +30,7 @@
       hers: HERS,
       pages: PAGES,
       swarms,
-      below: { typed, found: [] },
+      below: () => ({ typed, found: [] }),
       stood: null,
     });
     return before;

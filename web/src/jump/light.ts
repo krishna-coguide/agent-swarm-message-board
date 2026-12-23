@@ -56,8 +56,8 @@ export type Now = {
   readonly pages: Known['pages'];
   /** In the order of the side. */
   readonly swarms: readonly Heard[];
-  /** What stands below places and members. */
-  readonly below: For<readonly Goal[]> | null;
+  /** What stands below places and members. Only looked at if the letters ask for posts. */
+  readonly below: () => For<readonly Goal[]> | null;
   /** What was lit when she left the search for these letters. */
   readonly stood: For<Goal> | null;
 };
@@ -98,10 +98,13 @@ export function follow(before: Light | null, now: Now): Light {
 
   const found = stands?.found ?? foundIn(now);
   const place = stands?.place ?? placeOf(found, now);
-  const row = whereSheStood(found ?? [], now);
-  const isOwed = now.swarms.some((swarm) => owes(swarm, now)) || awaitsBelow(place, now);
+  const below = belowIn(place, now);
+  const row = whereSheStood(found ?? [], below ?? [], now);
+  const isOwed =
+    now.swarms.some((swarm) => owes(swarm, now)) ||
+    (below === undefined && now.swarms.some(({ isOpen, hasLine }) => isOpen && hasLine));
   const isRowMissing = row === undefined && isOwed;
-  const best = place === 'none' ? firstBelow(now) : place;
+  const best = place === 'none' ? (below ? (below[0] ?? 'none') : null) : place;
   const first = stands?.first ?? (isRowMissing ? null : best);
   let reached = stands?.reached ?? null;
   if (isNewAct && act?.type === 'reach') reached = act.goal;
@@ -152,10 +155,9 @@ const hasAnswered = ({ isOpen, topics, hasAllTopics, older, names }: Heard, now:
 
 const owes = (swarm: Heard, now: Now) => swarm.hasLine && !hasAnswered(swarm, now);
 
-const awaitsBelow = (place: Light['place'], now: Now) =>
-  now.swarms.some(({ isOpen, hasLine }) => isOpen && hasLine) &&
-  asksPosts({ typed: now.typed, place }) &&
-  answerIn(now.below, now) === undefined;
+/** Undefined until they have come. */
+const belowIn = (place: Light['place'], now: Now): readonly Goal[] | undefined =>
+  asksPosts({ typed: now.typed, place }) ? answerIn(now.below(), now) : [];
 
 /** What the swarms were asked for and have answered, for the rows below the places. */
 export function answersIn(now: Pick<Now, 'typed' | 'swarms'>) {
@@ -184,17 +186,16 @@ function askedFor(found: readonly Place[], now: Now): Place[] {
   return [...older, ...(other ? [other] : []), ...members(now.typed, names, found, found)];
 }
 
-function firstBelow(now: Now): Light['first'] {
-  const below = answerIn(now.below, now);
-  return below ? (below[0] ?? 'none') : null;
-}
-
 /** By its name: she may have followed something in between. Null if she comes from nowhere, and undefined
  * if that row is not there. */
-function whereSheStood(found: readonly Place[], now: Now): Goal | null | undefined {
+function whereSheStood(
+  found: readonly Place[],
+  below: readonly Goal[],
+  now: Now,
+): Goal | null | undefined {
   const stood = answerIn(now.stood, now);
   if (!stood) return null;
-  const all = [...found, ...askedFor(found, now), ...(answerIn(now.below, now) ?? [])];
+  const all = [...found, ...askedFor(found, now), ...below];
   return all.find((goal) => isSameGoal(goal, stood));
 }
 

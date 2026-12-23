@@ -48,7 +48,7 @@ const begun = (typed: string, stood: Goal | null): Omit<Now, 'swarms'> => ({
   isInField: true,
   hers: [],
   pages: [place('inbox', 'Inbox'), ME],
-  below: null,
+  below: () => null,
   stood: stood && { typed, found: stood },
 });
 
@@ -82,7 +82,7 @@ const answersTo = (one: Omit<Case, 'to'>) => {
         names: { typed, found: strangers },
       },
     },
-    below: { below: { typed, found: below } },
+    below: { below: () => ({ typed, found: below }) },
   } satisfies Record<string, Step>;
 };
 
@@ -278,6 +278,9 @@ test('without a line a place is found, and an Enter that finds none does not wai
   // Something of hers may fit.
   const { below } = answersTo({ typed: 're' });
   expect(ledTo(run('re', [below, ...off, enter()]))).toEqual([]);
+  // What was found before the line dropped can still be opened.
+  const invoice = Object.values(answersTo({ typed: 'invoice' }));
+  expect(ledTo(run('invoice', [...invoice, ...off, enter()]))).toEqual([post(52)]);
 });
 
 test('a swarm that says nothing holds the light only as long as it has a line', () => {
@@ -348,7 +351,7 @@ test('what comes after the decision never takes the light', () => {
   const { below, ...invoice } = answersTo({ typed: 'invoice' });
   // Neither a place nor a member was found, and the posts are still on their way.
   const invoices: Step = { support: { topics: [topicIn('invoices', 'support')] } };
-  const newer = { below: { typed: 'invoice', found: [post(60), ...POSTS] } };
+  const newer: Step = { below: () => ({ typed: 'invoice', found: [post(60), ...POSTS] }) };
   const lights = run('invoice', [...Object.values(invoice), invoices, below, newer, enter()]);
   expect(ledTo(lights)).toEqual([post(52)]);
 });
