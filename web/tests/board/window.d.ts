@@ -11,7 +11,12 @@ declare global {
     uplink: Uplink;
     uploads: Uploads;
     /** What it keeps. */
-    draft: { body: string; files: readonly DraftFile[]; look(): boolean };
+    draft: {
+      body: string;
+      files: readonly DraftFile[];
+      changedAt: number | null;
+      look(): boolean;
+    };
     /** A text that came back with a draft, or a new one without files. */
     openUploads(files: DraftFile[]): void;
     /** What another tab has. */

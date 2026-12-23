@@ -193,6 +193,7 @@
 
   function throwAway(): void {
     thrown = { body: draft.body, to: draft.to };
+    uploads.drop();
     draft.body = '';
     draft.to = null;
     touch();

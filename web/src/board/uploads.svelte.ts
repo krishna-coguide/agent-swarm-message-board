@@ -14,7 +14,13 @@ import { isOtherPhoto, type Remark, withoutPlace } from './place';
 import type { File as Kept } from '../wire';
 
 /** The part of a draft that is needed here. The bytes are never kept in the browser. */
-type Holder = { body: string; files: readonly DraftFile[]; look(): boolean };
+type Holder = {
+  body: string;
+  files: readonly DraftFile[];
+  /** Null while nothing stands in it. */
+  readonly changedAt: number | null;
+  look(): boolean;
+};
 
 export type UploadState =
   | 'waiting'
@@ -289,7 +295,8 @@ export class Uploads {
   private wanted = $state.raw<readonly string[]>([]);
   /** The names of those that were taken out. */
   private free: readonly string[] = [];
-  /** Chosen, and still being read. They have no place in the text yet, and the text waits for them. */
+  /** Chosen, and still being read. They have no place in the text yet, and the text waits for them.
+   * If it is sent, thrown away or left for good meanwhile they go with it: see `drop`. */
   adding = $state.raw<readonly { upload: { name: string }; state: 'waiting' }[]>([]);
 
   constructor(
@@ -335,14 +342,16 @@ export class Uploads {
     });
   }
 
-  /** Gives the files back under the names they have in this text. They go up once it has their lines. */
+  /** Gives the files back under the names they have in this text. They go up once it has their lines.
+   * None if the text they were chosen for is gone by then. */
   async add(files: readonly File[]): Promise<Upload[]> {
     const read = files.map(({ name }) => ({ upload: { name }, state: 'waiting' as const }));
     this.adding = [...this.adding, ...read];
     const chosen = await Promise.all(files.map(asSent));
-    this.adding = this.adding.filter((file) => !read.includes(file));
     // Meanwhile she can have gone on in another tab, and the lines go into the text of now.
     this.draft.look();
+    if (!read.every((file) => this.adding.includes(file))) return [];
+    this.adding = this.adding.filter((file) => !read.includes(file));
     return chosen.map((file) => {
       const isTaken = (name: string) => this.names.includes(name) && !this.free.includes(name);
       const name = fileNameFor(file.source.name, isTaken, LIMITS.title_max_chars);
@@ -351,6 +360,22 @@ export class Uploads {
       this.had = [...this.had.filter((other) => other.name !== name), upload];
       return upload;
     });
+  }
+
+  /** Where no field does it: below all that stands in the text now. */
+  append(added: readonly Upload[]): void {
+    if (added.length === 0) return;
+    const { draft } = this;
+    const { texts, files } = splitPieces(draft.body, this.names);
+    const lines = added.map(({ name, isPicture }) => ({ name, words: isPicture ? '' : null }));
+    const all = [...files, ...lines];
+    draft.body = joinPieces({ texts: [...texts, ...lines.map(() => '')], files: all });
+    this.keep(all.map(({ name }) => name));
+  }
+
+  /** The text is gone, and nothing that is still being read comes into the next one. */
+  drop(): void {
+    this.adding = [];
   }
 
   /** Its line is out of the text, and a new file may have its name. Until then undo finds it. One
@@ -391,10 +416,12 @@ export class Uploads {
     this.had = this.had.filter(isSame);
     this.hold(splitPieces(body, this.names).files.map(({ name }) => name));
     if (body === '') this.had = [];
+    if (this.draft.changedAt === null) this.drop();
   }
 
   /** The text is on its way, and the next one begins without its files. */
   startAnew(): void {
+    this.drop();
     this.had = [];
     this.wanted = [];
     this.draft.files = [];

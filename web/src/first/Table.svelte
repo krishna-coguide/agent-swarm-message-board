@@ -13,7 +13,6 @@
   import { lateOf, waitOf } from '../parts/busy';
   import { isRepeated, keepWriting, onlyFirst } from '../parts/double';
   import { commentProblem, titleProblem } from '../parts/limits';
-  import { joinPieces } from '../parts/fileLine';
   import { NAME_LETTERS, namesOnly } from '../parts/name';
   import Outdated from '../parts/Outdated.svelte';
   import { reasonOf } from '../parts/refusal';
@@ -384,12 +383,8 @@
     else if (isPost) {
       // A first sentence has no room for them, and New post has. Some pictures are made anew first, and
       // meanwhile somebody may have posted here, or she writes there already.
-      const [post, into] = [draft, board.uploads(null)];
-      const added = await into.add(chosen);
-      const files = added.map(({ name, isPicture }) => ({ name, words: isPicture ? '' : null }));
-      post.body = joinPieces({ texts: [post.body, ...files.map(() => '')], files });
-      // If the room has gone and New post does not stand, only this keeps them with their lines.
-      into.keep([...post.files, ...files].map(({ name }) => name));
+      const into = board.uploads(null);
+      into.append(await into.add(chosen));
       if (button) onnewpost?.();
     } else {
       begin();
