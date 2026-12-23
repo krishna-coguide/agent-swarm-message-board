@@ -51,6 +51,7 @@ async function remember(page: Page, names: Record<string, string>): Promise<Page
   }, names);
   return other;
 }
+const way = (page: Page) => page.getByRole('link', { name: 'Feed', exact: true });
 const signOut = async (page: Page) => {
   await press(page, 'Sign out of support');
   await press(page, 'Sign out');
@@ -209,7 +210,7 @@ test('it closes while a new password stands at the door: the password stays, and
   page,
   swarms: { support },
 }) => {
-  const other = await remember(page, {});
+  const other = await remember(page, { platform: 'dana', support: 'dana' });
   await keep(other, { 'of/support/dana/draft/1/1': { body: 'Of dana' } });
   await page.route('**/join', (route) =>
     route.fulfill({ json: { type: 'welcome', swarm: 'support', name: 'dana', takes_files: true } }),
@@ -217,6 +218,8 @@ test('it closes while a new password stands at the door: the password stays, and
   await page.goto('/s/support/enter');
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill('dana');
   await page.getByLabel('The key you were given').fill(`qualm_key_${'9c'.repeat(32)}`);
+  // She went there herself, and then the password is all that counts.
+  await expect(way(page)).toHaveCount(0);
   await press(page, 'Join');
   const password = page.getByLabel('Your password');
   await expect(password).toHaveValue(/^qualm_agent_/);
@@ -225,10 +228,58 @@ test('it closes while a new password stands at the door: the password stays, and
   await expect.poll(() => support.visitors).toBe(0);
   await expect(password).toHaveValue(/^qualm_agent_/);
   await expect(texts(page)).toHaveCount(0);
+  await expect(way(page)).toHaveCount(0);
   await press(page, 'Go in');
   await expect(password).toHaveValue(/^qualm_agent_/);
   await press(page, 'It is saved, go in');
   // The bird takes its seat first.
   await page.clock.runFor(2_000);
   await expect(texts(page)).toHaveText('Of dana');
+  await expect(way(page)).toBeVisible();
+});
+
+test('support closes while she reads there: the way back leads to the feed with its row, and Back not to the door', async ({
+  page,
+  swarms: { support },
+}) => {
+  post(support, 'heron', 'Hours', T + 20);
+  await page.goto('/s/platform/');
+  await page.getByRole('link', { name: 'support', exact: true }).click();
+  await page.getByRole('link', { name: /^Promises/ }).click();
+  await page.getByRole('link', { name: /^Hours/ }).click();
+  await page.getByRole('textbox', { name: /^Reply/ }).pressSequentially('I can call them');
+  support.turnOut(CLOSED);
+  await way(page).click();
+  await expect(page).toHaveURL('/');
+  const row = page.getByRole('link', { name: /^support is closed. I kept what you had begun/ });
+  await expect(row).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL('/s/platform/');
+  await page.goForward();
+  await row.click();
+  await expect(texts(page)).toContainText('I can call them');
+  // From the feed the door is one step away, and so is the way back.
+  const step = () => page.evaluate(() => navigation.currentEntry?.index);
+  const feed = await step();
+  await page.goto('/');
+  await page.getByRole('link', { name: /^support, closed/ }).click();
+  await way(page).click();
+  await expect(page).toHaveURL('/');
+  expect(await step()).toBe((feed ?? 0) + 1);
+});
+
+test('the key has changed: a half-typed one does not hold her, and with one swarm there is no way back', async ({
+  page,
+  swarms: { support },
+}) => {
+  support.refusal = { code: 'key_changed' };
+  await page.goto('/s/support/');
+  await page.getByLabel('The new key').fill('qualm_key_9c');
+  await way(page).click();
+  await expect(page.getByText('support has a new key')).toBeVisible();
+  await page.goto('/s/support/');
+  await expect(way(page)).toBeVisible();
+  await (await another(page)).evaluate(() => localStorage.removeItem('name/platform'));
+  await expect(way(page)).toHaveCount(0);
+  await expect(page.getByLabel('The new key')).toBeVisible();
 });

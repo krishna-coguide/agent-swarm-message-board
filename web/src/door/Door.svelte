@@ -13,7 +13,7 @@
   import Icon from '../parts/Icon.svelte';
   import { namesOnly } from '../parts/name';
   import { followTypeface, typefaceOrOther } from '../parts/typeface';
-  import Word from '../parts/Word.svelte';
+  import Brand from './Brand.svelte';
   import Room from './Room.svelte';
   import Silhouette from './Silhouette.svelte';
   import { type Inside, type Renewed, together, type Turned, Visit } from './visit.svelte';
@@ -395,7 +395,14 @@
     }}
     bind:this={win}
   >
-    <div class={['brand', { out: scene.light === 'out' }]}><Word height={18} /></div>
+    <div class={['brand', { out: scene.light === 'out' }]}>
+      <Brand
+        {swarm}
+        isShutOut={step.at === 'form' && visit.as !== 'new' && !visit.isUnsaved}
+        narrow={narrow.current}
+        isDark={scene.light === 'out'}
+      />
+    </div>
     <div class="door">
       {#if step.at === 'closed'}
         {@render sign('The', swarm)}

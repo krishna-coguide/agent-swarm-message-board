@@ -322,6 +322,29 @@ export function pressBack(event: MouseEvent, address: string): void {
   goBackTo(address);
 }
 
+/** For a link out of the door of a swarm. With one of these keys it opens elsewhere, as every link. */
+export function pressOut(event: MouseEvent, address: string, swarm: string): void {
+  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  void leaveFor(address, swarm);
+}
+
+/** Back does not lead to that door again: what she had open in the swarm shows nothing else now. So it
+ * goes back to `address` if that lies behind her, or takes the place of all she had open there last. */
+async function leaveFor(address: string, swarm: string): Promise<void> {
+  if (!('navigation' in window)) return goTo(address, 'replace');
+  const { href } = new URL(address, location.href);
+  const behind = navigation.entries().slice(0, navigation.currentEntry?.index);
+  const there = behind.findLast(({ url, sameDocument }) => sameDocument && url === href);
+  if (there) return void navigation.traverseTo(underneath(there).key);
+  const isInside = ({ url, sameDocument }: NavigationHistoryEntry) =>
+    sameDocument && url !== null && new URL(url).pathname.startsWith(`/s/${swarm}/`);
+  const first = behind[behind.findLastIndex((entry) => !isInside(entry)) + 1];
+  // If that comes to nothing, she still gets out.
+  if (first) await navigation.traverseTo(first.key).finished?.catch(() => {});
+  goTo(address, 'replace');
+}
+
 /** Out of something, to what lies behind it. If she came from there it is the browser's Back, and
  * the next Back leads on instead of in again, unless she came to it by an address. */
 export function goBackTo(address: string): void {
