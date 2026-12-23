@@ -41,8 +41,12 @@ for (const [parts, said] of [
     'Tell me about t-1 and t-2, everything by p-1, and 12 more.',
   ],
   [about(many(50, 't')), 'Tell me about t-1, t-2, t-3, and 47 more.'],
-  [about('', many(4, 'p')), 'Tell me everything by p-1, p-2, p-3, and 1 more.'],
+  // One name that is hidden would be as short.
+  [about('', many(4, 'p')), 'Tell me everything by p-1, p-2, p-3 and p-4.'],
+  [about('a b c', 'p'), 'Tell me about a, b and c, and everything by p.'],
+  [about('', many(5, 'p')), 'Tell me everything by p-1, p-2, p-3, and 2 more.'],
   [about('t', many(4, 'p')), 'Tell me about t, everything by p-1 and p-2, and 2 more.'],
+  [about('a b', 'heron', [1]), 'Tell me about a and b, everything by heron, and 1 more.'],
   [about('a b', 'heron', [1, 2]), 'Tell me about a and b, everything by heron, and 2 more.'],
   [
     about('a', 'heron', [1, 2, 3, 4]),

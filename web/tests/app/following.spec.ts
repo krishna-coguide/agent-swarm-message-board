@@ -330,6 +330,14 @@ test('of many things those heard last stand there, and "more" begins an empty se
   await expect(place(page).getByRole('option')).toHaveCount(6);
 });
 
+test('four things are all named, and those heard last stand first', async ({ page, server }) => {
+  server.store('pip', null, 'New price', ['pricing']);
+  await open(page, server, { ...MANY, authors: [] });
+  await expect(sentence(page)).toHaveAccessibleName(
+    'Tell me about pricing, other, releases and quiet.',
+  );
+});
+
 test('Keep is refused while she is at a post: words and reason are there when she comes back', async ({
   page,
   server,

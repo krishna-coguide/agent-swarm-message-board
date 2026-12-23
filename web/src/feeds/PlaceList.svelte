@@ -26,7 +26,7 @@
   import PlaceHead, { type Stands } from './PlaceHead.svelte';
   import type { OpenSentence } from './presses.svelte';
   import type { Reading } from './reading.svelte';
-  import { isShortened } from './sentence';
+  import { isMany } from './sentence';
 
   type Props = {
     board: Board;
@@ -132,13 +132,13 @@
 
   const isThere = $derived(above !== null);
   let asTheyCame: Follows | null = null;
-  /** Of many things the large sentence names those that were heard last. Once, when the list is made, and
-   * never under her eyes. Null: it is not known yet which. Without a line that may take hours, so it names
-   * those that came first, and stays with them. */
+  /** Of many things the large sentence says those first that were heard last. Once, when the list is made,
+   * and never under her eyes. Null: it is not known yet which. Without a line that may take hours, so it
+   * leaves them as they came, and stays with that. */
   const said = $derived.by(() => {
     const made = reading.follows;
     void choice.round;
-    if (!isFollowing || !isShortened(made)) return made;
+    if (!isFollowing || !isMany(made)) return made;
     if (!isThere && board.offlineSince !== null) asTheyCame = made;
     if (asTheyCame === made) return made;
     if (!isThere) return null;
