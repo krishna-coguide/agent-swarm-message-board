@@ -136,15 +136,14 @@ function measure(lines: Element[]): void {
   mark(lines.filter(isLow), 'low');
   mark(lines.filter(isClipped), 'clipped');
   const broken = lines.filter((line): line is HTMLElement => line.matches('[data-broken]'));
-  const rooms = broken.map(roomAbove);
-  for (const [at, line] of broken.entries()) {
-    const room = rooms[at];
-    if (room === null || room === undefined) continue;
+  const read = broken.map((line) => ({ line, room: roomAbove(line), lines: linesIn(line) }));
+  for (const { line, room, lines } of read) {
+    // The numbers leave their line then.
+    line.style.setProperty('--lines', `${room === null ? lines : lines - 1}`);
+    if (room === null) continue;
     mark([line], 'beside');
     line.style.setProperty('--room', `${room}px`);
   }
-  const counts = broken.map(linesIn);
-  for (const [at, line] of broken.entries()) line.style.setProperty('--lines', `${counts[at]}`);
 }
 
 // Neither of the two says what the measuring itself does to a line, or it would run in a circle. One
