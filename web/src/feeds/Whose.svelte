@@ -3,12 +3,11 @@
 
 <script lang="ts" module>
   /** What gives way so that the name of the swarm stands whole. */
-  export type Fit = { isSign: boolean; isFreshBelow: boolean; isOfflineBelow: boolean };
+  export type Fit = { isSign: boolean; isFreshBelow: boolean };
 
   // The widest that can come beside a name, with the gap of 8 before it: measured on `200+ new`, on the
   // phone, where it is larger.
   export const FRESH_PX = 107;
-  export const OFFLINE_PX = 188;
 </script>
 
 <script lang="ts">
@@ -53,7 +52,6 @@
     onfit?.({
       isSign: free < 0 && room - alone - ARROW_PX < postPx,
       isFreshBelow: free < FRESH_PX,
-      isOfflineBelow: free < OFFLINE_PX,
     });
   }
 

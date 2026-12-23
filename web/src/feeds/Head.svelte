@@ -17,7 +17,7 @@
     shaping: Shaping;
     /** Out of the sentence, and what it is called there. */
     back: { label: string; go: () => void };
-    /** Beside it: that the connection is gone. */
+    /** Beside it: what is new. */
     beside?: Snippet;
     /** In the place of both. */
     title?: Snippet;

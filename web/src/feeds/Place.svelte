@@ -28,8 +28,9 @@
   /** One of her feeds, with what is open beside it. Another feed makes another one. */
   type Props = {
     board: Board;
-    /** Of all her swarms. */
+    /** Of all her swarms, while the page is not still: then only this one. */
     boards: readonly Board[];
+    /** Of all her swarms. */
     among: readonly Board[];
     /** Those that nobody hears too. */
     swarms: readonly Swarm[];
@@ -326,6 +327,7 @@
       bind:this={listed}
       {board}
       {boards}
+      {among}
       {swarms}
       width={room.width}
       {choice}

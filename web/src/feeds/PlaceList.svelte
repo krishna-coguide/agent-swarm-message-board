@@ -10,7 +10,6 @@
   import type { Width } from '../frame/width';
   import { getNow } from '../parts/clock.svelte';
   import BackLine from '../parts/BackLine.svelte';
-  import Offline from '../parts/Offline.svelte';
   import { begunIn } from '../parts/said';
   import { addressOf, type View } from '../router';
   import type { Follows, Row as RowOf } from '../wire';
@@ -19,6 +18,7 @@
   import { litAmong, postOf } from '../window/gathered.svelte';
   import Late from '../window/Late.svelte';
   import { nameOf } from '../window/List.svelte';
+  import OfflineFoot from '../window/OfflineFoot.svelte';
   import type { WayBack } from '../somebody/way';
   import Orders from '../window/Orders.svelte';
   import Row from '../window/Row.svelte';
@@ -39,8 +39,10 @@
 
   type Props = {
     board: Board;
-    /** Of all her swarms. */
+    /** Of all her swarms, while the page is not still: then only this one. */
     boards: readonly Board[];
+    /** Of all her swarms. */
+    among: readonly Board[];
     swarms: readonly Swarm[];
     width: Width;
     choice: Choice;
@@ -74,6 +76,7 @@
   let {
     board,
     boards,
+    among,
     swarms,
     width,
     choice,
@@ -97,7 +100,7 @@
 
   const isPhone = $derived(width === 'phone');
   /** With one swarm the page says it everywhere else. */
-  const among = $derived(isFollowing && swarms.length > 1 ? { swarm: board.swarm, swarms } : null);
+  const whose = $derived(isFollowing && swarms.length > 1 ? { swarm: board.swarm, swarms } : null);
   // Decided once every swarm that is heard has said which feeds she has there: one that is made while she
   // reads would move the rows under her eyes. It remembers that itself, as `first` in Place does: a swarm
   // she enters meanwhile has not said it yet, and what is told would go and come back.
@@ -120,7 +123,6 @@
   const looked = $derived(reading.before?.looked ?? null);
   const since = $derived(typeof looked === 'number' ? { at: looked } : looked);
   let isFreshBelow = $state(false);
-  let isOfflineBelow = $state(false);
 
   /** The whole feed in the other order: without the line, for it says nothing of what is new. */
   const best = $derived.by(() => {
@@ -221,19 +223,8 @@
 {#snippet fresh()}
   {#if !isNearThumb}{@render news()}{/if}
 {/snippet}
-<!-- What has no room in the head. The line it goes to is as high without it. -->
-{#snippet lower()}
-  {#if isFreshBelow}{@render fresh()}{/if}
-  {#if isOfflineBelow && board.offlineSince !== null}
-    <div class="fresh">{@render offline()}</div>
-  {/if}
-{/snippet}
-{#snippet loading()}
-  {#if above === null && isOfflineBelow}<div class="loading">{@render offline()}</div>{/if}
-{/snippet}
 {#snippet besideWay()}
   {#if !isFreshBelow}{@render fresh()}{/if}
-  {#if !isOfflineBelow}{@render offline()}{/if}
 {/snippet}
 
 {#snippet head()}
@@ -241,7 +232,7 @@
     name={nameOf(view)}
     follows={said ?? reading.follows}
     isLarge={isFollowing}
-    {among}
+    {whose}
     {twin}
     {width}
     isLate={said === null}
@@ -249,9 +240,7 @@
     back={way}
     {newPost}
     {fresh}
-    {offline}
     bind:isFreshBelow
-    bind:isOfflineBelow
     {stands}
     takesFocus={wasOpen}
     onopen={(at) => {
@@ -262,10 +251,10 @@
   />
 {/snippet}
 
-{#snippet whose()}
-  {#if among}
+{#snippet title()}
+  {#if whose}
     {#if isPhone}<BackLine {...way} />{/if}
-    <div class="whose"><Whose {...among} {width} /></div>
+    <div class="whose"><Whose {...whose} {width} /></div>
   {/if}
 {/snippet}
 
@@ -293,13 +282,13 @@
     offered={sentence.offered}
     name={nameOf(view)}
     back={out}
-    beside={isLiving ? besideWay : offline}
-    title={isAlone && among ? whose : undefined}
+    beside={isLiving ? besideWay : undefined}
+    title={isAlone && whose ? title : undefined}
     instead={isCrowded ? head : undefined}
     living={isLiving && above ? rows : null}
     end={best ? reading.best.next : reading.end}
     more={() => void (best ? reading.best.more() : reading.more())}
-    foot={late}
+    {foot}
     {open}
     openedAt={(name) => {
       const at = board.lastOpened(name)?.looked;
@@ -315,7 +304,6 @@
     name={nameOf(view)}
     {beside}
     {head}
-    note={loading}
     isSearch={false}
     places={choice.places}
     place={best ? bestKeyOf(view) : keyOf(view)}
@@ -323,13 +311,15 @@
     end={best ? reading.best.next : reading.end}
     more={() => void (best ? reading.best.more() : reading.more())}
     children={above ? rows : null}
-    foot={late}
+    {foot}
   />
 {/if}
 
-{#snippet offline()}<Offline {board} />{/snippet}
 {#snippet beside()}{/snippet}
-{#snippet late()}<Late {boards} open={placedOpen} />{/snippet}
+{#snippet foot()}
+  <OfflineFoot {board} {among} />
+  <Late {boards} open={placedOpen} />
+{/snippet}
 
 {#snippet group(some: readonly RowOf[])}
   {#each some as row (row.listed.item)}
@@ -364,11 +354,11 @@
       isLow={isFreshBelow}
       onchoose={choose}
     >
-      {@render lower()}
+      {#if isFreshBelow}{@render fresh()}{/if}
       {#if isNearThumb}{@render news()}{/if}
     </Orders>
-  {:else if isFreshBelow || isOfflineBelow}
-    <Orders chosen={null}>{@render lower()}</Orders>
+  {:else if isFreshBelow}
+    <Orders chosen={null}>{@render fresh()}</Orders>
   {/if}
   {#if best}
     {@render group(best)}
@@ -401,22 +391,6 @@
     > :global(*) {
       grid-area: 1 / 1;
     }
-  }
-
-  /* Over the blanks, where the line of the rows will be. */
-  .loading {
-    position: relative;
-
-    > :global(span) {
-      position: absolute;
-      top: 0;
-      right: 18px;
-      z-index: 1;
-    }
-  }
-
-  :global(:is([data-width='middle'], [data-width='narrow'])) .loading > :global(span) {
-    right: 14px;
   }
 
   /* As high as beside New post. */

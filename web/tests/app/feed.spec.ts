@@ -104,7 +104,7 @@ for (const [width, count] of [
   [820, 2],
   [1024, 1],
 ] as const)
-  test(`the connection goes at ${width} beside ${count}: it says so clear of the name, and no row moves`, async ({
+  test(`the connection goes at ${width} beside ${count}: the foot says so, and nothing moves`, async ({
     page,
     server,
   }) => {
@@ -121,9 +121,6 @@ for (const [width, count] of [
     const said = place(page).getByText(/^No connection since/);
     await expect(said).toBeVisible();
     expect(await boxes()).toEqual(before);
-    const [name] = before;
-    const pill = await said.boundingBox();
-    expect(pill?.y).toBeGreaterThan((name?.y ?? 0) + (name?.height ?? 0));
   });
 
 test('at 1024 it says that the connection is gone also before there are any rows', async ({

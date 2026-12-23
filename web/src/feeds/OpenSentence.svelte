@@ -18,7 +18,7 @@
     name: string;
     /** Out of the sentence. */
     back: { label: string; go: () => void };
-    /** In the head: that the connection is gone. */
+    /** In the head: what is new. */
     beside?: Snippet;
     /** In the place of both: she has come from no list. */
     title?: Snippet;

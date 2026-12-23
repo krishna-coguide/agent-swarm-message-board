@@ -157,6 +157,32 @@ for (const [width, swarm, lines, isSign] of [
     expect(top).toBeLessThan(under + 20);
   });
 
+for (const follows of [true, false])
+  test(`only platform is out, and she follows ${follows ? 'something' : 'nothing'} there: the foot names it, and nothing moves`, async ({
+    page,
+    swarms,
+  }) => {
+    fill(follows ? swarms : { support: swarms.support });
+    await page.goto(FOLLOWING);
+    if (follows) await expect(rows(page)).toHaveCount(2);
+    else await expect(field(page)).toBeFocused();
+    const places = () =>
+      Promise.all(
+        [heading(page), arrow(page), list(page).locator('.rows').first()].map((one) =>
+          one.boundingBox(),
+        ),
+      );
+    const before = await places();
+    swarms.platform.onHello = () => false;
+    await swarms.platform.cut();
+    await expect(
+      list(page)
+        .getByRole('status')
+        .filter({ hasText: /^platform can't be reached, since/ }),
+    ).toBeVisible();
+    expect(await places()).toEqual(before);
+  });
+
 test('the arrow never begins a line, however closely the name fits', async ({ page, swarms }) => {
   const server = new Server(LONG);
   await server.open(page);

@@ -24,7 +24,7 @@
   import { countOf } from './parts';
   import { type Piece, shortSentenceOf, spoken, textOf } from './sentence';
   import Spot from './Spot.svelte';
-  import Whose, { type Fit, FRESH_PX, OFFLINE_PX } from './Whose.svelte';
+  import Whose, { type Fit, FRESH_PX } from './Whose.svelte';
 
   /** The head of Following and of each feed with a name, while its sentence is only read. */
   type Props = {
@@ -34,7 +34,7 @@
     /** Following: the sentence is what the place is. */
     isLarge?: boolean;
     /** Following of one of several swarms: which one it is, and the way to the others. */
-    among?: { swarm: string; swarms: readonly Swarm[] } | null;
+    whose?: { swarm: string; swarms: readonly Swarm[] } | null;
     /** The swarm of a feed whose name is there twice. */
     twin?: string | null;
     width?: Width;
@@ -44,11 +44,8 @@
     newPost: string;
     /** What came meanwhile. */
     fresh?: Snippet;
-    /** That the connection is gone. */
-    offline?: Snippet;
     /** What has no room beside the name stands at the end of the line with Newest and Best. */
     isFreshBelow?: boolean;
-    isOfflineBelow?: boolean;
     stands: Stands;
     /** She comes out of the open sentence, and the focus would be lost with that. */
     takesFocus?: boolean;
@@ -64,15 +61,13 @@
     name,
     follows,
     isLarge = false,
-    among = null,
+    whose = null,
     twin = null,
     width = 'full',
     back,
     newPost,
     fresh,
-    offline,
     isFreshBelow = $bindable(false),
-    isOfflineBelow = $bindable(false),
     stands,
     takesFocus = false,
     isLate = false,
@@ -94,11 +89,10 @@
     fit({
       isSign: room < NEW_POST_PX,
       isFreshBelow: free < FRESH_PX,
-      isOfflineBelow: free < OFFLINE_PX,
     });
   }
   function fit(fit: Fit): void {
-    ({ isSign, isFreshBelow, isOfflineBelow } = fit);
+    ({ isSign, isFreshBelow } = fit);
   }
 
   /** What can stand on one line of the large sentence, however narrow the list is. */
@@ -159,18 +153,15 @@
 
 {#snippet news()}
   {#if !isFreshBelow}
-    <div class="fresh">
-      {@render fresh?.()}
-      {#if !isOfflineBelow}{@render offline?.()}{/if}
-    </div>
+    <div class="fresh">{@render fresh?.()}</div>
   {/if}
 {/snippet}
 
 <header {@attach keepsFocus}>
   <BackLine {...back} />
   <div class="top">
-    {#if among}
-      <Whose {...among} {width} bind:heading onfit={fit} />
+    {#if whose}
+      <Whose {...whose} {width} bind:heading onfit={fit} />
       <div class="beside">
         {@render news()}
         <div><NewPostLink href={newPost} {isSign} /></div>
