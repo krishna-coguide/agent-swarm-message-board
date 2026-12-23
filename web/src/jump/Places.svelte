@@ -184,6 +184,12 @@
     > .swarm {
       flex: 0 1000 auto;
       min-width: 0;
+
+      > :last-child {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
     }
 
     > .news {
@@ -197,13 +203,16 @@
   }
 
   .members a {
+    align-items: start;
     gap: var(--tile-gap);
-    height: 56px;
+    padding-block: 9px;
     padding-left: var(--tile-left);
   }
 
   .tile {
     flex: none;
+    /* In the middle of a name and one line. */
+    margin-top: calc((38px - var(--tile)) / 2);
 
     > :global(svg) {
       width: var(--tile);
@@ -226,22 +235,23 @@
     }
   }
 
+  /* A swarm that has no room beside the rest stands below it, whole. */
   .what {
     display: flex;
-    gap: 9px;
+    flex-wrap: wrap;
+    column-gap: 9px;
 
     > .swarm {
       display: flex;
-      align-items: center;
       gap: 4px;
       min-width: 0;
-    }
-  }
+      overflow-wrap: anywhere;
 
-  .swarm > :last-child {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+      > :global(svg) {
+        flex: none;
+        margin-top: 3px;
+      }
+    }
   }
 
   b {
