@@ -35,9 +35,9 @@
   import { onMount, type Snippet, untrack } from 'svelte';
   import type { Board, Sent } from '../board/board';
   import { followClock, setNow } from '../parts/clock.svelte';
-  import { isTyping } from '../parts/keys';
+  import { isForInput, isTyping } from '../parts/keys';
   import { followOver, layOver, liesOver } from '../parts/over';
-  import { type Go, goTo, type View } from '../router';
+  import { type Go, goTo, returnTo, topicsBefore, type View } from '../router';
   import type { Renewing } from '../door/renewal';
   import type { SigningOut } from '../signOut';
   import Find, { type Finding } from './Find.svelte';
@@ -186,7 +186,9 @@
     isEmpty = false;
     // She has been on the same page all the time.
     if (finding) return;
-    if (cameFrom === null) go({ ...FEED, item: view?.item ?? null }, 'push');
+    const topics = cameFrom === null && isCommon ? topicsBefore() : null;
+    if (topics) returnTo(topics);
+    else if (cameFrom === null) go({ ...FEED, item: view?.item ?? null }, 'push');
     else if (cameFrom !== here()) goTo(cameFrom, 'push');
   }
 
@@ -208,6 +210,9 @@
     follow();
     return followOver(follow);
   });
+
+  /** The keyboard needs the room while somebody types. */
+  const hasTabs = $derived(width === 'phone' && !keyboard && (isUnfolded || !finding?.words));
 
   let side = $state<Side>();
   let keys = $state<Keys>();
@@ -235,7 +240,7 @@
   }
 
   function press(event: KeyboardEvent) {
-    if (isBehind || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (isBehind || isForInput(event) || event.ctrlKey || event.metaKey || event.altKey) return;
     // A large picture lies over the page.
     if (document.querySelector('dialog[open]')) return;
     const does = actionOf(event);
@@ -326,7 +331,7 @@
   </main>
   {#if width === 'phone'}
     {#if finding && !isUnfolded}
-      <div class="field">
+      <div class={{ field: true, last: !hasTabs }}>
         <Find
           bind:this={field}
           words={finding.words}
@@ -336,8 +341,7 @@
         />
       </div>
     {/if}
-    <!-- The keyboard needs the room while somebody types. -->
-    {#if !keyboard && (isUnfolded || !finding?.words)}
+    {#if hasTabs}
       <Tabs
         {at}
         {isCommon}
@@ -402,7 +406,7 @@
     padding: 9px 14px 3px;
     border-top: 1px solid var(--edge);
 
-    &:not(:has(+ nav)) {
+    &.last {
       padding-bottom: 8px;
     }
 

@@ -20,6 +20,13 @@
   font-weight: 100 900;
 }
 
+/* Only a page with a formula fetches it. */
+@font-face {
+  font-family: 'Latin Modern Math';
+  src: url('./latin-modern-math.woff2');
+  font-display: swap;
+}
+
 /* Day first, night second. Without `data-look` the system decides. */
 :root {
   color-scheme: light dark;

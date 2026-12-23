@@ -27,6 +27,8 @@ const title = (page: Page) =>
 const text = (page: Page) =>
   page.getByRole('region', { name: 'Open post' }).locator('.markdown > :not(.first)').first();
 const reply = (page: Page) => page.getByRole('textbox', { name: /^Reply/ });
+/** Before it the window can stand there, still, with a status and headings of its own. */
+const door = (page: Page) => page.getByRole('heading', { name: /What is your name\?$/ });
 
 async function askToSignOut(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Settings' }).click();
@@ -249,6 +251,8 @@ test('while the page tries it again, the lines above the field and the offer to 
   await page.evaluate(() => {
     const seen = new Set<string>();
     const look = () => {
+      // Firefox leaves a text out that has changed and is not laid out yet.
+      document.body.getBoundingClientRect();
       const { innerText } = document.body;
       const parts = ['has posted 240\u00a0times', 'Follow this post'].filter((part) =>
         innerText.includes(part),
@@ -324,9 +328,11 @@ test('a file that the server lets go while its text waits goes up once more with
 
 test('a row that stood there before its typeface finds its order once that has come', async ({
   page,
+  browserName,
 }) => {
   const server = new Server();
-  // Her name has just no room beside the rest. In the typeface that stands in for it, it has.
+  // In Chromium her name has just no room beside the rest, and in the typeface that stands in for it,
+  // it has. In the others it is the other way round.
   server.name = 'otter-3';
   server.store('heron', null, 'Refunds fail');
   server.store('amber', 1, 'Local time of the site?');
@@ -346,7 +352,8 @@ test('a row that stood there before its typeface finds its order once that has c
     await promise;
     await route.continue();
   });
-  await page.reload();
+  // WebKit calls it loaded only once the typeface is there.
+  await page.reload({ waitUntil: 'commit' });
   const row = page.getByRole('article', { name: /not posted yet/ });
   const name = row.getByText('otter-3', { exact: true });
   const state = row.getByText('Not posted yet');
@@ -354,7 +361,7 @@ test('a row that stood there before its typeface finds its order once that has c
   resolve(null);
   await expect
     .poll(async () => ((await state.boundingBox())?.y ?? 0) - ((await name.boundingBox())?.y ?? 0))
-    .toBeGreaterThan(10);
+    .toBe(browserName === 'chromium' ? 20 : 0);
   expect(await name.evaluate((one) => one.scrollWidth <= one.clientWidth)).toBe(true);
 });
 
@@ -749,6 +756,9 @@ test('a page older than the server offers to load again, and keeps what was writ
   server,
 }) => {
   await page.goto('/s/atlas/?item=1');
+  const feed = page.getByRole('region', { name: 'Feed' });
+  const lastRow = feed.getByRole('link', { name: /^Refunds fail/ });
+  await expect(lastRow).toBeVisible();
   await reply(page).fill('Half a line');
   server.refusal = { code: 'version', server: 99 };
   await server.cut();
@@ -758,6 +768,8 @@ test('a page older than the server offers to load again, and keeps what was writ
   await expect(page.locator('form').filter({ has: said })).toBeVisible();
   await reply(page).fill('');
   await expect(said).toHaveCount(1);
+  // The last row of the list does not lie under it for good.
+  await lastRow.click({ trial: true });
   await reply(page).fill('Half a line');
   await expect(page.getByText(/connection/i)).toHaveCount(0);
   await expect(reply(page)).toHaveValue('Half a line');
@@ -802,7 +814,7 @@ test('without a cookie the door stands there at once, and says welcome back only
 
   await page.evaluate(() => localStorage.setItem('name/atlas', 'dana'));
   await page.reload();
-  await expect(page.getByRole('heading')).toHaveText(/^Welcome back\.\s*What is your name\?$/);
+  await expect(door(page)).toHaveText(/^Welcome back\./);
   await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('dana');
   // Nothing is turned down: nobody has typed a password yet.
   await expect(page.getByRole('status')).toHaveText('Is that you, dana?');
@@ -811,6 +823,7 @@ test('without a cookie the door stands there at once, and says welcome back only
   await page.goto('/s/atlas/?item=1');
   await expect(title(page)).toBeVisible();
   server.turnOut({ code: 'bad_credential' });
+  await expect(door(page)).toBeVisible();
   await expect(page.getByRole('status')).toHaveText('I cannot see that it is you.');
 });
 
@@ -878,6 +891,7 @@ test('another name in this browser than the one remembered opens no window', asy
   await expect(title(page)).toHaveText('Refunds fail');
   server.name = 'moss';
   await page.reload();
+  await expect(door(page)).toBeVisible();
   await expect(page.getByRole('status')).toHaveText('I cannot keep you signed in here.');
   await expect(title(page)).toHaveCount(0);
 });
@@ -915,7 +929,7 @@ test('the very first one goes in, and what she types at once stands on the line'
   await page.getByRole('button', { name: 'Join', exact: true }).click();
   await page.getByRole('button', { name: 'Copy password' }).click();
   await expect(page.getByRole('status')).toHaveText('I made this for you alone, dana.');
-  await page.getByRole('button', { name: 'Go in' }).click();
+  await page.getByRole('button', { name: 'Go in' }).press('Enter');
   // The door still stands there, and the room is on its way.
   await page.keyboard.type('Good morning');
   await expect(page.getByRole('textbox', { name: /first thing/ })).toHaveValue('Good morning');
@@ -1628,6 +1642,36 @@ test('in a topic where nobody has spoken she writes at once, and nobody takes it
   await expect(page).toHaveURL(/\/s\/atlas\/$/);
 });
 
+test('Escape that only takes back what an input method offers leaves her in the field', async ({
+  page,
+  server,
+}) => {
+  server.onCall = (call) => call.type !== 'names';
+  const takeBack = (field: Locator) =>
+    field.dispatchEvent('keydown', { key: 'Escape', keyCode: 229 });
+  await page.setViewportSize({ width: 900, height: 800 });
+  await page.goto('/s/atlas/');
+  await page.getByRole('button', { name: 'Search' }).click();
+  const search = page.getByRole('textbox', { name: 'Search' });
+  await expect(search).toBeFocused();
+  await page.keyboard.type('Night');
+  await takeBack(search);
+  await page.keyboard.type(' 2');
+  await expect(search).toHaveValue('Night 2');
+  await page.keyboard.press('Escape');
+  await expect(search).toHaveCount(0);
+
+  await page.goto('/s/atlas/topic/refund-rules');
+  const field = page.getByRole('textbox', { name: 'Title' });
+  await expect(field).toBeFocused();
+  await page.keyboard.type('Ninety');
+  await takeBack(field);
+  await page.keyboard.type(' days');
+  await expect(field).toHaveValue('Ninety days');
+  await page.keyboard.press('Escape');
+  await expect(field).not.toBeFocused();
+});
+
 test('whoever goes on by keyboard stands at the heading of the new page', async ({
   page,
   server,
@@ -1670,14 +1714,14 @@ test('a draft from elsewhere goes to the topic under whose name it stands', asyn
   // The first press only wakes it. Nothing in it is changed.
   const post = page.getByRole('button', { name: /^Post/ });
   await post.click();
-  await post.click();
+  await post.press('Enter');
   await expect(page.getByText('Posted.')).toBeVisible();
   expect(server.items.at(-1)?.topics).toEqual(['rota', 'design']);
 
   await begin('Two tills are shut', 'tills', 'shops');
   await page.getByRole('button', { name: 'Throw it away' }).click();
   await expect(chosen).toHaveText(['#shops']);
-  await page.getByRole('button', { name: 'Bring it back' }).click();
+  await page.getByRole('button', { name: 'Bring it back' }).press('Enter');
   await expect(chosen).toHaveText(['#tills', '#shops']);
 });
 

@@ -10,6 +10,7 @@
   import { LATE_MS } from '../board/presence.svelte';
   import Icon from '../parts/Icon.svelte';
   import { intoWords, keepFocus } from '../parts/intoWords';
+  import { isForInput } from '../parts/keys';
   import { namesOnly } from '../parts/name';
   import AddFile from './AddFile.svelte';
   import type { Where } from './foot';
@@ -160,7 +161,7 @@
   }
 
   function onkeydown(event: KeyboardEvent): void {
-    if (event.isComposing) return;
+    if (isForInput(event)) return;
     const does = actionOf(event);
     if (!does) return;
     event.preventDefault();

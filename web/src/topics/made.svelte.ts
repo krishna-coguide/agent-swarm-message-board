@@ -149,11 +149,15 @@ export class Topics {
     return isFirst;
   }
 
-  /** `step` is the same again when somebody comes Back to it. */
-  open(step: string | undefined, moving: Moving): void {
+  /** `step` is the same again when somebody comes Back to it. `isHere`: she has it before her, and presses
+   * "All topics" once more. */
+  open(step: string | undefined, moving: Moving, isHere: boolean): void {
     if (this.#answer && step !== undefined && step === this.left.step) return;
     this.left.step = step;
-    void this.again(moving);
+    const isSought = this.typing.words !== '';
+    if (isSought) this.typing.hear('');
+    // Then she only wants to see them all again, and nothing else may move.
+    if (!isSought || !isHere) void this.again(moving);
   }
 
   /** The side shows the same topics, so both come from one answer. */

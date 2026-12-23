@@ -1,0 +1,177 @@
+/* Copyright 2026 Krishna Ayyalasomayajula, see NOTICE */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+/* What browsers draw differently, from the style sheet of Temml 0.14.1: only what the looks of
+   tree.ts need. What is Temml's own in it is under the MIT License, see temml-license.txt.
+   Copyright (c) 2020 Ron Kok */
+
+.formula mtd,
+.formula mtable.tml-small mtd {
+  padding-top: 0.5ex;
+  padding-bottom: 0.5ex;
+}
+
+.formula mtable.tml-jot > mtr > mtd {
+  padding-top: 0.7ex;
+  padding-bottom: 0.7ex;
+}
+
+.formula mtable.tml-small mtd {
+  padding-top: 0.35ex;
+  padding-bottom: 0.35ex;
+}
+
+.formula .tml-left {
+  text-align: left;
+}
+
+.formula .tml-right {
+  text-align: right;
+}
+
+/* An accent is no exponent. Made smaller, a hat over an x reads as a dot. */
+.formula .accent {
+  font-size: 1em;
+}
+
+.formula :is(mfrac > :nth-child(2), msqrt, mover > :first-child) {
+  math-shift: compact;
+}
+
+@supports (-moz-appearance: none) {
+  /* It stacks a box as if it had no padding, and what is above or below would lie on it. */
+  .formula .box {
+    margin: calc(3pt + 1px + 0.2em) 0;
+  }
+
+  .formula .tml-vec {
+    transform: scale(0.75);
+  }
+
+  .formula mtd,
+  .formula mtable.tml-small mtd {
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+
+  .formula mtable.tml-jot > mtr > mtd {
+    padding-top: 0.2ex;
+    padding-bottom: 0.2ex;
+  }
+}
+
+/* Firefox stretches the line. */
+@supports (not (-moz-appearance: none)) {
+  .formula .tml-overline {
+    padding: 0.1em 0 0;
+    border-top: 0.065em solid;
+  }
+
+  .formula .tml-underline {
+    padding: 0 0 0.1em;
+    border-bottom: 0.065em solid;
+  }
+
+  .formula :is(.tml-overline, .tml-underline) > mo:last-child {
+    display: none;
+  }
+
+  .formula .tml-sml-pad {
+    padding-left: 0.05em;
+  }
+
+  .formula .tml-med-pad {
+    padding-left: 0.1em;
+  }
+
+  .formula .tml-lrg-pad {
+    padding-left: 0.15em;
+  }
+}
+
+/* WebKit puts an accent too high. Temml's own transform leaves the line as high as before, and an
+   exponent behind it would float above its bracket. */
+@supports (-webkit-backdrop-filter: blur(1px)) {
+  .formula :is(.wbk-acc, .wbk-sml-acc, .wbk-med-acc, .wbk-lrg-acc) {
+    margin-bottom: -0.431em;
+  }
+
+  .formula :is(.wbk-sml, .wbk-sml-acc) {
+    transform: translate(0.07em, 0);
+  }
+
+  .formula .wbk-vec {
+    transform: scale(0.75);
+  }
+
+  .formula .wbk-sml-vec {
+    transform: scale(0.75) translate(0.07em, 0);
+  }
+
+  .formula :is(.wbk-med, .wbk-med-acc) {
+    transform: translate(0.14em, 0);
+  }
+
+  .formula .wbk-med-vec {
+    transform: scale(0.75) translate(0.14em, 0);
+  }
+
+  .formula :is(.wbk-lrg, .wbk-lrg-acc) {
+    transform: translate(0.21em, 0);
+  }
+
+  .formula .wbk-lrg-vec {
+    transform: scale(0.75) translate(0.21em, 0);
+  }
+}
+
+/* Only Chromium. */
+@supports (not (-webkit-backdrop-filter: blur(1px))) and (not (-moz-appearance: none)) {
+  .formula .tml-left {
+    text-align: -webkit-left;
+  }
+
+  .formula .tml-right {
+    text-align: -webkit-right;
+  }
+
+  .formula .chr-sml {
+    transform: translate(0.07em, 0);
+  }
+
+  .formula .chr-med {
+    transform: translate(0.14em, 0);
+  }
+
+  .formula .chr-lrg {
+    transform: translate(0.21em, 0);
+  }
+
+  .formula .tml-tilde-2 {
+    transform: scale(2, 1.1);
+  }
+
+  .formula .tml-tilde-3 {
+    transform: scale(3, 1.3);
+  }
+
+  .formula .tml-tilde-4 {
+    transform: scale(4, 1.4);
+  }
+
+  .formula .tml-hat-1 {
+    transform: scale(1.8, 1.1);
+  }
+
+  .formula .tml-hat-2 {
+    transform: scale(3.5, 1.1);
+  }
+
+  .formula .tml-hat-3 {
+    transform: scale(5.4, 1.3);
+  }
+
+  .formula .tml-hat-4 {
+    transform: scale(7.2, 1.4);
+  }
+}

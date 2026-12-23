@@ -4,6 +4,7 @@
 import { expect, type Page } from '@playwright/test';
 import type { Server } from '../board/server';
 import { test, waitOnce } from '../board/swarms';
+import { later } from '../press';
 
 // The line that asks where a post goes, and the list below it.
 
@@ -54,6 +55,18 @@ test('she types where it goes, and Enter takes it only if it is there once', asy
   await page.keyboard.press('Enter');
   expect(await place(page)).toEqual(['support', 'payments']);
   await expect(text(page)).toBeFocused();
+});
+
+test('the Enter that ends a composition in Safari takes no place', async ({ page, swarms }) => {
+  fill(swarms);
+  await open(page);
+  await page.keyboard.type('repl');
+  await expect(lit(page)).toHaveAccessibleName('replies in support');
+  await line(page).dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
+  await expect(line(page)).toHaveValue('repl');
+  expect(await place(page)).toEqual([null]);
+  await page.keyboard.press('Enter');
+  expect(await place(page)).toEqual(['support', 'replies']);
 });
 
 test('while a swarm is still on its way nothing is lit', async ({ page, swarms }) => {
@@ -233,4 +246,52 @@ test('on a phone they stand above the keyboard, whole, and her word is completed
   await expect(page.getByText('ises', { exact: true })).toBeVisible();
   await button(page, 'promises in support').click();
   expect(await place(page)).toEqual(['support', 'promises']);
+});
+
+test.describe('by finger', () => {
+  test.use({ viewport: { width: 390, height: 792 }, hasTouch: true });
+  const posts = ({ platform, support }: { platform: Server; support: Server }) =>
+    [platform, support].flatMap(({ calls }) => calls.filter(({ type }) => type === 'post'));
+
+  /** She has written something, and the topics stand where Post stood. */
+  async function choosing(page: Page): Promise<{ topic: Point; beside: Point }> {
+    await page.goto('/where/');
+    await page.getByRole('textbox', { name: 'Title' }).fill('Two schools');
+    await text(page).fill('I call them.');
+    await button(page, 'Topic').tap();
+    const row = await list(page).boundingBox();
+    const last = await button(page, 'payments in support').boundingBox();
+    if (!row || !last) throw new Error('No topics.');
+    await later(page);
+    const [y, end] = [last.y + last.height / 2, last.x + last.width];
+    return { topic: [end - 6, y], beside: [(end + row.x + row.width) / 2, y] };
+  }
+  type Point = [x: number, y: number];
+
+  test('a double tap on a topic takes it, and does not post', async ({ page, swarms }) => {
+    fill(swarms);
+    const { topic } = await choosing(page);
+    await page.touchscreen.tap(...topic);
+    await expect(button(page, 'Post to support')).toBeEnabled();
+    await page.touchscreen.tap(...topic);
+    await later(page);
+    expect(posts(swarms)).toEqual([]);
+    await page.touchscreen.tap(...topic);
+    await expect.poll(() => posts(swarms).length).toBe(1);
+  });
+
+  test('a double tap beside the topics leaves her there, and does not post', async ({
+    page,
+    swarms,
+  }) => {
+    fill(swarms);
+    const { beside } = await choosing(page);
+    await page.touchscreen.tap(...beside);
+    await expect(line(page)).toBeFocused();
+    await page.touchscreen.tap(...beside);
+    await later(page);
+    await expect(line(page)).toBeFocused();
+    await expect(list(page)).toBeVisible();
+    expect(posts(swarms)).toEqual([]);
+  });
 });

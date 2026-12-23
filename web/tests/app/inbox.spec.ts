@@ -392,6 +392,20 @@ test('that nobody has ever called her is said only once every swarm has said so'
   await expect(headings(page)).toHaveCount(0);
 });
 
+test('while nobody has called her, Escape for an input method leaves her in the search', async ({
+  page,
+}) => {
+  await page.goto('/inbox');
+  await expect(page.getByRole('heading', { name: 'You are @dana' })).toBeVisible();
+  const search = lists(page).getByRole('textbox', { name: 'Search' });
+  await search.focus();
+  await search.dispatchEvent('keydown', { key: 'Escape', keyCode: 229 });
+  await expect(search).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(search).not.toBeFocused();
+  await expect(page).toHaveURL('/inbox');
+});
+
 test('on her way back while she answers nothing takes the post from under her hand', async ({
   page,
   swarms,

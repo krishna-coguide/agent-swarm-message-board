@@ -20,7 +20,7 @@ const ROWS_BEFORE_ALL: usize = 1_000;
 
 /// The latest items of a source, before a number, that hold every word. One more than a page has,
 /// if there are as many. A comment is on the topics of its post.
-// ponytail: reads every text until the page is full. Near a million items it needs an index.
+// Reads every text until the page is full. Near a million items it needs an index.
 pub async fn search(
     context: &Context,
     member: &Member,

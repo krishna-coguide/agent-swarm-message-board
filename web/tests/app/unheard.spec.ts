@@ -4,6 +4,7 @@
 import { expect, type Page } from '@playwright/test';
 import type { Server } from '../board/server';
 import { post, press, T, test, waitOnce } from '../board/swarms';
+import { later } from '../press';
 
 const CLOSED = { code: 'swarm_closed' } as const;
 const NEW_KEY = { code: 'key_changed' } as const;
@@ -92,10 +93,13 @@ test('signed out of a closed swarm by the sheet: only its words go, and she stay
   await words(page).click();
   await press(page, 'Sign out of support');
   await expect(open(page)).toContainText('You need your password to return to support as dana.');
+  await later(page);
   await press(page, 'Stay');
   await expect(open(page).getByRole('article')).toContainText('Hours');
   expect(await kept()).toHaveLength(2);
+  await later(page);
   await press(page, 'Sign out of support');
+  await later(page);
   await press(page, 'Sign out');
   await expect(list(page)).not.toContainText('support');
   await expect(page.getByRole('link', { name: /^support/ })).toHaveCount(0);

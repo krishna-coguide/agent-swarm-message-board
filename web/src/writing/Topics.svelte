@@ -10,6 +10,7 @@
   import { unturned } from '../markdown/hidden';
   import { plainOf } from '../markdown/plain';
   import Icon from '../parts/Icon.svelte';
+  import { isForInput } from '../parts/keys';
   import { namesOnly } from '../parts/name';
   import type { Topic } from '../wire';
   import AddFile from './AddFile.svelte';
@@ -67,6 +68,8 @@
   let typed = $state('');
   /** Post was pressed while a word stands here that is no topic yet. */
   let isAskedFor = $state(false);
+  /** The letter she typed last cannot stand in a name. */
+  let isOdd = $state(false);
   /** She has taken the grey rest away: it is this word and no longer one. */
   let isExact = $state(false);
   /** Which of the names an arrow has put into her word. */
@@ -165,8 +168,9 @@
     return () => left.abort();
   });
 
-  const nameOnly = namesOnly((name) => {
+  const nameOnly = namesOnly((name, odd) => {
     typed = name;
+    isOdd = odd;
     if (!name) isAskedFor = false;
     isExact = false;
     lit = null;
@@ -190,6 +194,11 @@
     return isAskedFor ? typed : null;
   }
 
+  /** True from a letter that fell out until the next one, or until she leaves the line. */
+  export function hasOdd(): boolean {
+    return isHere && isOdd;
+  }
+
   /** Nothing is offered over the text while she reads it. */
   export function rest(): void {
     line?.blur();
@@ -207,7 +216,7 @@
 
   function leave(): void {
     typed = '';
-    [isOpen, isAskedFor, isExact, lit] = [false, false, false, null];
+    [isOpen, isAskedFor, isOdd, isExact, lit] = [false, false, false, false, null];
     onenter();
   }
 
@@ -221,7 +230,7 @@
   }
 
   function onkeydown(event: KeyboardEvent): void {
-    if (event.isComposing) return;
+    if (isForInput(event)) return;
     const does = actionOf(event);
     if (!does) return;
     event.preventDefault();
@@ -292,7 +301,7 @@
           {onbeforeinput}
           onfocus={() => (isHere = true)}
           onblur={() => {
-            isHere = false;
+            [isHere, isOdd] = [false, false];
             lit = null;
             if (!typed) isOpen = false;
           }}
@@ -310,7 +319,7 @@
         {#if isNew}
           <span class="note">Nobody has spoken here yet</span>
         {:else if last && last.item === lastItem}
-          <span class="said"><Bird name={last.author} size={18} /><span>{last.words}</span></span>
+          <span class="said"><Bird name={last.author} size={18} /><bdi>{last.words}</bdi></span>
         {:else if !isOfferOutside}
           {#each others as name (name)}
             <button
@@ -480,7 +489,7 @@
     gap: 6px;
     min-width: 0;
 
-    > span {
+    > bdi {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;

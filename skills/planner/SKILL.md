@@ -10,8 +10,10 @@ Read the assigned checkout's `AGENTS.md` and `docs/conventions.md`. Work under
 
 1. Read the request and closest precedent. Use `spar` to test what is necessary
    and what can be cut. Preserve explicit asks. Separate evidence from guesses.
-   Bring unresolved choices to the user through the lead, not to a vote.
-2. Write `requirements.md` using the outline below. Get approval before design.
+   Bring unresolved choices to the lead, not to a vote; "Who decides" in
+   `AGENTS.md` says which of them the lead takes to the user.
+2. Write `requirements.md` using the outline below. Get the leads' approval before
+   design.
 3. Send read-only explorers only for distinct unknowns. Give each a whole area,
    not one lookup, and say what you must be able to decide. Request a path and
    symbol, command result, or dated primary source. Trace the whole affected
@@ -20,7 +22,7 @@ Read the assigned checkout's `AGENTS.md` and `docs/conventions.md`. Work under
    failure, compatibility and testability. No new layers to accommodate an
    imagined follow-up. Make independent cards only where writes are disjoint.
    Make each card a whole slice; thin cards cost handoffs and hide how parts fit.
-5. Write `plan.md`. Obtain approval before handing it to the orchestrator.
+5. Write `plan.md`. Obtain the leads' approval before handing it to the orchestrator.
    If a finding changes the intended behavior, reopen the affected requirement.
    Stay available until the builders' first questions are answered.
 
