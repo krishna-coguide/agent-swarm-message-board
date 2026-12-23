@@ -2,6 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import Icon from '../parts/Icon.svelte';
   import { intoWords, keepFocus } from '../parts/intoWords';
@@ -29,9 +30,21 @@
   // while she scrolls.
   const letters = $derived(asked);
   const takenName = $derived(taken && `${taken.topic} in ${taken.swarm}`);
-  const toBeginning: Attachment<HTMLElement> = (row) => {
+  let row = $state<HTMLElement>();
+  /** Where she has moved it. With another letter it begins anew. */
+  let place = 0;
+  $effect.pre(() => {
+    void [letters, groups];
+    place = untrack(() => row?.scrollLeft ?? 0);
+  });
+  $effect.pre(() => {
     void letters;
-    row.scrollLeft = 0;
+    place = 0;
+  });
+  /** When a word goes, Safari puts the row back as if nothing came in its place. */
+  const stay: Attachment<HTMLElement> = (row) => {
+    void [letters, groups];
+    if (row.scrollLeft !== place) row.scrollLeft = place;
   };
   const keepInSight: Attachment<HTMLElement> = (row) => {
     void [letters, takenName, width];
@@ -44,14 +57,15 @@
   aria-label="Where?"
   bind:clientWidth={width}
   {@attach fit}
-  {@attach toBeginning}
+  bind:this={row}
+  {@attach stay}
   {@attach keepInSight}
   {@attach keepFocus}
   {@attach intoWords(() => focus())}
 >
   {#each groups as { swarm, word, topics } (swarm)}
     {#if word}
-      <p>{swarm}<span>{word}</span></p>
+      <p>{swarm}<i class="spoken">,&nbsp;</i><span>{word}</span></p>
     {/if}
     {#each topics as topic (topic)}
       <button
@@ -74,9 +88,8 @@
     display: flex;
     flex: 1 0 100%;
     order: 1;
-    gap: 4px;
     min-height: 44px;
-    margin: 8px -2px 0 -13px;
+    margin: 8px -2px 0 -10px;
     overflow: auto hidden;
     /* What gets the focus or is lit comes in clear of the soft edge. */
     scroll-padding: 0 48px;
@@ -126,8 +139,9 @@
   button,
   p {
     flex: none;
+    min-width: 44px;
     height: 44px;
-    padding: 6px 13px;
+    padding: 6px 10px;
     border-radius: 12px;
     color: var(--text-2);
     font-size: 15.5px;
