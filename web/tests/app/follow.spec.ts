@@ -103,9 +103,9 @@ const letsHoldTexts = (page: Page) =>
       if (window.holdsTexts && question.body !== 'Backups') held.push(ask);
       else ask();
     };
-    window.letTextsCome = () => {
-      window.holdsTexts = false;
-      for (const ask of held.splice(0)) ask();
+    window.letTextsCome = (count = Infinity) => {
+      window.holdsTexts = count < Infinity;
+      for (const ask of held.splice(0, count)) ask();
     };
   });
 
@@ -224,6 +224,34 @@ test('her refused reply stays where the page has opened at it when the texts abo
   await expect(page.locator('.comments').locator('.first, .markdown:empty')).toHaveCount(0);
   await sightTold(page);
   expect(await throwAway.boundingBox()).toEqual(place);
+});
+
+test('a linked comment stands at its beginning, also if the page gets lower while it opens', async ({
+  page,
+}) => {
+  await letsHoldTexts(page);
+  await page.addInitScript(() => (window.holdsTexts = true));
+  const server = new Server();
+  server.store('heron', null, 'Refunds');
+  server.store('pip', 1, 'It holds. '.repeat(400));
+  await server.open(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/s/atlas/?item=2');
+  await expect(page.locator('[data-comment="2"]')).toBeAttached();
+  await sightTold(page);
+  // Hers is read first, and the text of the post only then.
+  await page.evaluate(() => window.letTextsCome(1));
+  await expect(page.locator('[data-comment="2"] .markdown > :not(.first)')).toBeAttached();
+  await page.setViewportSize({ width: 390, height: 700 });
+  await sightTold(page);
+  await page.evaluate(() => window.letTextsCome());
+  await expect(page.locator('.post .trying')).toHaveCount(0);
+  await sightTold(page);
+  const [box, comment] = await Promise.all([
+    page.locator('.post .scroll').boundingBox(),
+    page.locator('[data-comment="2"]').boundingBox(),
+  ]);
+  expect(comment?.y).toBeGreaterThanOrEqual(box?.y ?? Infinity);
 });
 
 test('what is new on a post she follows is read only once its text is there', async ({ page }) => {

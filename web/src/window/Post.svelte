@@ -323,6 +323,8 @@
     };
     const watcher = new ResizeObserver(() => {
       height = box.clientHeight;
+      // Until it is known what has room only she moves the page, or she would seem to have scrolled.
+      if (isComment && !isTried) return;
       if (isWhole && hidden() > 0) box.scrollBy({ top: hidden(), behavior: 'instant' });
     });
     watcher.observe(box);
