@@ -371,6 +371,22 @@ test.describe('with a finger', () => {
   const { viewport, hasTouch } = devices['iPhone 13'];
   test.use({ viewport, hasTouch });
 
+  test('a name she takes leaves the line where it was below `Call it`', async ({ page }) => {
+    await page.goto('/naming/?t=releases');
+    const below = async () => {
+      const [keep, line] = await Promise.all([
+        button(page, 'Keep').boundingBox(),
+        lineOf(page).locator('p').first().boundingBox(),
+      ]);
+      return (line?.y ?? 0) - (keep?.y ?? 0);
+    };
+    const before = await below();
+    await page.getByRole('button', { name: 'Add a topic or a member' }).tap();
+    await expect(button(page, 'Keep')).toHaveCount(0);
+    await page.getByRole('option').nth(1).tap();
+    await expect.poll(below).toBe(before);
+  });
+
   test('the first tap asks, one elsewhere takes it back, the second ends it', async ({ page }) => {
     await open(page, 'morning');
     await button(page, 'End this feed').tap();

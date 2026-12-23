@@ -207,6 +207,21 @@ for (const width of [1024, 320])
     await expect.poll(() => seen(page)).toMatch(new RegExp(`^Tell me about releases and ${LONG}`));
   });
 
+test('no name moves where the line needs another row for what she points at', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await open(page);
+  await page.getByRole('button', { name: 'Add a topic or a member' }).click();
+  const option = page.getByRole('option', { name: LONG });
+  const said = line(page).locator('p').first();
+  const heightOf = async () => (await said.boundingBox())?.height ?? 0;
+  const [before, low] = [await option.boundingBox(), await heightOf()];
+  await page.mouse.move(5, 5);
+  await option.hover();
+  await expect(said).toContainText(`with ${LONG}`);
+  expect(await heightOf()).toBeGreaterThan(low);
+  expect((await option.boundingBox())?.y).toBe(before?.y);
+});
+
 test('of a marked name without room her own letters stay in sight', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 900 });
   await open(page);

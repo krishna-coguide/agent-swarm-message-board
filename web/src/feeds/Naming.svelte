@@ -178,7 +178,7 @@
     display: flex;
     align-items: flex-start;
     gap: 12px;
-    margin: 4px 0 10px;
+    margin-top: 4px;
   }
 
   .new {
@@ -187,14 +187,11 @@
 
   .lines {
     display: grid;
+    margin-top: 10px;
 
     > :global(*) {
       grid-area: 1 / 1;
       min-width: 0;
-    }
-
-    &:first-child :global(.small) {
-      padding-top: 10px;
     }
 
     /* What she points at takes these rows. It can still be read there, and on her way to the next word it does
