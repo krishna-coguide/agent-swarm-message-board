@@ -225,8 +225,9 @@
     overflow-wrap: anywhere;
     transition: color 0.2s;
 
+    /* Only a script brings the focus here, and the ring would cut the first letter. */
     &:focus-visible {
-      outline-offset: -3px;
+      outline: 0;
     }
   }
 
