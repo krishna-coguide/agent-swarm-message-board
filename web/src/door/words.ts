@@ -106,7 +106,7 @@ export const TROUBLES: Record<Trouble, Told> = {
   old_page: {
     field: null,
     says: () => ['This page is too old for me.', 'This page is\ntoo old for me.'],
-    text: () => 'This page is older than the server. Load it again. Nothing you wrote is lost.',
+    text: () => 'This page is older than the server. Load it again.',
   },
   no_new_names: {
     field: null,
