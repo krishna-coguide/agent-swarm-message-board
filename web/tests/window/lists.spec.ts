@@ -1067,6 +1067,11 @@ test('a vote takes no room from a name: the comments go, and are back in a line 
   await expect(comments).toBeHidden();
   expect(await cutIn(row.locator('b'))).toEqual([]);
   expect(await height()).toBe(18);
+  // Taken back, they leave the comments their room.
+  await change({ votes: { up: 0, down: 0, mine: 'none' } });
+  await expect(comments).toBeVisible();
+  await change({ votes: { up: 1176, down: 0, mine: 'none' } });
+  await expect(comments).toBeHidden();
 
   await page.evaluate((likeness) => {
     const { board } = window;
