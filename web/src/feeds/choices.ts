@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { liveliest } from '../frame/voices';
-import { found } from '../topics/places';
+import { lettersOf, places } from '../jump/places';
 import type { Follows, Topic } from '../wire';
 import type { Rows } from './count';
 import { isNothing, isSame, NOTHING, without } from './parts';
@@ -76,12 +76,13 @@ export function choicesOf(known: Known): Choices | null {
   return names && others;
 }
 
-const lettersOf = (typed: string) => typed.trim().toLowerCase();
-
 /** As on the page of all topics: the best first, and letters from the middle of a name count for one or
  * two only if no name has them at the beginning of a part. */
 function fitting(topics: readonly string[], members: readonly string[], typed: string): Follows[] {
-  const best = (names: readonly string[]) => found(names, typed, () => false);
+  const best = (names: readonly string[]) => {
+    const all = names.map((name) => ({ name, posts: 0, swarm: '' }));
+    return places(typed, { hers: [], pages: [], topics: all }).map(({ name }) => name);
+  };
   return [...best(topics).map(topicPart), ...best(members).map(authorPart)];
 }
 
