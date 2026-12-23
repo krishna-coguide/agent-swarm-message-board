@@ -984,6 +984,10 @@
     visibility: hidden;
   }
 
+  .count:global([hidden]) {
+    display: none;
+  }
+
   .count + .count {
     min-width: 32px;
     margin-left: 4px;

@@ -1036,7 +1036,7 @@ test('in the small line of a row the topic goes as a whole before the author is 
   expect(await cutIn(row.locator('b'))).toEqual([]);
 });
 
-test('a vote moves no row, and once the list is made anew it takes the line it needs', async ({
+test('a vote takes no room from a name: the comments go, and are back in a line once the list is made anew', async ({
   dana,
   page,
 }) => {
@@ -1062,7 +1062,10 @@ test('a vote moves no row, and once the list is made anew it takes the line it n
   await expect.poll(() => cutIn(row.locator('b'))).toEqual([]);
 
   await change({ votes: { up: 1176, down: 0, mine: 'none' } });
-  await expect.poll(() => cutIn(row.locator('b'))).toEqual(['payments-reconciler-weekends']);
+  const [votes, comments] = [row.locator('.count').first(), row.locator('.count').last()];
+  await expect(votes).toHaveText(/1176/);
+  await expect(comments).toBeHidden();
+  expect(await cutIn(row.locator('b'))).toEqual([]);
   expect(await height()).toBe(18);
 
   await page.evaluate((likeness) => {
@@ -1073,6 +1076,8 @@ test('a vote moves no row, and once the list is made anew it takes the line it n
   await page.keyboard.press('n');
   await expect.poll(height).toBe(36);
   await expect.poll(() => cutIn(row.locator('b'))).toEqual([]);
+  await expect(votes).toBeVisible();
+  await expect(comments).toBeVisible();
 });
 
 test('badly rated only now, an author has the record at once, in a line of its own if it needs one', async ({

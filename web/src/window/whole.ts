@@ -91,6 +91,38 @@ function roomAbove(line: Element): number | null {
   return left < from ? null : below.right - from;
 }
 
+const numbersIn = (line: Element) => [...line.querySelectorAll<HTMLElement>('[data-clips] > *')];
+
+function showNumbers(lines: Element[]): void {
+  for (const number of lines.flatMap(numbersIn)) number.hidden = false;
+}
+
+/** Something has no room beside a number that has come in, or the number has none itself. */
+function isTight(line: Element): boolean {
+  const { bottom } = line.getBoundingClientRect();
+  const isBelow = (part: HTMLElement) =>
+    !part.hidden && part.getBoundingClientRect().bottom - bottom > 1;
+  return isNameCut(line) || isTopicCut(line) || numbersIn(line).some(isBelow);
+}
+
+/** No name and no reason gives way to a number that has come in since the line was measured, and none stands
+ * below it: what has no room goes, the last one first, until the line is measured anew. Where that does not
+ * help, all of them stay. */
+function makeRoom(lines: Element[]): void {
+  showNumbers(lines);
+  fit(lines);
+  let tight = lines.filter(isTight);
+  while (tight.length > 0) {
+    const last = new Map(
+      tight.map((line) => [line, numbersIn(line).findLast((one) => !one.hidden)]),
+    );
+    for (const number of last.values()) if (number) number.hidden = true;
+    showNumbers(tight.filter((line) => !last.get(line)));
+    fit(tight);
+    tight = tight.filter((line) => last.get(line) && isTight(line));
+  }
+}
+
 /** How many its parts take, each at most 20 high. */
 function linesIn(line: Element): number {
   const parts = [...line.children].flatMap((part) =>
@@ -118,6 +150,7 @@ function breakLines(lines: Element[], steps: readonly string[]): void {
 
 function measure(lines: Element[]): void {
   for (const line of lines) line.removeAttribute('data-broken');
+  showNumbers(lines);
   fit(lines);
   breakLines(lines, ['', 'all', 'all name']);
   // First only the age goes down, beside what stands there.
@@ -159,7 +192,7 @@ const byWidth = new ResizeObserver((entries) => {
  * or the rows below would move under her hand. */
 const byWords = new MutationObserver((changes) => {
   const lines = changes.map(({ target }) => lineAround(target));
-  fit([...new Set(lines)].filter((line) => line !== undefined));
+  makeRoom([...new Set(lines)].filter((line) => line !== undefined));
 });
 
 const watched = new WeakSet<Node>();
