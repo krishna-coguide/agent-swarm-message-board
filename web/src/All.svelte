@@ -153,7 +153,7 @@
     // on it.
     if (hisBoard) {
       common.search(false);
-      common.last = { board: hisBoard, item: item ?? 0 };
+      common.last = item === null ? null : { board: hisBoard, item };
     }
     void putInPlace(besideAll(''), swarm);
   });

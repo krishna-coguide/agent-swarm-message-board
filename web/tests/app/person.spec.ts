@@ -134,7 +134,47 @@ test('signed out of his swarm in another tab, with one left: she stays in the fe
   await page.keyboard.type('ur');
   await expect(title(page)).toHaveCount(0);
   expect(votes(platform)).toEqual([]);
+  // Signed in there again.
+  await other.evaluate(() => localStorage.setItem('name/support', 'dana'));
+  await expect(page.getByRole('button', { name: '1 new' })).toBeVisible();
+  await expect(title(page)).toHaveCount(0);
 });
+
+for (const { item, his } of [
+  { item: '', his: [] },
+  { item: '&item=1', his: ['Promises'] },
+])
+  test(`let in again by a new key, with ${his.length} of his sentences open before: nothing else opens`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    await page.route('**/s/support/return', (route) => {
+      support.refusal = null;
+      const json = { type: 'welcome', swarm: 'support', name: 'dana', takes_files: true };
+      return route.fulfill({ json });
+    });
+    await page.goto('/?in=platform&item=1');
+    await expect(title(page)).toHaveText('Refunds fail');
+    await page.evaluate((to) => void navigation.navigate(to), `/by/heron?in=support${item}`);
+    await expect(page.getByText('Promises').first()).toBeVisible();
+    support.turnOut({ code: 'key_changed' });
+    await expect(page).toHaveURL('/');
+    await lists(page).getByRole('link', { name: 'support' }).click();
+    await page.getByLabel('The new key').fill(`qualm_key_${'9c'.repeat(32)}`);
+    await page.getByLabel('The new key').press('Enter');
+    await expect(async () => {
+      await waitOnce(page);
+      await expect(title(page)).toHaveText('Promises', { timeout: 100 });
+    }).toPass();
+    await page.evaluate(() => void navigation.navigate('/'));
+    const feed = page.getByRole('region', { name: 'Feed' });
+    await expect(feed.getByRole('link', { name: /Promises/ })).toBeVisible();
+    await expect(title(page)).toHaveText(his);
+    await expect(page.getByText(/^There is no post/)).toHaveCount(0);
+    await page.keyboard.press('u');
+    await expect.poll(() => votes(support)).toHaveLength(his.length);
+    expect(votes(platform)).toEqual([]);
+  });
 
 test('New post from his page has no place yet, and closed it leads back to him', async ({
   page,
