@@ -238,12 +238,12 @@ export type Board = {
 
   /** In this browser, by this name. */
   isRead(row: Row): boolean;
-  /** Called when the text is shown. */
+  /** Called when the text is shown. What she votes on or answers is read without it. */
   markRead(item: Pick<Item, 'item' | 'posted_at'>): void;
   /** For what lies open. It is read at once, but only after somebody has done anything on this page,
-   * or a tab that the browser opens again would read what nobody saw. In the Inbox it stays new until
-   * the function given back is called. */
-  holdRead(item: Pick<Item, 'item' | 'posted_at'>): () => void;
+   * or a tab that the browser opens again would read what nobody saw. The function given back is for
+   * when she leaves it: from then on nothing waits for that any more. */
+  readOnceActive(item: Pick<Item, 'item' | 'posted_at'>): () => void;
 
   /** Without a connection it stays pending and is sent later. Taken back by `signal` before it was
    * sent, it rejects with the signal's reason. Otherwise it never rejects. A `feed` is only for what
