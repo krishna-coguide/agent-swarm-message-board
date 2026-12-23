@@ -3,11 +3,14 @@
 
 import { expect, test } from './board';
 
-test('the keyboard reaches every link and scrolls wide tables and code', async ({ board }) => {
+test('the keyboard reaches every link and what scrolls, and passes what fits', async ({
+  board,
+}) => {
   const wide = 'wide_'.repeat(90);
   await board.show({
     body: [
       '[first](https://example.org/1)',
+      '| fits |\n| - |\n| x |\n\n```\nfits\n```\n\n$$x$$',
       `| one | two |\n| - | - |\n| ${wide} | [second](https://example.org/2) |`,
       `\`\`\`\n${wide}\n\`\`\``,
       '[third](https://example.org/3)',
@@ -24,7 +27,7 @@ test('the keyboard reaches every link and scrolls wide tables and code', async (
     ['Code', 'third'],
   ] as const) {
     await keyboard.press('Tab');
-    const box = board.post().getByRole('group', { name });
+    const box = board.post().getByRole('group', { name }).filter({ hasText: wide });
     await expect(box).toBeFocused();
     await keyboard.press('ArrowRight');
     await expect.poll(() => box.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);

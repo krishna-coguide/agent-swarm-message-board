@@ -26,7 +26,7 @@
   import FullNote from './FullNote.svelte';
   import Gap from './Gap.svelte';
   import { hold, makeRoom } from './hold';
-  import { DOUBLE_MS, notAtOnce } from '../parts/double';
+  import { isRepeated, notAtOnce } from '../parts/double';
   import Icon from '../parts/Icon.svelte';
   import { awaitField, isFieldAwaited } from '../parts/keys';
   import Rated from '../parts/Rated.svelte';
@@ -352,15 +352,11 @@
     return answer && !answer.new ? `Posted once, at ${timeOf(answer.posted_at, now())}` : null;
   }
 
-  /** When she last pressed a button beside a text that is not posted. */
-  let pressedAt = -DOUBLE_MS;
-  /** After a press another of these buttons can come under her hand, of the same text or of the next
-   * one, and the second press of a double one would do what she never meant. */
-  async function unlessDouble(act: () => void): Promise<void> {
-    const at = performance.now();
-    const isDouble = at - pressedAt < DOUBLE_MS;
-    pressedAt = at;
-    if (isDouble) return;
+  /** After a press the same button of the next text can come under her hand, and the second press of a
+   * double one is not for that. The keyboard needs no guard only because the focus goes with the
+   * button, and not on to the next text. */
+  async function unlessRepeated(act: () => void): Promise<void> {
+    if (isRepeated()) return;
     const isByKey = document.activeElement?.matches('button:focus-visible');
     act();
     await tick();
@@ -442,6 +438,7 @@
   /** A page further, or back. */
   export function turn(pages: 1 | -1): void {
     use();
+    letGo();
     if (scroll) scroll.scrollBy({ top: pages * (scroll.clientHeight - LINES_KEPT_PX) });
   }
 
@@ -503,28 +500,41 @@
     goToEnd(waiting);
   }
 
+  /** She goes elsewhere while the page is on its way to the end. */
+  let letGo = () => {};
   /** The last comment stands above the field, or hers if those after it are not shown. Of new ones
    * the page shows as many as have room, with hers below them, and does not move if all have. */
-  function goToEnd(news: readonly number[] = []): void {
-    const comments = scroll?.querySelector<HTMLElement>('.comments');
-    if (!comments) return;
+  function goToEnd(news: readonly number[] = [], isArriving = false): void {
+    letGo();
+    const box = scroll;
+    const comments = box?.querySelector<HTMLElement>('.comments');
+    if (!box || !comments) return;
+    const from = box.scrollTop;
+    let isAtOnce = isArriving;
+    /** The page glides only in a talk she is in already, and a page at most. The whole way counts:
+     * while texts come in it is gone in small steps. */
+    const goBy = (by: number): ScrollToOptions => {
+      const top = box.scrollTop + by;
+      isAtOnce ||= Math.abs(top - from) > box.clientHeight;
+      return { top, behavior: isAtOnce ? 'instant' : 'auto' };
+    };
     const [first, newest] = [news.at(0), news.at(-1)].map((item) =>
       comments.querySelector(`[data-comment="${item}"]`),
     );
     const end = newest && unsettled.length ? comments.lastElementChild : newest;
     const toEnd = () => {
-      if (scroll && first && end) {
-        const isWhole = end.getBoundingClientRect().bottom <= scroll.getBoundingClientRect().bottom;
-        const by = hiddenOf(scroll, first, end);
-        if (!isWhole && by > 0) scroll.scrollTo({ top: scroll.scrollTop + by });
+      const below = (element: Element) =>
+        element.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom;
+      if (first && end) {
+        const by = hiddenOf(box, first, end);
+        if (below(end) > 0 && by > 0) box.scrollTo(goBy(by));
         return;
       }
       const hers = isOpenEnded && comments.lastElementChild?.previousElementSibling;
-      if (hers) hers.scrollIntoView({ block: 'nearest' });
-      else if (scroll) {
-        const { scrollHeight, clientHeight } = scroll;
-        const below = (last?.offsetHeight ?? 0) + (room?.offsetHeight ?? 0);
-        scroll.scrollTo({ top: scrollHeight - below - clientHeight });
+      if (hers) hers.scrollIntoView({ block: 'nearest', behavior: goBy(below(hers)).behavior });
+      else {
+        const rest = (last?.offsetHeight ?? 0) + (room?.offsetHeight ?? 0);
+        box.scrollTo(goBy(box.scrollHeight - rest - box.clientHeight - box.scrollTop));
       }
     };
     const watcher = new ResizeObserver(toEnd);
@@ -536,12 +546,18 @@
       flushSync();
       toEnd();
     });
-    const stay = () => {
+    const leaving = new AbortController();
+    const { signal } = leaving;
+    letGo = () => {
+      leaving.abort();
+      letGo = () => {};
       watcher.disconnect();
       stop();
+      // It glides, and would go on to where the end was.
+      box.scrollTo({ top: box.scrollTop, behavior: 'instant' });
     };
     for (const type of ['wheel', 'touchmove'])
-      scroll?.addEventListener(type, stay, { passive: true, once: true });
+      box.addEventListener(type, () => letGo(), { passive: true, signal });
   }
 
   /** She has asked for the newest, and they are not there yet. */
@@ -567,7 +583,10 @@
   const atItsPlace: Attachment<HTMLElement> = (comments) => {
     const box = comments.parentElement;
     // She came for her own words, which stand at the end.
-    if (location.hash === HERS) return goToEnd();
+    if (location.hash === HERS) {
+      goToEnd([], true);
+      return () => letGo();
+    }
     const wanted = untrack(() => (isComment || news.length ? 0 : top));
     if (!box || wanted === 0) return;
     return onceDrawn(box, () => {
@@ -797,9 +816,9 @@
       answers={authorOf(toComment(sent))}
       step={steps[end + index] ?? 0}
       lines={linesAt(steps, end + index)}
-      onretry={() => unlessDouble(() => retry(sent))}
-      ontakeback={() => unlessDouble(() => takeBack(sent))}
-      onthrowaway={() => unlessDouble(() => sent.throwAway())}
+      onretry={() => unlessRepeated(() => retry(sent))}
+      ontakeback={() => unlessRepeated(() => takeBack(sent))}
+      onthrowaway={() => unlessRepeated(() => sent.throwAway())}
     />
   {/each}
 {/snippet}
@@ -830,7 +849,9 @@
   {/if}
   {#if title && !isLine}
     <h1 tabindex="-1" {@attach takeFocus}>
-      {#if isOpened}<Opened text={title} />{:else}<WholeNames text={unturned(title)} />{/if}
+      {#if isOpened}<Opened text={title} />{:else}<bdi>
+          <WholeNames text={unturned(title)} />
+        </bdi>{/if}
     </h1>
     {#if head}
       {const author = $derived({ type: 'author', name: head.author } as const)}
@@ -1294,11 +1315,6 @@
       margin-top: 0;
     }
 
-    /* At the right, and at the left if it has a line of its own. */
-    > :has(+ .unfold) {
-      margin-right: auto;
-    }
-
     > .unfold:first-child {
       margin-left: auto;
     }
@@ -1317,6 +1333,7 @@
 
   .numbers {
     display: flex;
+    /* The rest of the post stands at the right, and at the left if it has a line of its own. */
     flex: auto;
     align-items: center;
     gap: 20px;

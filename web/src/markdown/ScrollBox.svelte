@@ -7,17 +7,21 @@
   let { name, children }: { name: string; children: Snippet } = $props();
 </script>
 
-<!-- WebKit does not focus a box because it scrolls: without a tab stop the keyboard cannot. -->
-<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-<div role="group" aria-label={name} tabindex="0">{@render children()}</div>
+<!-- Safe.svelte makes it a tab stop where it scrolls. -->
+<div class="scroll-box" role="group" aria-label={name}>{@render children()}</div>
 
 <style>
-  div {
+  /* A formula in a sentence that is too wide gets it from Safe.svelte. */
+  :global(.scroll-box) {
+    overflow-x: auto !important;
+  }
+
+  /* As long as something follows at the right. Not on those with nothing to scroll: beside thousands
+     of these Chromium needs 0.3 ms to measure one box. */
+  :global(.scroll-box[tabindex]) {
     --fade: 0px;
 
-    overflow-x: auto !important;
     mask-image: linear-gradient(to right, #000 calc(100% - var(--fade)), transparent);
-    /* As long as something follows at the right. Without anything to scroll it does not run. */
     animation: end linear both;
     animation-timeline: scroll(self inline);
     animation-range: calc(100% - 56px) 100%;

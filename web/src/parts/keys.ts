@@ -3,9 +3,13 @@
 
 export const SEND_KEYS = /Mac|iP/.test(navigator.platform) ? '⌘ Enter' : 'Ctrl Enter';
 
-/** Not while an input method puts a letter together: its keys choose among those. */
-export const isInSearch = ({ target, isComposing }: KeyboardEvent) =>
-  !isComposing && target instanceof Element && target.matches('search input');
+/** A key for an input method, which puts a letter together. In Safari the Enter that ends this comes
+ * when it is over, and only the number still says so. */
+export const isForInput = ({ isComposing, keyCode }: KeyboardEvent) =>
+  isComposing || keyCode === 229;
+
+export const isInSearch = (event: KeyboardEvent) =>
+  !isForInput(event) && event.target instanceof Element && event.target.matches('search input');
 
 const isField = (target: EventTarget | null) =>
   target instanceof Element && target.matches('input, textarea, select');
@@ -54,5 +58,5 @@ const isLetterOverHers = (key: string) =>
 
 /** Single keys rest while somebody types, also while an input method puts a letter together, and
  * letters while she reads her own words. */
-export const isTyping = ({ key, target, isComposing }: KeyboardEvent) =>
-  isComposing || isField(target) || isWriting || isLetterOverHers(key);
+export const isTyping = (event: KeyboardEvent) =>
+  isForInput(event) || isField(event.target) || isWriting || isLetterOverHers(event.key);

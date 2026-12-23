@@ -12,10 +12,15 @@ import {
   MAX_CHARACTERS,
   MAX_COLOURED,
   MAX_DEPTH,
+  MAX_FORMULA,
+  MAX_FORMULAS,
   MAX_IN_LINE,
   PAPER_TIMES,
 } from './bounds';
+import { type FormulaToken, withFormulas } from './dollars';
+import { readFormula } from './formula';
 import {
+  BLANK,
   hiddenIn,
   inPairs,
   isRightToLeft,
@@ -24,7 +29,7 @@ import {
   unturnedIn,
   withoutHidden,
 } from './hidden';
-import { type InlineToken, lex, namesInPlain } from './lex';
+import { type BlockToken, type InlineToken, lex, namesInPlain } from './lex';
 import type {
   Block,
   Cell,
@@ -43,10 +48,16 @@ const NO_DESCRIPTION = 'A picture without a description';
 const LINE_BREAK = /<br\s*\/?>/i;
 const REFERENCE = /&#?\w+;/g;
 const ESCAPED_OR_REFERENCE = /\\([!-/:-@[-`{-~])|&#?\w+;/g;
+// What ends a sentence or a part of it, in Arabic too.
+const SIGNS = /^[.,;:!?)\]\u2026\u060c\u061b\u061f]+/;
+// To a browser these are letters from right to left too: signs of Hebrew, Arabic and Syriac, and what
+// counts and pays in N'Ko.
+const TURNING_SIGNS = String.raw`[\u05be\u05c0\u05c3\u05c6\u05f3\u05f4\u0608\u060b\u060d\u061b\u061d-\u061f\u066d\u06d4\u06fd\u06fe\u0700-\u070d\u07c0-\u07c9\u07fe\u07ff\ufdfc]`;
+const IS_TURNING_SIGN = new RegExp(TURNING_SIGNS, 'u');
+const FIRST_LETTER = new RegExp(String.raw`\p{L}|${TURNING_SIGNS}`, 'u');
 // Longer than this, the end of a link can be out of sight, and the site that stands there.
 const LONG_LINK = 300;
-// They have a width and no ink, and a browser does not close them up as it does spaces.
-const BLANK = /[\s\u2800\u3164\uffa0\u115f\u1160]/g;
+const BLANKS = new RegExp(`[${BLANK}]`, 'gu');
 // Between two spaces they would keep those apart.
 const WITHOUT_WIDTH = /(^| )[\p{Default_Ignorable_Code_Point}\p{Cc}]+/gu;
 // A browser draws them as nothing, so the words at both sides would become one.
@@ -80,6 +91,7 @@ export class Post {
   private readonly times: number;
   private characters = 0;
   private birds = 0;
+  private formulas = 0;
   private depth = 0;
 
   /** `files` are the names of those that go with the post. No two are alike. `isPaper`: the text is
@@ -96,7 +108,7 @@ export class Post {
     this.unplaced = new Set(files);
     const front = (isPaper && FRONT.exec(body)?.[0]) || '';
     const blocks = this.readBlocks(
-      lex(body.slice(front.length).replace(SPACE_WITHOUT_WIDTH, ' '), MAX_CELLS * this.times),
+      lex(body.slice(front.length).replace(SPACE_WITHOUT_WIDTH, ' '), MAX_CELLS * this.times, true),
     );
     if (front) {
       const code: Code = { ...this.text(front.trimEnd()), kind: 'code', isFront: true };
@@ -123,12 +135,16 @@ export class Post {
 
   private readBlocks(tokens: Token[]): Block[] {
     return this.nested(() =>
-      withFilesJoined((tokens as MarkedToken[]).flatMap((token) => this.readBlock(token))),
+      withFilesJoined((tokens as BlockToken[]).flatMap((token) => this.readBlock(token))),
     );
   }
 
-  private readBlock(token: MarkedToken): Block[] {
+  private readBlock(token: BlockToken): Block[] {
+    // Its blocks are drawn one after the other.
+    if (this.isPaper && this.depth === 1) this.formulas = 0;
     switch (token.type) {
+      case 'formula':
+        return [this.readOwnFormula(token)];
       case 'space':
         return [];
       case 'def':
@@ -224,7 +240,8 @@ export class Post {
       number: counts ? Number(token.start) + index : writtenNumber(item),
       children: this.readBlocks(item.tokens),
     }));
-    return { kind: 'numbered', items };
+    const digits = items.reduce((most, { number }) => Math.max(most, `${number}`.length), 0);
+    return { kind: 'numbered', digits, items };
   }
 
   private readTable(token: Tokens.Table): Block {
@@ -233,7 +250,23 @@ export class Post {
     return { kind: 'table', head: readRow(token.header), rows: token.rows.map(readRow) };
   }
 
+  private readOwnFormula({ raw, tex }: Omit<FormulaToken, 'type'>): Block {
+    this.formulas += 1;
+    if (isUnbroken(raw) || this.formulas > MAX_FORMULAS) return this.readWritten(raw);
+    this.addCharacters(raw.length);
+    const code: Code = { kind: 'code', text: raw.trim() };
+    settleLines([code], true);
+    return readFormula(raw, tex, true) ?? code;
+  }
+
   private readCode(token: Tokens.Code): Block[] {
+    if (token.lang === 'math' && token.text.length <= MAX_FORMULA && !isUnbroken(token.text)) {
+      const formula = readFormula(token.raw, token.text, true);
+      if (formula) {
+        this.addCharacters(token.raw.length);
+        return [formula];
+      }
+    }
     this.addCharacters(token.text.length);
     const block: Code = { kind: 'code', text: token.text };
     settleLines([block], true);
@@ -267,10 +300,20 @@ export class Post {
   private readInlines(tokens: Token[]): Inline[] {
     return this.nested(() =>
       joined(
-        (tokens as InlineToken[]).flatMap((token): Inline[] => {
+        (tokens as InlineToken[]).flatMap((token, at): Inline[] => {
           switch (token.type) {
             case 'unbroken':
               return [this.unbroken(token.raw)];
+            case 'formula':
+              return [this.readLineFormula(token)];
+            case 'text': {
+              // Only here, where marked has joined it: a lone star or bracket begins as a text of
+              // its own. What follows decides too: `$A/$_B_` is none.
+              const next = tokens[at + 1]?.raw.charAt(0) ?? '';
+              return withFormulas(token.raw + next, token.raw.length).flatMap((part) =>
+                typeof part === 'string' ? this.readText(part) : [this.readLineFormula(part)],
+              );
+            }
             case 'link':
             case 'image':
               return this.readLink(token);
@@ -280,6 +323,13 @@ export class Post {
         }),
       ),
     );
+  }
+
+  private readLineFormula({ raw, tex }: FormulaToken): Inline {
+    this.formulas += 1;
+    if (this.formulas > MAX_FORMULAS) return this.text(raw);
+    this.addCharacters(raw.length);
+    return readFormula(raw, tex, false) ?? { kind: 'code', text: raw };
   }
 
   private readLink(token: Tokens.Link | Tokens.Image): Inline[] {
@@ -341,8 +391,11 @@ export class Post {
   private readLinkText(tokens: Token[]): LinkText[] {
     const nodes = this.nested(() =>
       joined(
-        (tokens as MarkedToken[]).flatMap((token): LinkText[] => {
+        (tokens as InlineToken[]).flatMap((token): LinkText[] => {
           switch (token.type) {
+            case 'unbroken':
+            case 'formula':
+              return [this.text(token.raw)];
             // Nobody could point at the address of a link in a link, so it is shown as written.
             case 'link':
             case 'image':
@@ -453,7 +506,7 @@ function hiddenOf({ raw, href }: Tokens.Link | Tokens.Image): string | undefined
 
 function withoutGaps(text: string): string {
   // Without its partner a mark could turn the site round.
-  return inPairs([withoutHidden(text.replace(BLANK, ' ')).replace(WITHOUT_WIDTH, '$1')]).join('');
+  return inPairs([withoutHidden(text.replace(BLANKS, ' ')).replace(WITHOUT_WIDTH, '$1')]).join('');
 }
 
 function writtenNumber(item: Tokens.ListItem): number {
@@ -486,9 +539,46 @@ function withFilesJoined(blocks: Block[]): Block[] {
 /** Says how each text is drawn, which hangs on the whole paragraph. `keepsLines`: a line ends where it
  * was written to. */
 function settled(paragraph: Inline[], keepsLines = false): Inline[] {
+  // Each line has the direction of its own first letter.
+  const lines: Inline[][] = [[]];
+  for (const node of paragraph) {
+    if (node.kind === 'break') lines.push([]);
+    else lines.at(-1)?.push(node);
+  }
+  for (const line of lines) {
+    const first = firstLetterOf(line);
+    // In the box of a link it would have no say any more, and the line would run the other way.
+    if (!IS_TURNING_SIGN.test(first)) takeSigns(line, isRightToLeft(first));
+  }
   const isNeeded = textsIn(paragraph).some(({ text }) => isRightToLeft(text));
   settle(paragraph, keepsLines, isNeeded);
   return withTurning(paragraph);
+}
+
+/** A line can end behind the box of a link, and a full stop would stand alone on the next one. So it
+ * goes into the box, behind the site. From right to left that would be before the link: there it
+ * goes to the end of the words, if they run the same way. Not to those of a file, whose name follows. */
+function takeSigns(nodes: Inline[], isTurned: boolean): void {
+  for (const [at, node] of nodes.entries()) {
+    if (node.kind === 'strong' || node.kind === 'em' || node.kind === 'del') {
+      takeSigns(node.children, isTurned);
+    }
+    const next = nodes[at + 1];
+    if ((node.kind !== 'link' && node.kind !== 'file') || next?.kind !== 'text') continue;
+    const [sign] = SIGNS.exec(next.text) ?? [];
+    if (!sign || (node.kind === 'link' && node.title)) continue;
+    if (!isTurned) node.sign = sign;
+    else if (node.kind === 'link' && isRightToLeft(firstLetterOf(node.children))) {
+      node.children.push({ kind: 'text', text: sign });
+    } else continue;
+    next.text = next.text.slice(sign.length);
+  }
+}
+
+/** By it a browser decides which way they run. Links, code and names have no say in it. */
+function firstLetterOf(nodes: Inline[]): string {
+  const words = textsIn(nodes, false).map(({ text }) => text);
+  return FIRST_LETTER.exec(words.join(''))?.[0] ?? '';
 }
 
 /** Links and code are isolated, each by itself. */
@@ -551,10 +641,11 @@ function setDrawn(written: Written, drawn: string): void {
 const textsInCode = (parts: CodePart[]): Written[] =>
   parts.flatMap((part) => (part.kind === 'text' ? [part] : textsInCode(part.children)));
 
-const textsIn = (nodes: Inline[]): Written[] =>
+const textsIn = (nodes: Inline[], withLinks = true): Written[] =>
   nodes.flatMap((node) => {
     if (node.kind === 'text' || node.kind === 'unbroken') return [node];
-    return 'children' in node ? textsIn(node.children) : [];
+    if (!withLinks && isLink(node)) return [];
+    return 'children' in node ? textsIn(node.children, withLinks) : [];
   });
 
 /** Puts what can turn into a place of its own. If that is too much for one, the next begins on a new

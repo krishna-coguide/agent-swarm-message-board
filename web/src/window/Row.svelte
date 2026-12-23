@@ -5,6 +5,7 @@
   import { untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
+  import { directionOf, firstRightToLeft, isRightToLeft } from '../markdown/hidden';
   import { drawnWords } from '../markdown/words';
   import Age from '../parts/Age.svelte';
   import Icon from '../parts/Icon.svelte';
@@ -77,6 +78,7 @@
     void round;
     return !isAgreed && untrack(() => isMost);
   });
+  const hasCounts = $derived(balance !== 0 || row.comments > 0 || wasMost);
   const said = $derived(saidIn(listed));
   // The reader's own name stands out.
   const parts = $derived(said.split(new RegExp(`(?<![\\w/.-])(@${me})(?![\\w-])`)));
@@ -90,12 +92,16 @@
       .join(' ');
   });
   const isFurtherDown = $derived(sought !== '' && firstIn(listed.opening ?? '', sought) < 0);
+  // An address is in none of its words, but the server has found it there.
+  const text = $derived(
+    (isFurtherDown && texts?.find((text) => firstIn(text, sought) >= 0)) || (listed.opening ?? ''),
+  );
+  // Not by what is shown of it: that can begin with a word of another language.
+  const direction = $derived(directionOf(text));
   const opening = $derived.by(() => {
-    // An address is in none of its words, but the server has found it there.
-    const all = isFurtherDown && texts?.find((text) => firstIn(text, sought) >= 0);
     // The one line of a post has room for a dozen letters in the narrowest list.
     const before = kind.type === 'post' ? 5 : undefined;
-    const found = fromFirstFound(all || (listed.opening ?? ''), sought, before);
+    const found = fromFirstFound(text, sought, before);
     return piecesOf(drawnWords(found), words);
   });
   /** To the end of the first word that is marked, and of those that follow directly. */
@@ -104,6 +110,18 @@
     while (opening[end]?.text.trim() === '' && opening[end + 1]?.isFound) end += 2;
     return end;
   });
+  /** To there, and to the end of an English passage that goes on behind it: in a line from right to left
+   * it lies between what was found and the edge. */
+  const needed = $derived.by(() => {
+    const [all, before] = [opening, opening.slice(0, upTo)].map((pieces) =>
+      pieces.map(({ text }) => text).join(''),
+    ) as [string, string];
+    if (isRightToLeft(opening[upTo - 1]?.text ?? '')) return before;
+    const rest = firstRightToLeft(all.slice(before.length));
+    return rest < 0 ? all : all.slice(0, before.length + rest);
+  });
+  /** More letters would not fit beside the bird. */
+  const MOST_NEEDED = 30;
 
   const needsText: Attachment = (element) => {
     if (!isFurtherDown) return;
@@ -174,7 +192,7 @@
   <span class="bird"><Bird name={listed.author} size={36} grey={rating?.badly} /></span>
   <span class="words">
     <span class="title" data-kept={keptTitle}>
-      <span>
+      <bdi dir={words && kind.type === 'comment' ? direction : undefined}>
         {#if words}
           {@render marked(kind.type === 'post' ? inTitle : opening)}
         {:else}
@@ -182,7 +200,7 @@
             {#if index % 2}<span class="you">{part}</span>{:else}<WholeNames text={part} />{/if}
           {/each}
         {/if}
-      </span>
+      </bdi>
     </span>
     <span class={{ facts: true, placed: swarm }} {@attach whole}>
       {#if kind.type === 'comment' && swarm}
@@ -194,7 +212,7 @@
         <b data-breaks={wasMost ? '' : undefined}>{listed.author}</b>
         <span class="about">
           <Icon name="talk" size={15} />
-          <span class="on">{kind.on_title}</span>
+          <bdi class="on">{kind.on_title}</bdi>
         </span>
         {@render most()}
         <span class="count"><Age at={listed.posted_at} /></span>
@@ -202,12 +220,19 @@
         {#if sought}
           <span class="hit">
             <b>{listed.author}</b>
-            <span>{@render marked(opening.slice(0, upTo))}</span>
-            <span class="on"><span>{@render marked(opening.slice(upTo))}</span></span>
+            {#if direction === 'rtl' && needed.length <= MOST_NEEDED}
+              <!-- In two boxes the words of an English passage would change places. -->
+              <span class="turned" dir="rtl" data-needed={needed}>
+                <span>{@render marked(opening)}</span>
+              </span>
+            {:else}
+              <span>{@render marked(opening.slice(0, upTo))}</span>
+              <span class="on"><span>{@render marked(opening.slice(upTo))}</span></span>
+            {/if}
           </span>
         {:else}
           <b data-breaks={rating?.badly || wasMost || swarm ? '' : undefined}>{listed.author}</b>
-          <span class="about">
+          <span class={{ about: true, counted: hasCounts }}>
             {#if rating?.badly}<Rated {rating} />{/if}
             {#if lift === 'author'}<span class="topic" data-whole>you follow</span>{/if}
             {#if typeof lift === 'object' && lift}
@@ -219,7 +244,7 @@
           {@render place()}
           {@render when()}
         {/if}
-        {#if balance || row.comments || wasMost}
+        {#if hasCounts}
           <span class="counts">
             {@render most()}
             <span
@@ -292,6 +317,7 @@
     margin-bottom: 3px;
     font-size: 14.5px;
     line-height: 20px;
+    text-align: left;
     text-wrap: pretty;
     overflow-wrap: anywhere;
     /* Marks piled on a letter would be painted over the other rows. */
@@ -311,7 +337,7 @@
   .title[data-kept] {
     display: grid;
 
-    > span,
+    > bdi,
     &::after {
       grid-area: 1 / 1;
     }
@@ -336,7 +362,7 @@
     overflow: hidden;
     max-height: 2lh;
 
-    > span {
+    > bdi {
       display: -webkit-box;
       overflow: hidden;
       -webkit-box-orient: vertical;
@@ -438,7 +464,7 @@
       }
     }
 
-    > .about:has(~ .counts) {
+    > .counted {
       flex: none;
     }
 
@@ -615,6 +641,30 @@
       flex: 0 1 auto;
     }
 
+    /* At least as wide as what is needed of it, and the dots. */
+    > .turned {
+      flex: 1 0 auto;
+      max-width: calc(100% - var(--gap));
+      white-space: pre;
+
+      &::before {
+        display: block;
+        height: 0;
+        padding-inline-end: 1em;
+        content: attr(data-needed);
+        visibility: hidden;
+      }
+
+      > span {
+        display: block;
+        overflow: hidden;
+        width: 0;
+        min-width: 100%;
+        text-align: start;
+        text-overflow: ellipsis;
+      }
+    }
+
     /* The text goes on without a gap. Where not even the dots have room it wraps out of sight. */
     > .on {
       display: flex;
@@ -651,6 +701,7 @@
   /* It gets only the room that the name leaves. */
   .on {
     flex: 1;
+    text-align: left;
   }
 
   .on,
