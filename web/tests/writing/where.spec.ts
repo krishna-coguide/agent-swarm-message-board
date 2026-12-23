@@ -225,6 +225,74 @@ test('both lines drop and are back, one after the other: foot and list say so at
   await expect(sentence).toBeVisible();
 });
 
+/** Platform stands first, and does not say which topics it has until the answer is let go. */
+async function openWithout(page: Page, { platform }: { platform: Server }): Promise<() => void> {
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  platform.onCall = ({ type }) => type !== 'topics' || promise;
+  await open(page);
+  await expect
+    .poll(() => page.evaluate(() => window.together.boards.map(({ topics }) => topics !== null)))
+    .toEqual([false, true]);
+  await waitOnce(page);
+  return () => resolve(true);
+}
+const isAllThere = (page: Page) =>
+  expect
+    .poll(() => page.evaluate(() => window.together.boards.every(({ topics }) => topics !== null)))
+    .toBe(true);
+
+for (const width of [1280, 390]) {
+  test(`${width} wide, a slow swarm pushes nothing away that she is about to press`, async ({
+    page,
+    swarms,
+  }) => {
+    fill(swarms);
+    await page.setViewportSize({ width, height: 640 });
+    const letGo = await openWithout(page, swarms);
+    await expect(button(page, 'payments in support')).toBeVisible();
+    const before = await placesOf(page, 'support');
+    letGo();
+    await isAllThere(page);
+    expect(await placesOf(page, 'support')).toEqual(before);
+    await expect(list(page).getByRole('button', { name: 'in platform' })).toHaveCount(0);
+    await page.keyboard.type('pay');
+    await expect(button(page, 'payments in platform')).toBeVisible();
+  });
+
+  test(`${width} wide, Enter takes her word once a slow swarm has said that it is there only once`, async ({
+    page,
+    swarms,
+  }) => {
+    fill(swarms);
+    await page.setViewportSize({ width, height: 640 });
+    const letGo = await openWithout(page, swarms);
+    await page.keyboard.type('promises');
+    await expect(button(page, 'promises in support')).toBeVisible();
+    await page.keyboard.press('Enter');
+    expect(await place(page)).toEqual([null]);
+    letGo();
+    await expect(page.getByText('promises in support, Enter takes it')).toBeAttached();
+    await page.keyboard.press('Enter');
+    expect(await place(page)).toEqual(['support', 'promises']);
+  });
+}
+
+test('in the row of a phone a slow swarm that then refuses her pushes nothing away either', async ({
+  page,
+  swarms,
+}) => {
+  fill(swarms);
+  await page.setViewportSize({ width: 390, height: 640 });
+  await openWithout(page, swarms);
+  await expect(button(page, 'payments in support')).toBeVisible();
+  const before = await placesOf(page, 'support');
+  swarms.platform.turnOut(refused);
+  await expect.poll(() => page.evaluate(() => window.together.silent.length)).toBe(1);
+  expect(await placesOf(page, 'support')).toEqual(before);
+  await page.keyboard.type('zebra');
+  await expect(list(page).getByText('new key')).toHaveCount(1);
+});
+
 const refused = { code: 'key_changed' } as const;
 async function letIn(page: Page, server: Server, swarm: string): Promise<void> {
   server.refusal = null;

@@ -81,32 +81,40 @@
     const late = setTimeout(() => (isLate = true), LATE_MS);
     return () => clearTimeout(late);
   });
+  const isShown = $derived(isLoaded || isLate);
 
   /** `most`: one has come back while topics to press stood there. So many stand in the row since, and nothing
    * is measured anew, or fewer of the others would stand there and move. */
   let stood: { typed: string; known: typeof now; most: number | null } | null = null;
-  /** Once all is there it stays as it is until her next letter: a press must not meet another topic. Only
-   * where she is let in no more, that is seen at once, and where she is let in again if nothing she can
-   * press moves by it and Enter takes the same. */
+  /** Once it is shown it stays as it is until her next letter: a press must not meet another topic. Only
+   * where she is let in no more, that is seen at once. One where she is let in again, or that was late,
+   * comes in if nothing she can press moves by it and Enter takes nothing else. */
   const known = $derived.by(() => {
-    if (isHere && isLoaded && stood?.typed !== typed) stood = { typed, known: now, most: null };
+    if (isHere && isShown && stood?.typed !== typed) stood = { typed, known: now, most: null };
     if (!stood) return now;
     stood.known = stood.known.flatMap((one) => {
       const next = now.find(({ swarm }) => swarm === one.swarm);
-      return next?.word || !next ? (next ?? []) : one;
+      return !next || (next.word && !isAwaited(one)) ? (next ?? []) : one;
     });
     for (const next of now) {
-      const isOut = stood.known.some(({ swarm, word }) => swarm === next.swarm && word);
-      if (!isOut || next.word || !next.isLoaded) continue;
+      const one = stood.known.find(({ swarm }) => swarm === next.swarm);
+      const wasLate = one && isAwaited(one) && !isAwaited(next);
+      const isBack = one?.word && !next.word && next.isLoaded;
+      if (!wasLate && !isBack) continue;
       const back = stood.known.map((one) => (one.swarm === next.swarm ? next : one));
       const before = shownOf(stood.known);
       const most = lengthOf(before.groups);
-      if (!isUnmoved(before, shownOf(back, most), isOfferOutside)) continue;
+      const after = shownOf(back, most);
+      // Without a late one nobody could know that her word is there only once.
+      const lit = before.lit ?? (wasLate ? after.lit : null);
+      if (!isUnmoved({ ...before, lit }, after, isOfferOutside)) continue;
       stood.known = back;
       if (before.groups.some(({ topics }) => topics.length > 0)) stood.most = most;
     }
     return stood.known;
   });
+  /** Nobody knows yet what it has, nor why it says nothing. */
+  const isAwaited = ({ word, isLoaded }: (typeof now)[number]) => !word && !isLoaded;
   function shownOf(known: readonly Known[], most?: number): Pick<Places, 'groups' | 'lit'> {
     const { groups, lit } = placesFor(known, typed, isExact, less);
     return { groups: isOfferOutside ? inRow(groups, most) : groups, lit };
@@ -115,9 +123,7 @@
   const counted = () => (room.of === (stood ?? now) ? room.most : Infinity);
   const lengthOf = (groups: readonly Group[]) =>
     groups.reduce((sum, { topics }) => sum + Math.max(1, topics.length), 0);
-  const places = $derived(
-    isLoaded || isLate ? placesFor(known, typed, isExact, less) : NOTHING_YET,
-  );
+  const places = $derived(isShown ? placesFor(known, typed, isExact, less) : NOTHING_YET);
   const shown = $derived(isOfferOutside ? inRow(places.groups) : places.groups);
   const all = $derived(
     places.groups.flatMap(({ swarm, topics }) => topics.map((topic): Place => ({ swarm, topic }))),
