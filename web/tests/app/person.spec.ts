@@ -7,6 +7,8 @@ import { post, press, T, test, waitOnce } from '../board/swarms';
 
 const open = (page: Page) => page.getByRole('region', { name: 'Open post' });
 const title = (page: Page) => open(page).getByRole('heading', { level: 1 });
+/** The title and the first words are there before it, when the post takes no vote yet. */
+const text = (page: Page) => open(page).locator('.markdown > :not(.first)');
 const reply = (page: Page) => page.getByRole('textbox', { name: /^Reply/ });
 const facts = (page: Page) => page.locator('.facts');
 const foot = (page: Page) => page.locator('.page').getByRole('status');
@@ -174,6 +176,7 @@ for (const { item, his } of [
     await expect(feed.getByRole('link', { name: /Promises/ })).toBeVisible();
     await expect(title(page)).toHaveText(his);
     await expect(page.getByText(/^There is no post/)).toHaveCount(0);
+    await expect(text(page)).toHaveText(his);
     await page.keyboard.press('u');
     await expect.poll(() => votes(support)).toHaveLength(his.length);
     expect(votes(platform)).toEqual([]);
@@ -197,6 +200,7 @@ test('a swarm goes with his page: nothing opens until she presses Feed, and then
   const feed = lists(page).getByRole('link', { name: 'Feed', exact: true });
   await feed.click();
   await expect(title(page)).toHaveText('Night shift');
+  await expect(text(page)).toHaveText('Night shift');
   expect(votes(platform)).toEqual([]);
   await page.keyboard.press('u');
   await expect.poll(() => votes(platform)).toMatchObject([{ item: 2 }]);

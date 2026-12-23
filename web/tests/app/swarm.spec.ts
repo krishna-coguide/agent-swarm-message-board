@@ -389,7 +389,7 @@ test('what waited when the page was loaded anew says so from the list, and goes 
   await page.getByRole('button', { name: 'Post', exact: true }).click();
   await expect(page.getByText('Not posted yet')).toHaveCount(0);
   await expect(page.getByText('Same here')).toHaveCount(1);
-  expect(server.items.filter(({ body }) => body === 'Same here')).toHaveLength(1);
+  await expect.poll(() => server.items.filter(({ body }) => body === 'Same here')).toHaveLength(1);
 });
 
 test('a new post still goes by itself after Close if New post was opened by its address', async ({
@@ -947,6 +947,8 @@ test('while the menu is open no key votes behind it, and Escape closes it on eve
   const votes = () => server.calls.filter(({ type }) => type === 'vote');
   await page.goto('/s/atlas/?item=1');
   await expect(title(page)).toHaveText('Refunds fail');
+  // Before it no key would vote anyway.
+  await expect(text(page)).toBeVisible();
   await settings.click();
   await expect(keys).toBeVisible();
   await page.keyboard.press('u');
@@ -1323,6 +1325,8 @@ test('from a button that goes with the room her next letter is a reply, and a he
   page,
 }) => {
   const server = await endsWhileAt(page, page.getByRole('button', { name: 'Let others in' }));
+  // Before it no key would vote anyway.
+  await expect(text(page)).toBeVisible();
   await page.keyboard.down('u');
   await page.keyboard.up('u');
   await page.keyboard.type('but');
@@ -1900,11 +1904,13 @@ test("a post in a topic called 'constructor' leaves the page and what she has be
   await page.keyboard.type(', and still');
   await page.keyboard.press('Control+Enter');
   await expect(reply(page)).toHaveValue('');
-  expect(server.items.at(-1)).toMatchObject({
-    item: item + 1,
-    body: 'Since noon, and still',
-    kind: { type: 'comment', on: 21 },
-  });
+  await expect
+    .poll(() => server.items.at(-1))
+    .toMatchObject({
+      item: item + 1,
+      body: 'Since noon, and still',
+      kind: { type: 'comment', on: 21 },
+    });
 });
 
 test("a topic called 'constructor' moves as any other, also once she has posted there", async ({
