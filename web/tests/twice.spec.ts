@@ -126,7 +126,7 @@ test('a double tap on Post does not send what she has come back to', async ({ po
   const { page } = poster;
   await poster.open();
   await poster.write(TITLE, 'March', 'design');
-  await page.getByRole('link', { name: 'Feed' }).click();
+  await page.getByRole('link', { name: 'Feed', exact: true }).click();
   await page.goBack();
   await poster.says('Nobody has seen this.');
   await atOnce(page);
@@ -145,7 +145,7 @@ test('a double tap from "Read it" onto Post beside it does not send what she has
   const { page } = poster;
   await poster.open();
   await poster.write(TITLE, 'March', 'design');
-  await page.getByRole('link', { name: 'Feed' }).click();
+  await page.getByRole('link', { name: 'Feed', exact: true }).click();
   await page.goBack();
   await poster.says('Nobody has seen this.');
   const read = await poster.button('Read it').boundingBox();

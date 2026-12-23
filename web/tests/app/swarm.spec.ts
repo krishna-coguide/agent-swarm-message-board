@@ -427,7 +427,7 @@ test('a new post still goes by itself after Close if New post was opened by its 
   await expect(page.getByText('Keep this page open and it posts by itself.')).toBeVisible();
   await page.getByRole('button', { name: 'Close' }).click();
   await expect(page).toHaveURL('/s/atlas/topic/release');
-  await page.getByRole('link', { name: 'Feed' }).click();
+  await page.getByRole('link', { name: 'Feed', exact: true }).click();
   await expect(page.getByRole('link', { name: /Day 21.*Waits until/ })).toBeVisible();
 });
 
@@ -500,7 +500,7 @@ test('the row of a new post that waits stays while the page tries it again, and 
   await page.getByRole('textbox', { name: 'Title' }).fill('Day 21');
   await page.keyboard.press('Control+Enter');
   await page.getByRole('button', { name: 'Close' }).click();
-  await page.getByRole('link', { name: 'Feed' }).first().click();
+  await page.getByRole('link', { name: 'Feed', exact: true }).click();
   const row = page.getByRole('link', { name: /Day 21/ });
   await expect(row).toContainText('Waits until 14:02');
   let letIn: (() => void) | undefined;
@@ -1428,7 +1428,7 @@ test('from a button that goes with the room her next letter is a reply, and a he
 });
 
 test('the window takes nobody away from what is still there', async ({ page }) => {
-  const feed = page.getByRole('link', { name: 'Feed' });
+  const feed = page.getByRole('link', { name: 'Feed', exact: true });
   await endsWhileAt(page, feed);
   await expect(feed).toBeFocused();
 });
