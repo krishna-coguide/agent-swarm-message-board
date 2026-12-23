@@ -3,7 +3,7 @@
 
 import { expect, type Locator, type Page } from '@playwright/test';
 import examples from '../../../crates/wire/examples.json' with { type: 'json' };
-import { Server } from '../board/server';
+import { Server, settled } from '../board/server';
 import { scrollTo, T, test, titlesFromNow, waitOnce } from '../board/swarms';
 import { later } from '../press';
 
@@ -163,16 +163,10 @@ test('she presses what is found while one still owes the names: no row goes away
   await page.goto('/');
   await expect(rows(page)).toHaveCount(2);
   support.onCall = (call) => call.type !== 'names' || new Promise(() => {});
-  const answered = Promise.withResolvers();
-  platform.onCall = ({ type }) => {
-    // Once the answer is on its way.
-    if (type === 'names') setTimeout(answered.resolve);
-    return true;
-  };
   await field(page).fill('refunds');
-  await answered.promise;
-  // What is asked of the page now is behind it. From then on the names of support have their time.
-  await page.evaluate(() => {});
+  await expect.poll(() => searchedIn(platform)).toContain('names refunds');
+  // From then on the names of support have their time.
+  await settled(page, platform);
   await page.clock.runFor(1_500);
   await expect(rows(page)).toHaveText(/Refunds fail/);
   const counts = await page.evaluateHandle(() => {
@@ -204,6 +198,8 @@ test('one that never answers is waited for once, and not for the names again', a
     !(call.type === 'names' || (call.type === 'feed' && call.words)) || promise;
   const begun = await page.evaluate(() => Date.now());
   await field(page).fill('refunds');
+  await expect.poll(() => searchedIn(platform)).toContain('names refunds');
+  await settled(page, platform);
   await expect(async () => {
     await page.clock.runFor(100);
     await expect(rows(page)).toHaveText(/Refunds fail/, { timeout: 50 });
@@ -399,6 +395,8 @@ test('nowhere is said only when all have answered, however long one takes', asyn
   const held = holdSearch(support);
   await field(page).fill('promises');
   await expect.poll(held.isAsked).toBe(true);
+  await expect.poll(() => searchedIn(platform)).toContain('promises');
+  await settled(page, platform);
   await rest(page);
   for (let seconds = 0; seconds < 3; seconds += 1) await waitOnce(page);
   await expect(head(page)).toHaveText('Searching');
@@ -590,6 +588,8 @@ test('one that lives and never answers is searched for as long as she waits', as
   }
   await expect(said(page)).toHaveText('Still searching support');
   await field(page).fill('invoice');
+  await expect.poll(() => searchedIn(platform)).toContain('invoice');
+  await settled(page, platform);
   await rest(page);
   for (let seconds = 0; seconds < 3; seconds += 1) await waitOnce(page);
   await expect(said(page)).toHaveText('Still searching support');
@@ -649,6 +649,9 @@ test('a swarm that comes in while she searches is asked for the word before as w
   const near = list(page).locator('a[data-near]');
   for (const word of ['hero', 'heron']) {
     await field(page).fill(word);
+    for (const server of [platform, support])
+      await expect.poll(() => searchedIn(server)).toContain(word);
+    await settled(page, platform, support);
     await rest(page);
     await expect(near).toHaveCount(2);
   }
@@ -1396,7 +1399,7 @@ for (const [width, address] of [
 ] as const)
   test(`${width} wide at ${address}, she searches, and no feed is asked for besides`, async ({
     page,
-    swarms: { platform },
+    swarms: { platform, support },
   }) => {
     store(platform, 'Pay was late', 1);
     platform.store('heron', null, 'Payday', ['payments'], T);
@@ -1410,8 +1413,11 @@ for (const [width, address] of [
       );
     // The page asks for some while it loads.
     await expect(async () => {
+      expect(platform.calls).not.toHaveLength(0);
+      await settled(page, platform, support);
       const { length } = platform.calls;
       for (let seconds = 0; seconds < 2; seconds += 1) await waitOnce(page);
+      await settled(page, platform, support);
       expect(platform.calls).toHaveLength(length);
     }).toPass();
     const { length } = feeds();
@@ -1536,6 +1542,8 @@ for (const width of [390, 820])
     for (const typed of ['kes', 'kiosk', long]) {
       await page.goto(`/?words=${typed}`);
       const word = list(page).getByRole('heading', { level: 2 });
+      await expect.poll(() => searchedIn(platform)).toContain(typed);
+      await settled(page, platform, support);
       await expect(async () => {
         await waitOnce(page);
         await expect(word).toHaveText(typed, { timeout: 100 });
@@ -1707,6 +1715,7 @@ test('in a swarm only its own places have a number, whatever the page knows of a
     .first()
     .click();
   await expect(page).toHaveURL('/s/platform/');
+  await settled(page, platform, support);
   await field(page).fill('prom');
   await expect(prompts('platform')).toHaveAccessibleName(/1 talking/);
   await expect(prompts('support')).toHaveAccessibleName('prompts in support');

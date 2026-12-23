@@ -38,6 +38,16 @@ export async function changePassword(page: Page, swarm: string) {
   return { end: () => change.evaluate(({ end }) => end()) };
 }
 
+/** All that these have said is in the page, and it has asked for nothing since: one answer can lead to
+ * the next question. Whatever a test does then, with the clock too, comes after it. */
+export async function settled(page: Page, ...servers: Server[]): Promise<void> {
+  const exchanged = () => servers.reduce((sum, server) => sum + server.exchanged, 0);
+  for (let quiet = 0, before = exchanged(); quiet < 2; before = exchanged()) {
+    await page.evaluate(() => {});
+    quiet = exchanged() === before ? quiet + 1 : 0;
+  }
+}
+
 /** A server in small behind the socket of the page: what it stores, it keeps. */
 export class Server {
   readonly items: Item[] = [];
@@ -89,6 +99,8 @@ export class Server {
   /** This page alone finds no way to it. */
   away: Page | null = null;
   private lines: Line[] = [];
+  /** How much it has heard and said. */
+  exchanged = 0;
 
   constructor(private readonly swarm = 'atlas') {}
 
@@ -130,6 +142,7 @@ export class Server {
       // A server works on one call of a line after the other.
       let last = Promise.resolve();
       route.onMessage((text) => {
+        this.exchanged += 1;
         last = last.then(() => this.hear(line, JSON.parse(String(text))));
       });
     });
@@ -230,6 +243,7 @@ export class Server {
   }
 
   private say({ route }: Line, message: unknown): void {
+    this.exchanged += 1;
     route.send(JSON.stringify(message));
   }
 

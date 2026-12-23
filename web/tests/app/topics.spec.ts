@@ -3,7 +3,7 @@
 
 import { expect, type Locator, type Page } from '@playwright/test';
 import examples from '../../../crates/wire/examples.json' with { type: 'json' };
-import { Server } from '../board/server';
+import { Server, settled } from '../board/server';
 import { scrollTo, T, test, waitOnce } from '../board/swarms';
 import { later } from '../press';
 
@@ -15,6 +15,14 @@ const list = (page: Page) => page.locator('section.list');
 const box = (page: Page) => page.getByRole('region', { name: 'Topics' }).locator('.box');
 const total = (page: Page) => page.locator('.all .total');
 const place = (page: Page) => box(page).evaluate((box) => box.scrollTop);
+/** Whom platform has for these letters is in the page, perhaps since the first of them. From then on the
+ * others have their time. */
+async function saysNames(page: Page, { platform }: { platform: Server }, letters: string) {
+  const isAsked = () =>
+    platform.calls.some((call) => call.type === 'names' && letters.startsWith(call.start));
+  await expect.poll(isAsked).toBe(true);
+  await settled(page, platform);
+}
 
 /** So many topics that platform's page can be scrolled, and none of them is "promises". */
 function fill({ platform, support }: { platform: Server; support: Server }): void {
@@ -71,7 +79,8 @@ for (const [width, way] of [
       swarms.platform.store('moss', null, 'More than nine', ['hours'], T + 2);
       if (count === 'one swarm')
         await page.addInitScript(() => localStorage.removeItem('name/support'));
-      else await join(page, ['ops']);
+      const all = Object.values(swarms);
+      if (count === 'three swarms') all.push(...(await join(page, ['ops'])));
       await page.setViewportSize({ width, height: 600 });
       await page.goto('/s/platform/topics');
       await expect(box(page).getByRole('link', { name: 'topic-89' }).last()).toBeAttached();
@@ -86,11 +95,13 @@ for (const [width, way] of [
       };
       await field(page).press('Enter');
       await expect(page).toHaveURL(search);
+      await settled(page, ...all);
       await waitOnce(page);
       await leave();
       // What she opens there is a step of its own.
       await page.goBack();
       await expect(page).toHaveURL(search);
+      await settled(page, ...all);
       await waitOnce(page);
       await list(page).getByRole('link', { name: 'We keep it at nine' }).click();
       await expect(page).not.toHaveURL(search);
@@ -117,7 +128,8 @@ test('a search begun in the feed leads back to the feed, also after one from the
   await page.keyboard.press('Escape');
   await expect(page).toHaveURL('/s/platform/');
   await page.goto('/s/platform/search?words=nine');
-  await waitOnce(page);
+  // Until platform has let her in the page hears no key.
+  await expect(list(page).getByRole('link', { name: /^It takes nine/ })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page).toHaveURL('/s/platform/');
 });
@@ -875,6 +887,7 @@ for (const width of [1440, 390])
     await expect(total(page)).toHaveText('90');
     for (const words of ['promi', 'xq']) {
       await field(page).fill(words);
+      await saysNames(page, swarms, words);
       const search = page.locator('.below, .ways').getByText('Search posts');
       // For support she waits once.
       await expect(async () => {
@@ -999,11 +1012,13 @@ test('in the strip each place Enter can lead to is said, and the arrows reach it
   await way.click();
   await expect(box(page).locator('.name.best')).toHaveText('password-reset');
   await field(page).fill('kes');
+  await saysNames(page, swarms, 'kes');
   await page.clock.runFor(500);
   await expect(says).toHaveText('No topics. Enter opens kestrel-care, a member.');
   await field(page).press('ArrowDown');
   await expect(says).toHaveText('Search posts');
   await field(page).fill('nine');
+  await saysNames(page, swarms, 'nine');
   await page.clock.runFor(500);
   await expect(says).toHaveText('No topics. Enter searches the posts.');
 });
@@ -1541,8 +1556,8 @@ for (const width of [390, 820])
     await page.keyboard.type('kes', { delay: 180 });
     const search = page.locator('.ways, .beside').getByRole('link', { name: 'Search posts' });
     await expect(search).toBeVisible();
-    // Longer than anybody is waited for.
-    await page.waitForTimeout(1_500);
+    // Until she has waited once.
+    await page.waitForFunction((frames) => frames.at(-1)?.says, frames);
     const waited = await frames.jsonValue();
     resolve(true);
     const row = page.locator('.ways, .beside');
@@ -1647,6 +1662,7 @@ for (const typed of ['xq', 'kes'])
     await expect(row.locator('.lit')).toHaveCount(0);
     await expect(row).toHaveText('Search posts');
     const stood = await search.boundingBox();
+    await saysNames(page, { platform }, typed);
     // Within the wait, or after it.
     if (typed === 'kes') resolve(true);
     else for (let seconds = 0; seconds < 2; seconds += 1) await waitOnce(page);
@@ -1780,7 +1796,15 @@ for (const [width, address] of [
     await page.keyboard.type('k');
     await page.waitForFunction((frames) => frames.at(-1), frames);
     await page.keyboard.type('estrel', { delay: 150 });
-    await page.waitForTimeout(400);
+    // The posts are the last that could move it. On Topics none are asked for.
+    const words = () =>
+      platform.calls.flatMap((call) => (call.type === 'feed' && call.words) || []);
+    if (width === 1440) await expect.poll(words).toContain('kestrel');
+    const { length } = await frames.jsonValue();
+    await page.waitForFunction(([frames, length]) => frames.length > length + 2, [
+      frames,
+      length,
+    ] as const);
     const all = await frames.jsonValue();
     const lit = all.slice(all.findIndex(Boolean));
     expect(new Set(lit)).toEqual(new Set([expect.stringMatching(/kestrel-nine.*support/)]));

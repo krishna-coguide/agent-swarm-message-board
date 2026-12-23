@@ -4,7 +4,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import type { AnyCall } from '../../src/board/checks';
 import type { LiveTogether } from '../../src/board/together.svelte';
-import { Server } from '../board/server';
+import { Server, settled } from '../board/server';
 import { test } from '../board/swarms';
 
 const field = (page: Page) => page.getByLabel('Search');
@@ -107,13 +107,14 @@ test('nor does one that is newer than the page, which is in no list', async ({
 
 test('a topic too old for the list is asked for by its whole name', async ({
   page,
-  swarms: { platform },
+  swarms: { platform, support },
 }) => {
   platform.store('heron', null, 'Long ago', ['kestrel']);
   platform.oldTopics = ['kestrel'];
   await open(page);
   await field(page).fill('kestrel');
   await expect.poll(() => asked(platform, 'names')).toBe(1);
+  await settled(page, platform, support);
   await expect(lit(page)).toHaveText('nothing');
   await page.clock.runFor(300);
   await expect(lit(page)).toHaveText('kestrel in platform');
@@ -270,6 +271,7 @@ test('one that comes late, or whose line breaks, takes nothing of it', async ({
   // The browser tells of a line that has closed when it likes, and only then is the next try set.
   await expect(async () => {
     await page.clock.runFor(30_000);
+    await settled(page, support);
     expect(support.visitors).toBe(1);
   }).toPass();
   await expect.poll(() => asked(support, 'subscriptions')).toBe(1);
@@ -328,6 +330,7 @@ test('on the phone Back leaves the keyboard away, and the row is lit once she is
   await page.setViewportSize({ width: 390, height: 700 });
   await open(page);
   await field(page).fill('re');
+  await expect(lit(page)).toHaveText('refunds in platform');
   await field(page).press('ArrowDown');
   await field(page).press('Enter');
   await expect(page).toHaveURL('/s/platform/topic/releases');
@@ -417,9 +420,11 @@ test('a second one that answers does not make the others wait longer', async ({
   await open(page, '');
   await field(page).fill('kes');
   await expect.poll(() => asked(platform, 'names')).toBe(1);
+  await settled(page, platform);
   await page.clock.runFor(700);
   resolve(true);
   await expect.poll(() => asked(office, 'names')).toBe(1);
+  await settled(page, office);
   await page.clock.runFor(400);
   await expect(shown(page)).toHaveCount(3);
 });
@@ -429,8 +434,10 @@ test('nobody is late before one has answered', async ({ page, swarms }) => {
   for (const server of Object.values(swarms))
     server.onCall = (call) => (call.type === 'names' ? promise : true);
   await open(page, '');
-  await field(page).fill('kestrel');
+  // One call after the other: behind the names it would not come to these.
+  await field(page).focus();
   await expect.poll(() => asked(swarms.platform, 'topics')).toBeGreaterThan(0);
+  await field(page).fill('kestrel');
   for (let seconds = 0; seconds < 3; seconds += 1) await page.clock.runFor(1_000);
   await expect(shown(page)).toHaveCount(0);
   resolve(true);
@@ -460,6 +467,7 @@ test('nothing is decided anew for a swarm that is only asked again, or whose lin
     await server.cut();
     await expect(async () => {
       await page.clock.runFor(30_000);
+      await settled(page, server);
       expect(server.visitors).toBe(1);
     }).toPass();
     await expect(shown(page)).toHaveText([/refunds/, /releases/, /recipes/]);
