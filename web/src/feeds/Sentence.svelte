@@ -133,6 +133,10 @@
   const lastWord = $derived(
     choosing ? tokens.length : tokens.findLastIndex(({ type }) => type === 'word'),
   );
+  const ending = $derived(tokens.slice(Math.max(0, lastWord)));
+  const canEndingBreak = $derived(
+    ending.some((one) => one.type === 'word' && textOf(one.word).length > WHOLE_MAX),
+  );
   const words = $derived(tokens.flatMap((token) => (token.type === 'word' ? [token] : [])));
 
   function mark(part: Follows | null, byKeys = false): void {
@@ -280,9 +284,9 @@
       {@render name(one)}{/if}
   {/snippet}
   {#each tokens.slice(0, Math.max(0, lastWord)) as one, at (at)}{@render token(one)}{/each}<span
-    class="last"
+    class={{ whole: !canEndingBreak }}
   >
-    {#each tokens.slice(Math.max(0, lastWord)) as one, at (at)}{@render token(
+    {#each ending as one, at (at)}{@render token(
         one,
       )}{/each}{#if shaping.isNaming || wants.everything || !canAdd}.{:else if !choosing && !isNothing(wants)}<span
         class="on"
@@ -334,7 +338,7 @@
     cursor: text;
   }
 
-  .last:not(:has(.piece ~ .piece, .long)),
+  .whole,
   .piece:not(.long) {
     white-space: nowrap;
   }
