@@ -173,7 +173,9 @@
     position: relative;
     flex: 1;
     overflow: auto;
-    padding: 0 0 24px 10px;
+    /* The last 44 are for the line that lies there while there is no connection. */
+    padding: 0 0 44px 10px;
+    scroll-padding-bottom: 44px;
     box-shadow: inset -1px 0 var(--edge);
     scrollbar-width: none;
   }
@@ -335,7 +337,7 @@
     }
 
     .rows {
-      padding: 0 0 12px;
+      padding: 0 0 44px;
       box-shadow: none;
     }
 

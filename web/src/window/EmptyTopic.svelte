@@ -4,7 +4,6 @@
 <script lang="ts">
   import type { Board } from '../board/board';
   import type { Width } from '../frame/width';
-  import Offline from '../parts/Offline.svelte';
   import NewPost from '../writing/NewPost.svelte';
   import Follow from './Follow.svelte';
 
@@ -30,10 +29,10 @@
       <div>
         <h1 tabindex="-1">{name}</h1>
         <Follow {board} {source} look="word" />
-        <Offline {board} />
       </div>
-      <!-- Somebody may be first while she is still writing. -->
-      {#if board.list(source, '').rows?.length === 0 && !board.list(source, '').waiting}
+      <!-- Somebody may be first while she is still writing. Without a connection the page can't know, and
+        the foot of what she writes says so. -->
+      {#if board.offlineSince === null && board.list(source, '').rows?.length === 0 && !board.list(source, '').waiting}
         <p>Nobody has spoken here yet</p>
       {/if}
     </header>
