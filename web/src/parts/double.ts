@@ -10,8 +10,14 @@ const closedUntil = new WeakMap<Element, number>();
 /** For what cannot be undone and comes where she may just have pressed: the second press of a double
  * one goes through it. The keyboard's does not, so its focus belongs on what changes nothing. */
 export const notAtOnce: Attachment<HTMLElement> = (element) => {
-  element.animate({ pointerEvents: ['none', 'none'] }, DOUBLE_MS);
-  closedUntil.set(element, performance.now() + DOUBLE_MS);
+  const now = performance.now();
+  // By itself it would begin with the last frame, long ago on a busy page, and be over too early.
+  const closing = element.animate(
+    { pointerEvents: ['none', 'none'] },
+    { duration: DOUBLE_MS, fill: 'backwards' },
+  );
+  closing.startTime = now;
+  closedUntil.set(element, now + DOUBLE_MS);
 };
 /** By finger it is asked only when that is let go, and may be open by then. */
 function wasClosed(element: Element | null, at: number): boolean {

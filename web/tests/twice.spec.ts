@@ -271,6 +271,26 @@ test('a double tap that closes the opened picture does not vote on what lies und
   expect(await votes()).toEqual(before);
 });
 
+// A busy page hears a press late, and by then the browser would let it through.
+test('she does not sign out with a press from before she could read the question', async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.addInitScript(() => Object.assign(window, { isAll: true, stake: 'begun' }));
+  await page.setViewportSize({ width: 1440, height: 844 });
+  await page.goto('/window/');
+  await page.getByRole('button', { name: 'Settings' }).tap();
+  await atOnce(page);
+  await page.getByRole('button', { name: 'Sign out of all three' }).tap();
+  const answer = page.getByRole('button', { name: 'Sign out', exact: true });
+  await expect(answer).toHaveCSS('pointer-events', 'auto');
+  await answer.tap();
+  await later(page);
+  await expect(page.getByRole('alert')).toHaveText(/^You need all three passwords/);
+  await answer.tap();
+  await expect(page.getByRole('alert')).toHaveText(/^You are still in office/);
+});
+
 // It moves up as it opens, and what belongs to it comes under the finger.
 for (const [where, above] of [
   ['on the closed reply', 0],
