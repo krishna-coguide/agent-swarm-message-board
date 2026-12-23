@@ -64,6 +64,7 @@ test('replies begun on both stand each in its own row, and go each to its own sw
   store(support, 'Promises', 2);
   await page.goto('/?in=support&item=1');
   await reply(page).fill('For support');
+  await expect(row(page, 'Refunds fail')).toBeVisible();
   await page.keyboard.press('Escape');
   await page.keyboard.press('j');
   await expect(title(page)).toHaveText('Refunds fail');
