@@ -111,19 +111,19 @@
       stood.known = stood.known.filter(isOther);
       stood.late = [...stood.late, ...came];
     }
-    const { late } = stood;
     for (const next of now) {
-      const isOut = stood.known.some(({ swarm, word }) => swarm === next.swarm && word);
+      const { known, late } = stood;
+      const isOut = [...known, ...late].some(({ swarm, word }) => swarm === next.swarm && word);
       if (!isOut || next.word || !next.isLoaded) continue;
-      const back = stood.known.map((one) => (one.swarm === next.swarm ? next : one));
-      const { groups } = standingOf(stood.known);
+      const asItIs = (one: Known) => (one.swarm === next.swarm ? next : one);
+      const back = { known: known.map(asItIs), late: late.map(asItIs) };
+      const { groups } = standingOf(known);
       const most = lengthOf(groups);
-      const before = shownOf({ known: stood.known, late });
-      if (!isUnmoved(before, shownOf({ known: back, late }, most), isOfferOutside)) continue;
-      stood.known = back;
+      if (!isUnmoved(shownOf(stood), shownOf(back, most), isOfferOutside)) continue;
+      Object.assign(stood, back);
       if (groups.some(({ topics }) => topics.length > 0)) stood.most = most;
     }
-    return { known: stood.known, late };
+    return { known: stood.known, late: stood.late };
   });
   /** In the row only as many as have room, before she types. What she has typed stands there whole, and the
    * row scrolls: each of them can be the one she means. */
