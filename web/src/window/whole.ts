@@ -95,8 +95,9 @@ function measure(lines: Element[]): void {
   const tight = lines.filter(isTopicCut);
   for (const line of tight) line.setAttribute('data-broken', 'aged');
   fit(tight);
+  // Beside a long record it goes to the next line by itself, and is whole there while the name is cut.
+  const sunk = tight.filter((line) => isTopicCut(line) || isNameCut(line));
   // Without it and the age there can be room for more beside the name, so all of it is asked anew.
-  const sunk = tight.filter(isTopicCut);
   for (const line of sunk) line.setAttribute('data-broken', 'sunk');
   fit(sunk);
   breakLines(sunk, ['sunk all', 'sunk all name']);

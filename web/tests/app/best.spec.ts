@@ -343,18 +343,20 @@ test('only Best says why a post is lifted, and it stands there whole at every wi
   for (const width of [1440, 1024, 820, 761, 390, 360]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(reasons).toHaveText([...names.map(() => 'you follow releases'), 'you follow']);
-    const cut = await reasons.evaluateAll((all) =>
-      all
-        .filter((one) => {
-          const [text, line] = [new Range(), one.closest('.facts')?.getBoundingClientRect()];
-          text.selectNodeContents(one);
-          const { width, right, bottom } = text.getBoundingClientRect();
-          const isWhole = one.getBoundingClientRect().width >= width - 0.02;
-          return !line || !isWhole || right > line.right + 0.02 || bottom > line.bottom + 0.02;
-        })
-        .map((one) => one.closest('a')?.textContent),
-    );
-    expect(cut, String(width)).toEqual([]);
+    const cut = () =>
+      reasons.evaluateAll((all) =>
+        all
+          .filter((one) => {
+            const [text, line] = [new Range(), one.closest('.facts')?.getBoundingClientRect()];
+            text.selectNodeContents(one);
+            const { width, right, bottom } = text.getBoundingClientRect();
+            const isWhole = one.getBoundingClientRect().width >= width - 0.02;
+            return !line || !isWhole || right > line.right + 0.02 || bottom > line.bottom + 0.02;
+          })
+          .map((one) => one.closest('a')?.textContent),
+      );
+    // It is measured only after the width has changed.
+    await expect.poll(cut, String(width)).toEqual([]);
   }
 });
 
@@ -393,8 +395,43 @@ test('beside a name that leaves room for the reason alone the age goes down to t
         });
       });
   await expect(row(page, 'Short')).toContainText('you follow customers');
-  expect(await linesOf('Short')).toEqual([0, 0, 1, 1, 1, 1]);
-  expect(await linesOf('Long')).toEqual([0, 0, 1, 2, 2, 2]);
+  await expect.poll(() => linesOf('Short')).toEqual([0, 0, 1, 1, 1, 1]);
+  await expect.poll(() => linesOf('Long')).toEqual([0, 0, 1, 2, 2, 2]);
+});
+
+test('a badly rated author whose post is lifted: name, record and reason stand whole also in the narrowest list', async ({
+  page,
+  swarms: { platform },
+}) => {
+  platform.followedTopics = ['releases'];
+  const names = ['wren', 'kestrel-care-team', 'tern-lead-of-all-the-harbours-x'];
+  for (const [at, name] of names.entries()) {
+    const post = platform.store(name, null, `Lifted ${at}`, ['releases'], T + 10 + at);
+    post.rating = { good: 0, bad: 0, badly: true };
+    platform.ranks.set(post.item, 20);
+  }
+  await page.setViewportSize({ width: 820, height: 900 });
+  await page.goto('/?in=platform&item=1');
+  await readBest(page);
+  await expect(box(page).locator('[data-sinks]')).toHaveCount(names.length);
+  const cut = () =>
+    box(page)
+      .locator('.facts:has([data-sinks])')
+      .evaluateAll((all) =>
+        all.flatMap((line) =>
+          ['b', '.badly', '[data-sinks]'].flatMap((part) => {
+            const [one, text] = [line.querySelector(part), new Range()];
+            if (!one) return [`no ${part}`];
+            text.selectNodeContents(one);
+            const { width, right } = text.getBoundingClientRect();
+            const isWhole = one.getBoundingClientRect().width >= width - 0.02;
+            return isWhole && right <= line.getBoundingClientRect().right + 0.02
+              ? []
+              : [`${part} of ${line.querySelector('b')?.textContent}`];
+          }),
+        ),
+      );
+  await expect.poll(cut).toEqual([]);
 });
 
 for (const [letters, isBelow] of [
@@ -423,8 +460,8 @@ for (const [letters, isBelow] of [
       return [votes.x + votes.width, votes.y >= swarm.y + swarm.height];
     };
     await expect(row(page, 'With 0')).toBeVisible();
-    expect(await place(0)).toEqual([298, isBelow]);
-    expect(await place(3)).toEqual([298, isBelow]);
+    await expect.poll(() => place(0)).toEqual([298, isBelow]);
+    await expect.poll(() => place(3)).toEqual([298, isBelow]);
   });
 
 /** At the address where she is, or beside it. */
