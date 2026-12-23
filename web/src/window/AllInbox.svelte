@@ -1,0 +1,136 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
+<script lang="ts">
+  import { untrack } from 'svelte';
+  import type { PlacedRow } from '../board/board';
+  import type { LiveTogether } from '../board/together.svelte';
+  import Herself from '../frame/Herself.svelte';
+  import NewPostLink from '../parts/NewPostLink.svelte';
+  import Offline from '../parts/Offline.svelte';
+  import type { SigningOut } from '../signOut';
+  import { offlineSinceIn } from '../silent';
+  import { isUnheard, Standing } from '../unheard/standing.svelte';
+  import Unheard from '../unheard/Unheard.svelte';
+  import { type CommonInbox, isNeverCalled } from './common.svelte';
+  import Fresh from './Fresh.svelte';
+  import { isSame, litAmong, type Placed, placedOf } from './gathered.svelte';
+  import Late from './Late.svelte';
+  import PlacedRows from './PlacedRows.svelte';
+  import Shelf from './Shelf.svelte';
+  import { textsIn } from './texts.svelte';
+
+  type Props = {
+    together: LiveTogether;
+    inbox: CommonInbox;
+    open: Placed | null;
+    /** The reply to it is being written: there the text stands in its field. */
+    isTouched: boolean;
+    hrefOf: (swarm: string, item: number) => string;
+    newPost: string;
+    /** She looks at all swarms together. */
+    isCommon: boolean;
+    /** The swarm in which her own words are open. */
+    kept: string | null;
+    /** Where those of this swarm are seen. */
+    keptOf: (swarm: string) => string;
+    signOutFrom: (swarm: string) => SigningOut;
+    letIn: () => void;
+  };
+  let {
+    together,
+    inbox,
+    open,
+    isTouched,
+    hrefOf,
+    newPost,
+    isCommon,
+    kept,
+    keptOf,
+    signOutFrom,
+    letIn,
+  }: Props = $props();
+
+  const list = $derived(together.list({ type: 'inbox' }, ''));
+  const isLoaded = $derived(list.rows !== null);
+  const offlineSince = $derived(offlineSinceIn(together));
+  const textsOf = $derived(textsIn(together.boards));
+
+  const groups = $derived.by((): readonly { name: string; rows: readonly PlacedRow[] }[] | null => {
+    if (!list.rows) return null;
+    const { news } = inbox;
+    const isNew = (one: PlacedRow) => news.some((other) => isSame(other, placedOf(one)));
+    const isOld = (one: PlacedRow) => !isNew(one);
+    const found = [
+      { name: 'New', rows: list.rows.filter(isNew) },
+      { name: 'Earlier', rows: list.rows.filter(isOld) },
+    ].filter(({ rows }) => rows.length);
+    // "Earlier" stays also alone: it says that there is nothing new.
+    return found.length === 1 && found[0]?.name === 'New'
+      ? [{ name: '', rows: found[0].rows }]
+      : found;
+  });
+  const standing = new Standing(
+    untrack(() => together),
+    () => (isLoaded || isUnheard(together) ? inbox.round : null),
+  );
+  const unheard = $derived(standing.rowsBeside(offlineSince !== null || together.isTooOld));
+  const lit = $derived(litAmong(list.rows ?? [], open));
+
+  let shelf = $state<Shelf>();
+  export function toTop(): void {
+    shelf?.toTop();
+  }
+</script>
+
+{#snippet beside()}
+  {#if groups && list.waiting && offlineSince === null}
+    <Fresh waiting={list.waiting} {letIn} />
+  {/if}
+  <Offline board={{ offlineSince, isOutdated: together.isTooOld }} />
+  <NewPostLink href={newPost} isPale={!groups} />
+  <Herself />
+{/snippet}
+
+<Shelf
+  bind:this={shelf}
+  name="Inbox"
+  {beside}
+  isSearch={false}
+  places={inbox.places}
+  place="inbox"
+  {open}
+  end={groups && list.hasMore ? list.rows?.length : null}
+  more={() => list.more()}
+  children={groups || isUnheard(together) ? rows : null}
+  foot={late}
+/>
+
+{#snippet late()}<Late boards={together.boards} {open} {isCommon} />{/snippet}
+
+{#snippet rows()}
+  <!-- It is no call: it has no heading and counts in no number. -->
+  {#each unheard as one (one.swarm)}
+    <Unheard
+      {one}
+      href={keptOf(one.swarm)}
+      isOpen={one.swarm === kept}
+      signOut={signOutFrom(one.swarm)}
+    />
+  {/each}
+  {#each groups ?? [] as { name, rows } (name)}
+    {#if name}<h2>{name}</h2>{/if}
+    <PlacedRows
+      {rows}
+      {hrefOf}
+      {open}
+      {lit}
+      {isTouched}
+      round={inbox.round}
+      {textsOf}
+      isUnread={(one) => list.isNew(one)}
+    />
+  {:else}
+    {#if isNeverCalled(together)}<p>Nobody has named you or answered you yet</p>{/if}
+  {/each}
+{/snippet}

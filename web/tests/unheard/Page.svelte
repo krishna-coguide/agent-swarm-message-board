@@ -78,7 +78,12 @@
         {together.list({ type: 'swarm' }, '').waiting} new
       </button>
       {#each standing.rows as one (one.swarm)}
-        <Unheard {one} href="#{one.swarm}" isOpen={one === open} signOut={signOutFrom(one.swarm)} />
+        <Unheard
+          {one}
+          href="#{one.swarm}"
+          isOpen={one.swarm === open?.swarm}
+          signOut={signOutFrom(one.swarm)}
+        />
       {/each}
       {#if groups}{@render posts([...groups.each, ...groups.rest])}{/if}
     </section>

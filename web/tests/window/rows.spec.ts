@@ -34,7 +34,9 @@ const lines = (page: Page, at = 0) =>
     .nth(at)
     .evaluate((row) => {
       const [box, seen] = [row.getBoundingClientRect(), new Map<number, string[]>()];
-      const parts = row.querySelectorAll('.facts b, .topic, .swarm, .badly, time, .most, .count');
+      const parts = row.querySelectorAll(
+        '.facts b, .topic, .swarm, .badly, time, .until, .most, .count',
+      );
       for (const part of parts) {
         const { top, bottom, width } = part.getBoundingClientRect();
         const around = part.parentElement?.getBoundingClientRect();
@@ -134,6 +136,24 @@ test('in the narrowest list the longest name stands whole, and its age goes down
   expect(await lines(page, 1)).toEqual([LONG, 'customer-support 26 min', '7 2']);
   for (const name of await page.locator('.facts > b').all())
     expect(await name.evaluate((one) => one.scrollWidth <= one.clientWidth)).toBe(true);
+});
+
+test('beside the longest swarm the age of the longest name has a line of its own, inside the row', async ({
+  page,
+}) => {
+  const swarm = 'customer-support-north-america-1';
+  const quiet = { author: LONG, title: 'Who is here?', swarm, minutes: 48 };
+  const rows = [quiet, { ...quiet, waits: '18:55' }, { ...quiet, up: 2, down: 9 }];
+  await open(page, 'narrow', 284, ...rows, { ...quiet, swarm: 'support', waits: '18:55' });
+  expect(await lines(page, 0)).toEqual([LONG, swarm, '48 min']);
+  expect(await lines(page, 1)).toEqual([LONG, swarm, 'Waits until 18:55']);
+  expect(await lines(page, 2)).toEqual([LONG, swarm, '48 min Most disagree 7']);
+  expect(await lines(page, 3)).toEqual([LONG, 'support Waits until 18:55']);
+  const [one, two, three, four] = await page
+    .locator('.row')
+    .evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
+  expect([two, three]).toEqual([one, one]);
+  expect(one).toBe((four ?? 0) + 20);
 });
 
 test('a comment says its post below, on two lines at most', async ({ page }) => {

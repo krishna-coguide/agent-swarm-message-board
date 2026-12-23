@@ -58,6 +58,8 @@
     at: Board;
     /** She looks at all swarms together, and is in none of them. */
     isCommon?: boolean;
+    /** In the Inbox, if it is that of all her swarms. */
+    calls?: number | 'many';
     /** The list whose row is lit in the side. Null if there is none, as beside a new post. */
     view: View | null;
     go: Go;
@@ -87,6 +89,7 @@
     boards,
     at,
     isCommon = false,
+    calls,
     view,
     go,
     onenter,
@@ -113,7 +116,7 @@
   $effect(() => () => moving.close());
   const isFeed = $derived(view?.source.type === 'swarm' && !view.words);
   const isFinding = $derived(Boolean(view?.words));
-  const news = $derived(at.list({ type: 'inbox' }, '').news);
+  const news = $derived(calls ?? at.list({ type: 'inbox' }, '').news);
 
   // The first time it asks by itself.
   let wasFeed = true;
@@ -146,7 +149,14 @@
 
   const FEED: View = { source: { type: 'swarm' }, words: '', item: null };
   const isStrip = $derived((width === 'middle' || width === 'narrow') && !invite);
-  const hasList = $derived(view !== null && view.source.type !== 'author' && !isBare);
+  /** Where the field stays while she types. The Inbox of several swarms has none: with her first letter
+   * another window would come, and the next ones would be keys. */
+  const hasList = $derived(
+    view !== null &&
+      !isBare &&
+      view.source.type !== 'author' &&
+      !(view.source.type === 'inbox' && swarms.length > 1),
+  );
   /** The field at the head of the list is open and still empty. With words the address says so. */
   let isEmpty = $state(false);
   let isAsked = $state(false);
@@ -184,7 +194,6 @@
   const hers = $derived({
     me: at.me,
     isGrey: at.isBadlyRated,
-    swarm: swarms.length > 1 && !isCommon ? at.swarm : null,
     hasNews: !isCommon && swarms.some(({ name, news }) => name !== at.swarm && news !== 0),
     open: () => {
       isUnfolded = true;

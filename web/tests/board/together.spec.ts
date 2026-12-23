@@ -303,6 +303,25 @@ test('signed out in another tab: the swarm is gone here too', async ({ page, swa
   await expect.poll(() => support.visitors).toBe(0);
 });
 
+test('signed out, and only then it refuses her: nothing is written for her again', async ({
+  page,
+  swarms,
+}) => {
+  const { platform, support } = swarms;
+  post(platform, 'heron', 'Refunds fail', T);
+  post(support, 'mail-desk', 'Promises', T + 10);
+  await page.goto('/together/');
+  await expect(posts(page)).toHaveCount(2);
+  // As another tab does it, and this one has not heard of it yet.
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage))
+      if (key === 'name/support' || key.startsWith('of/support/')) localStorage.removeItem(key);
+  });
+  support.turnOut({ code: 'key_changed' });
+  await expect(posts(page)).toHaveText(['Refunds fail in platform']);
+  expect(await page.evaluate(() => localStorage.getItem('of/support/dana/refused'))).toBeNull();
+});
+
 test('sent away and back: what she has seen is at its place, and what came meanwhile waits', async ({
   page,
   swarms,

@@ -28,6 +28,8 @@
     isPale?: boolean;
     isOpen?: boolean;
     isRead?: boolean;
+    /** It is a post of hers that is not stored yet. */
+    waits?: string;
   };
 
   // ?rows=[...] says what stands there, ?list=390 how wide, and ?width=phone in which form. With
@@ -73,6 +75,7 @@
       isUnread={!said.isRead}
       brought={said.brought}
       isPale={said.isPale}
+      waits={said.waits}
       round={0}
       isLead={false}
       isAgreed={false}

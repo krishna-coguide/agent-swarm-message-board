@@ -10,6 +10,7 @@
   import { stoppedAt } from '../parts/age';
   import { waitIn, waitOf } from '../parts/busy';
   import { getNow } from '../parts/clock.svelte';
+  import { copyText } from '../parts/copy';
   import Icon from '../parts/Icon.svelte';
   import { hearPress, intoWords } from '../parts/intoWords';
   import { isForRead } from '../parts/keys';
@@ -17,6 +18,7 @@
   import { bodyProblem, namesProblem, titleProblem } from '../parts/limits';
   import { reasonOf } from '../parts/refusal';
   import { wordFor } from '../parts/silence';
+  import { typedIn } from '../unheard/taken';
   import Asked from './Asked.svelte';
   import type { Desk } from './desk';
   import Text from './Text.svelte';
@@ -139,6 +141,9 @@
     awaitsPlace: false,
   };
   let thrown = $state.raw<Words | null>(null);
+  let page = $state<HTMLElement>();
+  /** The sent post whose words were copied last. */
+  let copied = $state<string | null>(null);
   /** Whether only she may choose the topic of the text, also after she has emptied it: undo brings it
    * back. */
   let awaited = false;
@@ -363,6 +368,10 @@
     change({ topics: [], new_topics: [] });
     await tick();
     whereRow?.focus();
+  }
+
+  function copy(): void {
+    if (sent && page && copyText(typedIn(sent.call), page)) copied = sent.id;
   }
 
   function take(): void {
@@ -598,6 +607,7 @@
     <!-- On a phone it goes on under the step. -->
     <div
       class={{ page: true, asked }}
+      bind:this={page}
       style:clip-path={isPhone && !asked ? `path("${outline}")` : null}
     >
       <!-- There she goes up with her words. -->
@@ -691,6 +701,7 @@
         note={isNoteBehind ? null : left}
         hasText={text.title !== '' || text.body !== ''}
         hasFiles={uploads.list.length > 0}
+        isCopied={sent?.id === copied}
         isOutdated={desk.isOutdated}
         unkept={desk.unkept}
         {reading}
@@ -706,6 +717,7 @@
         onbringback={bringBack}
         ondoor={() => place !== null && ondoor?.(place)}
         onelsewhere={chooseAnew}
+        oncopy={copy}
       />
     </div>
   </div>

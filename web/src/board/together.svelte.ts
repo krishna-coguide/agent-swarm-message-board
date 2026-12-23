@@ -3,7 +3,7 @@
 
 import { untrack } from 'svelte';
 import { createSubscriber, SvelteMap } from 'svelte/reactivity';
-import { forget, onRemembered, type Remembered, swarms } from '../remembered';
+import { forget, onRemembered, refusedSince, type Remembered, swarms } from '../remembered';
 import { Anywhere, LivePlaceless } from './anywhere.svelte';
 import { apart } from './apart.svelte';
 import { LiveBest } from './best.svelte';
@@ -62,9 +62,10 @@ export class LiveTogether implements Together {
     void this.boards;
     return swarms().flatMap(({ swarm }) => {
       const silence = this.sessions.get(swarm)?.silence;
-      const name = this.whoIn(swarm)?.name;
-      if (!silence || name === undefined) return [];
-      return [{ swarm, name, silence, hasWords: this.wordsIn(swarm).length > 0 }];
+      const who = this.whoIn(swarm);
+      if (!silence || !who) return [];
+      const since = silence.type === 'refused' ? refusedSince(who) : null;
+      return [{ ...who, silence, refusedSince: since, hasWords: this.wordsIn(swarm).length > 0 }];
     });
   });
 
