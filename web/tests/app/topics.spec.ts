@@ -1634,3 +1634,36 @@ for (const width of [390, 375, 360])
       await expect(row).not.toHaveClass(/right|left/);
     }
   });
+
+for (const width of [1440, 820, 360])
+  test(`${width} wide, the end of a long word stays in sight in the field once the light is there`, async ({
+    page,
+    swarms: { platform },
+  }) => {
+    platform.store('heron', null, 'Paid', ['payments'], T);
+    await page.setViewportSize({ width, height: 700 });
+    await page.goto('/s/platform/topics');
+    await expect(total(page)).toHaveText('1');
+    if (width === 820) await page.keyboard.press('/');
+    else await field(page).focus();
+    // At each width one of them is just as long as the field.
+    for (const [letters, isPasted] of [16, 20, 24, 28, 32, 40, 48].flatMap((letters) => [
+      [letters, false] as const,
+      [letters, true] as const,
+    ])) {
+      await field(page).fill('');
+      const words = 'xanthophyll-invoices-of-november-and-december-too'.slice(0, letters);
+      if (isPasted) await page.keyboard.insertText(words);
+      else await page.keyboard.type(words);
+      await waitOnce(page);
+      await expect(page.locator('search .sign')).toHaveCount(1);
+      const left = await field(page).evaluate(
+        (field) => field.scrollWidth - field.scrollLeft - field.clientWidth,
+      );
+      expect(left, `${letters} letters, ${isPasted ? 'pasted' : 'typed'}`).toBeLessThanOrEqual(1);
+    }
+    // Without the caret it stands at its beginning, and dots say that it goes on.
+    await field(page).blur();
+    await expect(field(page)).toHaveCSS('text-overflow', 'ellipsis');
+    await expect.poll(() => field(page).evaluate((field) => field.scrollLeft)).toBe(0);
+  });

@@ -903,6 +903,19 @@ test('in the search of all from one swarm, n lets in what has come in another', 
   await expect(title(page)).toHaveText('Refunds, once more');
 });
 
+for (const address of ['/s/platform/', '/s/platform/topics'])
+  test(`at ${address} the field with words is as wide at rest as with the caret, or a click near its end would leave that outside`, async ({
+    page,
+    swarms: { platform },
+  }) => {
+    store(platform, 'Refunds fail', 1);
+    await page.goto(address);
+    await field(page).fill('refunds');
+    const place = await field(page).boundingBox();
+    await field(page).blur();
+    expect(await field(page).boundingBox()).toEqual(place);
+  });
+
 /** What it was asked for with letters, in this order. */
 const searchedIn = ({ calls }: Server) =>
   calls.flatMap((call) =>

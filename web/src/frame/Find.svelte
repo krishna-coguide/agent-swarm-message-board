@@ -97,6 +97,8 @@
   function leave(): void {
     // She only looks at another window.
     if (!document.hasFocus()) return;
+    // Firefox would leave it rolled to where the caret was.
+    if (field) field.scrollLeft = 0;
     if (entered) entered.isInField = false;
     entered = undefined;
     onblur?.();
@@ -147,7 +149,7 @@
   <!-- Round the field alone: a button in a form takes the caret out of a reply. -->
   <form onsubmit={send}>
     <label
-      class={{ leavable: onleave, emptied: !onleave && press && words, lit }}
+      class={{ leavable: onleave, empties: !onleave && press, filled: words }}
       {@attach keepsCaret}
     >
       <Icon name="search" size={17} />
@@ -222,12 +224,19 @@
     color: var(--text-1);
   }
 
+  input:not(:focus) {
+    text-overflow: ellipsis;
+  }
+
   input::placeholder {
     color: var(--text-3);
     opacity: 1;
   }
 
+  /* Beside the word it would take its room at rest. */
   kbd {
+    position: absolute;
+    right: 20px;
     font: inherit;
     font-size: 12px;
     font-weight: 500;
@@ -259,10 +268,6 @@
     right: 5px;
   }
 
-  label.leavable {
-    padding-right: 34px;
-  }
-
   /* Left of the cross, if there is one. */
   .sign {
     position: absolute;
@@ -274,20 +279,22 @@
     right: 36px;
   }
 
-  .emptied .sign {
+  .empties .sign {
     right: 44px;
   }
 
-  label.lit {
+  /* With room for the sign and the cross before they are there: a field that gets narrower leaves the caret out
+   * of sight. */
+  label:is(:focus-within, .filled) {
     padding-right: 37px;
   }
 
-  label.lit.leavable {
-    padding-right: 62px;
+  label.empties:is(:focus-within, .filled) {
+    padding-right: 70px;
   }
 
-  label.lit.emptied {
-    padding-right: 70px;
+  label.leavable {
+    padding-right: 62px;
   }
 
   .below {
@@ -324,7 +331,12 @@
 
     label {
       height: 44px;
+      padding-right: 20px;
       font-size: 16px;
+
+      &:is(.leavable, .empties:is(:focus-within, .filled)) {
+        padding-right: 48px;
+      }
     }
 
     /* Its keyboard says where Enter goes. */
