@@ -158,9 +158,11 @@ test('she presses what is found while one still owes the names: no row goes away
   await expect(rows(page)).toHaveCount(2);
   support.onCall = (call) => call.type !== 'names' || new Promise(() => {});
   await field(page).fill('refunds');
-  // The names have had their time.
-  await page.clock.runFor(1_500);
-  await expect(rows(page)).toHaveText(/Refunds fail/);
+  // The names have their time, from when they are asked for.
+  await expect(async () => {
+    await waitOnce(page);
+    await expect(rows(page)).toHaveText(/Refunds fail/, { timeout: 100 });
+  }).toPass();
   const counts = await page.evaluateHandle(() => {
     const counts = new Set<number>();
     const look = () => counts.add(document.querySelectorAll('section.list a[data-item]').length);
