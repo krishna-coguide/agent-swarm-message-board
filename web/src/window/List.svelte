@@ -143,6 +143,8 @@
   // With the word it takes 68 and 7.3 for each digit, 4 less beside that of Follow, whose 100 are ample.
   const FOLLOW_PX = 100;
   const BELL_PX = 39;
+  /** "200+ new" and the 4 behind it, in whichever browser it is widest. */
+  const WIDEST_NEW_PX = 96;
   /** Her bird, which stands at the end of the head on the phone. */
   const birdPx = $derived(isFeed ? 48 : 0);
   const signPx = $derived(isPhone ? birdPx : 37);
@@ -170,7 +172,7 @@
     if (left === Infinity) return false;
     if (hasOrders || isFeed) {
       const beside = isTopic && hasWord ? followPx : bellPx;
-      return roomWidth - nameWidth - beside < newPostPx + 100 + morePx;
+      return roomWidth - nameWidth - beside < newPostPx + WIDEST_NEW_PX + morePx;
     }
     if (isPhone) return false;
     const partWidth = canBreak ? brokenWidth : nameWidth;
