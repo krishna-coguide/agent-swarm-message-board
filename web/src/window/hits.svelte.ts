@@ -196,13 +196,32 @@ export class Hits {
   readonly missing = $derived.by(() =>
     this.#unanswered.filter((swarm) => this.#silent.includes(swarm)),
   );
+  /** Those that can still answer. */
+  readonly owing = $derived.by(() =>
+    this.#unanswered.filter((swarm) => !this.#silent.includes(swarm)),
+  );
+  /** Posts, or only who is called so. */
+  readonly #hasFound = $derived.by(
+    () => this.#rows !== null && (this.#hasRows || Boolean(this.members?.length)),
+  );
   /** Somebody still owed an answer when the first rows stood there. Then the line has its place from
    * the start, or it would push down what she reads. */
-  readonly #wasOwed = $derived.by(() => {
+  readonly #atFirst = $derived.by(() => {
     void [this.#words(), this.#round()];
-    return this.#hasRows && untrack(() => this.#unanswered.length > 0);
+    if (!this.#hasFound) return null;
+    return untrack(() => ({ missing: this.missing.length, owing: this.owing.length }));
   });
-  readonly hasLine = $derived.by(() => this.#hasRows && (this.#wasOwed || this.missing.length > 0));
+  readonly hasLine = $derived.by(() => {
+    // Looked at in any case: it is decided when it is first asked for.
+    const atFirst = this.#atFirst;
+    if (this.owing.length > 0) return true;
+    return atFirst !== null && atFirst.missing + atFirst.owing + this.missing.length > 0;
+  });
+  /** What it says changes while something stands below it. */
+  readonly isLineLow = $derived.by(() => {
+    const atFirst = this.#atFirst;
+    return this.owing.length > 0 || Boolean(atFirst?.owing);
+  });
 
   readonly #isNowhere = $derived.by(
     () => this.#words() !== '' && this.#settled(this.#words())?.length === 0,
@@ -266,13 +285,16 @@ export class Hits {
     (): readonly { name: string; rows: readonly PlacedRow[] }[] | null => {
       if (!this.#rows || !this.members || this.isOffline) return null;
       if (this.#hasRows) return [{ name: '', rows: this.#rows }];
+      // Nothing is found yet, and nobody waits any longer.
+      if (this.owing.length > 0) return [];
       return this.#isNowhere && this.apart ? this.apart.groups : null;
     },
   );
   readonly head = $derived.by(() => {
     if (this.apart) return this.apart.head;
     if (this.isOffline) return this.#words();
-    return !this.groups && this.isRested ? 'Searching' : 'Results';
+    const stands = this.groups && (this.groups.length > 0 || Boolean(this.members?.length));
+    return !stands && this.isRested ? 'Searching' : 'Results';
   });
 
   /** `round`: another one each time something is let in. */

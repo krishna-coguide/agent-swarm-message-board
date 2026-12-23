@@ -294,7 +294,7 @@ test('nowhere is said only when all have answered, however long one takes', asyn
   await rest(page);
   for (let seconds = 0; seconds < 3; seconds += 1) await waitOnce(page);
   await expect(head(page)).toHaveText('Searching');
-  await expect(said(page)).toHaveCount(0);
+  await expect(said(page)).toHaveText('Still searching support');
   held.letGo();
   await expect(rows(page)).toHaveCount(1);
   await expect(head(page)).toHaveText('Results');
@@ -339,7 +339,7 @@ test('two that were not searched are named, and three are counted', async ({
   await expect(said(page)).toHaveText("office and support weren't searched");
   await page.evaluate(() => localStorage.setItem('name/sales', 'dana'));
   await page.reload();
-  await expect(said(page)).toHaveText("three swarms weren't searched");
+  await expect(said(page)).toHaveText("Three swarms weren't searched");
   await expect(rows(page)).toHaveCount(1);
 });
 
@@ -359,7 +359,7 @@ test('one that owes its answer falls silent: the line comes, and no row moves fo
     await expect(rows(page)).toHaveCount(1, { timeout: 100 });
   }).toPass();
   const before = await top(page);
-  await expect(list(page).getByText("wasn't searched")).toHaveCount(0);
+  await expect(said(page)).toHaveText('Still searching support');
   support.onHello = () => false;
   await support.cut();
   await expect(said(page)).toHaveText("support wasn't searched");
@@ -375,6 +375,113 @@ test('one that owes its answer falls silent: the line comes, and no row moves fo
   await page.getByRole('button', { name: '1 new' }).click();
   await expect(rows(page)).toHaveCount(2);
   await expect(said(page)).toHaveCount(0);
+});
+
+const LONG = ['customer-support-north-america-1', 'customer-support-north-america-2'];
+/** Remembered besides the two. */
+async function openMore(page: Page, names: readonly string[]): Promise<Server[]> {
+  const servers = names.map((name) => new Server(name));
+  for (const server of servers) await server.open(page);
+  await page.addInitScript((names) => {
+    for (const name of names) localStorage.setItem(`name/${name}`, 'dana');
+  }, names);
+  return servers;
+}
+async function searchUntilRows(page: Page, count: number): Promise<void> {
+  await field(page).fill('refunds');
+  await expect(async () => {
+    await page.clock.runFor(200);
+    await expect(rows(page)).toHaveCount(count, { timeout: 50 });
+    await expect(rows(page).first()).toContainText('Refunds', { timeout: 50 });
+  }).toPass({ intervals: [10] });
+}
+
+for (const [width, address] of [
+  [1440, '/'],
+  [820, '/'],
+  [390, '/'],
+  [1440, '/s/platform/search'],
+  [820, '/s/platform/search'],
+] as const)
+  test(`${width} wide at ${address}, who still owes an answer is named at once, and no row moves for it`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    await page.setViewportSize({ width, height: 700 });
+    store(platform, 'Refunds fail', 1);
+    store(support, 'Refunds take nine days', 2);
+    const held = holdSearch(support);
+    await page.goto(`${address}?words=refund`);
+    await searchUntilRows(page, 1);
+    const before = await top(page);
+    await expect(said(page)).toHaveText('Still searching support');
+    held.letGo();
+    await expect(said(page)).toHaveText('\u00a0');
+    expect(await top(page)).toBe(before);
+  });
+
+test('who does not come any more is said before who still may, as far as one line has room', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  store(platform, 'Refunds fail', 1);
+  const [office] = await openMore(page, ['office']);
+  if (office) office.refusal = { code: 'key_changed' };
+  const held = holdSearch(support);
+  await page.goto('/');
+  await searchUntilRows(page, 1);
+  await expect(said(page)).toHaveText("office wasn't searched, still searching support");
+  const before = await top(page);
+  await page.setViewportSize({ width: 820, height: 700 });
+  await expect(said(page)).toHaveText("office wasn't searched");
+  await page.setViewportSize({ width: 1440, height: 700 });
+  held.letGo();
+  await expect(said(page)).toHaveText("office wasn't searched");
+  expect(await top(page)).toBe(before);
+});
+
+for (const names of [LONG.slice(1), LONG])
+  test(`names without room on the line are counted: ${names.length}`, async ({
+    page,
+    swarms: { platform },
+  }) => {
+    await page.addInitScript(() => localStorage.removeItem('name/support'));
+    store(platform, 'Refunds fail', 1);
+    const servers = await openMore(page, names);
+    for (const server of servers) holdSearch(server);
+    await page.setViewportSize({ width: 820, height: 700 });
+    await page.goto('/?words=refund');
+    await searchUntilRows(page, 1);
+    const count = names.length === 1 ? 'one swarm' : 'two swarms';
+    await expect(said(page)).toHaveText(`Still searching ${count}`);
+    const before = await top(page);
+    for (const server of servers) {
+      server.onHello = () => false;
+      await server.cut();
+    }
+    const dropped = names.length === 1 ? "One swarm wasn't" : "Two swarms weren't";
+    await expect(said(page)).toHaveText(`${dropped} searched`);
+    expect(await top(page)).toBe(before);
+  });
+
+test('one that lives and never answers is searched for as long as she waits', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  store(platform, 'Refunds fail', 1);
+  await page.goto('/');
+  holdSearch(support);
+  await searchUntilRows(page, 1);
+  for (let seconds = 0; seconds < 90; seconds += 5) {
+    for (const server of [platform, support]) server.beat();
+    await page.clock.runFor(5_000);
+  }
+  await expect(said(page)).toHaveText('Still searching support');
+  await field(page).fill('invoice');
+  await rest(page);
+  for (let seconds = 0; seconds < 3; seconds += 1) await waitOnce(page);
+  await expect(said(page)).toHaveText('Still searching support');
+  await expect(rows(page)).toHaveCount(0);
 });
 
 test('one that has answered was searched, also if its line drops then', async ({

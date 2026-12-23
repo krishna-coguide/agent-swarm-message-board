@@ -149,6 +149,11 @@ export class Server {
     }
   }
 
+  /** It says that it is there, and nothing else. */
+  beat(): void {
+    for (const line of this.lines) this.say(line, { type: 'beat' });
+  }
+
   /** The line breaks. The page finds the way back by itself. */
   async cut(): Promise<void> {
     const { lines } = this;
