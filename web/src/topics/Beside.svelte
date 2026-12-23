@@ -4,7 +4,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { type Goal, isSameGoal } from '../jump/light';
-  import { isSame, type Place } from '../jump/places';
+  import type { Place } from '../jump/places';
   import type { Jump } from '../jump/search.svelte';
   import Icon from '../parts/Icon.svelte';
   import { onlyWhatLayThere } from '../jump/pressed';
@@ -26,11 +26,10 @@
   const count = $derived(words ? `${typing.hits.length} of ${total}` : `${total} topics`);
 
   const { lit } = $derived(jump);
-  const { apart, away, beside, elsewhere, led } = $derived(typing);
+  const { apart, away, elsewhere, led } = $derived(typing);
   const SEARCH = { kind: 'search' } as const;
   const { canSearch, isNone } = $derived(typing.drawn);
   onDestroy(() => typing.forget());
-  const isBeside = (place: Place) => beside !== null && isSame(place, beside);
   const isLit = (goal: Goal) => lit !== null && isSameGoal(goal, lit);
   /** Not state: the letters for which it stood alone. */
   let alone: string | null = null;
@@ -61,23 +60,25 @@
 {#snippet pill(place: Place)}
   {const isOther = $derived(place.kind !== 'swarm' && place.swarm !== typing.swarm)}
   <a
-    class={{ pill: true, leads: leads(place), lit: isLit(place), old: isBeside(place) }}
+    class={{ pill: true, leads: leads(place), lit: isLit(place) }}
     data-whole={leads(place) ? undefined : ''}
     href={jump.hrefOf(place)}
     aria-label={isOther ? `${place.name} in ${place.swarm}` : undefined}
   >
-    <span class={{ name: true, long: isLong(place.name) }}>
-      {place.kind === 'topic' ? '#' : ''}{place.name}
+    <span class="ground">
+      <span class={{ name: true, long: isLong(place.name) }}>
+        {place.kind === 'topic' ? '#' : ''}{place.name}
+      </span>
+      {again(leads(place))}
+      {#if isOther}
+        <i>
+          <Icon name="swarm" size={12} />
+          <span class="stem">{place.swarm.slice(0, -ENDING)}</span><span>
+            {place.swarm.slice(-ENDING)}
+          </span>
+        </i>
+      {/if}
     </span>
-    {again(leads(place))}
-    {#if isOther}
-      <i>
-        <Icon name="swarm" size={12} />
-        <span class="stem">{place.swarm.slice(0, -ENDING)}</span><span>
-          {place.swarm.slice(-ENDING)}
-        </span>
-      </i>
-    {/if}
   </a>
 {/snippet}
 
@@ -105,14 +106,18 @@
       onpointerdown={stay}
       onclick={away.show}
     >
-      <span class={{ name: true, long: isLong(away.says) }}>{away.says}</span>
-      {again(isAwayLed)}
-      <i>{away.arrow}</i>
+      <span class="ground">
+        <span class={{ name: true, long: isLong(away.says) }}>{away.says}</span>
+        {again(isAwayLed)}
+        <i>{away.arrow}</i>
+      </span>
     </button>
   {/if}
   {#each apart as place (jump.hrefOf(place))}{@render pill(place)}{/each}
   {#if words && canSearch}
-    <a class={{ posts: true, lit: isLit(SEARCH) }} href={jump.hrefOf(SEARCH)}>Search posts</a>
+    <a class={{ posts: true, lit: isLit(SEARCH) }} href={jump.hrefOf(SEARCH)}>
+      <span class="ground">Search posts</span>
+    </a>
   {/if}
 </div>
 
@@ -121,8 +126,9 @@
     display: flex;
     flex: 1;
     align-items: center;
-    gap: 6px;
     min-width: 0;
+    /* Whoever stands first brings the room before it along. */
+    margin-left: -6px;
     /* The same without a button in it: `whole` may hide the last one. */
     height: 32px;
     color: var(--text-3);
@@ -149,9 +155,9 @@
     }
   }
 
-  span,
+  .beside > span,
   .within {
-    padding: 0 8px 0 4px;
+    padding: 0 8px 0 10px;
   }
 
   .beside > .within {
@@ -171,36 +177,39 @@
 
   a,
   button {
+    display: flex;
     height: 32px;
-    padding: 0 11px;
-    border-radius: 8px;
     color: var(--text-2);
     font-weight: 500;
     line-height: 32px;
     text-decoration: none;
 
-    &:hover {
+    &:hover > .ground {
       box-shadow: inset 0 0 0 1px var(--edge-strong);
     }
-  }
 
-  .pill,
-  .away {
-    padding: 0 8px;
-
-    /* `whole` may have hidden it before Enter led there. */
-    &:is(:not([hidden]), .leads) {
-      display: flex;
+    /* Before Enter led there it had none. */
+    &:global([hidden]):not(.leads) {
+      display: none;
     }
   }
 
-  .away {
-    padding-left: 4px;
+  /* The room before it belongs to it, and what gives way shrinks to nothing. What is left would cut the one
+   * beside it too, and `whole` hides all that is cut. */
+  .ground {
+    display: flex;
+    flex: none;
+    margin-left: 6px;
+    padding: 0 8px;
+    border-radius: 8px;
+  }
+
+  .away > .ground {
+    margin-left: 2px;
   }
 
   .name {
     flex: none;
-    padding: 0;
   }
 
   i {
@@ -210,7 +219,7 @@
     font-style: normal;
   }
 
-  .pill > i {
+  .pill i {
     display: flex;
     align-items: center;
     margin-left: 6px;
@@ -223,28 +232,40 @@
 
     > span {
       flex: none;
-      padding: 0;
     }
   }
 
-  /* They give way before the number and what is out of sight, and what came late before the others. */
-  .beside > .pill[data-whole] {
-    flex-shrink: 1e5;
-
-    &.old {
+  /* One after the other: the last pill first, the number last of them all, and the name to which Enter leads
+   * only then. A share of less than a pixel is not cut. */
+  .beside {
+    > .away[data-whole] {
       flex-shrink: 1e10;
+    }
+
+    > .count {
+      flex-shrink: 1e5;
+    }
+
+    > .pill[data-whole] {
+      flex-shrink: 1e15;
+    }
+
+    > .pill ~ .pill[data-whole] {
+      flex-shrink: 1e20;
+    }
+
+    > .pill ~ .pill ~ .pill[data-whole] {
+      flex-shrink: 1e25;
     }
   }
 
   /* It is never hidden. Its name ends in dots once nothing else is left that could give way. Down to six
    * letters it lets the swarm be cut, before its ending. */
   .beside > .leads {
-    flex: 0 1 auto;
-    overflow: hidden;
-    min-width: 0;
-
-    > .long,
-    > i,
+    &,
+    > .ground,
+    .long,
+    i,
     .stem {
       flex: 0 1 auto;
       overflow: hidden;
@@ -252,19 +273,27 @@
       text-overflow: ellipsis;
     }
 
-    > .long {
+    .long {
       flex-shrink: 1e5;
       min-width: 10ch;
     }
   }
 
-  .posts {
-    margin-left: 4px;
+  .posts > .ground {
+    margin-left: 10px;
+    padding: 0 11px;
     box-shadow: inset 0 0 0 1px var(--edge-strong);
   }
 
+  .several > .posts > .ground {
+    margin-left: 6px;
+  }
+
   .lit {
-    background: var(--on);
     color: var(--text-1);
+
+    > .ground {
+      background: var(--on);
+    }
   }
 </style>

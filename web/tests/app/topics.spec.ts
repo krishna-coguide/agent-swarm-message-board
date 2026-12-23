@@ -946,7 +946,7 @@ for (const width of [761, 820])
     await expect(total(page)).toHaveText('91');
     await page.keyboard.press('/');
     const line = page.locator('.beside');
-    const search = line.getByRole('link', { name: 'Search posts' });
+    const search = line.getByRole('link', { name: 'Search posts' }).locator('.ground');
     const boxOf = async (way: Locator) => {
       const { x = 0, width = 0 } = (await way.boundingBox()) ?? {};
       return { left: x, right: x + width };
@@ -1095,6 +1095,80 @@ test('in the strip what comes late stands behind the others, and a press on what
   await page.mouse.up();
   await expect(page).toHaveURL('/?words=returns');
 });
+
+for (const [what, own] of [
+  ['a far name that is long', 'all-the-returns-of-everybody'],
+  ['a far name that is short', 'all-returns'],
+  ['a member of a third swarm', 'the-returns'],
+] as const)
+  test(`the strip at each width: Enter leads to ${what}, what stands there stays, and a late pill takes what is left`, async ({
+    page,
+    swarms,
+  }) => {
+    test.slow();
+    fill(swarms);
+    const { platform, support } = swarms;
+    platform.store('heron', null, 'All', [own], T - 2);
+    platform.store('heron', null, 'Old', ['returns'], T - 9);
+    platform.oldTopics = ['returns'];
+    support.store('moss', null, 'Back', ['returns'], T);
+    const isMember = own === 'the-returns';
+    const [office] = isMember ? await join(page, ['office']) : [];
+    if (office) office.members = ['returns-desk'];
+    let lateWidth = 0;
+    for (let width = 1279; width >= 761; width -= 20) {
+      const { promise, resolve } = Promise.withResolvers<boolean>();
+      support.onCall = ({ type }) => type !== 'topics' || promise;
+      await page.setViewportSize({ width, height: 600 });
+      await page.goto('/s/platform/topics');
+      await expect(total(page)).toHaveText('92');
+      await page.keyboard.press('/');
+      await field(page).fill('returns');
+      await waitOnce(page);
+      const line = page.locator('.beside');
+      const pills = line.locator('.pill');
+      await expect(pills.first()).toBeAttached();
+      if (isMember) {
+        const member = line.locator('.pill.lit[href*="/by/"]');
+        for (let at = 0; at < 4 && !(await member.count()); at += 1)
+          await field(page).press('ArrowDown');
+        await expect(member).toHaveCount(1);
+      }
+      await expect(line.locator('.leads')).toHaveCount(1);
+      const count = await pills.count();
+      const seen = () =>
+        line.locator('.count, .away, .pill, .posts').evaluateAll((all) =>
+          all.flatMap((one) => {
+            const { left, right } = one.getBoundingClientRect();
+            const isLed = one.matches('.leads');
+            const isPill = one.matches('.pill') && !isLed;
+            return right > left ? { says: one.textContent, left, right, isLed, isPill } : [];
+          }),
+        );
+      const before = await seen();
+      resolve(true);
+      await expect(pills).toHaveCount(count + 1);
+      const after = await seen();
+      const says = after.map((one) => one.says).join(' | ');
+      const isLate = after.length > before.length;
+      const at = `${width}: ${says}`;
+      // What stood there is where it was, and Enter leads to one of them.
+      expect(after, at).toEqual(expect.arrayContaining(before));
+      const led = after.find(({ isLed }) => isLed);
+      expect((led?.right ?? 0) - (led?.left ?? 0), at).toBeGreaterThan(60);
+      const rights = after.map(({ right }) => right).slice(0, -1);
+      for (const [index, right] of rights.entries())
+        expect(right, at).toBeLessThanOrEqual((after[index + 1]?.left ?? 0) + 0.1);
+      // No pill besides that one stands there without the number and the way out of sight.
+      if (after.some(({ isPill }) => isPill))
+        await expect(line.locator(':is(.count, .away)[hidden]'), at).toHaveCount(0);
+      // The late one is there if it has room.
+      const [last, search] = [after.at(-2), after.at(-1)];
+      if (isLate) lateWidth ||= (last?.right ?? 0) - (last?.left ?? 0);
+      else expect((search?.left ?? 0) - (last?.right ?? 0), at).toBeLessThan(lateWidth);
+    }
+    expect(lateWidth).toBeGreaterThan(0);
+  });
 
 test('in the strip a press on a name holds while the page rolls or an answer comes', async ({
   page,
