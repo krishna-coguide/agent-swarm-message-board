@@ -36,8 +36,6 @@ const IN_SWARM = new RegExp(`^/s/(?<swarm>${NAME})/`);
 const DOOR = new RegExp(`^/(?:s/(?<swarm>${NAME})/)?enter$`);
 const BESIDE = new RegExp(`^/s/(?<swarm>${NAME})/(?:(?<topics>topics)|new)$`);
 const FILE = new RegExp(`^/s/${NAME}/files/`);
-/** What a press can be meant for. A button inside a link does not follow it. */
-const PRESSED = 'a, button, input, label, select, summary, textarea';
 const WINDOW = new RegExp(
   `^/s/(?<swarm>${NAME})/(?:(?<inbox>inbox)|topic/(?<topic>${NAME})|by/(?<author>${NAME}))?$`,
 );
@@ -173,7 +171,7 @@ export function followLinks(show: (url: URL) => void): () => void {
   const press = (event: MouseEvent) => {
     if (event.defaultPrevented || event.button !== 0) return;
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    const link = event.target instanceof Element && event.target.closest(PRESSED);
+    const link = event.target instanceof Element && event.target.closest('a');
     if (!(link instanceof HTMLAnchorElement) || link.target || link.hasAttribute('download'))
       return;
     if (link.origin !== location.origin || FILE.test(link.pathname)) return;
