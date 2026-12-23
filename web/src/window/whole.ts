@@ -36,7 +36,7 @@ function isNameCut(line: Element): boolean {
 
 /** Even alone in its line it has too little room. */
 function isWide(line: Element): boolean {
-  const above = line.querySelector('[data-above]');
+  const above = line.querySelector('[data-above=wide]');
   return above !== null && widthOf(above) - line.getBoundingClientRect().width > 0.02;
 }
 
@@ -76,7 +76,7 @@ function measure(lines: Element[]): void {
   mark(lines.filter(isWide), 'wide');
   mark(lines.filter(isLow), 'low');
   const broken = lines.filter((line): line is HTMLElement =>
-    line.matches('[data-broken]:has([data-above])'),
+    line.matches('[data-broken]:has([data-above=wide])'),
   );
   const counts = broken.map(linesIn);
   for (const [at, line] of broken.entries()) line.style.setProperty('--lines', `${counts[at]}`);
@@ -108,8 +108,8 @@ function lineAround(node: Node | null): Element | undefined {
  * only if there is too little room even without the others. If a name with `data-breaks` is cut even
  * then, the line gets `data-broken`, and may take two: the second is padding, so that the line itself
  * keeps its size. It gets `all` if the name is cut even so, and then keeps only its age beside it, and
- * `name` as well if even that is too much. It gets `wide` if the part with `data-above` is wider than the
- * line, and `low` if a part with `data-stays` has no room beside it. */
+ * `name` as well if even that is too much. It gets `wide` if a `data-above` that says so is wider than
+ * the line, and `low` if a part with `data-stays` has no room beside the one with `data-above`. */
 export const whole: Attachment = (line) => {
   watched.add(line);
   byWidth.observe(line);

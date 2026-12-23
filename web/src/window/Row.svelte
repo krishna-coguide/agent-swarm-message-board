@@ -146,7 +146,7 @@
 
 {#snippet place()}
   {#if swarm}
-    <span class="swarm" data-above>
+    <span class="swarm" data-above="wide">
       <Icon name="swarm" size={12} /><span class="spoken">in </span>{swarm}
     </span>
   {/if}
