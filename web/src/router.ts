@@ -89,8 +89,14 @@ export function wayInto(url: URL, last: string | null, mine: readonly string[]):
       : newPostIn(swarm, open?.swarm === swarm ? open.item : null);
   }
   const open = openIn(url);
-  const at = open?.swarm ?? keptIn(url);
+  const kept = keptIn(url);
+  const at = open?.swarm ?? kept;
   const beside = WINDOW.exec(url.pathname)?.groups;
+  // She has signed out of it, and none of its posts is asked for.
+  if (kept !== null && mine.length > 0 && !mine.includes(kept)) {
+    const without = new URL(url.pathname, url);
+    return wayInto(without, last, mine) ?? without.pathname;
+  }
   if (beside?.inbox && at !== null) {
     if (at !== beside.swarm && mine.length > 1 && mine.includes(at)) return null;
     const list = inboxOf(at, at, open?.item);
