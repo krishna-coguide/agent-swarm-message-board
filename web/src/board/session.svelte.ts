@@ -204,6 +204,7 @@ export class LiveSession implements Session {
   close(): void {
     clearTimeout(this.awayClock);
     this.connection?.close();
+    this.last?.empty();
     this.last?.close();
   }
 
