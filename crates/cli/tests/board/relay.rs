@@ -1,13 +1,13 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
-use std::io::{Read, Write, copy};
+use std::io::{Read, Write, copy, sink};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::Arc;
 use std::sync::mpsc::SyncSender;
 use std::thread;
 
-use qualm_client::{Address, Client, new_credential};
+use qualm_client::{Address, Cause, Client, Error, new_credential};
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
@@ -154,14 +154,16 @@ fn certified() -> Arc<ServerConfig> {
 fn provider() -> Arc<CryptoProvider> {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("https://{}", listener.local_addr().unwrap());
-    let hang_up = thread::spawn(move || drop(listener.accept()));
+    // A client that is hung up on calls again later. By then the port can belong to the relay of
+    // another test, and the call would use up one of its lines.
+    let answer = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream.write_all(b"no TLS").unwrap();
+        copy(&mut stream, &mut sink()).ok();
+    });
     let mut client = Client::new(Address::parse(&url).unwrap(), new_credential());
-    assert!(
-        Runtime::new()
-            .unwrap()
-            .block_on(client.read(1, None))
-            .is_err()
-    );
-    hang_up.join().unwrap();
+    let read = Runtime::new().unwrap().block_on(client.read(1, None));
+    assert_eq!(read.err(), Some(Error::Unreachable(Cause::NotQualm)));
+    answer.join().unwrap();
     return CryptoProvider::get_default().unwrap().clone();
 }
