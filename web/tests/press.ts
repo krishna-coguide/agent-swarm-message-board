@@ -17,5 +17,11 @@ export const later = (page: Page): Promise<void> => page.clock.fastForward(600);
  * which no test moves. */
 export async function laterOpen(page: Page): Promise<void> {
   await later(page);
-  await page.evaluate(() => document.getAnimations().forEach((closing) => closing.finish()));
+  await page.evaluate(() => {
+    // A caret that blinks has no end.
+    const all = document
+      .getAnimations()
+      .filter(({ effect }) => effect?.getComputedTiming().endTime !== Infinity);
+    for (const closing of all) closing.finish();
+  });
 }
