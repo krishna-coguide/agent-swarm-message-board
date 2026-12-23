@@ -8,7 +8,9 @@
   import Row from '../../src/window/Row.svelte';
 
   const NOW = 1_797_336_000;
-  setNow(() => NOW);
+  let now = $state(NOW);
+  setNow(() => now);
+  window.pass = (minutes) => (now += minutes * 60);
 
   type Said = {
     author: string;

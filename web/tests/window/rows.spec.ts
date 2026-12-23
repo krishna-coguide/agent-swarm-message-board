@@ -549,3 +549,53 @@ test('above a comment the title of its post reads in its own direction, and stan
   expect(words).toEqual(words.toSorted((a, b) => b - a));
   expect(words.at(-1)).toBeCloseTo(room, 0);
 });
+
+test('a minute later a full row is measured only if its age has become longer, and then the comments go', async ({
+  page,
+}) => {
+  const row = { author: LONG, title: 'Do I write?', swarm: null, up: 7, comments: 2 };
+  const name = page.locator('.facts > b');
+  const height = () => page.locator('.row').evaluate((one) => one.clientHeight);
+  /** How often a width is asked for while a minute passes. Whether a row is measured in vain cannot be seen
+   * in it, only in how long five hundred of them take. */
+  const pass = () =>
+    page.evaluate(async () => {
+      const { getBoundingClientRect } = Range.prototype;
+      let asked = 0;
+      Range.prototype.getBoundingClientRect = function () {
+        asked += 1;
+        return getBoundingClientRect.call(this);
+      };
+      window.pass(1);
+      await new Promise(requestAnimationFrame);
+      Range.prototype.getBoundingClientRect = getBoundingClientRect;
+      return asked;
+    });
+  /** Until not one pixel is left between the age and the numbers. */
+  const fill = () =>
+    page.locator('.facts').evaluate(async (line) => {
+      const [age, votes] = ['time', '.count'].map((part) =>
+        line.querySelector(part)?.getBoundingClientRect(),
+      );
+      const list = line.closest<HTMLElement>('[data-width]');
+      if (!age || !votes || !list) throw new Error('No row.');
+      const left = votes.left - age.right - parseFloat(getComputedStyle(line).columnGap);
+      list.style.width = `${list.clientWidth - Math.floor(left)}px`;
+      // It is measured at the new width first.
+      for (let frame = 0; frame < 2; frame += 1) await new Promise(requestAnimationFrame);
+    });
+
+  await open(page, 'full', 472, { ...row, minutes: 11 });
+  await fill();
+  expect(await pass()).toBe(0);
+  expect(await lines(page)).toEqual([`${LONG} 12 min 7 2`]);
+  expect(await name.evaluate((one) => one.scrollWidth - one.clientWidth)).toBe(0);
+
+  await open(page, 'full', 472, { ...row, minutes: 9 });
+  await fill();
+  const before = await height();
+  expect(await pass()).toBeGreaterThan(0);
+  expect(await lines(page)).toEqual([`${LONG} 10 min 7`]);
+  expect(await name.evaluate((one) => one.scrollWidth - one.clientWidth)).toBe(0);
+  expect(await height()).toBe(before);
+});

@@ -188,10 +188,19 @@ const byWidth = new ResizeObserver((entries) => {
   if (document.fonts.status === 'loading') void document.fonts.ready.then(() => measure(lines));
 });
 
+/** All ages change at once, and nearly every one only in its digits, which are all of the same width
+ * there. Such a line has as much room as before, so nothing is asked of it. */
+function isAgeAsWide({ target, oldValue }: MutationRecord): boolean {
+  const [before, now] = [oldValue, target.textContent].map((text) => text?.replace(/\d/g, '0'));
+  return target.parentElement?.localName === 'time' && before === now;
+}
+
 /** A part gets tighter also when only a number beside it grows. On which line it stands stays as it is,
  * or the rows below would move under her hand. */
 const byWords = new MutationObserver((changes) => {
-  const lines = changes.map(({ target }) => lineAround(target));
+  const lines = changes
+    .filter((change) => !isAgeAsWide(change))
+    .map(({ target }) => lineAround(target));
   makeRoom([...new Set(lines)].filter((line) => line !== undefined));
 });
 
@@ -216,7 +225,7 @@ function lineAround(node: Node | null): Element | undefined {
 export const whole: Attachment = (line) => {
   watched.add(line);
   byWidth.observe(line);
-  byWords.observe(line, { childList: true, characterData: true, subtree: true });
+  byWords.observe(line, { childList: true, characterDataOldValue: true, subtree: true });
   return () => {
     byWidth.unobserve(line);
     watched.delete(line);
