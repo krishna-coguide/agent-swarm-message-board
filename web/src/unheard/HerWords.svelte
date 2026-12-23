@@ -2,6 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Bird from '../bird/Bird.svelte';
   import type { Words } from '../board/board';
   import { HOST } from '../door/hall';
@@ -22,8 +23,10 @@
     all: readonly Words[];
     signOut: SigningOut;
     saving: Saving;
+    /** On the phone it covers the list the focus was in. */
+    isCovering?: boolean;
   };
-  let { one, all, signOut, saving }: Props = $props();
+  let { one, all, signOut, saving, isCovering = false }: Props = $props();
 
   const now = getNow();
   const says = $derived(saysOf(one, now()));
@@ -36,6 +39,16 @@
   /** What was copied last. */
   let copied = $state<string | null>(null);
   let texts = $state<HTMLElement>();
+  let scroll = $state<HTMLElement>();
+
+  export function turn(pages: 1 | -1): void {
+    // A few lines stay in sight.
+    if (scroll) scroll.scrollBy({ top: pages * (scroll.clientHeight - 90) });
+  }
+
+  const takeFocus = (heading: HTMLElement) => {
+    if (untrack(() => isCovering)) heading.focus({ preventScroll: true });
+  };
 
   function copy(typed: string, at: number): void {
     const shown = texts?.children[at]?.querySelector('.hers');
@@ -43,8 +56,8 @@
   }
 </script>
 
-<div class="scroll">
-  <h1 tabindex="-1">{says.first}. <span>{says.second}</span></h1>
+<div class="scroll" data-key="Space" bind:this={scroll}>
+  <h1 tabindex="-1" {@attach takeFocus}>{says.first}. <span>{says.second}</span></h1>
   <div class="by">
     <Bird name={HOST} size={40} />
     <div>

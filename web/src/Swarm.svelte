@@ -374,6 +374,7 @@
           {:else if view && choice && !isUndecided}
             <Window
               board={shown}
+              boards={isStill ? [shown] : together.boards}
               {choice}
               view={nobody === null ? view : { ...view, source: { type: 'swarm' } }}
               {go}

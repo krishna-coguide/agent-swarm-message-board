@@ -7,9 +7,8 @@
   import SignOut from '../frame/SignOut.svelte';
   import { getNow } from '../parts/clock.svelte';
   import Icon from '../parts/Icon.svelte';
-  import { wordFor } from '../parts/silence';
   import type { SigningOut } from '../signOut';
-  import { saysOf, type Silent } from './says';
+  import { isClosed, saysOf, type Silent } from './says';
 
   type Props = {
     one: Silent;
@@ -23,7 +22,7 @@
   const now = getNow();
   const says = $derived(saysOf(one, now()));
   /** Nothing can be opened but her own words. */
-  const isLink = $derived(one.hasWords && wordFor(one.silence) === 'closed');
+  const isLink = $derived(one.hasWords && isClosed(one));
 </script>
 
 {#snippet inside()}
@@ -68,7 +67,7 @@
     text-decoration: none;
     scroll-margin: 12px;
 
-    &:is(a):hover {
+    &:where(a):hover {
       background: var(--hover);
     }
 

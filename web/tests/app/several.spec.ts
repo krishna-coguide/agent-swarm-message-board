@@ -51,7 +51,7 @@ const comments = ({ calls }: Server) => calls.filter(({ type }) => type === 'com
 const leaveLetter = (page: Page, minutes: number) =>
   page.addInitScript((minutes) => {
     if (localStorage.getItem('left')) return;
-    localStorage.setItem('left', '');
+    localStorage.setItem('left', 'yes');
     const at = Date.now() - minutes * 60_000;
     const call = { type: 'comment', to: 1, body: 'I can call them', files: [] };
     const letter = { id: 'one', call, on: { item: 1, posted_at: 1 }, by: 'dana', at, after: 1 };
@@ -358,6 +358,7 @@ test('a post that waits goes out while she is in another swarm, and the page can
   support.takesNothing = { code: 'over_limit', limit: 'items', seconds: 60 };
   await page.getByRole('button', { name: 'Post to support' }).click();
   await expect(page.getByText(/posts by itself|post it/).first()).toBeVisible();
+  await expect(page.getByText('dana has posted 240 times in support this hour.')).toBeVisible();
   await leaveItToWait(page, support);
   await expect(page.getByRole('region', { name: 'support' }).getByText('It waits')).toHaveCount(1);
   await expect(page.getByText(/not posted yet/i)).toHaveCount(0);

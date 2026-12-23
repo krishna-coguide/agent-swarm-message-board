@@ -6,7 +6,12 @@
   import type { Board } from '../board/board';
   import type { LiveTogether } from '../board/together.svelte';
   import type { Room } from '../frame/Frame.svelte';
-  import { besideAll, newPostAmong } from '../router';
+  import { leadTo } from '../frame/leads';
+  import { besideAll, goTo, newPostAmong } from '../router';
+  import type { SigningOut } from '../signOut';
+  import HerWords from '../unheard/HerWords.svelte';
+  import type { Saving } from '../unheard/saving.svelte';
+  import { isClosed } from '../unheard/says';
   import AllList from './AllList.svelte';
   import { rowsOf } from './choice.svelte';
   import Columns from './Columns.svelte';
@@ -25,11 +30,27 @@
     open: { swarm: string; item: number } | null;
     /** Which file of it is read in its place, from 1. */
     file?: number;
+    /** The swarm in which her own words are to be open. */
+    kept: string | null;
+    saving: Saving;
+    signOutFrom: (swarm: string) => SigningOut;
   };
-  let { together, common, at, room, words, open: asked, file }: Props = $props();
+  let {
+    together,
+    common,
+    at,
+    room,
+    words,
+    open: asked,
+    file,
+    kept,
+    saving,
+    signOutFrom,
+  }: Props = $props();
   const { width, moving } = $derived(room);
   let columns = $state<Columns>();
   let listed = $state<AllList>();
+  let hers = $state<HerWords>();
 
   const FEED = { type: 'swarm' } as const;
   $effect.pre(() => common.search(words !== ''));
@@ -75,14 +96,34 @@
       return found ? { board: found.board, item: found.row.listed.item } : inFeed;
     });
   });
+  const closed = $derived(
+    together.silent.find((one) => one.swarm === kept && one.hasWords && isClosed(one)),
+  );
+  // Not state. The address of her words that have stood there.
+  let stood: string | null = null;
+  $effect(() => {
+    if (closed || !kept) stood = kept;
+    // Once they are gone nothing takes their place.
+    if (closed || !kept || stood === kept || !isAnswered(kept)) return;
+    goTo(leadTo(kept, FEED), 'replace');
+  });
+  /** Whether it is known by now that it is not closed, or that nothing of hers is left there. */
+  function isAnswered(swarm: string): boolean {
+    const silence = together.silent.find((one) => one.swarm === swarm)?.silence;
+    if (silence) return silence.type !== 'unreached';
+    return together.boards.some((board) => board.swarm === swarm);
+  }
+
   const open = $derived.by((): Placed | null => {
+    // Her next letters would vote on whatever stood there.
+    if (kept) return null;
     if (asked) {
       const board = together.boards.find(({ swarm }) => swarm === asked.swarm);
       return board ? { board, item: asked.item } : null;
     }
     if (width === 'phone') return null;
-    const kept = words ? besideSearch : (common.last ?? first);
-    return kept && isHere(kept) ? kept : null;
+    const left = words ? besideSearch : (common.last ?? first);
+    return left && isHere(left) ? left : null;
   });
   $effect(() => {
     if (open) common.last = open;
@@ -110,6 +151,7 @@
   {room}
   name={words ? 'Results' : 'Feed'}
   open={open && { ...open, file }}
+  instead={closed ? { view: herWords, turn: (pages) => hers?.turn(pages) } : null}
   closed={besideAll(words)}
   beside={besideAll(words, open?.board.swarm ?? at.swarm)}
   back={null}
@@ -130,10 +172,25 @@
       {common}
       {words}
       {open}
+      {kept}
       {isTouched}
       {newPost}
       search={room.search}
       letIn={() => letIn(words)}
+      {signOutFrom}
     />
   {/snippet}
 </Columns>
+
+{#snippet herWords()}
+  {#if closed}
+    <HerWords
+      bind:this={hers}
+      one={closed}
+      all={together.wordsIn(closed.swarm)}
+      signOut={signOutFrom(closed.swarm)}
+      {saving}
+      isCovering={width === 'phone'}
+    />
+  {/if}
+{/snippet}

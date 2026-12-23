@@ -9,15 +9,20 @@
   import Herself from '../frame/Herself.svelte';
   import NewPostLink from '../parts/NewPostLink.svelte';
   import Offline from '../parts/Offline.svelte';
-  import { begunIn } from '../parts/said';
+  import { swarms } from '../remembered';
   import { besideAll } from '../router';
-  import { isUnread } from './choice.svelte';
+  import type { SigningOut } from '../signOut';
+  import { Standing } from '../unheard/standing.svelte';
+  import Unheard from '../unheard/Unheard.svelte';
+  import { woven } from '../unheard/woven';
   import { type Common, placeOf } from './common.svelte';
   import Found from './Found.svelte';
   import { FoundInAll } from './foundInAll.svelte';
   import Fresh from './Fresh.svelte';
-  import { isSame, type Placed } from './gathered.svelte';
-  import Row from './Row.svelte';
+  import { litAmong, type Placed } from './gathered.svelte';
+  import Late from './Late.svelte';
+  import Queued, { queuedIn } from './Queued.svelte';
+  import PlacedRows from './PlacedRows.svelte';
   import SearchHead from './SearchHead.svelte';
   import Shelf from './Shelf.svelte';
   import { Texts } from './texts.svelte';
@@ -28,13 +33,27 @@
     /** Empty if nothing is searched. */
     words: string;
     open: Placed | null;
+    /** The swarm in which her own words are open. */
+    kept: string | null;
     /** The reply to it is being written: there the text stands in its field. */
     isTouched: boolean;
     newPost: string;
     search: Search;
     letIn: () => void;
+    signOutFrom: (swarm: string) => SigningOut;
   };
-  let { together, common, words, open, isTouched, newPost, search, letIn }: Props = $props();
+  let {
+    together,
+    common,
+    words,
+    open,
+    kept,
+    isTouched,
+    newPost,
+    search,
+    letIn,
+    signOutFrom,
+  }: Props = $props();
 
   const list = $derived(together.list({ type: 'swarm' }, words));
   const found = new FoundInAll(
@@ -45,27 +64,13 @@
   export const enter = (): void => found.searching.enter();
   const { gathered } = $derived(common);
   const { groups } = $derived(gathered);
+  const queued = $derived(queuedIn(together.boards));
   const texts = $derived(together.boards.map((board) => ({ board, texts: new Texts(board) })));
   const textsOf = (board: Board) => texts.find((one) => one.board === board)?.texts;
 
-  const placed = ({ board, row }: PlacedRow): Placed => ({ board, item: row.listed.item });
-  const isOneOf = (one: PlacedRow, others: readonly (Placed | null)[]) =>
-    others.some((other) => other !== null && isSame(placed(one), other));
-
-  /** The post that lies open, also where she came for a comment on it. */
-  const openPost = $derived.by((): Placed | null => {
-    if (!open) return null;
-    const { board, item } = open;
-    const kind = board.row(item)?.listed.kind;
-    if (kind) return kind.type === 'comment' ? { board, item: kind.on } : open;
-    const { post } = board.thread(item);
-    return post && post !== 'gone' ? { board, item: post.item } : null;
-  });
-  /** One row at most: that of the comment, or else that of its post. */
   const lit = $derived.by(() => {
     const inFeed = groups ? [...groups.calls, ...groups.each, ...groups.rest] : [];
-    const rows = words ? (found.groups ?? []).flatMap(({ rows }) => rows) : inFeed;
-    return [open, openPost].find((one) => rows.some((row) => isOneOf(row, [one]))) ?? null;
+    return litAmong(words ? (found.groups ?? []).flatMap(({ rows }) => rows) : inFeed, open);
   });
 
   /** Since when no swarm can be reached, in ms. */
@@ -75,6 +80,23 @@
       silence.type === 'unreached' ? silence.since : [],
     );
     return since.length ? Math.max(...since) : null;
+  });
+
+  /** No list comes, and more is to be said than that there is no connection. */
+  const isUnheard = $derived.by(() => {
+    const { silent } = together;
+    const isMore = silent.some(({ silence }) => silence.type !== 'unreached');
+    return isMore && silent.length === swarms().length;
+  });
+  const standing = new Standing(
+    untrack(() => together),
+    () => (groups || isUnheard ? common.round : null),
+  );
+  const each = $derived.by(() => {
+    // Where the head says since when nothing can be reached, no row says it once more.
+    const isSaid = offlineSince !== null || together.isTooOld;
+    const unheard = standing.rows.filter(({ silence }) => !isSaid || silence.type !== 'unreached');
+    return woven(groups?.each ?? [], groups?.further ?? 0, unheard);
   });
 
   const isShown = $derived(words ? found.groups !== null : groups !== null);
@@ -105,38 +127,30 @@
   places={common.places}
   place={placeOf(words)}
   {open}
+  foot={late}
   end={isShown && list.hasMore ? list.rows?.length : null}
   more={() => list.more()}
-  children={isShown || (words && found.isOffline) ? rows : null}
+  children={isShown || (words ? found.isOffline : isUnheard) ? rows : null}
 />
+
+{#snippet late()}<Late boards={together.boards} {open} isCommon />{/snippet}
 
 {#snippet field()}
   <SearchHead name={head} {words} {search} {newPost} />
 {/snippet}
 
 {#snippet group(some: readonly PlacedRow[], searched: string, isLead: boolean)}
-  {#each some as one (`${one.board.swarm} ${one.row.listed.item}`)}
-    {const { board, row } = $derived(one)}
-    {const { item } = $derived(row.listed)}
-    <!-- While she writes, her words stand in the field. -->
-    {const isInField = $derived(isTouched && isOneOf(one, [open, openPost]))}
-    <Row
-      {row}
-      href={besideAll(words, board.swarm, item)}
-      me={board.me}
-      swarm={board.swarm}
-      words={searched}
-      draft={isInField ? '' : begunIn(board.draft(item))}
-      isOpen={isOneOf(one, [lit])}
-      isUnread={isUnread(board, row)}
-      round={common.round}
-      {isLead}
-      isAgreed={false}
-      hasTopic
-      texts={textsOf(board)?.of(item)}
-      onneed={() => textsOf(board)?.want(item) ?? (() => {})}
-    />
-  {/each}
+  <PlacedRows
+    rows={some}
+    hrefOf={(swarm, item) => besideAll(words, swarm, item)}
+    words={searched}
+    {open}
+    {lit}
+    {isTouched}
+    round={common.round}
+    {isLead}
+    {textsOf}
+  />
 {/snippet}
 
 {#snippet results(some: readonly PlacedRow[], searched: string)}
@@ -146,24 +160,36 @@
 {#snippet rows()}
   {#if words}
     <Found {found} {words} isAtHead={search.isAtHead} rows={results} />
-  {:else if groups}
-    {#if groups.calls.length}
+  {:else}
+    {#if groups?.calls.length}
       <h2>For you</h2>
       {@render group(groups.calls, '', true)}
     {/if}
-    {#if groups.each.length}
+    {#if each.length}
       <h2>From each swarm</h2>
-      {@render group(groups.each, '', false)}
-      {#if groups.further}
+      {#each each as one (one.key)}
+        {#if one.unheard}
+          <Unheard
+            one={one.unheard}
+            href={besideAll('', one.unheard.swarm)}
+            isOpen={one.unheard.swarm === kept}
+            signOut={signOutFrom(one.unheard.swarm)}
+          />
+        {:else}
+          {@render group([one.row], '', false)}
+        {/if}
+      {/each}
+      {#if groups?.further}
         <button class="further" onclick={() => (gathered.isWhole = true)}>
           {groups.further} more
         </button>
       {/if}
     {/if}
-    {#if groups.rest.length}
-      {#if groups.calls.length || groups.each.length}<h2>Newest</h2>{/if}
-      {@render group(groups.rest, '', false)}
-    {:else if !groups.calls.length && !groups.each.length && !together.silent.length}
+    {#if groups?.rest.length || queued.length}
+      {#if groups?.calls.length || each.length}<h2>Newest</h2>{/if}
+      <Queued {queued} round={common.round} isPlaced />
+      {@render group(groups?.rest ?? [], '', false)}
+    {:else if !groups?.calls.length && !each.length && !together.silent.length}
       <p>Nobody has posted here yet</p>
     {/if}
   {/if}

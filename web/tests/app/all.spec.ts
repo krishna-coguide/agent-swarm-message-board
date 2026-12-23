@@ -226,6 +226,27 @@ test('back from a swarm: the same rows, the same post, and how far she had read'
   await expect(title(page)).toHaveText('Post 12');
 });
 
+test('a scroll that is said only once the page has gone does not move her place in the post', async ({
+  page,
+  swarms: { support },
+}) => {
+  const talk = store(support, 'Promises', 1);
+  for (let at = 2; at <= 40; at += 1) support.store('moss', talk, `Number ${at}`, [], T + at);
+  await page.goto('/s/support/?item=1');
+  const box = page.locator('section.post .scroll');
+  await expect(post(page).getByText('Number 40', { exact: true })).toBeAttached();
+  const top = () => box.evaluate((box) => box.scrollTop);
+  await box.hover();
+  await page.mouse.wheel(0, 300);
+  await expect.poll(top).toBe(300);
+  const gone = await box.elementHandle();
+  await page.evaluate(() => void navigation.navigate('/'));
+  await expect(page.locator('section.list h1')).toHaveText('Feed');
+  await gone?.dispatchEvent('scroll');
+  await page.goBack();
+  await expect.poll(top).toBe(300);
+});
+
 test('a swarm refuses her: no door stands before the others, and no other post opens by itself', async ({
   page,
   swarms: { platform, support },
@@ -322,7 +343,7 @@ test('a swarm that nobody hears says so in place of its number, also behind her 
   await expect(inSide).toHaveAccessibleName('support, 1 new');
   await support.cut();
   await expect(inSide).toHaveAccessibleName('support, no connection');
-  await expect(inSide).toHaveText('support no connection');
+  await expect(inSide.getByText('no connection')).toBeVisible();
   await waitOnce(page);
   await expect(inSide).toHaveAccessibleName('support, 1 new');
 
@@ -369,6 +390,170 @@ test('what stands in the side of a swarm that nobody hears goes one step darker,
   expect(await colours()).toEqual([as, as, quiet, quiet, quiet]);
   await waitOnce(page);
   await expect.poll(colours).toEqual([as, as, as, as, as]);
+});
+
+test('payments moves in one swarm and is followed in another: both rows say which, and in platform there is one', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  platform.store('heron', null, 'Refunds fail', ['payments'], T + 1);
+  platform.followedTopics = ['payments'];
+  support.store('heron', null, 'Promises', ['payments', 'promises'], T + 2);
+  support.speaking = ['heron', 'moss'];
+  const long = new Server('the-support-desk-of-the-platform');
+  long.store('heron', null, 'Hours', ['payments'], T);
+  long.speaking = ['heron', 'moss', 'tern-lead'];
+  await long.open(page);
+  await page.addInitScript(() =>
+    localStorage.setItem('name/the-support-desk-of-the-platform', 'dana'),
+  );
+  await page.goto('/');
+  const named = lists(page).getByRole('link', { name: /^payments/ });
+  await expect(named).toHaveText([
+    /^\s*payments\s*3\s*the-support-desk-of-the-platform\s*$/,
+    /^\s*payments\s*2\s*support\s*$/,
+    'paymentsplatform',
+  ]);
+  const isCut = (one: Element) => one.scrollWidth > one.clientWidth;
+  for (const swarm of await named.locator('.swarm').all())
+    expect(await swarm.evaluate(isCut)).toBe(false);
+  // It takes no bird its place, and stands as close below the name as in Following.
+  const below = await named.first().evaluate((row) => {
+    const middleOf = (one: Element | null) => {
+      const { top = 0, bottom = 0 } = one?.getBoundingClientRect() ?? {};
+      return (top + bottom) / 2;
+    };
+    const line = middleOf(row.querySelector('.name'));
+    const birds = [...row.querySelectorAll('.seat')].map((bird) => middleOf(bird) - line);
+    const text = document.createRange();
+    text.selectNodeContents(row.querySelector('.swarm') ?? row);
+    const { top = 0, bottom = 0 } = text.getClientRects()[0] ?? {};
+    return { birds, swarm: (top + bottom) / 2 - line };
+  });
+  expect(below).toEqual({ birds: [0, 0, 0], swarm: 20 });
+  // Its line counts: before a swarm falls out below, Moving gives way.
+  const isOver = () =>
+    lists(page)
+      .locator('.lists')
+      .evaluate((all) => all.scrollHeight > all.clientHeight && !all.matches('.scrolls'));
+  for (let height = 720; height > 400; height -= 10) {
+    await page.setViewportSize({ width: 1440, height });
+    await expect.poll(isOver, String(height)).toBe(false);
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(named.nth(1)).toHaveAccessibleName(
+    'payments in support, 2 names in the last hour, last heron, moss',
+  );
+  await expect(named.last()).toHaveAccessibleName('payments in platform');
+  await expect(lists(page).getByRole('link', { name: /^promises/ })).toHaveText('promises 2');
+  await expect(lists(page).locator('[aria-current]')).toHaveText(['Feed']);
+
+  await named.last().click();
+  await expect(page).toHaveURL('/s/platform/topic/payments');
+  await expect(named).toHaveText(['payments']);
+  await expect(lists(page).locator('[aria-current="page"]')).toHaveText(['payments']);
+});
+
+test('the word for a swarm with a long name stands below it, but no row changes its height under her hand', async ({
+  page,
+}) => {
+  const long = new Server('customer-support-eu');
+  await long.open(page);
+  await new Server('the-support-desk-of-the-platform').open(page);
+  await page.addInitScript(() => {
+    localStorage.setItem('name/customer-support-eu', 'dana');
+    localStorage.setItem('name/the-support-desk-of-the-platform', 'dana');
+  });
+  await page.goto('/');
+  const row = lists(page).getByRole('link', { name: /^customer-support/ });
+  const height = async () => (await row.boundingBox())?.height;
+  const heard = () => expect(row).toHaveAccessibleName('customer-support-eu');
+  const lost = () => expect(row).toHaveAccessibleName('customer-support-eu, no connection');
+  await heard();
+  expect(await height()).toBe(32);
+  const longest = lists(page).getByRole('link', { name: /^the-support-desk/ });
+  expect((await longest.boundingBox())?.height).toBe(52);
+  await long.cut();
+  await lost();
+  expect(await height()).toBe(48);
+  await lists(page).hover();
+  await waitOnce(page);
+  await heard();
+  expect(await height()).toBe(48);
+  await page.mouse.move(800, 400);
+  await expect.poll(height).toBe(32);
+
+  await lists(page).hover();
+  await long.cut();
+  await lost();
+  await expect(row).toContainText('no connection');
+  expect(await height()).toBe(32);
+  await page.mouse.move(800, 400);
+  await expect.poll(height).toBe(48);
+});
+
+test('the row that had the focus is gone with its swarm: the other rows still make room', async ({
+  page,
+  swarms: { support },
+}) => {
+  const long = new Server('customer-support');
+  await long.open(page);
+  await page.addInitScript(() => localStorage.setItem('name/customer-support', 'dana'));
+  store(support, 'Promises', 1);
+  support.speaking = ['heron'];
+  await page.goto('/');
+  const topic = lists(page).getByRole('link', { name: /^talk/ });
+  await expect(topic).toBeVisible();
+  // Firefox and WebKit do not tell of it either.
+  await page.evaluate(() =>
+    window.addEventListener('focusout', (event) => event.stopImmediatePropagation(), true),
+  );
+  await lists(page).getByRole('link', { name: 'Feed' }).focus();
+  await page.keyboard.press('Tab');
+  await topic.focus();
+  expect(await topic.evaluate((row) => row.matches(':focus-visible'))).toBe(true);
+  support.turnOut({ code: 'key_changed' });
+  await expect(topic).toHaveCount(0);
+  await long.cut();
+  const row = lists(page).getByRole('link', { name: 'customer-support, no connection' });
+  await expect.poll(async () => (await row.boundingBox())?.height).toBe(48);
+});
+
+test('Moving gives way for a word below its swarm, and comes back only when it is made anew', async ({
+  page,
+  swarms: { platform },
+}) => {
+  const long = new Server('customer-support');
+  long.followedTopics = ['answers'];
+  await long.open(page);
+  await page.addInitScript(() => localStorage.setItem('name/customer-support', 'dana'));
+  for (const topic of ['payments', 'refunds', 'pricing', 'incidents'])
+    platform.store('heron', null, topic, [topic]);
+  platform.speaking = ['heron'];
+  await page.goto('/');
+  const row = lists(page).getByRole('link', { name: /^customer-support/ });
+  const topics = lists(page).locator('.moving').getByRole('link');
+  await expect(topics).toHaveCount(4);
+  const room = () =>
+    lists(page)
+      .locator('.lists')
+      .evaluate((all) => {
+        const last = all.lastElementChild as HTMLElement;
+        const end =
+          last.offsetTop + last.offsetHeight + parseFloat(getComputedStyle(all).paddingBottom);
+        return all.clientHeight - end;
+      });
+  await page.setViewportSize({ width: 1280, height: 720 - (await room()) });
+  await expect.poll(room).toBe(0);
+  await expect(topics).toHaveCount(4);
+  await long.cut();
+  await expect(topics).toHaveCount(3);
+  await waitOnce(page);
+  await expect(row).toHaveAccessibleName('customer-support');
+  await expect(topics).toHaveCount(3);
+  await lists(page).getByRole('link', { name: 'platform' }).click();
+  await lists(page).getByRole('link', { name: 'Feed' }).click();
+  await expect(topics).toHaveCount(4);
 });
 
 test('with the phone nothing opens by itself, and the open post says its swarm', async ({
