@@ -310,12 +310,13 @@ acceptable and lag handled. A channel send is not durable delivery.
     steps. A link needs no mark. Ground that closes something when it is pressed gets
     `data-acts`.
   - Can't it be undone, and does it appear where somebody may just have pressed? Use
-    `notAtOnce` (`web/src/frame/Question.svelte`). It does not stop the keyboard, so put
-    the focus on what changes nothing. A form field or its label takes the second press all
-    the same, so that a double tap leaves somebody in it; if one that must not can appear
-    there, put `notAtOnce` around both.
+    `notAtOnce` (`web/src/frame/Question.svelte`). It stops a second key too, and one held
+    down, but the focus still belongs on what changes nothing. A form field or its label
+    takes the second press all the same, so that a double tap leaves somebody in it; if one
+    that must not can appear there, put `notAtOnce` around both. Against a hand alone use
+    `letThrough`, which leaves nothing to clean up (`web/src/window/Post.svelte::showSent`).
   - Does it stay but change what it does after a press beside it? The page does not see
-    that. Call `notAtOnce(button)` when it changes
+    that. Call `notAtOnce(button)` when it changes, and return what it gives back
     (`web/src/writing/Foot.svelte::notAsItWakes`).
   - Would the second press take back what the first one sent or stored, as on a switch, or
     send or store it again, or can the next one with the same words move up into its place?
@@ -327,10 +328,11 @@ acceptable and lag handled. A channel send is not durable delivery.
     (`web/src/window/Reply.svelte`).
 
   Check: read each hit of `DOUBLE_MS` and `detail` outside `double.ts`; one that only
-  tells the keyboard from a hand is fine. At a phone's width, by finger, in WebKit and
-  Firefox: one tap on the button and one 4 px beside it must act as before; then two taps
-  180 ms apart. Tests: `web/tests/twice.spec.ts`. Before you press twice at one place in a
-  test, read `later` in `web/tests/press.ts`. Still to be mended: the switches in
+  tells the keyboard from a hand is fine, or also stops a double click slower than that, as
+  `web/src/feeds/Spot.svelte::press`. At a phone's width, by finger, in WebKit and Firefox:
+  one tap on the button and one 4 px beside it must act as before; then two taps 180 ms
+  apart. Tests: `web/tests/twice.spec.ts`. Before you press twice at one place in a test,
+  read `later` and `laterOpen` in `web/tests/press.ts`. Still to be mended: the switches in
   `web/src/window/Follow.svelte`, `web/src/parts/Votes.svelte` and
   `web/src/window/Comment.svelte`. Whoever mends one takes it off this list in the same
   commit.
