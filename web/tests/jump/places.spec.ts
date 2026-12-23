@@ -115,14 +115,18 @@ test('below the places stand three members at most, whom she follows among them'
   const names = ['kestrel-care', 'kestrel-db', 'kestrel-ops', 'kestrel-qa'];
   const follows = ['kestrel-db', 'old-kestrel'].map((name) => place('member', name));
   const found = places('kestrel', { hers: follows, pages: [], topics: [] });
+  const called = (...names: string[]) => names.map((name) => place('member', name));
   const below = (shown: Place[]) =>
-    members('kestrel', ME, names, found, shown).map(({ name }) => name);
+    members('kestrel', [ME], called(...names), found, shown).map(({ name }) => name);
   expect(below(found)).toEqual(['kestrel-care', 'kestrel-ops', 'kestrel-qa']);
   // No room among the places, and the server does not find him by a later part.
   expect(below(found.slice(0, 1))).toEqual(['old-kestrel', 'kestrel-care', 'kestrel-ops']);
-  const exact = members('kestrel', ME, ['kestrel', ...names], found, found.slice(0, 1));
+  const exact = members('kestrel', [ME], called('kestrel', ...names), found, found.slice(0, 1));
   expect(exact[0]?.name).toBe('kestrel');
-  expect(members('d', ME, ['dana', 'dora'], [ME], []).map(({ name }) => name)).toEqual(['dora']);
+  // She has another name in support, and somebody there has hers.
+  const mine = [ME, place('member', 'dana-2', 'support')];
+  const stranger = place('member', 'dana', 'support');
+  expect(members('d', mine, [ME, ...mine, stranger], [ME], [])).toEqual([stranger]);
 });
 
 test('the letters are marked where they were found', () => {

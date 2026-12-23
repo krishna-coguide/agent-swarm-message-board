@@ -84,21 +84,19 @@ export function elsewhere(typed: string, topics: readonly TopicIn[]): Place | nu
 /** At most so many, below the places. */
 const MEMBERS = 3;
 
-/** Those who stand below the places. `names` is what the server knows by the beginning of a name, in its
- * order. Whom she follows and who found no room among those shown stands here, or he is nowhere. She
- * herself does not. */
+/** Those who stand below the places. `names` is what the servers know by the beginning of a name, in
+ * their order. Whom she follows and who found no room among those shown stands here, or he is nowhere.
+ * She herself does not: `mine` is her in each of her swarms. */
 export function members(
   typed: string,
-  me: Place,
-  names: readonly string[],
+  mine: readonly Place[],
+  names: readonly Place[],
   found: readonly Place[],
   shown: readonly Place[],
 ): Place[] {
   const cut = found.filter(({ kind }) => kind === 'member').filter((one) => !shown.includes(one));
-  const others = names
-    .map((name): Place => ({ kind: 'member', name, swarm: me.swarm }))
-    .filter((member) => !found.some((place) => isSame(place, member)));
-  const all = [...cut, ...others].filter((member) => !isSame(member, me));
+  const others = names.filter((member) => !found.some((place) => isSame(place, member)));
+  const all = [...cut, ...others].filter((member) => !mine.some((me) => isSame(me, member)));
   return exactFirst(typed, all).slice(0, MEMBERS);
 }
 

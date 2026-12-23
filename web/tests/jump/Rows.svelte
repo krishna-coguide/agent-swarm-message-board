@@ -3,11 +3,19 @@
 
 <script lang="ts">
   import Finished from '../../src/jump/Finished.svelte';
-  import { type Act, follow, type Goal, type Light, litIn, nextIn } from '../../src/jump/light';
+  import {
+    type Act,
+    answersIn,
+    follow,
+    type Goal,
+    type Light,
+    litIn,
+    nextIn,
+  } from '../../src/jump/light';
   import { idOf } from '../../src/jump/option';
-  import { elsewhere, members, type Place } from '../../src/jump/places';
+  import { members, type Place } from '../../src/jump/places';
   import Places, { type About } from '../../src/jump/Places.svelte';
-  import { ABOUT, KNOWN, ME, NAMES, OTHERS } from './dana';
+  import { ABOUT, HERS, ME, PAGES, swarmsFor } from './dana';
 
   /** `reached`: so many times the arrow down was pressed. */
   type Props = { begun: string; reached: number };
@@ -16,7 +24,7 @@
   const LIST = 'found';
   let typed = $derived(begun);
   let act = $state.raw<Act | null>(null);
-  const names = $derived(NAMES.filter((name) => name.startsWith(typed)));
+  const swarms = $derived(swarmsFor(typed));
 
   // Not state: what stands is handed back to `follow` alone.
   let before: Light | null = null;
@@ -26,25 +34,20 @@
       address: '/',
       act,
       isInField: true,
-      me: ME,
-      hasLine: true,
-      known: KNOWN,
-      hasAllTopics: true,
-      older: null,
-      names: { typed, found: names },
-      others: OTHERS,
-      awaitsOthers: false,
+      hers: HERS,
+      pages: PAGES,
+      swarms,
       below: { typed, found: [] },
       stood: null,
     });
     return before;
   });
-  const other = $derived(elsewhere(typed, OTHERS));
+  const { mine, other, names } = $derived(answersIn({ typed, swarms }));
   const shown = $derived([
     ...(light.found ?? []).slice(0, other ? 4 : 5),
     ...(other ? [other] : []),
   ]);
-  const below = $derived(members(typed, ME, names, light.found ?? [], shown));
+  const below = $derived(members(typed, mine, names, light.found ?? [], shown));
   const rows = $derived<Place[]>([...shown, ...below]);
   const lit = $derived<Goal | null>((!act && reached && rows[reached]) || litIn(light));
 
