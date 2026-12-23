@@ -795,5 +795,7 @@ class ScriptedSent implements Sent {
     this.board.forget(this);
   }
 
+  sheetGone(): void {}
+
   look(): void {}
 }

@@ -416,6 +416,15 @@
   });
 
   onMount(() => {
+    const here = () => window.navigation?.currentEntry?.id;
+    const opened = here();
+    // Only if she has left it, and not if it is made anew at the same place or cannot be drawn.
+    return () => {
+      if (here() !== opened) sent?.sheetGone();
+    };
+  });
+
+  onMount(() => {
     if (brought?.files.length) {
       // In that line she was writing the title, and what she has put in does not fetch her from it.
       title?.focus(brought.line);
@@ -573,6 +582,10 @@
 <!-- While she reads there is no field that hears it. A key that is held down is one press: the first
   one may only take a topic. -->
 <svelte:window
+  onbeforeunload={(event) => {
+    // Its swarm asks no more, and nothing else has her words.
+    if (foot.says === 'unconfirmed' && foot.isSignedOut) event.preventDefault();
+  }}
   onkeydowncapture={(event) => {
     if (!isSend(event) || !event.repeat) return;
     event.preventDefault();

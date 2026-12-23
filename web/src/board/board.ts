@@ -431,6 +431,9 @@ export type Sent = {
    * that was begun while no swarm was open is on view there, and joins nothing. */
   takeBack(): void;
   throwAway(): void;
+  /** She has left New post, where it stood. One that has nowhere to go since she signed out in another tab
+   * leaves this page too, as was said there. */
+  sheetGone(): void;
   /** Of a refused one: if another tab has sent it, taken it back or thrown it away and this page has
    * not heard of it, it leaves now. */
   look(): void;

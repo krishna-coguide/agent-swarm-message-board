@@ -185,7 +185,7 @@
   const next = $derived.by(() => {
     if (foot.says !== 'unconfirmed') return '';
     const { shut, goesAgain, canRetry } = foot;
-    if (foot.isSignedOut) return 'It may be there already. Only this page still has your words.';
+    if (foot.isSignedOut) return 'It may be there already. Leaving clears your words here.';
     if (isOver) return 'It may be there already. Your words are kept in the Feed.';
     if (shut === 'too many open')
       return `Close one${goesAgain ? ' and it goes again by itself' : ', and retrying is safe'}.`;

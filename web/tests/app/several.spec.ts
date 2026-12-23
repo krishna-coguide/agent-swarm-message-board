@@ -744,7 +744,7 @@ for (const since of ['in since this page', 'in since an older page'] as const)
     await answer(other).click();
     const foot = page.locator('footer[data-part=leaves]');
     const says =
-      /Not confirmed\. You signed out of support in another tab\.\s+It may be there already\. Only this page still has your words\./;
+      /Not confirmed\. You signed out of support in another tab\.\s+It may be there already\. Leaving clears your words here\./;
     await expect(foot).toHaveText(says);
     const row = lists(page).getByRole('link', { name: 'support' });
     await expect(row).toHaveCount(0);
@@ -761,10 +761,24 @@ for (const since of ['in since this page', 'in since an older page'] as const)
     await foot.getByRole('button', { name: 'Copy your words' }).click();
     await expect(foot.getByText('Copied')).toBeVisible();
     expect(posts).toBe(1);
+    // The page has the only copy, and only as long as she has not left it.
+    const asks = () =>
+      page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+    expect(await asks()).toBe(true);
+    await lists(page).getByRole('link', { name: 'Feed' }).click();
+    await expect(foot).toHaveCount(0);
+    expect(await asks()).toBe(false);
+    await page.getByRole('link', { name: 'New post' }).first().click();
+    await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('');
   });
 
-for (const wakes of ['hears it all on waking', 'never hears of it'] as const)
-  test(`a page sleeps while she signs out of both and moss comes in, and ${wakes}: nothing of her post is on it`, async ({
+for (const [who, wakes] of [
+  ['moss', 'hears it all on waking'],
+  ['moss', 'never hears of it'],
+  ['dana', 'hears it all on waking'],
+  ['dana', 'never hears of it'],
+] as const)
+  test(`a page sleeps while she signs out of both and ${who} comes in, and ${wakes}: her post stands there only for her, until she leaves it`, async ({
     page,
     context,
     swarms,
@@ -802,26 +816,38 @@ for (const wakes of ['hears it all on waking', 'never hears of it'] as const)
     await expect(send).toHaveCSS('pointer-events', 'auto');
     await send.click();
     await expect.poll(() => posts).toBe(1);
-    for (const server of Object.values(swarms)) server.name = 'moss';
+    for (const server of Object.values(swarms)) server.name = who;
     const other = await context.newPage();
     await other.goto('/index.html');
     await page.evaluate(() => window.dispatchEvent(new Event('freeze')));
-    await other.evaluate(() => {
+    await other.evaluate((who) => {
       const marks = ['of/platform/dana/in', 'of/support/dana/in'];
       for (const key of [...marks, ...Object.keys(localStorage)]) localStorage.removeItem(key);
       for (const swarm of ['platform', 'support']) {
-        localStorage.setItem(`of/${swarm}/moss/in`, 'his');
-        localStorage.setItem(`name/${swarm}`, 'moss');
+        localStorage.setItem(`of/${swarm}/${who}/in`, 'since then');
+        localStorage.setItem(`name/${swarm}`, who);
       }
-    });
-    await expect.poll(() => page.evaluate(() => localStorage.getItem('name/support'))).toBe('moss');
-    await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('Two schools wait');
+    }, who);
+    await expect
+      .poll(() => page.evaluate(() => localStorage.getItem('of/support/dana/in')))
+      .toBe(who === 'dana' ? 'since then' : null);
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('name/support'))).toBe(who);
+    const heading = page.getByRole('textbox', { name: 'Title' });
+    await expect(heading).toHaveValue('Two schools wait');
     await page.evaluate(
       (event) => window.dispatchEvent(new Event(event)),
       wakes === 'hears it all on waking' ? 'resume' : 'focus',
     );
-    await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('');
+    if (who === 'dana') {
+      await expect(page.getByText('You signed out of support in another tab.')).toBeVisible();
+      await expect(heading).toHaveValue('Two schools wait');
+      await lists(page).getByRole('link', { name: 'Feed' }).click();
+      await expect(heading).toHaveCount(0);
+      await page.getByRole('link', { name: 'New post' }).first().click();
+    }
+    await expect(heading).toHaveValue('');
     await expect(page.getByRole('textbox', { name: 'Text' })).toHaveValue('');
+    expect(posts).toBe(1);
   });
 
 test('another tab signs in as moss in the swarm that is not open here: opened here, it is his', async ({

@@ -342,6 +342,11 @@ export class LiveSent implements Sent, InQueue {
     if (this.letter.from !== null) this.leave();
   }
 
+  sheetGone(): void {
+    // Every other one is kept, and stands there again.
+    if (this.known.type === 'unconfirmed' && this.known.isSignedOut) this.leave();
+  }
+
   /** What would show it is gone. A stored one needs nothing more. */
   letGo(): void {
     if (this.isArriving) this.post.drop(this);
