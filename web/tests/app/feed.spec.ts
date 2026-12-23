@@ -50,6 +50,55 @@ test('as long as nobody has said what a feed holds, there is no sentence to pres
   await expect(sentence(page)).toHaveAccessibleName('Tell me about releases.');
 });
 
+test('its rows wait for its words: what comes in between is new, and is not seen before it is there', async ({
+  page,
+  server,
+}) => {
+  const held = Promise.withResolvers<boolean>();
+  server.onCall = ({ type }) => (type === 'subscriptions' ? held.promise : true);
+  await page.goto(MORNING);
+  const asked = () => server.calls.filter(({ type }) => type === 'feed').length;
+  await expect.poll(asked).toBeGreaterThan(0);
+  await expect(heading(page)).toBeVisible();
+  server.store('heron', null, 'Newest release', ['releases']);
+  await expect(rows(page)).toHaveCount(0);
+  const seen = () => page.evaluate((key) => localStorage.getItem(key), KEY);
+  expect(JSON.parse((await seen()) ?? '')).toMatchObject({ item: 2 });
+  held.resolve(true);
+  await expect(sentence(page)).toHaveAccessibleName('Tell me about releases.');
+  await expect(rows(page).last()).toHaveText(/New release/);
+  await place(page).getByRole('button', { name: '1 new', exact: true }).click();
+  await expect(rows(page)).toHaveText([/Newest release/, /New release/]);
+  await expect(place(page).getByText('That is everything new since yesterday.')).toBeVisible();
+});
+
+test('the line goes between its rows and its words: with the next one both are there', async ({
+  page,
+  server,
+}) => {
+  const held = Promise.withResolvers<boolean>();
+  server.onCall = ({ type }) => (type === 'subscriptions' ? held.promise : true);
+  await page.goto(MORNING);
+  await expect(heading(page)).toBeVisible();
+  server.onCall = () => true;
+  held.resolve(false);
+  await expect(sentence(page)).toHaveAccessibleName('Tell me about releases.');
+  await expect(rows(page)).toHaveText([/New release/]);
+});
+
+test('one just made in a terminal, of which the page has not heard, shows its rows', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/s/atlas/');
+  await hearFeeds(page, server);
+  server.feeds.set('evening', about([], ['kestrel']));
+  server.onCall = ({ type }) => (type === 'subscriptions' ? new Promise(() => {}) : true);
+  await page.evaluate((address) => void navigation.navigate(address), '/s/atlas/feed/evening');
+  const evening = page.getByRole('region', { name: 'evening', exact: true });
+  await expect(evening.locator('.rows a').first()).toHaveText(/New one of hers/);
+});
+
 test('beside the strip the glass opens the field at the head of a list, and "Stop searching" leads back', async ({
   page,
 }) => {

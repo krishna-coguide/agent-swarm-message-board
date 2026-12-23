@@ -65,7 +65,8 @@ export class Reading {
     return this.list.follows ?? NOTHING;
   }
 
-  /** One that this page has not heard of yet can have rows already, and has not ended. */
+  /** One that has just been made in a terminal can have rows before this page has heard of it, and has not
+   * ended. */
   readonly isEnded = $derived.by(() => {
     const { feeds } = this.board;
     return this.list.follows !== null && feeds !== null && !feeds.has(this.name);
@@ -78,8 +79,10 @@ export class Reading {
   private readonly isChanged = $derived.by(() => this.newest() !== this.list);
 
   private readonly rows = $derived.by(() => {
-    const { rows } = this.list;
-    return rows === 'gone' ? null : rows;
+    const { rows, follows } = this.list;
+    // Coming after them, its words would push them down.
+    const isUnknown = follows === null && this.board.feeds === null;
+    return isUnknown || rows === 'gone' ? null : rows;
   });
 
   /** Those above the line, or all of them if there is none. Null until they are there. */
