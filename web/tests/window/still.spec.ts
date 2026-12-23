@@ -226,7 +226,7 @@ test('the caret stays where she writes by the time the conversation comes', asyn
 }) => {
   await dana.open('?later&silent&item=4185');
   await page.keyboard.type('r');
-  const search = page.getByRole('textbox', { name: 'Search' });
+  const search = page.getByRole('combobox', { name: 'Search' });
   await search.click();
   await page.keyboard.type('pay');
   await page.evaluate(() => window.board.answer());

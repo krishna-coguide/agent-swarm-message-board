@@ -16,7 +16,7 @@
   import Columns from './Columns.svelte';
   import type { Common } from './common.svelte';
   import type { Placed } from './gathered.svelte';
-  import { inAll } from './hits.svelte';
+  import type { Hits } from './hits.svelte';
 
   type Props = {
     together: LiveTogether;
@@ -34,6 +34,7 @@
     kept: string | null;
     saving: Saving;
     signOutFrom: (swarm: string) => SigningOut;
+    hits: Hits;
   };
   let {
     together,
@@ -46,12 +47,15 @@
     kept,
     saving,
     signOutFrom,
+    hits,
   }: Props = $props();
   const { width, moving } = $derived(room);
   let columns = $state<Columns>();
   let listed = $state<AllList>();
   let hers = $state<HerWords>();
 
+  // Above what uses it: some of that runs at once.
+  const { jump, searched } = $derived(hits);
   const FEED = { type: 'swarm' } as const;
   $effect.pre(() => common.search(words !== ''));
   $effect(() => common.gathered.follow());
@@ -69,7 +73,6 @@
     return row ? { board: row.board, item: row.row.listed.item } : null;
   });
   const isHere = (one: Placed) => together.boards.some((board) => board === one.board);
-  const searched = $derived(inAll(together));
   const keptWords = new KeptWords(
     untrack(() => together),
     () => kept,
@@ -85,9 +88,12 @@
     }
     if (width === 'phone') return null;
     const { last, beforeSearch: before } = common;
-    const left = words
-      ? besideSearch(searched, words, { last, before, inFeed: first })
-      : (last ?? first);
+    // Looked at with any letters, or it would be let go for a moment and asked for again before the posts.
+    const inFeed = first;
+    // As long as no posts are asked for, nothing opens beside the letters.
+    const inSearch = () =>
+      jump.asksPosts ? besideSearch(searched, words, { last, before, inFeed }) : last;
+    const left = words ? inSearch() : (last ?? inFeed);
     return left && isHere(left) ? left : null;
   });
   $effect(() => {
@@ -98,9 +104,12 @@
 
   /** Also what the key `n` does. */
   function letIn(words: string): void {
+    const names = jump.list?.waiting.length ?? 0;
     const count = common.letIn(words);
-    if (count === 0) return;
+    jump.letIn();
+    if (count === 0 && names === 0) return;
     listed?.toTop();
+    if (count === 0) return;
     const newest = together
       .list(FEED, words)
       .rows?.find(({ board, row }) => row.listed.author !== board.me);
@@ -127,7 +136,6 @@
   author={null}
   {newPost}
   letIn={() => letIn(words)}
-  enter={() => listed?.enter()}
   kept={common.kept}
 >
   {#snippet list(isTouched)}
@@ -140,6 +148,7 @@
       {kept}
       {isTouched}
       {newPost}
+      {hits}
       search={room.search}
       letIn={() => letIn(words)}
       {signOutFrom}

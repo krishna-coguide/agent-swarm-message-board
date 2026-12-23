@@ -6,7 +6,6 @@ import type { Board, PlacedRow, Together } from '../board/board';
 import { once } from '../board/once.svelte';
 import { nowhere, type Stood } from '../board/stood';
 import { swarms } from '../remembered';
-import { Met } from './met';
 import { Gathered, isSame, type Placed, placedOf } from './gathered.svelte';
 
 const FEED = { type: 'swarm' } as const;
@@ -137,7 +136,6 @@ export class Common {
   last = $state.raw<Placed | null>(null);
   /** What was open when a search began. What is opened in a search does not outlast it. */
   #before: { open: Placed | null } | null = null;
-  met = new Met();
   /** Changes each time something is let in. */
   round = $state(0);
   /** The feed was pressed in the side, and what waits there has not been let in yet. */
@@ -167,7 +165,6 @@ export class Common {
     else if (this.#before) {
       this.last = this.#before.open;
       this.#before = null;
-      this.met = new Met();
     }
   }
 

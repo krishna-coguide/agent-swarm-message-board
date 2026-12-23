@@ -4,21 +4,23 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import type { PlacedRow } from '../board/board';
+  import type { Place } from '../jump/places';
+  import Places from '../jump/Places.svelte';
   import type { Hits } from './hits.svelte';
-  import { leading, ratingOf } from './members';
+  import { ratingOf } from './members';
   import Near from './Near.svelte';
   import SearchLine from './SearchLine.svelte';
 
   type Props = {
-    found: Hits;
-    /** Several swarms are searched, and each row says which one it is in. */
-    isPlaced?: boolean;
-    words: string;
+    hits: Hits;
+    /** The open swarm. Null where all of hers are. */
+    swarm: string | null;
     /** The field stands in the place of the head, so the head stands here. */
     isAtHead: boolean;
-    rows: Snippet<[some: readonly PlacedRow[], searched: string]>;
+    /** `isOld`: for the letters before, and the field does not lead there. */
+    rows: Snippet<[some: readonly PlacedRow[], searched: string, isOld: boolean]>;
   };
-  let { found, isPlaced = true, words, isAtHead, rows }: Props = $props();
+  let { hits, swarm, isAtHead, rows }: Props = $props();
 
   const NUMBERS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
   const countOf = ({ length }: readonly string[]) =>
@@ -27,22 +29,27 @@
   const formsOf = (names: readonly string[]) =>
     names.length > 2 ? [countOf(names)] : [names.join(' and '), countOf(names)];
 
-  const { apart, groups, lone } = $derived(found);
-  const { word } = $derived(found.searching);
-  const members = $derived.by(() => {
-    if (apart && !lone) return [];
-    return lone ? (found.members ?? []) : leading(found.members ?? [], word);
-  });
+  const { stands, words, jump, about, searched } = $derived(hits);
+  const list = $derived(jump.list);
+  const apart = $derived(stands?.isSaid ? stands.apart : null);
+  const places = $derived(list?.places ?? []);
+  const members = $derived(stands?.members ?? []);
+  const typedBefore = $derived(stands?.isOld ? stands.typed : null);
+  const hasRows = $derived(places.length + members.length > 0);
+  /** With several swarms one of them can always be late, and places stand there with the letter. So the line
+   * has its place from the first one on, or it would push them down. Where nothing stands below it, the
+   * sentence of `apart` takes that place and says both. */
+  const hasLine = $derived(searched.names.length > 1 && (hasRows || !apart));
   /** Never why: that stands at the side. */
   const missing = $derived.by(() => {
-    const { missing } = found;
-    if (missing.length === 0) return [];
-    const verb = missing.length === 1 ? "wasn't" : "weren't";
-    return formsOf(missing).map((who) => `${who} ${verb} searched`);
+    const names = stands?.missing ?? hits.missing;
+    if (names.length === 0) return [];
+    const verb = names.length === 1 ? "wasn't" : "weren't";
+    return formsOf(names).map((who) => `${who} ${verb} searched`);
   });
   /** The first one that has room. What will not come any more is said before what still may. */
   const lines = $derived.by(() => {
-    const { owing } = found;
+    const owing = stands?.owing ?? [];
     const still = owing.length ? formsOf(owing) : [];
     if (!missing.length) return still.map((who) => `Still searching ${who}`);
     // The name of a swarm keeps its small letter.
@@ -50,64 +57,81 @@
     return still.length ? [`${said[0]}, still searching ${still[0]}`, ...said] : said;
   });
   const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+  const near = $derived([
+    ...(apart ? (stands?.others ?? []) : []),
+    ...(apart ? (stands?.near ?? []) : []).map(({ board, topic }) => ({
+      kind: 'topic' as const,
+      name: topic.name,
+      swarm: board.swarm,
+    })),
+  ]);
+  /** In the order in which they came, for so the arrows go through them. */
+  const lateRuns = $derived(
+    (list?.late ?? []).reduce<Place[][]>((runs, place) => {
+      const last = runs.at(-1);
+      const isNext = last && (last[0]?.kind === 'member') === (place.kind === 'member');
+      return isNext ? [...runs.slice(0, -1), [...last, place]] : [...runs, [place]];
+    }, []),
+  );
+  const boardOf = (swarm: string) => searched.boards.find((board) => board.swarm === swarm);
+  const ratingIn = ({ name, swarm }: Place) => {
+    const board = boardOf(swarm);
+    return board && ratingOf(board, name);
+  };
 </script>
 
-{#snippet nowhere()}
-  <p role="status">
-    {#if missing.length}
-      <span>{apart?.line},</span> <span>but {missing[0]}</span>
-    {:else}
-      {apart?.line}
-    {/if}
-  </p>
+{#snippet found(places: readonly Place[], members: readonly Place[])}
+  <Places
+    typed={words}
+    {typedBefore}
+    {places}
+    {members}
+    {swarm}
+    {about}
+    hrefOf={(place) => jump.hrefOf(place)}
+    optionOf={(goal) => jump.optionOf(goal)}
+  />
 {/snippet}
 
-{#snippet near(some: Hits['topics'])}
-  {#each some as { board, topic } (`${board.swarm} ${topic.name}`)}
-    <Near swarm={board.swarm} source={{ type: 'topic', name: topic.name }} {isPlaced} />
-  {/each}
-{/snippet}
-
-{#if found.isOffline}
-  {#if !found.isTooOld}
-    <p>{found.isDropped ? 'The search starts when the connection is back' : missing[0]}</p>
+{#if hits.isOffline}
+  {#if !hits.isTooOld}
+    <p>{hits.isDropped ? 'The search starts when the connection is back' : missing[0]}</p>
   {/if}
-{:else if groups}
-  {#if isAtHead && apart && apart.head !== words}<h2>{apart.head}</h2>{/if}
-  {#if apart && !lone}{@render nowhere()}{/if}
-  {#if found.hasLine}
-    <!-- It keeps its place once everybody has answered. -->
-    <SearchLine texts={lines} isLow={found.isLineLow} />
+  {@render found(places, [])}
+{:else}
+  {#if hasLine}
+    <!-- It keeps its place, whoever answers when. -->
+    <SearchLine texts={lines} />
   {/if}
-  {#if members.length && (!lone || found.isRested)}
-    <div class={lone ? 'lone' : 'members'}>
-      {#each members as { board, name } (`${board.swarm} ${name}`)}
-        <Near
-          swarm={board.swarm}
-          source={{ type: 'author', name }}
-          rating={ratingOf(board, name)}
-          letters={lone ? 0 : word.length}
-          {isPlaced}
-        />
-      {/each}
-    </div>
+  {@render found(places, members)}
+  {#if apart}
+    {#if isAtHead && apart.head !== words}<h2>{apart.head}</h2>{/if}
+    <p role="status">
+      {#if missing.length && !hasRows}
+        <span>{apart.line},</span> <span>but {missing[0]}</span>
+      {:else}
+        {apart.line}
+      {/if}
+    </p>
   {/if}
-  {#if lone && found.isRested}
-    {@render near(found.topics)}
-    {@render nowhere()}
-    {@render near(found.topicsNear)}
-  {/if}
-  {#each groups as { name, rows: some } (name)}
+  {#each stands?.groups ?? [] as { name, rows: some } (name)}
     {#if name}<h2>{name}</h2>{/if}
-    {@render rows(some, name || words)}
+    {@render rows(some, name || (stands?.typed ?? words), typedBefore !== null)}
+  {/each}
+  {#each near as place (`${place.kind} ${place.swarm} ${place.name}`)}
+    <Near
+      swarm={place.swarm}
+      source={{ type: place.kind === 'member' ? 'author' : 'topic', name: place.name }}
+      rating={place.kind === 'member' ? ratingIn(place) : null}
+      isPlaced={searched.isInAll}
+    />
+  {/each}
+  {#each lateRuns as run, at (at)}
+    {#if run[0]?.kind === 'member'}{@render found([], run)}{:else}{@render found(run, [])}{/if}
   {/each}
 {/if}
 
 <style>
-  .members {
-    margin-bottom: 20px;
-  }
-
   /* The second half stands whole on the next line if it has no room. */
   p > span {
     display: inline-block;

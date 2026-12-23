@@ -258,6 +258,9 @@ export class ScriptedBoard implements Board {
       get news() {
         return all().filter(isNews).length;
       },
+      get newsHere() {
+        return all().filter(isNews).length;
+      },
       get newRows() {
         return all().filter(isNews).map(toRow);
       },

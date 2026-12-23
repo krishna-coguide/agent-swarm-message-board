@@ -13,6 +13,7 @@ import {
   type Remembered,
   swarms,
 } from '../remembered';
+import { Met } from '../jump/met';
 import type { Lit } from '../jump/search.svelte';
 import { Anywhere, LivePlaceless } from './anywhere.svelte';
 import { apart } from './apart.svelte';
@@ -47,6 +48,7 @@ export class LiveTogether implements Together {
   );
   readonly uploads: Uploads = apart(() => new Uploads(null, this.draft, this.anywhere));
   lit: Lit = {};
+  readonly met = new Met();
   private readonly closed = new AbortController();
   /** The swarm at whose door she stands. */
   private door: string | null = null;

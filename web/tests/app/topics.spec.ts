@@ -8,7 +8,7 @@ import { scrollTo, T, test, waitOnce } from '../board/swarms';
 // The page of all topics of one swarm, for whoever is in several.
 
 const lists = (page: Page) => page.getByRole('navigation', { name: 'Lists' });
-const field = (page: Page) => page.getByRole('textbox', { name: 'Search' });
+const field = (page: Page) => page.locator('search input');
 const list = (page: Page) => page.locator('section.list');
 const box = (page: Page) => page.getByRole('region', { name: 'Topics' }).locator('.box');
 const total = (page: Page) => page.locator('.all .total');

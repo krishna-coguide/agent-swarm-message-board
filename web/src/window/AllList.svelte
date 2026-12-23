@@ -19,7 +19,7 @@
   import Found from './Found.svelte';
   import Fresh from './Fresh.svelte';
   import { litAmong, type Placed } from './gathered.svelte';
-  import { Hits, inAll } from './hits.svelte';
+  import { goalOf, type Hits } from './hits.svelte';
   import Late from './Late.svelte';
   import Orders from './Orders.svelte';
   import Queued, { queuedIn } from './Queued.svelte';
@@ -40,6 +40,7 @@
     isTouched: boolean;
     newPost: string;
     search: Search;
+    hits: Hits;
     letIn: () => void;
     signOutFrom: (swarm: string) => SigningOut;
   };
@@ -52,19 +53,14 @@
     isTouched,
     newPost,
     search,
+    hits: found,
     letIn,
     signOutFrom,
   }: Props = $props();
 
-  const list = $derived(together.list({ type: 'swarm' }, words));
-  const everywhere = untrack(() => inAll(together));
-  const found = new Hits(
-    () => everywhere,
-    () => words,
-    () => common.round,
-    () => common.met,
-  );
-  export const enter = (): void => found.searching.enter();
+  const { jump } = $derived(found);
+  /** Null for a search that asks for no posts. */
+  const list = $derived(words && !jump.asksPosts ? null : together.list({ type: 'swarm' }, words));
   const { gathered } = $derived(common);
   const { groups } = $derived(gathered);
   const queued = $derived(queuedIn(together.boards));
@@ -81,11 +77,14 @@
   const isBest = $derived(best !== null && common.isBest && !isHeld);
   const long = $derived(isBest ? (groups?.below(ranked ?? []) ?? []) : (groups?.rest ?? []));
   // Counted is the whole list, and the way back to Newest stays: what stands above changes.
-  const hasOrders = $derived((list.rows?.length ?? 0) > (common.isBest ? 0 : 1));
+  const hasOrders = $derived((list?.rows?.length ?? 0) > (common.isBest ? 0 : 1));
 
   const lit = $derived.by(() => {
     const inFeed = groups ? [...groups.calls, ...groups.each, ...long] : [];
-    return litAmong(words ? (found.groups ?? []).flatMap(({ rows }) => rows) : inFeed, open);
+    return litAmong(
+      words ? (found.stands?.groups ?? []).flatMap(({ rows }) => rows) : inFeed,
+      open,
+    );
   });
 
   const offlineSince = $derived(offlineSinceIn(together));
@@ -107,7 +106,7 @@
   /** What stood there when she came, if another order was on its way then. */
   const foundOld = untrack(() => (best?.isComing ? orderNow : null));
   const isShown = $derived.by(() => {
-    if (words) return found.groups !== null;
+    if (words) return found.stands !== null || Boolean(jump.list?.places.length);
     // Whoever comes to it does not see an order that is about to change, and without one her place in the
     // list would be lost. With no line it may never come.
     const isAwaitedHere = isBest && (!ranked || (foundOld !== null && foundOld === orderNow));
@@ -137,8 +136,8 @@
 
   /** Null when nothing older comes. */
   const end = $derived.by(() => {
-    const { rows, hasMore } = isBest && best ? best : list;
-    return isShown && hasMore ? (rows?.length ?? null) : null;
+    const long = isBest ? best : list;
+    return isShown && long?.hasMore ? (long.rows?.length ?? null) : null;
   });
 
   let shelf = $state<Shelf>();
@@ -148,8 +147,9 @@
 </script>
 
 {#snippet beside()}
-  {#if isShown && list.waiting && offlineSince === null}
-    <Fresh waiting={list.waiting} {letIn} />
+  {const waiting = $derived(words ? found.waiting : (list?.waiting ?? 0))}
+  {#if isShown && waiting && offlineSince === null}
+    <Fresh {waiting} {letIn} />
   {/if}
   <Offline board={{ offlineSince, isOutdated: together.isTooOld }} />
   <NewPostLink href={newPost} isPale={!isShown && !words} />
@@ -162,13 +162,16 @@
   head={search.isAtHead ? field : undefined}
   {beside}
   isSearch={words !== ''}
-  isAlone={words !== '' && (found.apart !== null || found.isOffline)}
+  isAlone={words !== '' && (Boolean(found.stands?.apart) || found.isOffline)}
   places={common.places}
   place={isBest ? BEST_PLACE : placeOf(words)}
   {open}
   foot={late}
   {end}
   more={() => (isBest ? best : list)?.more()}
+  jump={words ? jump : null}
+  isComing={words !== '' && found.stands?.isOld !== false}
+  isAwaited={found.isAwaited}
   children={isShown || (words ? found.isOffline : isUnheard(together)) ? rows : null}
 />
 
@@ -178,7 +181,13 @@
   <SearchHead name={head} {words} {search} {newPost} />
 {/snippet}
 
-{#snippet group(some: readonly PlacedRow[], searched: string, isLead: boolean, isLifted = false)}
+{#snippet group(
+  some: readonly PlacedRow[],
+  searched: string,
+  isLead: boolean,
+  isLifted = false,
+  isOld = true,
+)}
   <PlacedRows
     rows={some}
     hrefOf={(swarm, item) => besideAll(words, swarm, item)}
@@ -189,17 +198,18 @@
     round={common.round}
     {isLead}
     {textsOf}
+    optionFor={isOld ? undefined : (one) => jump.optionOf(goalOf(one))}
     liftOf={(one) => (isLifted ? (best?.reasonFor(one) ?? null) : null)}
   />
 {/snippet}
 
-{#snippet results(some: readonly PlacedRow[], searched: string)}
-  {@render group(some, searched, false)}
+{#snippet results(some: readonly PlacedRow[], searched: string, isOld: boolean)}
+  {@render group(some, searched, false, false, isOld)}
 {/snippet}
 
 {#snippet rows()}
   {#if words}
-    <Found {found} {words} isAtHead={search.isAtHead} rows={results} />
+    <Found hits={found} swarm={null} isAtHead={search.isAtHead} rows={results} />
   {:else}
     {#if groups?.calls.length}
       <h2>For you</h2>

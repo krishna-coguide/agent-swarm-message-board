@@ -65,7 +65,7 @@
   import FullNote from './FullNote.svelte';
   import Found from './Found.svelte';
   import { litAmong, type Placed, postOf } from './gathered.svelte';
-  import { Hits, type Searched } from './hits.svelte';
+  import { goalOf, type Hits } from './hits.svelte';
   import Late from './Late.svelte';
   import Fresh from './Fresh.svelte';
   import Orders from './Orders.svelte';
@@ -85,7 +85,7 @@
     view: View;
     /** What is really open. Without an item in the address it is the first of the list. */
     open: Placed | null;
-    searched: Searched;
+    hits: Hits;
     /** Where the row of something that was found leads. */
     hrefOf: (swarm: string, item: number) => string;
     /** The reply to it is being written: there the text stands in its field. */
@@ -104,7 +104,7 @@
     choice,
     view,
     open: placedOpen,
-    searched,
+    hits: found,
     hrefOf,
     isTouched,
     isPhone,
@@ -114,6 +114,7 @@
     letIn,
   }: Props = $props();
 
+  const { jump, searched } = $derived(found);
   const list = $derived(board.list(view.source, view.words));
   const open = $derived(placedOpen?.board === board ? placedOpen.item : null);
   const isInbox = $derived(view.source.type === 'inbox' && !view.words);
@@ -137,7 +138,8 @@
 
   const hasOrders = $derived(best !== null && !best.isRefused && rowsOf(list).length > 1);
 
-  const isLoaded = $derived(list.rows !== null);
+  // Of a search the light says whether it asks for posts at all.
+  const isLoaded = $derived(!view.words && list.rows !== null);
 
   // The name of a topic stands whole, and so does that of a swarm, which has no Follow, and where what is
   // new goes down beside the first heading. When it gets tight, first what is new goes down beside Newest
@@ -230,14 +232,6 @@
 
   const known = (items: number[]) => items.map((item) => board.row(item)).filter((row) => !!row);
 
-  const found = new Hits(
-    () => searched,
-    () => view.words,
-    () => choice.round,
-    () => choice.met,
-  );
-  export const enter = (): void => found.searching.enter();
-
   /** They stand at the head of the long list. */
   const queued = $derived(queuedIn([board]));
 
@@ -281,12 +275,14 @@
   const openPost = $derived(open === null ? null : (postOf({ board, item: open })?.item ?? null));
   const litHit = $derived(
     litAmong(
-      (found.groups ?? []).flatMap(({ rows }) => rows),
+      (found.stands?.groups ?? []).flatMap(({ rows }) => rows),
       placedOpen,
     ),
   );
-  const isShown = $derived((view.words ? found.groups : groups) !== null);
-  const hitList = $derived(view.words ? searched.list(view.words) : null);
+  const isShown = $derived(
+    view.words ? found.stands !== null || Boolean(jump.list?.places.length) : groups !== null,
+  );
+  const hitList = $derived(view.words && jump.asksPosts ? searched.list(view.words) : null);
   const textsOf = $derived(textsIn(searched.boards));
   /** One row at most: that of the comment, or else that of its post. */
   const lit = $derived.by(() => {
@@ -326,7 +322,7 @@
 </script>
 
 {#snippet fresh()}
-  {const waiting = $derived((hitList ?? list).waiting)}
+  {const waiting = $derived(view.words ? found.waiting : list.waiting)}
   {const isUnheard = $derived(hitList ? found.isUnheard : board.offlineSince !== null)}
   {#if isShown && waiting && !isUnheard}
     <Fresh {waiting} {letIn} isShort={isFreshShort} />
@@ -370,7 +366,7 @@
       swarm={board.swarm}
       words={view.words}
       open={isPhone ? null : open}
-      isClose={found.apart !== null || found.isOffline}
+      isClose={Boolean(found.stands?.apart) || found.isOffline}
       onclick={search.goOn}
     />
   {/if}
@@ -396,12 +392,15 @@
   {beside}
   note={why}
   isSearch={view.words !== ''}
-  isAlone={found.apart !== null || found.isOffline}
+  isAlone={Boolean(found.stands?.apart) || found.isOffline}
   places={choice.places}
   place={isBest ? bestKeyOf(view) : placeIn(view, searched)}
   open={placedOpen}
   {end}
   more={() => void (isBest ? best : (hitList ?? list))?.more()}
+  jump={view.words ? jump : null}
+  isComing={view.words !== '' && found.stands?.isOld !== false}
+  isAwaited={found.isAwaited}
   children={isShown || found.isOffline || board.waitsForTab ? rows : null}
   foot={late}
 />
@@ -410,7 +409,7 @@
   <Late {boards} open={placedOpen} />
 {/snippet}
 
-{#snippet hits(rows: readonly PlacedRow[], words: string)}
+{#snippet hits(rows: readonly PlacedRow[], words: string, isOld: boolean)}
   <PlacedRows
     {rows}
     {hrefOf}
@@ -422,6 +421,7 @@
     isPlaced={searched.isInAll}
     hasTopic={view.source.type !== 'topic'}
     {textsOf}
+    optionFor={isOld ? undefined : (one) => jump.optionOf(goalOf(one))}
   />
 {/snippet}
 
@@ -454,13 +454,7 @@
   {#if board.waitsForTab}
     <p><Elsewhere /></p>
   {:else if view.words}
-    <Found
-      {found}
-      words={view.words}
-      isAtHead={search.isAtHead}
-      isPlaced={searched.isInAll}
-      rows={hits}
-    />
+    <Found hits={found} swarm={board.swarm} isAtHead={search.isAtHead} rows={hits} />
   {:else if groups}
     {#if isFeed}{@render corner()}{:else}{@render orders()}{/if}
     {#each groups as { name, rows } (name)}

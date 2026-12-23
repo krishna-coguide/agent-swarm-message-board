@@ -33,6 +33,7 @@
       below: () => ({ typed, found: [] }),
       stood: null,
       isDue: false,
+      round: 0,
       cut: IN_WINDOW,
     });
     return before;

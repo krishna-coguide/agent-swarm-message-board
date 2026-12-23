@@ -39,6 +39,7 @@
         address: () => url.pathname,
         isTopics: () => false,
         below: () => (hasPosts ? [{ kind: 'post', item: 7, swarm: 'platform' }] : []),
+        hasPosts: () => true,
         hrefBelow: () => besideAll(typed, 'platform', 7),
         onenter: (address) => (document.title = address),
         get list() {

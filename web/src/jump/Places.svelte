@@ -31,11 +31,13 @@
   import Icon from '../parts/Icon.svelte';
   import Rated from '../parts/Rated.svelte';
   import type { Jump } from './search.svelte';
-  import { lettersIn } from './places';
+  import { begins, lettersIn } from './places';
 
   /** The rows of places and members. Whoever shows them puts the `listbox` round them and the posts. */
   type Props = {
     typed: string;
+    /** The members can still be those of the letters before. Then they are no rows that the field leads to. */
+    typedBefore?: string | null;
     places: readonly Place[];
     members: readonly Place[];
     /** The open swarm. Null where all of hers are. */
@@ -45,7 +47,16 @@
     hrefOf: (place: Place) => string;
     optionOf: Jump['optionOf'];
   };
-  let { typed, places, members, swarm, about, hrefOf, optionOf }: Props = $props();
+  let {
+    typed,
+    typedBefore = null,
+    places,
+    members,
+    swarm,
+    about,
+    hrefOf,
+    optionOf,
+  }: Props = $props();
 
   /** What a swarm has says which one that is, if it is another one or both have one of that name. */
   const saysSwarm = (place: Place) =>
@@ -65,8 +76,8 @@
   }
 </script>
 
-{#snippet marked(name: string)}
-  {const [before, letters, after] = $derived(lettersIn(name, typed))}
+{#snippet marked(name: string, by: string)}
+  {const [before, letters, after] = $derived(lettersIn(name, by))}
   <!-- prettier-ignore -->
   <b>{before}{#if letters}<mark>{letters}</mark>{/if}{after}</b>
 {/snippet}
@@ -83,7 +94,7 @@
             {:else}
               <Icon name={ICONS[place.kind]} size={18} />
             {/if}
-            {@render marked(place.name)}
+            {@render marked(place.name, typed)}
             {#if saysSwarm(place)}
               <span class="swarm"><Icon name="swarm" size={13} /><span>{place.swarm}</span></span>
             {/if}
@@ -99,10 +110,13 @@
       <div class="members">
         {#each members as member (`${member.swarm} ${member.name}`)}
           {const { rating = null } = $derived(about(member))}
-          <a href={hrefOf(member)} data-near {...optionOf(member)}>
+          <a href={hrefOf(member)} data-near {...typedBefore === null ? optionOf(member) : {}}>
             <span class="tile"><Bird name={member.name} size={36} grey={rating?.badly} /></span>
             <span class="words">
-              {@render marked(member.name)}
+              {@render marked(
+                member.name,
+                begins(member.name, typed) ? typed : (typedBefore ?? typed),
+              )}
               <span class="what">
                 Member<Rated {rating} />{#if saysSwarm(member)}
                   <span class="swarm">
@@ -126,6 +140,8 @@
     --tile-left: 14px;
     --tile: 36px;
     --tile-gap: 14px;
+    /* Beside the row on the left. */
+    --free: 0px;
 
     padding: 2px 0 16px;
   }
@@ -137,7 +153,7 @@
   a {
     display: flex;
     align-items: center;
-    margin-right: 8px;
+    margin: 0 8px 0 var(--free);
     padding-right: 10px;
     border-radius: 9px;
     color: var(--text-2);
@@ -154,7 +170,7 @@
 
   .places a {
     height: 34px;
-    padding-left: var(--sign-left);
+    padding-left: calc(var(--sign-left) - var(--free));
 
     > :global(svg:first-child) {
       flex: none;
@@ -203,7 +219,7 @@
     align-items: start;
     gap: var(--tile-gap);
     padding-block: 9px;
-    padding-left: var(--tile-left);
+    padding-left: calc(var(--tile-left) - var(--free));
   }
 
   .tile {
@@ -287,5 +303,10 @@
   :global([data-width='phone']) .found {
     --sign-left: 26px;
     --tile-left: 18px;
+    --free: 8px;
+
+    a {
+      border-radius: 12px;
+    }
   }
 </style>

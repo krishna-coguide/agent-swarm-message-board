@@ -2,12 +2,13 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import type { Board } from './board/board';
   import type { LiveTogether } from './board/together.svelte';
   import Entry from './Entry.svelte';
   import Frame from './frame/Frame.svelte';
   import { swarmsOf } from './frame/swarm';
+  import { IN_WINDOW } from './jump/places';
   import { Jump } from './jump/search.svelte';
   import Leaving from './Leaving.svelte';
   import { isForInput, isTyping } from './parts/keys';
@@ -25,9 +26,11 @@
   import { signingOut, type SigningOut } from './signOut';
   import { offlineSinceIn, silentBoard } from './silent';
   import type { Saving } from './unheard/saving.svelte';
+  import { aboutIn } from './window/about';
   import AllWindow from './window/AllWindow.svelte';
   import { keyOf } from './window/choice.svelte';
   import { type Common, isNeverCalled } from './window/common.svelte';
+  import { Hits, inAll } from './window/hits.svelte';
   import InboxWindow from './window/InboxWindow.svelte';
   import NeverCalled from './window/NeverCalled.svelte';
   import AllNew from './writing/AllNew.svelte';
@@ -126,20 +129,25 @@
         words: searched,
         address: () => (page.type === 'all' ? page.list : page.type),
         isTopics: () => false,
-        below: () => {
-          const { rows } = together.list({ type: 'swarm' }, searched());
-          if (!rows) return null;
-          return rows.map(
-            ({ board: { swarm }, row }) =>
-              ({ kind: 'post', item: row.listed.item, swarm }) as const,
-          );
-        },
+        below: () => hits.below,
+        hasPosts: (board) => hits.hasAnswered(board),
+        list: { id: 'found', cut: IN_WINDOW },
+        onenter: (address) => enter(new URL(address, location.href)),
         hrefBelow: (goal) => {
           if (goal.kind === 'search') return besideAll(searched());
           return besideAll(searched(), goal.swarm, goal.item);
         },
       }),
   );
+
+  onDestroy(() => jump.close());
+  const inEach = untrack(() => inAll(together));
+  const hits: Hits = new Hits({
+    searched: () => inEach,
+    words: searched,
+    jump: () => jump,
+    about: (place) => aboutIn(together.boards, calls.news, place),
+  });
 
   const isWriting = $derived(page.type === 'newAmong');
   let stood = untrack(() => isWriting);
@@ -229,6 +237,7 @@
         <AllWindow
           {together}
           {common}
+          {hits}
           {at}
           {room}
           words={page.words}

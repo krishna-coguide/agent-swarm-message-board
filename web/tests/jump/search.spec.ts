@@ -380,8 +380,7 @@ test('in no swarm one that says nothing holds up what the others have only for a
   await expect(shown(page)).toHaveCount(0);
   await page.clock.runFor(200);
   await expect(shown(page)).toHaveText([/kestrel-care/, /kestrel-db/]);
-  // Support may still have what fits best.
-  await expect(lit(page)).toHaveText('nothing');
+  await expect(lit(page)).toHaveText('kestrel-care in platform');
   // With other letters all have their moment again.
   await field(page).fill('kest');
   await expect.poll(() => asked(platform, 'names')).toBe(2);
@@ -399,7 +398,7 @@ test('nor does the one she is in', async ({ page, swarms: { platform, support } 
   await expect(shown(page)).toHaveCount(0);
   await page.clock.runFor(200);
   await expect(shown(page)).toHaveText([/kestrel Member.*support/]);
-  await expect(lit(page)).toHaveText('nothing');
+  await expect(lit(page)).toHaveText('kestrel in support');
 });
 
 test('a second one that answers does not make the others wait longer', async ({
@@ -519,6 +518,8 @@ for (const hand of HANDS) {
     swarms: { support },
   }) => {
     support.store('moss', null, 'Notes', ['kes-notes']);
+    // Or kestrel would come late, now and then before the press.
+    support.members = ['dana-2', 'moss'];
     const office = new Server('office');
     await office.open(page);
     await page.addInitScript(() => localStorage.setItem('name/office', 'dana'));
@@ -547,38 +548,40 @@ test('after Back nothing is drawn before the row she left can stand in its place
   page,
   swarms: { platform, support },
 }) => {
+  // Too old for the list, so it is asked for each time.
+  platform.store('heron', null, 'Long ago', ['kestrel']);
+  platform.oldTopics = ['kestrel'];
+  support.members = ['dana-2', 'moss'];
   await open(page, 'platform', '&bare');
-  await field(page).fill('kes');
-  const rows = [/kestrel-care/, /kestrel-db/, /kestrel Member.*support/];
-  await expect(shown(page)).toHaveCount(3);
-  for (let at = 0; at < 2; at += 1) await field(page).press('ArrowDown');
-  await expect(lit(page)).toHaveText('kestrel in support');
+  await field(page).fill('kestrel');
+  const rows = [/^\s*kestrel\s*$/, /kestrel-care/, /kestrel-db/];
+  await expect(async () => {
+    await page.clock.runFor(300);
+    await expect(lit(page)).toHaveText('kestrel in platform', { timeout: 100 });
+  }).toPass();
   for (const isSlow of [false, true]) {
     await field(page).press('Enter');
-    await expect(page).toHaveURL('/s/support/by/kestrel');
+    await expect(page).toHaveURL('/s/platform/topic/kestrel');
     const { promise, resolve } = Promise.withResolvers<boolean>();
-    support.onCall = ({ type }) => (type === 'names' ? promise : true);
-    const before = asked(platform, 'names');
+    platform.onCall = ({ type }) => (type === 'feed' ? promise : true);
     await page.goBack();
-    await expect.poll(() => asked(platform, 'names')).toBe(before + 1);
     await expect(field(page)).toBeFocused();
+    await page.clock.runFor(300);
     await expect(shown(page)).toHaveCount(0);
     if (isSlow) {
-      // It is not waited for much longer, and stands at the end of what is there.
+      // It is not waited for much longer. It stands at the end of what is there, and takes no light.
       await expect(async () => {
         await page.clock.runFor(1_100);
-        await expect(shown(page)).toHaveText(rows.slice(0, 2), { timeout: 100 });
+        await expect(shown(page)).toHaveText(rows.slice(1), { timeout: 100 });
       }).toPass();
-      await expect(lit(page)).toHaveText('nothing');
     }
     resolve(true);
-    await expect(lit(page)).toHaveText('kestrel in support');
-    // The last one is late there, and drawn otherwise.
-    await expect(shown(page)).toHaveText(isSlow ? [...rows.slice(0, 2), /^kestrel$/] : rows);
+    await expect(shown(page)).toHaveText(isSlow ? [...rows.slice(1), ...rows.slice(0, 1)] : rows);
+    await expect(lit(page)).toHaveText(`${isSlow ? 'kestrel-care' : 'kestrel'} in platform`);
   }
 });
 
-test('what is lit and has no row is said by the field alone', async ({
+test('what comes after the wait takes no light, and below posts no row', async ({
   page,
   swarms: { support },
 }) => {
@@ -591,13 +594,11 @@ test('what is lit and has no row is said by the field alone', async ({
     await page.clock.runFor(1_100);
     await expect(shown(page)).toHaveCount(2, { timeout: 100 });
   }).toPass();
+  await expect(lit(page)).toHaveText('kestrel-care in platform');
   resolve(true);
-  await expect(lit(page)).toHaveText('kestrels in support');
-  await expect(page.getByRole('option', { selected: true })).toHaveCount(0);
-  await expect(field(page)).not.toHaveAttribute('aria-activedescendant');
-  await field(page).press('ArrowUp');
-  await expect(lit(page)).toHaveText('kestrels in support');
-  await field(page).press('ArrowDown');
+  await expect.poll(() => asked(support, 'names')).toBe(1);
+  await page.clock.runFor(1_100);
+  await expect(shown(page)).toHaveText([/kestrel-care/, /kestrel-db/]);
   await expect(lit(page)).toHaveText('kestrel-care in platform');
   await expect(field(page)).toHaveAttribute('aria-activedescendant', /kestrel-care/);
 });

@@ -60,6 +60,7 @@ const begun = (typed: string, stood: Goal | null): Omit<Now, 'swarms'> => ({
   below: () => null,
   stood: stood && { typed, found: stood },
   isDue: false,
+  round: 0,
   cut: IN_WINDOW,
 });
 
@@ -543,6 +544,7 @@ test('nothing moves what is drawn: what is late stands at the end, and below pos
   ];
   const none: Step = { below: () => ({ typed: 're', found: [] }) };
   const nobody = answersTo({ typed: 're' }).names;
+  const due: Step = { isDue: true };
   const table: [string, Step[], unknown[]][] = [
     [
       'before the members are there',
@@ -565,7 +567,7 @@ test('nothing moves what is drawn: what is late stands at the end, and below pos
       [places, ['reed-9'], ['re', 'replies', 'rex']],
     ],
     ['below nobody', [known, nobody, search, support], [places, [], ['replies', 'rex']]],
-    ['below posts', [known, names, below, support, older], [places, ['reed-9'], []]],
+    ['below posts', [known, names, below, due, support, older], [places, ['reed-9'], []]],
   ];
   for (const [when, steps, rows] of table) expect(rowsIn(ends('re', steps)), when).toEqual(rows);
 
@@ -579,6 +581,36 @@ test('nothing moves what is drawn: what is late stands at the end, and below pos
     ['reed-9'],
     ['r'],
   ]);
+});
+
+test('above posts nobody stands before every swarm has said whom it has, or is late', () => {
+  const { known, older, names, below, support } = answersTo({
+    ...{ typed: 're', older: 're', names: ['reed-9'], strangers: ['rex'] },
+  });
+  const drawn = [known, older, names, below];
+  const at = (...steps: Step[]) => ends('re', [...drawn, ...steps]);
+  expect(at()).toMatchObject({ called: null, late: null, first: RELEASES });
+  const light = at(support);
+  expect(namesOf(light?.called)).toEqual(['reed-9', 'rex']);
+  expect(light?.waiting).toEqual([]);
+  for (const step of [{ isDue: true }, drops('support')])
+    expect(namesOf(at(step)?.called)).toEqual(['reed-9']);
+  expect(namesOf(at({ isDue: true }, support)?.waiting)).toEqual(['rex']);
+  // Below no post he comes at the end, and nobody waits for him.
+  const none: Step = { below: () => ({ typed: 're', found: [] }) };
+  expect(rowsIn(at(none))?.slice(1)).toEqual([['reed-9'], []]);
+});
+
+test('of a swarm that goes nothing waits any more, and nothing is let in', () => {
+  const { known, older, names, below, support } = answersTo({
+    ...{ typed: 're', names: ['reed-9'], strangers: ['rex'] },
+  });
+  const steps = [known, older, names, below, { isDue: true }, support];
+  expect(namesOf(ends('re', steps)?.waiting)).toEqual(['rex']);
+  const without = [...steps, { without: ['support'] }];
+  expect(ends('re', without)?.waiting).toEqual([]);
+  expect(namesOf(ends('re', [...without, { round: 1 }])?.called)).toEqual(['reed-9']);
+  expect(namesOf(ends('re', [...steps, { round: 1 }])?.called)).toEqual(['reed-9', 'rex']);
 });
 
 test('one topic of another swarm has a row, and a second one only if Enter leads to it', () => {
@@ -600,13 +632,17 @@ test('one topic of another swarm has a row, and a second one only if Enter leads
   expect(light && litIn(light)).toEqual(place('topic', 'roc', 'office'));
 });
 
-test('Enter leads to what is late only if she can read it in the field, and not if something is lit', () => {
+test('Enter leads to what is late only if she can read it in the field, and only if nothing is lit', () => {
   const kes = answersTo({ typed: 'kes' });
-  const drawn = [kes.known, kes.names, kes.older, kes.below];
+  const none = (typed: string): Step => ({ below: () => ({ typed, found: [] }) });
+  const due: Step = { isDue: true };
+  const drawn: Step[] = [kes.known, kes.names, kes.older, kes.below, due];
   const late = (typed: string, others: string[]) => answersTo({ typed, others }).support;
   const kestrels = place('topic', 'kestrels', 'support');
+  const alone = [kes.known, kes.names, kes.older, none('kes'), due, late('kes', ['kestrels'])];
+  expect(run('kes', alone).map(litIn).slice(-2)).toEqual([null, kestrels]);
   const light = ends('kes', [...drawn, late('kes', ['kestrels'])]);
-  expect(light && litIn(light)).toEqual(kestrels);
+  expect(light && litIn(light)).toEqual(post(52));
   expect(rowsIn(light)).toEqual([[], [], []]);
   // The field cannot finish that name.
   const steps = [...drawn, enter(), late('kes', ['old-kestrels'])];
@@ -626,14 +662,14 @@ test('Enter leads to what is late only if she can read it in the field, and not 
   expect(ends('kes', [known, late('kes', ['old-kestrels']), names, older, below])).toMatchObject({
     first: place('topic', 'old-kestrels', 'support'),
   });
-  // It stands, and only now is it known that nothing fits better.
+  // It stands. Until the wait is over nobody knows whether something fits better.
   const all: Swarms = { ...SWARMS, support: { ...SWARMS.support, isOpen: true } };
   const res = answersTo({ typed: 'eas' });
   const nothing: Step = {
     support: { topics: [], hasAllTopics: true, names: { typed: 'eas', found: [] } },
   };
-  const slow = [res.known, res.names, res.older, res.below, { isDue: true }, nothing];
-  expect(run('eas', slow, null, all).map(litIn).slice(-2)).toEqual([null, RELEASES]);
+  const slow = [res.known, res.names, res.older, none('eas'), due, nothing];
+  expect(run('eas', slow, null, all).map(litIn).slice(-3)).toEqual([null, RELEASES, RELEASES]);
   // She has left it, and has read it.
   const left = place('topic', 'old-kestrels', 'support');
   const back = [kes.known, kes.names, search, kes.older, late('kes', ['old-kestrels'])];
@@ -644,7 +680,7 @@ test('Enter leads to what is late only if she can read it in the field, and not 
   expect(lights.map(litIn).at(-1)).toEqual(RELEASES);
 });
 
-test('a swarm that never answers holds up the rows no longer than a moment, but the light', () => {
+test('a swarm that never answers holds up rows and light no longer than a moment', () => {
   const all: Swarms = { ...SWARMS, support: { ...SWARMS.support, isOpen: true } };
   const { known, older, names, below } = answersTo({ typed: 're', names: ['reed-9'] });
   const [due, search]: Step[] = [
@@ -656,7 +692,7 @@ test('a swarm that never answers holds up the rows no longer than a moment, but 
   expect(at(search)).toMatchObject({ shown: [], called: null });
   const light = at(search, due, enter());
   expect(rowsIn(light)).toEqual([['releases', 'refunds'], ['reed-9'], []]);
-  expect(light).toMatchObject({ first: null, isWaiting: true });
+  expect(light).toMatchObject({ first: RELEASES, isWaiting: false });
 
   // It comes after all.
   const late: Step = {
@@ -690,7 +726,89 @@ test('a swarm that never answers holds up the rows no longer than a moment, but 
   const { support } = answersTo({ typed: 'pro', others: ['promises'], strangers: ['pro-9'] });
   const only = run('pro', [support, { isDue: true }]).at(-1);
   expect(rowsIn(only)).toEqual([['promises'], ['pro-9'], undefined]);
-  expect(only).toMatchObject({ first: null });
+  expect(only).toMatchObject({ first: place('topic', 'promises', 'support') });
+});
+
+test.describe('she waits only once, for rows, light and Enter alike', () => {
+  const [promises, zulu] = [
+    place('topic', 'promises', 'support'),
+    place('member', 'zulu-bot', 'support'),
+  ];
+  const search = { kind: 'search' } as const;
+  /** What each word finds, and where Enter leads if support comes within the wait, after it, or never. */
+  const table: [string, Partial<Case>, Record<'window' | 'topics', (Goal | null)[]>][] = [
+    [
+      'promises',
+      { others: ['promises'] },
+      { window: [promises, post(52), post(52)], topics: [promises, search, search] },
+    ],
+    [
+      'kes',
+      { names: ['kestrel-care'], below: [] },
+      { window: [kestrel, kestrel, kestrel], topics: [kestrel, kestrel, kestrel] },
+    ],
+    [
+      'zulu',
+      { strangers: ['zulu-bot'], below: [] },
+      { window: [zulu, zulu, null], topics: [zulu, search, search] },
+    ],
+  ];
+  for (const page of ['window', 'topics'] as const)
+    for (const [typed, has, leads] of table)
+      for (const [at, late] of [0.8, 1.5, Infinity].entries())
+        for (const presses of [[0.2], [1.4], [0.2, 0.3]])
+          test(`${typed} on ${page}, support ${late < Infinity ? `at ${late} s` : 'never'}, Enter at ${presses.join(' and ')} s`, () => {
+            const { known, older, names, below, support } = answersTo({ typed, ...has });
+            // That no post has it is only known once support has said so too.
+            const belowAt = has.below ? late : 0.1;
+            const steps: [number, Step][] = [
+              [0, known],
+              page === 'topics'
+                ? [0, { below: () => ({ typed, found: [search] }) }]
+                : [belowAt, below],
+              [0.1, names],
+              [0.1, older],
+              [1.1, { isDue: true }],
+              [late, support],
+              ...presses.map((press): [number, Step] => [press, enter()]),
+            ];
+            const inTime = steps
+              .filter(([when]) => when < Infinity)
+              .toSorted(([a], [b]) => a - b)
+              .map(([, step]) => step);
+            const goal = leads[page][at] ?? null;
+            const lights = run(typed, inTime);
+            expect(lights.at(-1)?.first ?? null).toEqual(goal);
+            expect(ledTo(lights)).toEqual(goal ? [goal] : []);
+          });
+
+  test('an Enter that waits is over with whatever else she does', () => {
+    const { known, older, names, below } = answersTo({ typed: 'promises' });
+    const begun = [known, older, names, below, enter()];
+    const due: Step = { isDue: true };
+    expect(ledTo(run('promises', [...begun, due]))).toEqual([post(52)]);
+    const others: Record<string, Step> = {
+      'another key': { act: { type: 'other' } },
+      'an arrow': { act: { type: 'reach', goal: post(40) } },
+      'the field is left': { isInField: false },
+      'another letter': { typed: 'promise' },
+      'a line drops': drops('support'),
+    };
+    for (const [what, step] of Object.entries(others))
+      expect(ledTo(run('promises', [...begun, step, due])), what).toEqual([]);
+  });
+
+  test('who comes later waits like any other, also after Back', () => {
+    const { known, older, names, below, support } = answersTo({
+      ...{ typed: 'promises', strangers: ['promises'] },
+    });
+    const all = [known, older, names, below, { isDue: true }];
+    const late = ends('promises', [...all, support]);
+    expect(late?.first).toEqual(post(52));
+    expect(namesOf(late?.waiting)).toEqual(['promises']);
+    const back = run('promises', [...all, support], place('member', 'promises', 'support'));
+    expect(back.map(({ first }) => first).slice(-3)).toEqual([null, post(52), post(52)]);
+  });
 });
 
 test('what has no row is not lost', () => {
@@ -809,21 +927,21 @@ test('after Back the list waits for the row she left, but only as long as it can
     { below: () => ({ typed: 'roa', found: [] }) },
   ];
   expect(rowsIn(at(here, none, ...next))).toEqual([['roa'], [], []]);
-  // It comes after all.
+  // It comes after all, and no longer takes the light.
   const late = at(here, none, { isDue: true }, says('support', 'ro', ['road']));
   expect(rowsIn(late)).toEqual([five, ['rolf'], ['road']]);
-  expect(late && litIn(late)).toEqual(road);
+  expect(late && litIn(late)).toEqual(place('topic', 'roa'));
   // What stands does not go again when its swarm is back.
   expect(rowsIn(at(here, drops('support'), returns('support'), none))).toEqual([
     five,
     ['rolf'],
     [],
   ]);
-  // A post comes with the others, whatever the swarms still owe.
+  // A post comes with the members, once all of them are known or late.
   const left = run('ro', [here], post(40), all).at(-1);
   expect(rowsIn(left)).toEqual([[], undefined, undefined]);
   const posts: Step = { below: () => ({ typed: 'ro', found: POSTS }) };
-  const came = run('ro', [here, posts], post(40), all).at(-1);
+  const came = run('ro', [here, posts, { isDue: true }], post(40), all).at(-1);
   expect(rowsIn(came)).toEqual([five, ['rolf'], []]);
   expect(came && litIn(came)).toEqual(post(40));
   // Without Back nobody waits.

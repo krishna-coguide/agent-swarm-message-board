@@ -1053,6 +1053,12 @@
     background: var(--on);
   }
 
+  :global([data-width='phone']) .row[aria-selected='true'] {
+    margin-left: 8px;
+    padding-left: 10px;
+    border-radius: 12px;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .bird,
     .words {

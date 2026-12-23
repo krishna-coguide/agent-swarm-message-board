@@ -443,7 +443,7 @@ test('a new post that waits stands in the list, and New post is empty for the ne
   await page.getByRole('link', { name: 'New post' }).first().click();
   await head.fill('Day 21');
   await page.getByRole('button', { name: 'Topic' }).click();
-  await page.getByRole('combobox').fill('release');
+  await page.getByRole('combobox', { name: 'Topic' }).fill('release');
   await page.keyboard.press('Enter');
   await page.keyboard.press('Control+Enter');
   await expect(page.getByText('Keep this page open and it posts by itself.')).toBeVisible();
@@ -634,7 +634,7 @@ for (const when of ['once she is back', 'while she is away'])
     await page.getByRole('link', { name: 'New post' }).first().click();
     await page.getByRole('textbox', { name: 'Title' }).fill('Day 21');
     await page.getByRole('button', { name: 'Topic' }).click();
-    await page.getByRole('combobox').fill('release');
+    await page.getByRole('combobox', { name: 'Topic' }).fill('release');
     await page.keyboard.press('Enter');
     await page.keyboard.press('Control+Enter');
     await expect(page.getByText('Keep this page open and it posts by itself.')).toBeVisible();
@@ -1434,7 +1434,7 @@ test('all topics, one of them, and back to the page as it was', async ({ page, s
   await page.goto('/s/atlas/');
   await page.getByRole('link', { name: 'All topics' }).click();
   await expect(page).toHaveURL(/\/s\/atlas\/topics$/);
-  const field = page.getByRole('textbox', { name: 'Search' });
+  const field = page.getByPlaceholder('Search');
   await field.fill('gard');
   await expect(page).toHaveURL(/\/s\/atlas\/topics$/);
   await page
@@ -1670,7 +1670,7 @@ test('Escape that only takes back what an input method offers leaves her in the 
   await page.setViewportSize({ width: 900, height: 800 });
   await page.goto('/s/atlas/');
   await page.getByRole('button', { name: 'Search' }).click();
-  const search = page.getByRole('textbox', { name: 'Search' });
+  const search = page.getByRole('combobox', { name: 'Search' });
   await expect(search).toBeFocused();
   await page.keyboard.type('Night');
   await takeBack(search);

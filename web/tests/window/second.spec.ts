@@ -13,7 +13,7 @@ const isFolded = (page: Page) => post(page).locator('.text .unfold').first();
 
 async function search(page: Page, words: string, address = '') {
   await page.goto(`/window/${address}`);
-  const field = page.getByRole('textbox', { name: 'Search' });
+  const field = page.getByRole('combobox', { name: 'Search' });
   await field.fill(words);
   await expect(page.locator('.rows a').first()).toContainText(/Checkout failed/);
   await field.focus();

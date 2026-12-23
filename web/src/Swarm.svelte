@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
-  import { onMount, tick, untrack } from 'svelte';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
   import type { Renewing } from './door/renewal';
   import type { LiveSession } from './board/session.svelte';
   import type { LiveTogether } from './board/together.svelte';
@@ -19,6 +19,7 @@
   import { FOLLOWING } from './frame/leads';
   import { swarmsOf } from './frame/swarm';
   import { followWidth } from './frame/width';
+  import { IN_WINDOW } from './jump/places';
   import { Jump } from './jump/search.svelte';
   import { isForInput, isTyping } from './parts/keys';
   import Elsewhere from './parts/Elsewhere.svelte';
@@ -44,9 +45,11 @@
   import Below from './topics/Below.svelte';
   import { Topics } from './topics/made.svelte';
   import type { Saving } from './unheard/saving.svelte';
-  import { Choice, keyOf, rowsOf } from './window/choice.svelte';
+  import { aboutIn } from './window/about';
+  import { Choice, keyOf } from './window/choice.svelte';
   import { type Common, isNeverCalled } from './window/common.svelte';
   import EmptyTopic from './window/EmptyTopic.svelte';
+  import { Hits, inAll, inOne } from './window/hits.svelte';
   import InboxWindow from './window/InboxWindow.svelte';
   import NeverCalled from './window/NeverCalled.svelte';
   import Nobody from './window/Nobody.svelte';
@@ -201,19 +204,24 @@
         at: () => shown,
         words: searched,
         address: () =>
-          view ? addressOf(swarm, { ...view, words: '', item: null }) : `${swarm} ${page.type}`,
+          view
+            ? `${isInAll} ${addressOf(swarm, { ...view, words: '', item: null })}`
+            : `${swarm} ${page.type}`,
         isTopics: () => page.type === 'topics',
         below: () => {
           if (page.type === 'topics') return topics?.typing.canSearch ? [{ kind: 'search' }] : [];
-          const list = shown?.list(FEED, searched());
-          if (!list?.rows) return null;
-          return rowsOf(list).map(
-            ({ listed }) => ({ kind: 'post', item: listed.item, swarm }) as const,
-          );
+          return hits.below;
         },
+        hasPosts: (board) => hits.hasAnswered(board),
+        get list() {
+          return page.type === 'topics' ? undefined : { id: 'found', cut: IN_WINDOW };
+        },
+        onenter: (address) => enter(new URL(address, location.href)),
         hrefBelow: (goal) => {
           if (goal.kind === 'post')
-            return addressOf(swarm, { source: FEED, words: searched(), item: goal.item });
+            return isInAll
+              ? searchIn(swarm, searched(), goal.swarm, goal.item)
+              : addressOf(swarm, { source: FEED, words: searched(), item: goal.item });
           const words = searched().trim();
           // What this swarm does not have another one may.
           return isSeveral
@@ -222,6 +230,20 @@
         },
       }),
   );
+
+  onDestroy(() => jump.close());
+  const inThis = inOne(
+    swarm,
+    () => shown,
+    () => view?.source ?? FEED,
+  );
+  const inEach = untrack(() => inAll(together));
+  const hits: Hits = new Hits({
+    searched: () => (isInAll ? inEach : inThis),
+    words: () => view?.words ?? '',
+    jump: () => jump,
+    about: (place) => aboutIn(together.boards, calls.news, place),
+  });
 
   const go: Go = (next, history) => goTo(addressOf(swarm, next), history);
   // What she reads beside the Inbox stays beside the feed, in which she searches from there. One of
@@ -435,7 +457,7 @@
               onsit={(name, topics) => room.moving.sit(shown, name, topics)}
             />
           {:else if nobody !== null && view?.item === null && choice}
-            {#key nobody}<Nobody board={shown} {choice} name={nobody} {go} {room} />{/key}
+            {#key nobody}<Nobody board={shown} {choice} name={nobody} {go} {room} {hits} />{/key}
           {:else if view?.source.type === 'author' && !view.words && view.item === null && choice}
             {#key view.source.name}
               <Somebody board={shown} {choice} name={view.source.name} {room} />
@@ -492,7 +514,7 @@
               {go}
               {room}
               file={page.type === 'window' ? page.file : undefined}
-              together={isInAll ? together : null}
+              {hits}
               elsewhere={isInAll && page.type === 'window' ? page.elsewhere : null}
             />
           {/if}

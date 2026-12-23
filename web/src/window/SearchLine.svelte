@@ -5,27 +5,34 @@
   type Props = {
     /** The same, always with less. */
     texts: readonly string[];
-    /** It may take no second line: something stands below it already. */
-    isLow: boolean;
   };
-  let { texts, isLow }: Props = $props();
+  let { texts }: Props = $props();
 
   let room = $state(0);
   let needed = $state<Record<string, number>>({});
-  const text = $derived.by(() => {
-    if (!isLow) return texts[0];
-    return texts.find((text) => (needed[text] ?? 0) <= room) ?? texts.at(-1);
-  });
+  /** One line has to do: something stands below it already. */
+  const text = $derived(texts.find((text) => (needed[text] ?? 0) <= room) ?? texts.at(-1));
 </script>
 
+<p role="status">
+  <span bind:clientWidth={room}>{text ?? '\u00a0'}</span>
+</p>
 <div class="measure" aria-hidden="true">
   {#each texts as text (text)}<span bind:offsetWidth={needed[text]}>{text}</span>{/each}
 </div>
-<p role="status">
-  <span class={{ low: isLow }} bind:clientWidth={room}>{text ?? '\u00a0'}</span>
-</p>
 
 <style>
+  /* True of the whole list, so it stays in sight. Empty too, or it would come over what she reads. */
+  p {
+    position: sticky;
+    z-index: 1;
+    top: 0;
+    height: var(--line);
+    background: var(--list);
+    /* The edge of the list goes on. */
+    box-shadow: inherit;
+  }
+
   .measure {
     height: 0;
     overflow: hidden;
@@ -40,9 +47,6 @@
 
   p > span {
     display: block;
-  }
-
-  .low {
     white-space: nowrap;
   }
 </style>

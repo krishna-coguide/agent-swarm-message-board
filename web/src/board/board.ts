@@ -15,6 +15,7 @@ import type {
   TalksWith,
 } from '../wire';
 import type { Presses } from '../feeds/presses.svelte';
+import type { Met } from '../jump/met';
 import type { Lit } from '../jump/search.svelte';
 import type { Opened } from './kept';
 import type { Look } from './list.svelte';
@@ -71,6 +72,8 @@ export type Together = {
   hears(swarm: string): boolean;
   /** In each search that she has left by Enter. Nothing of it outlives a swarm that goes. */
   readonly lit: Lit;
+  /** Outlives the page, as `lit`: Back leads into another one. */
+  readonly met: Met;
   /** All of them in one list, by time. The same object for the same source and words, until a swarm
    * comes or goes while nobody looks at it. */
   list(source: { type: 'swarm' } | { type: 'inbox' }, words: string): MergedList;
@@ -286,6 +289,8 @@ export type List = {
   more(): void;
   /** The number beside the list: how many of its first page are new. `many`: all of them. */
   readonly news: number | 'many';
+  /** The same as far as it is here already. Whoever looks at this asks for nothing. */
+  readonly newsHere: number | 'many';
   /** Those that `news` counts, the newest first, also while they wait. */
   readonly newRows: readonly Row[];
   /** Never the reader's own, nor what is read, wherever that was. Elsewhere than in the inbox only

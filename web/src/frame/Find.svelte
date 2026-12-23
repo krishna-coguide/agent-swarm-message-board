@@ -141,6 +141,8 @@
           aria-activedescendant={jump?.litId}
           placeholder="Search"
           autocomplete="off"
+          autocapitalize="off"
+          enterkeyhint={list ? 'go' : undefined}
           spellcheck="false"
         />
       </Finished>

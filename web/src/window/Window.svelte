@@ -4,7 +4,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import type { Board } from '../board/board';
-  import type { LiveTogether } from '../board/together.svelte';
   import type { Room } from '../frame/Frame.svelte';
   import {
     addressOf,
@@ -19,7 +18,7 @@
   import { type Choice, keyOf, rowsOf } from './choice.svelte';
   import Columns from './Columns.svelte';
   import { isSame, type Placed } from './gathered.svelte';
-  import { inAll, inOne } from './hits.svelte';
+  import type { Hits } from './hits.svelte';
   import List, { nameIn } from './List.svelte';
 
   // Not spread: then everything that reads the board would run again with each change of the room.
@@ -35,8 +34,8 @@
     file?: number;
     /** She came for a name that nobody has. */
     nobody?: string;
-    /** What is searched, if that is more than this swarm. */
-    together?: LiveTogether | null;
+    /** What the letters in the field find. */
+    hits: Hits;
     /** What the address names in another swarm. */
     elsewhere?: OpenIn | null;
   };
@@ -49,7 +48,7 @@
     room,
     file,
     nobody,
-    together = null,
+    hits,
     elsewhere = null,
   }: Props = $props();
   const { width, moving } = $derived(room);
@@ -57,12 +56,8 @@
   let listed = $state<List>();
 
   const FEED = { type: 'swarm' } as const;
+  const { jump, searched } = $derived(hits);
   const list = $derived(board.list(view.source, view.words));
-  const inThis = inOne(
-    () => board,
-    () => view.source,
-  );
-  const searched = $derived(together && view.words ? inAll(together) : inThis);
   const isFeed = $derived(view.source.type === 'swarm' && !view.words);
   const isInbox = $derived(view.source.type === 'inbox' && !view.words);
   // Whoever presses a row in the side has seen its number, and comes for what is new. Before the
@@ -110,17 +105,22 @@
   const here = (item: number | null): Placed | null => (item === null ? null : { board, item });
   const open = $derived.by((): Placed | null => {
     if (elsewhere) {
-      const other = together?.boards.find(({ swarm }) => swarm === elsewhere.swarm);
+      const other = searched.boards.find(({ swarm }) => swarm === elsewhere.swarm);
       return other ? { board: other, item: elsewhere.item } : null;
     }
     if (view.item !== null) return here(view.item);
     if (width === 'phone' || isNowhere) return null;
     if (!view.words) return here(first);
-    const left = besideSearch(searched, view.words, {
-      last: choice.placed ?? here(choice.lastOpen),
-      before: here(choice.beforeSearch),
-      inFeed: here(firstInFeed),
-    });
+    const last = choice.placed ?? here(choice.lastOpen);
+    // Looked at with any letters, or it would be let go for a moment and asked for again before the posts.
+    const inFeed = here(firstInFeed);
+    const left = jump.asksPosts
+      ? besideSearch(searched, view.words, {
+          last,
+          before: here(choice.beforeSearch),
+          inFeed,
+        })
+      : last;
     return left && searched.boards.includes(left.board) ? left : null;
   });
   const own = $derived(open?.board === board ? open.item : null);
@@ -140,9 +140,12 @@
 
   /** Also what the key `n` does. */
   function letIn(): void {
+    const names = jump.list?.waiting.length ?? 0;
     const count = choice.letIn(view, searched);
-    if (count === 0) return;
+    jump.letIn();
+    if (count === 0 && names === 0) return;
     listed?.toTop();
+    if (count === 0) return;
     const newest = searched
       .list(view.words)
       .rows?.find(({ board, row }) => row.listed.author !== board.me);
@@ -173,7 +176,6 @@
   {isInbox}
   isSeveral={open !== null && open.board !== board}
   author={view.source.type === 'author' && !view.words ? view.source.name : null}
-  enter={() => listed?.enter()}
   newPost={newPostIn(board.swarm, own, topicIn(view))}
   {letIn}
   kept={choice.kept}
@@ -186,7 +188,7 @@
       {choice}
       {view}
       {open}
-      {searched}
+      {hits}
       {hrefOf}
       {isTouched}
       isPhone={width === 'phone'}

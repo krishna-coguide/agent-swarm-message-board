@@ -15,6 +15,7 @@ import { isName, Names } from '../writing/told.svelte';
 import { actOf } from './keys';
 import {
   type Act,
+  asksPosts,
   type Below,
   follow,
   type Goal,
@@ -39,7 +40,9 @@ type Found = {
   readonly below: Light['below'];
   /** What has come since these stand, at the very end. */
   readonly late: readonly Place[];
-  /** All of them, in this order. */
+  /** The same once posts stand there: without a row, until she lets it in. */
+  readonly waiting: readonly Place[];
+  /** All that have a row, in this order. */
   readonly rows: readonly Goal[];
 };
 
@@ -56,7 +59,7 @@ export type Lit = Record<
 const step = () => window.navigation?.currentEntry?.key ?? '';
 
 type Around = {
-  readonly together: Pick<Together, 'boards' | 'hears' | 'lit'>;
+  readonly together: Pick<Together, 'boards' | 'hears' | 'lit' | 'met'>;
   /** The swarm she is in. Null while she looks at all of them. */
   readonly open: string | null;
   /** Of the swarm she is in, or was in last. */
@@ -69,6 +72,8 @@ type Around = {
   /** What stands below places and members, null until it has come. Only looked at if the letters ask
    * for posts. */
   readonly below: () => readonly Below[] | null;
+  /** Whether that swarm has said which posts stand there, or is not asked for any. */
+  readonly hasPosts: (board: Board) => boolean;
   readonly hrefBelow: (goal: Below) => string;
   /** Hears where an Enter leads, before it does. */
   readonly onenter?: (address: string) => void;
@@ -105,6 +110,9 @@ export class Jump {
   #isAsked = false;
   /** The letters whose rows wait for nobody any more, as the names that were asked for with them. */
   #due = $state.raw<unknown>(null);
+  #stop: (() => void) | null = null;
+  /** How often she has let in what waits. */
+  #letIns = $state(0);
   /** Another one each time somebody looks again after nobody did. */
   #round = $state(0);
 
@@ -124,10 +132,24 @@ export class Jump {
   readonly #names = $derived.by(() => {
     void this.#round;
     const letters = this.#letters;
+    const { hasPosts, together } = this.#around;
+    const { met } = together;
+    // A line answers one question after the other, and posts given up weigh more than a name that waits. So
+    // names come behind the posts of the same swarm, wherever the letters ask for posts from the start.
+    const isBehind = asksPosts({ typed: letters, place: null }) === true;
     return each(
-      () => this.#around.together.boards,
-      (board, signal) =>
-        new Names((call, end) => board.ask(call, end)).find(letters, signal).catch(() => []),
+      () =>
+        together.boards.filter(
+          (board) => !isBehind || met.of(board, letters) !== null || hasPosts(board),
+        ),
+      async (board, signal) => {
+        const known = met.of(board, letters);
+        if (known) return known;
+        const names = new Names((call, end) => board.ask(call, end));
+        const found = await names.find(letters, signal).catch(() => null);
+        if (found) met.keep(board, letters, found);
+        return found ?? [];
+      },
     );
   });
   /** Those in which only the server can say whether there is a topic so old. */
@@ -208,6 +230,7 @@ export class Jump {
       },
       stood: together.lit[step()] ?? null,
       isDue: this.#due === this.#names,
+      round: this.#letIns,
       cut: this.#around.list?.cut ?? NO_CUT,
     });
     return this.#before;
@@ -218,14 +241,14 @@ export class Jump {
     const { shown: places, called: members, below } = light;
     const late = light.late ?? [];
     const rows = [...places, ...(members ?? []), ...rowsOf(below), ...late];
-    return { places, members, below, late, rows };
+    return { places, members, below, late, waiting: light.waiting, rows };
   });
   readonly #others = $derived.by(() =>
     othersIn(this.#light, { typed: this.#around.words(), swarms: this.#swarms }),
   );
 
   readonly #attend = createSubscriber(() => {
-    const stop = $effect.root(() => {
+    this.#stop = $effect.root(() => {
       $effect(() => {
         if (this.isInField && this.#isAsked) untrack(() => void this.#topics.again());
       });
@@ -241,7 +264,7 @@ export class Jump {
         });
         $effect(() => asking().follow());
       }
-      // For the rows alone: the light and an Enter go on waiting for whoever is silent.
+      // One wait for rows, light and Enter. After that they go by what has come.
       $effect(() => {
         const names = this.#names;
         if (!this.#hasBegun) return;
@@ -254,7 +277,7 @@ export class Jump {
       });
     });
     return () => {
-      stop();
+      this.close();
       // What was under way will not come, and an old Enter leads nowhere any more.
       this.#act = null;
       this.#before = null;
@@ -266,12 +289,25 @@ export class Jump {
     this.#around = around;
   }
 
+  /** The page that made it goes. Nothing here may look at that any more. */
+  close(): void {
+    this.#stop?.();
+    this.#stop = null;
+  }
+
   /** All that is found, as it stands in the list. Null where there is none. */
   get list(): Found | null {
     const { list } = this.#around;
     if (!list) return null;
     this.#attend();
     return { id: list.id, ...this.#found };
+  }
+
+  /** Whether posts are searched for these letters. Null until that is decided: whoever looks at the rows of a
+   * search before asks for them. */
+  get asksPosts(): boolean | null {
+    this.#attend();
+    return this.#letters ? asksPosts(this.#light) : false;
   }
 
   /** What was found and has no row in the list, topics before members. No Enter leads there. */
@@ -285,11 +321,19 @@ export class Jump {
     return this.list && this.isInField ? litIn(this.#light) : null;
   }
 
+  /** What waits gets its rows, and nothing else changes. */
+  letIn(): void {
+    this.#letIns += 1;
+  }
+
   /** Of the row that is lit. A late one can have none, and then only the field says where Enter leads. */
   get litId(): string | undefined {
-    const { list, lit } = this;
-    if (!list || !lit) return;
-    return list.rows.some((row) => isSameGoal(row, lit)) ? idOf(list.id, lit) : undefined;
+    return this.#idOf(this.lit);
+  }
+
+  /** Of the row that an arrow has led to, or Back. That one she wants to see. */
+  get reachedId(): string | undefined {
+    return this.isInField ? this.#idOf(this.#light.reached) : undefined;
   }
 
   /** What makes a link a row that the field leads to. Without the caret there it is one like any other. */
@@ -322,7 +366,10 @@ export class Jump {
 
   /** She types. What she left lit here is only for whoever comes back. */
   heard(): void {
-    this.#around.together.lit[step()] = null;
+    // Another search begins.
+    const { together, words } = this.#around;
+    if (!words()) together.met.forget();
+    together.lit[step()] = null;
   }
 
   hrefOf(goal: Goal): string {
@@ -349,6 +396,12 @@ export class Jump {
       case 'topics':
         return leads.topics;
     }
+  }
+
+  #idOf(goal: Goal | null): string | undefined {
+    const { list } = this;
+    if (!list || !goal) return;
+    return list.rows.some((row) => isSameGoal(row, goal)) ? idOf(list.id, goal) : undefined;
   }
 
   #isOpen(swarm: string): boolean {

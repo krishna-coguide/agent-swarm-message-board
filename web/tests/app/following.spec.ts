@@ -184,7 +184,7 @@ test('beside the strip "/" searches from here too, and Escape leads back to what
   await page.getByLabel('Call it').fill('ships');
   await page.getByLabel('Call it').blur();
   await page.keyboard.press('/');
-  const search = page.locator('section.list').getByRole('textbox', { name: 'Search' });
+  const search = page.locator('section.list').getByRole('combobox', { name: 'Search' });
   await expect(search).toBeFocused();
   await expect(page).toHaveURL('/s/atlas/');
   await page.keyboard.type('new');
@@ -568,7 +568,7 @@ test('she follows nothing, and types elsewhere before that is known: the caret s
   const held = Promise.withResolvers<boolean>();
   server.onCall = ({ type }) => (type === 'subscriptions' ? held.promise : true);
   await page.goto(FOLLOWING);
-  const search = page.getByRole('textbox', { name: 'Search' });
+  const search = page.getByRole('combobox', { name: 'Search' });
   await search.click();
   held.resolve(true);
   await expect(place(page).getByRole('listbox')).toBeVisible();

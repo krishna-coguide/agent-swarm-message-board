@@ -55,8 +55,6 @@
     /** Whose page the list is. */
     author: string | null;
     newPost: string;
-    /** Opens the first of what is found. */
-    enter?: () => void;
     letIn: () => void;
     /** How the open post was left when another page came in between: what was unfolded, and how far
      * it was scrolled. */
@@ -79,7 +77,6 @@
     isSeveral = false,
     author,
     newPost,
-    enter = () => {},
     letIn,
     kept,
   }: Props = $props();
@@ -184,13 +181,11 @@
     )
       return;
     if (event.key === 'Escape') return goBack(event);
-    // On the phone Enter closes the keyboard, and the list is in sight.
+    // With letters in it the field leads through the rows itself.
     if (isInSearch(event) && width !== 'phone') {
-      if (event.key === 'ArrowDown') step(1, true);
-      else if (event.key === 'Enter' && isSearch) enter();
-      else return;
+      if (event.key !== 'ArrowDown') return;
       event.preventDefault();
-      return;
+      return step(1, true);
     }
     if (isTyping(event)) return;
     const does = actionOf(event);

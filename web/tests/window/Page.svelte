@@ -8,6 +8,7 @@
   import type { SigningOut } from '../../src/signOut';
   import { Choice } from '../../src/window/choice.svelte';
   import Window from '../../src/window/Window.svelte';
+  import { findIn } from './finding';
   import { DATA, type ScriptedBoard } from './scripted.svelte';
 
   type Props = {
@@ -20,6 +21,7 @@
   let url = $state.raw(new URL(location.href));
   const page = $derived(pageAt(url));
   const choice = untrack(() => new Choice(board));
+  const hits = untrack(() => findIn(board, () => (page.type === 'window' ? page.view : null)));
   $effect(() => followLinks((next) => (url = next)));
 
   const go: Go = (view, history) => {
@@ -58,6 +60,7 @@
     view={page.view}
     {go}
     {swarms}
+    jump={hits.jump}
     {signOut}
     renewing={{ ask: async () => 'no answer', drop: () => {} }}
     onnewpost={isMorning ? () => {} : undefined}
@@ -70,6 +73,7 @@
         file={page.file}
         {go}
         {room}
+        {hits}
       />{/snippet}
   </Frame>
 {/if}

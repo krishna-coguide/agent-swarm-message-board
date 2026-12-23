@@ -9,7 +9,6 @@ import type { Answers, Row, Source } from '../wire';
 import { Best } from './best.svelte';
 import type { Placed } from './gathered.svelte';
 import type { Searched } from './hits.svelte';
-import { Met } from './met';
 
 const FEED: Source = { type: 'swarm' };
 const INBOX: Source = { type: 'inbox' };
@@ -34,7 +33,6 @@ export class Choice {
   readonly #stood: Stood;
   /** What was open when a search began. What is opened in a search does not outlast it. */
   #before: { item: number | null } | null = null;
-  met = new Met();
   /** What was open last in a search through all swarms. `lastOpen` is a number of this one alone. */
   placed = $state.raw<Placed | null>(null);
   /** The list whose row in the side was pressed, until it has let in what waits. */
@@ -94,7 +92,6 @@ export class Choice {
     else if (this.#before) {
       this.lastOpen = this.#before.item;
       this.#before = null;
-      this.met = new Met();
       this.placed = null;
     }
   }
@@ -106,8 +103,8 @@ export class Choice {
     const { waiting } = list;
     const newest = rowsOf(this.#board.list(source, words))[0]?.listed.item ?? 0;
     list.letIn();
-    // Only something of her own, or nothing. What is said of a search is made anew all the same.
-    if (waiting === 0 && !words) return 0;
+    // Only something of her own, or nothing.
+    if (waiting === 0) return 0;
     this.round += 1;
     this.places[placeIn(view, searched)] = 0;
     if (source.type === 'swarm' && !words) {

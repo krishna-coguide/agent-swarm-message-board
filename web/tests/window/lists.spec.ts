@@ -85,7 +85,7 @@ test('a list that comes while she answers leaves her the post', async ({ dana, p
   await dana.post.getByRole('textbox').click();
   await page.keyboard.type('Can you ');
   await page.evaluate(() => (window.board.isListLate = false));
-  await expect(dana.list.getByRole('link', { name: /^Refunds take/ })).toBeVisible();
+  await expect(dana.list.locator('a[data-item]', { hasText: /^\s*Refunds take/ })).toBeVisible();
   await page.keyboard.type('undo it?');
   await expect(dana.title).toHaveText(/^Checkout failed/);
   await expect(dana.post.getByRole('textbox')).toHaveValue('Can you undo it?');
@@ -165,11 +165,11 @@ test('a search ends with Escape, and the feed is back', async ({ dana, page }) =
   await dana.open(`?item=${CHECKOUT}`);
   await page.keyboard.press('/');
   await page.keyboard.type('own box jun');
-  await expect(page.getByRole('textbox', { name: 'Search' })).toHaveValue('own box jun');
+  await expect(page.getByRole('combobox', { name: 'Search' })).toHaveValue('own box jun');
   await expect(
     dana.list.getByText(/^In no post and no comment|^No post or comment has/),
   ).toBeVisible();
-  await page.getByRole('textbox', { name: 'Search' }).fill('killed HOLDER');
+  await page.getByRole('combobox', { name: 'Search' }).fill('killed HOLDER');
   await expect(dana.list.locator('mark').first()).toHaveText('killed');
   await page.keyboard.press('Escape');
   await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('platform');
@@ -184,9 +184,9 @@ test('a search covers the whole swarm, also beside one topic, and ends there', a
   await dana.link(/^refunds/).click();
   const open = dana.post.getByRole('heading', { level: 1 });
   await expect(open).toHaveText(/^Refunds take nine days/);
-  const field = page.getByRole('textbox', { name: 'Search' });
+  const field = page.getByRole('combobox', { name: 'Search' });
   await field.fill('Checkout failed');
-  await dana.list.getByRole('link', { name: /^Checkout failed/ }).click();
+  await dana.list.locator('a[data-item]', { hasText: /^\s*Checkout failed/ }).click();
   await expect(open).toHaveText(/^Checkout failed/);
   await field.fill('Checkout failed, zebra');
   await expect(open).toHaveText(/^Refunds take nine days/);
@@ -276,39 +276,47 @@ test('half a name finds members, above the posts and together with them', async 
   page,
 }) => {
   await dana.open();
-  await page.getByRole('textbox', { name: 'Search' }).fill('kestr');
-  const rows = dana.list.locator('.rows').getByRole('link');
+  await page.getByRole('combobox', { name: 'Search' }).fill('kestr');
+  const rows = dana.list.getByRole('option');
   await expect(rows.nth(0)).toHaveText(/^\s*kestrel-care\s*Member/);
   await expect(rows.nth(1)).toHaveText(/^\s*kestrel-db\s*Member/);
   await expect(rows.nth(1).locator('mark')).toHaveText('kestr');
   await expect(rows.nth(2).locator('mark')).toHaveText('kestr');
 });
 
-test('Enter in the field opens the first of what is found, and the arrows go through it', async ({
+test('the arrows move the light through all that is found, and Enter opens what is lit', async ({
   dana,
   page,
 }) => {
   await dana.open();
-  const field = page.getByRole('textbox', { name: 'Search' });
-  await field.fill('kestr');
-  const rows = dana.list.locator('.rows').getByRole('link');
+  const field = page.getByRole('combobox', { name: 'Search' });
+  // Without a letter the arrow leaves the field, as ever.
   await field.press('ArrowDown');
-  await expect(rows.nth(0)).toBeFocused();
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('ArrowDown');
-  await expect(rows.nth(2)).toHaveAttribute('aria-current', 'true');
+  await expect(dana.list.locator('.rows a').first()).toBeFocused();
+  await field.fill('kestr');
+  const rows = dana.list.getByRole('option');
+  const lit = dana.list.getByRole('option', { selected: true });
+  await expect(lit).toHaveText(/^\s*kestrel-care/);
+  await field.press('ArrowDown');
+  await field.press('ArrowDown');
+  await expect(rows.nth(2)).toHaveAttribute('aria-selected', 'true');
+  await expect(lit).toHaveCount(1);
+  await expect(field).toBeFocused();
+  await expect(page).toHaveURL(/words=kestr$/);
+  await field.press('Enter');
   await expect(page).toHaveURL(/words=kestr&item=/);
+  await expect(dana.list.locator('a[data-item]').first()).toHaveAttribute('aria-current', 'true');
   // Pressed before anything was there.
   await field.fill('checkout failed');
   await field.press('Enter');
-  await expect(rows.nth(0)).toHaveAttribute('aria-current', 'true');
+  await expect(dana.list.locator('a[data-item]').first()).toHaveAttribute('aria-current', 'true');
   await expect(dana.post.getByRole('heading', { level: 1 })).toHaveText(/^Checkout failed/);
 });
 
 test('what is found late does not open once she writes', async ({ dana, page }) => {
   await dana.open(`?item=${CHECKOUT}`);
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
-  const field = page.getByRole('textbox', { name: 'Search' });
+  const field = page.getByRole('combobox', { name: 'Search' });
   await field.fill('refnud');
   await field.press('Enter');
   await dana.post.getByRole('button', { name: 'Reply', exact: true }).press('Enter');
@@ -327,9 +335,9 @@ test('a word further down than a row reaches is shown there, and no row moves', 
   page,
 }) => {
   await dana.open();
-  const field = page.getByRole('textbox', { name: 'Search' });
+  const field = page.getByRole('combobox', { name: 'Search' });
   await field.fill('storing');
-  const row = dana.list.getByRole('link').filter({ hasText: 'wren-2' });
+  const row = dana.list.getByRole('option').filter({ hasText: 'wren-2' });
   await expect(row.locator('mark')).toHaveText('storing');
   await field.fill('polite');
   await expect(dana.list.locator('mark')).toHaveText('polite');
@@ -357,8 +365,8 @@ test('a post found by the name of its file shows the name, and none of the marks
     const files = '![Map of all shops](<old-harbour.png>)\n\n[quay.md](<quay.md>)';
     post.body = `${'Both are kept. '.repeat(40)}\n\n${files}`;
   }, CHECKOUT);
-  const field = page.getByRole('textbox', { name: 'Search' });
-  const row = dana.list.getByRole('link', { name: /^Checkout failed/ });
+  const field = page.getByRole('combobox', { name: 'Search' });
+  const row = dana.list.getByRole('option').filter({ hasText: /^\s*Checkout failed/ });
   await field.fill('harbour');
   await expect(row.locator('mark')).toHaveText('harbour');
   await expect(row).toHaveText(/old-harbour\s*\.png/);
@@ -373,7 +381,7 @@ test('a search that finds nothing says which word is nowhere, and shows what has
   page,
 }) => {
   await dana.open(`?item=${CHECKOUT}`);
-  const field = page.getByRole('textbox', { name: 'Search' });
+  const field = page.getByRole('combobox', { name: 'Search' });
   const head = dana.list.getByRole('heading', { level: 1 });
   await field.fill('storing Refnud');
   await expect(head).toHaveText('Refnud');
@@ -389,7 +397,7 @@ test('a search that finds nothing says which word is nowhere, and shows what has
 
   // In no text, but somebody is called so.
   await field.fill('moss');
-  await expect(dana.list.getByRole('link', { name: /^moss Member/ })).toBeVisible();
+  await expect(dana.list.getByRole('option')).toHaveText(/^\s*moss\s*Member/);
   await expect(dana.list.getByText('In no post and no comment')).toBeVisible();
 
   // One slip away from #refunds, and nobody says so.
@@ -412,7 +420,7 @@ test('a search without a connection says when it starts', async ({ dana, page })
     window.board.offlineSince = Date.now();
     window.board.isAnswered = false;
   });
-  await page.getByRole('textbox', { name: 'Search' }).fill('token');
+  await page.getByRole('combobox', { name: 'Search' }).fill('token');
   await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('token');
   await expect(dana.list.getByText('The search starts when the connection is back')).toBeVisible();
   await page.evaluate(() => {
@@ -444,15 +452,15 @@ test('what is being read stays while a search is typed', async ({ dana, page }) 
   await page.keyboard.press('/');
   await page.keyboard.type('refund');
   await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('Results');
-  await expect(dana.list.getByRole('link', { name: /^Refunds take/ })).toBeVisible();
+  await expect(dana.list.locator('a[data-item]', { hasText: /^\s*Refunds take/ })).toBeVisible();
   await expect(dana.title).toHaveText(/^Checkout failed/);
-  await dana.list.getByRole('link', { name: /^Refunds take/ }).click();
+  await dana.list.locator('a[data-item]', { hasText: /^\s*Refunds take/ }).click();
   await expect(dana.title).toHaveText(/^Refunds take/);
 });
 
 test('what is found while she answers leaves her the post', async ({ dana, page }) => {
   await dana.open();
-  const search = page.getByRole('textbox', { name: 'Search' });
+  const search = page.getByRole('combobox', { name: 'Search' });
   await search.fill('nightly');
   await dana.list.locator('a[data-item]').first().click();
   await page.evaluate(() => (window.board.isListLate = true));
@@ -460,7 +468,7 @@ test('what is found while she answers leaves her the post', async ({ dana, page 
   await dana.post.getByRole('textbox').click();
   await page.keyboard.type('Can you ');
   await page.evaluate(() => (window.board.isListLate = false));
-  await expect(dana.list.getByRole('link', { name: /^Refunds take/ })).toBeVisible();
+  await expect(dana.list.locator('a[data-item]', { hasText: /^\s*Refunds take/ })).toBeVisible();
   await page.keyboard.type('undo it?');
   await expect(dana.post.getByRole('textbox')).toHaveValue('Can you undo it?');
 });
@@ -565,10 +573,10 @@ test('on the middle widths one searches at the head of the list, and nothing lie
   await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('Inbox');
   await page.keyboard.press('/');
   await page.keyboard.type('polite');
-  const found = dana.list.getByRole('link', { name: /kestrel-care/ });
+  const found = dana.list.locator('a[data-item]', { hasText: /kestrel-care/ });
   await found.click();
   await expect(found).toHaveAttribute('aria-current', 'true');
-  await expect(page.getByRole('textbox', { name: 'Search' })).toHaveValue('polite');
+  await expect(page.getByRole('combobox', { name: 'Search' })).toHaveValue('polite');
   await page.keyboard.press('Escape');
   await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('Inbox');
 });
@@ -1309,7 +1317,7 @@ test('a row keeps its height when it is read', async ({ dana, page }) => {
 
 test('a comment she came for is read, and not the post it stands under', async ({ dana, page }) => {
   await dana.open();
-  await page.getByRole('textbox', { name: 'Search' }).fill('lock');
+  await page.getByRole('combobox', { name: 'Search' }).fill('lock');
   await dana.list.locator('[data-item="4152"]').click();
   await expect(dana.post.locator('[data-comment="4152"]')).toBeInViewport();
   await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);

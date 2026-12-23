@@ -401,7 +401,7 @@ test('the lit row lies free, its words stay where they were, and what is open do
         const { backgroundColor, boxShadow, borderRadius } = getComputedStyle(one);
         const { color, fontWeight } = getComputedStyle(one.querySelector('.title') ?? one);
         return {
-          ...{ words, height: box.height, right: box.right, fontWeight, color },
+          ...{ words, height: box.height, left: box.left, right: box.right, fontWeight, color },
           ground: [backgroundColor, boxShadow, borderRadius].join(),
           isCurrent: one.ariaCurrent,
         };
@@ -425,7 +425,8 @@ test('the lit row lies free, its words stay where they were, and what is open do
       const isCurrent = isOpen ? 'true' : null;
       expect(others[at], width).toEqual({ ...closed, isCurrent });
       const strong = { color: today[0]?.color, fontWeight: closed?.fontWeight };
-      const free = { ground: lit[0]?.ground, right: (closed?.right ?? 0) - 8 };
+      const left = (closed?.left ?? 0) + (width === 'phone' ? 8 : 0);
+      const free = { ground: lit[0]?.ground, left, right: (closed?.right ?? 0) - 8 };
       expect(lit[at], `${width}, read: ${isRead}`).toEqual({
         ...closed,
         ...strong,
@@ -433,7 +434,7 @@ test('the lit row lies free, its words stay where they were, and what is open do
         isCurrent,
       });
     }
-    expect(lit[0]?.ground).toMatch(/none,11px$/);
+    expect(lit[0]?.ground).toMatch(width === 'phone' ? /none,12px$/ : /none,11px$/);
     expect(lit[0]?.ground).not.toBe(today[0]?.ground);
   }
 });

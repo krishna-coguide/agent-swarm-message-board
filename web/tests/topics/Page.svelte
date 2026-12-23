@@ -10,6 +10,7 @@
   import { Topics } from '../../src/topics/made.svelte';
   import { Choice } from '../../src/window/choice.svelte';
   import Window from '../../src/window/Window.svelte';
+  import { findIn } from '../window/finding';
   import type { ScriptedBoard } from '../window/scripted.svelte';
 
   let { board }: { board: ScriptedBoard } = $props();
@@ -20,6 +21,7 @@
 
   const topics = untrack(() => new Topics(board));
   const choice = untrack(() => new Choice(board));
+  const hits = untrack(() => findIn(board, () => (page.type === 'window' ? page.view : null)));
   const { typing } = topics;
   const go: Go = (view, history) => goTo(addressOf(board.swarm, view), history);
 </script>
@@ -56,7 +58,7 @@
     {#if page.type === 'topics'}
       <AllTopics {board} {room} {topics} swarms={[]} />
     {:else if page.type === 'window'}
-      <Window {board} {choice} view={page.view} {go} {room} />
+      <Window {board} {choice} view={page.view} {go} {room} {hits} />
     {/if}
   {/snippet}
 </Frame>

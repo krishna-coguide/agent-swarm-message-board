@@ -4,6 +4,8 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
+  import { onlyWhatLayThere } from '../jump/pressed';
+  import type { Jump } from '../jump/search.svelte';
 
   type Props = {
     name: string;
@@ -32,6 +34,12 @@
     place: string;
     /** What is open beside it. */
     open?: unknown;
+    /** The field leads through the rows. */
+    jump?: Jump | null;
+    /** What stands there is still that of the letters before, or not all of it. */
+    isComing?: boolean;
+    /** The most of it is still on its way, below what stands there. */
+    isAwaited?: boolean;
   };
   let {
     name,
@@ -49,6 +57,9 @@
     places,
     place,
     open = null,
+    jump = null,
+    isComing = false,
+    isAwaited = false,
   }: Props = $props();
 
   let box = $state<HTMLElement>();
@@ -65,6 +76,12 @@
     before = place;
     if (!isSameList || window.navigation?.transition?.navigationType !== 'traverse') return;
     box?.querySelector('a[aria-current]')?.scrollIntoView({ block: 'nearest' });
+  });
+
+  // An arrow has led there, or Back. A light that came by itself moves nothing.
+  $effect(() => {
+    const id = jump?.reachedId;
+    if (id) document.getElementById(id)?.scrollIntoView({ block: 'nearest' });
   });
 
   /** Only with the rows: the blanks before them are not high enough. */
@@ -114,17 +131,26 @@
     </header>
   {/if}
   {@render note?.()}
-  {#key place}
-    <div class="rows" bind:this={box} {@attach children && atItsPlace(place)}>
-      {#if children}
-        {@render children()}
+  <!-- While she types it is one list: made anew with each letter, its birds and texts would be too. -->
+  {#key isSearch || place}
+    <div
+      class="rows"
+      bind:this={box}
+      id={jump?.list?.id}
+      role={jump?.isInField ? 'listbox' : undefined}
+      aria-label={jump?.isInField ? 'Found' : undefined}
+      {@attach children && !isComing && atItsPlace(place)}
+      {@attach isSearch && onlyWhatLayThere}
+    >
+      {@render children?.()}
+      {#if children && !isAwaited}
         {#if end !== null}
           {#key end}
             <div {@attach goesOn}>{@render blank()}</div>
           {/key}
         {/if}
       {:else}
-        <div class="blanks" role="status" aria-label="Loading">
+        <div class="blanks" role="status" aria-label="Loading" data-blank>
           {#each { length: 6 }, index (index)}{@render blank()}{/each}
         </div>
       {/if}
@@ -195,6 +221,18 @@
     scrollbar-width: none;
   }
 
+  /* Where an arrow leads stays so far from both ends. */
+  .finding .rows {
+    scroll-padding-block: 8px;
+  }
+
+  /* Below the line that stays in sight, which is so high. */
+  .finding .rows:has(> :global(.measure)) {
+    --line: 25px;
+
+    scroll-padding-top: var(--line);
+  }
+
   /* What is new is higher than its line there, and would be cut above. */
   .rows:has(> :global(.order > .fresh)),
   .rows:has(> :global(.corner)) {
@@ -227,7 +265,7 @@
     overflow-wrap: anywhere;
   }
 
-  .rows > :global(p + a) {
+  .rows > :global(:is(p, .measure) + a) {
     margin-top: 8px;
   }
 

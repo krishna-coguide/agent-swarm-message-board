@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import First from '../../src/first/First.svelte';
   import { flyInto } from '../../src/first/flight';
   import { Morning } from '../../src/first/morning.svelte';
@@ -14,6 +14,7 @@
   import type { Topic } from '../../src/wire';
   import { Choice } from '../../src/window/choice.svelte';
   import Window from '../../src/window/Window.svelte';
+  import { findIn } from '../window/finding';
   import type { ScriptedBoard } from '../window/scripted.svelte';
 
   let { board, from }: { board: ScriptedBoard; from: Seat | null } = $props();
@@ -24,6 +25,7 @@
   const morning = $derived(new Morning(board));
   const choice = $derived(new Choice(board));
   let view = $state.raw<View>({ source: { type: 'swarm' }, words: '', item: null });
+  const hits = untrack(() => findIn(board, () => view));
   // As in the application the window does not come before it knows what stands first in its list.
   $effect(() => void choice.leads);
   const isRoom = $derived(morning.stands === true && view.item === null);
@@ -95,7 +97,7 @@
         onsit={(name, topics) => room.moving.sit(board, name, topics)}
       />
     {:else if morning.stands === false || view.item !== null}
-      <Window {board} {choice} {view} {go} {room} />
+      <Window {board} {choice} {view} {go} {room} {hits} />
     {/if}
   {/snippet}
 </Frame>
