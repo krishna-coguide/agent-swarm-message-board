@@ -168,7 +168,10 @@ export class Server {
     }
     if (message.type !== 'call' || !this.lines.includes(line)) return;
     const { id, call } = message;
-    if (!(await this.onCall(call)) || !this.lines.includes(line)) return this.cut();
+    const isHeard = await this.onCall(call);
+    // Its page has gone meanwhile, or been loaded anew. Nobody else loses the line for that.
+    if (!this.lines.includes(line)) return;
+    if (!isHeard) return this.cut();
     this.calls.push(call);
     if (call.type === 'watch') line[call.source.type] = id;
     const answer = this.answer(call, line.name);
