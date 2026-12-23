@@ -341,6 +341,103 @@ test('the browser keeps nothing: signing out says that what she has begun goes',
   await expect(page.getByText('Signing out clears what you have not posted.')).toBeVisible();
 });
 
+for (const how of ['begun', 'sent, and the swarm is full'])
+  test(`another tab has something ${how} since she was asked: the press names it, and the next one signs out`, async ({
+    page,
+    swarms: { platform, support },
+    context,
+  }) => {
+    await page.route('**/s/support/sign-out', (route) => route.fulfill({ status: 204 }));
+    await page.goto('/s/support/');
+    await expect(title(page)).toHaveText('Two in support');
+    const other = await context.newPage();
+    for (const server of [platform, support]) await server.open(other);
+    await other.goto('/s/support/?item=1');
+    await expect(title(other)).toHaveText('One in support');
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Sign out of support' }).click();
+    const cleared = page.getByText('Signing out clears what you have not posted.');
+    await expect(page.getByRole('button', { name: 'Stay' })).toBeFocused();
+    await expect(cleared).toHaveCount(0);
+
+    support.takesNothing = { code: 'over_limit', limit: 'swarm_items', seconds: 840 };
+    await reply(other).fill('I can call them');
+    if (how !== 'begun') {
+      await reply(other).press('Control+Enter');
+      await expect(other.getByText(/^support is very busy/)).toBeVisible();
+    }
+    const kept = () =>
+      page.evaluate(() => Object.values(localStorage).join().includes('I can call them'));
+    await expect.poll(kept).toBe(true);
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await expect(cleared).toBeVisible();
+    expect(await kept()).toBe(true);
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await expect.poll(kept).toBe(false);
+  });
+
+test('another tab begins something in the second swarm while the first answers: the second stays, and says so', async ({
+  page,
+  swarms: { platform, support },
+  context,
+}) => {
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  const outs: string[] = [];
+  await page.route('**/sign-out', async (route) => {
+    outs.push(new URL(route.request().url()).pathname);
+    await promise;
+    await route.fulfill({ status: 204 });
+  });
+  await page.goto('/');
+  await expect(title(page)).toBeVisible();
+  const other = await context.newPage();
+  for (const server of [platform, support]) await server.open(other);
+  await other.goto('/s/support/?item=1');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Sign out of both' }).click();
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect.poll(() => outs).toEqual(['/s/platform/sign-out']);
+  await reply(other).fill('I can call them');
+  const kept = () =>
+    page.evaluate(() => Object.values(localStorage).join().includes('I can call them'));
+  await expect.poll(kept).toBe(true);
+  resolve(true);
+  await expect(page.getByText('Signing out clears what you have not posted.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Stay' })).toBeFocused();
+  expect(outs).toHaveLength(1);
+  expect(await kept()).toBe(true);
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect.poll(kept).toBe(false);
+});
+
+test('in one a post may not have arrived, in the other one is begun: both are said before they go', async ({
+  page,
+  swarms: { platform },
+}) => {
+  const outs: string[] = [];
+  await page.route('**/sign-out', (route) => {
+    outs.push(new URL(route.request().url()).pathname);
+    return route.fulfill({ status: 204 });
+  });
+  platform.onCall = ({ type }) => type !== 'comment' || new Promise(() => {});
+  await page.goto('/s/platform/?item=1');
+  await reply(page).fill('Sent');
+  await page.keyboard.press('Control+Enter');
+  await expect.poll(() => reply(page).inputValue()).toBe('');
+  await goTo(page, '/s/support/?item=1');
+  await reply(page).fill('Begun');
+  await goTo(page, '/');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Sign out of both' }).click();
+  const answer = page.getByRole('button', { name: 'Sign out', exact: true });
+  await expect(page.getByText('Signing out clears words that may not have arrived.')).toBeVisible();
+  await answer.click();
+  await expect(page.getByText('Signing out clears what you have not posted.')).toBeVisible();
+  expect(outs).toEqual(['/s/platform/sign-out']);
+  await answer.click();
+  await expect.poll(() => outs).toEqual(['/s/platform/sign-out', '/s/support/sign-out']);
+});
+
 test('another tab signs in as moss in the swarm that is not open here: opened here, it is his', async ({
   page,
   swarms: { support },
