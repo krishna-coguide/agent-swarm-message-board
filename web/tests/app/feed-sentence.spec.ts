@@ -543,6 +543,21 @@ test('Enter twice on the way out leaves the sentence closed, and opens it later'
 const asks = (page: Page) =>
   page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
 
+test('after an update of the server: a changed feed would be lost, and only then the page asks', async ({
+  page,
+  server,
+}) => {
+  await open(page, server);
+  server.refusal = { code: 'version', server: 99 };
+  await server.cut();
+  await expect(page.getByText('Nothing you wrote is lost.')).toBeVisible();
+  expect(await asks(page)).toBe(false);
+  await place(page).locator('[data-word]', { hasText: 'kestrel' }).hover();
+  await button(page, 'Take kestrel out').click();
+  await expect(page.getByText('Change your feed again after you reload.')).toBeVisible();
+  expect(await asks(page)).toBe(true);
+});
+
 test('changed and not kept, the page asks before it is closed, and no longer once she has left the sentence', async ({
   page,
   server,

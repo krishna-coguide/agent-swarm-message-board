@@ -370,7 +370,8 @@ export class LiveTogether implements Together {
    * going up there says nothing: it never ends. */
   private unkeptOf({ swarm, unkept }: LiveSession): Unkept {
     if (unkept === 'words' || !this.isClosed(swarm)) return unkept;
-    return inFiles(this.wordsIn(swarm).flatMap(({ files }) => files));
+    const isFile = unkept === 'file' || unkept === 'files';
+    return inFiles(this.wordsIn(swarm).flatMap(({ files }) => files)) ?? (isFile ? null : unkept);
   }
 
   private isClosed(swarm: string | null): boolean {
@@ -382,7 +383,7 @@ export class LiveTogether implements Together {
     const all = this.known.flatMap(({ writing }) => writing?.unsettled ?? []);
     return (
       all.some(({ state }) => state.type !== 'refused') ||
-      this.known.some(({ mine }) => mine && (mine.presses.isOnItsWay || mine.presses.hasOnlyHere))
+      this.known.some(({ mine }) => mine?.presses.isOnItsWay)
     );
   }
 

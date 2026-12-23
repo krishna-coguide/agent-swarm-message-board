@@ -1,9 +1,9 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { SvelteMap } from 'svelte/reactivity';
 import { apart } from '../board/apart.svelte';
 import type { Board } from '../board/board';
-import { Registry } from '../board/shared';
 import type { Answers, Call, Follows } from '../wire';
 import { BegunSentence } from './begunSentence.svelte';
 import { carryOut, type Refused } from './carryOut';
@@ -20,7 +20,7 @@ const FOLLOWING = { type: 'subscription', name: 'following' } as const;
 /** The sentences that are open in one swarm, and what she has pressed in them. A press goes on when she
  * has left its page. */
 export class Presses {
-  private readonly all = new Registry<OpenSentence>();
+  private readonly all = new SvelteMap<string, OpenSentence>();
   private readonly begun: BegunSentence;
 
   constructor(private readonly board: Board) {
@@ -35,16 +35,17 @@ export class Presses {
     if (!feeds) return null;
     const key = name ?? '';
     const follows = name === null ? NOTHING : this.board.lastHeld(name);
-    if (!follows) return this.all.known(key) ?? null;
-    return this.all.get(key, () =>
-      apart(
-        () =>
-          new OpenSentence(this.board, name, follows, this.begun, (done) => {
-            // There may be a new one by now.
-            if (this.all.known(key) === done) this.all.delete(key);
-          }),
-      ),
+    const known = this.all.get(key);
+    if (known || !follows) return known ?? null;
+    const sentence = apart(
+      () =>
+        new OpenSentence(this.board, name, follows, this.begun, (done) => {
+          // There may be a new one by now.
+          if (this.all.get(key) === done) this.all.delete(key);
+        }),
     );
+    this.all.set(key, sentence);
+    return sentence;
   }
 
   /** Before the one without a name is opened: the words it starts with, if she has not begun one. */
@@ -54,7 +55,7 @@ export class Presses {
 
   /** Something she has pressed would be lost with the page. What she makes anew is kept as begun. */
   get isOnItsWay(): boolean {
-    return this.all.entries().some(([, { name, running }]) => {
+    return [...this.all.values()].some(({ name, running }) => {
       return running !== null && !(name === null && running.type === 'keeps');
     });
   }
@@ -64,27 +65,21 @@ export class Presses {
     return this.begun.isUnkept;
   }
 
-  /** Her feeds with a name that she has changed and not kept. */
+  /** Her feeds with a name that she has changed and not kept. Reactive. */
   get changed(): string[] {
-    return this.all
-      .entries()
-      .flatMap(([, { name, shaping }]) => (name && shaping.isChanged ? [name] : []));
-  }
-
-  /** What she has made of a sentence would be lost with the page: one without room in the browser, or a
-   * feed that she has changed. */
-  get hasOnlyHere(): boolean {
-    return this.hasUnkept || this.changed.length > 0;
+    return [...this.all.values()].flatMap(({ name, shaping }) =>
+      name && shaping.isChanged ? [name] : [],
+    );
   }
 
   /** The server lets her in no more, for now or for good. What came from it goes, her words stay. */
   empty(): void {
-    for (const [, sentence] of this.all.entries()) sentence.sentAway();
+    for (const sentence of this.all.values()) sentence.sentAway();
   }
 
   /** Somebody else is here now, and nothing of hers goes out any more. */
   end(): void {
-    for (const [, sentence] of this.all.entries()) sentence.end();
+    for (const sentence of this.all.values()) sentence.end();
     this.all.clear();
   }
 }

@@ -107,7 +107,7 @@ export type Together = {
    * through. */
   readonly unkeptByUpdate: Unkept;
   /** Something was sent, in whatever swarm, and nobody knows yet whether it is stored, or a feed is to be
-   * changed, ended or brought back as soon as there is a line. Or she has changed one and not kept it. */
+   * changed, ended or brought back as soon as there is a line. */
   readonly isUnsettled: boolean;
   /** Who signs out there: whoever is in here, also if another tab has signed somebody else in since, or
    * if the browser remembers nobody. */
@@ -264,9 +264,10 @@ export type Board = {
   readonly unkeptByUpdate: Unkept;
 };
 
-/** `words`: the browser has no room for them, or another name has signed in since. Otherwise one file
- * is on its way, or several. */
-export type Unkept = 'words' | 'file' | 'files' | null;
+/** `words`: the browser has no room for them, or another name has signed in since. A file is on its
+ * way, or several. A number: so many of her feeds she has changed and not kept. `new feed`: the browser
+ * has no room for the one she has begun. */
+export type Unkept = 'words' | 'file' | 'files' | number | 'new feed' | null;
 
 export type Refused = { type: 'refused'; refusal: Refusal };
 

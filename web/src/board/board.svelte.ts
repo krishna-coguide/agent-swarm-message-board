@@ -368,7 +368,8 @@ export class LiveBoard implements Board {
   }
 
   get unkept(): Unkept {
-    return this.presses.hasUnkept ? 'words' : this.unkeptBut([]);
+    const { changed, hasUnkept } = this.presses;
+    return this.unkeptBut([]) ?? (changed.length || (hasUnkept ? 'new feed' : null));
   }
 
   get unkeptByUpdate(): Unkept {

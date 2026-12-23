@@ -490,7 +490,7 @@ test('no room in the browser for the new sentence: closing the page would lose i
   await visit(page, null);
   expect(await unkept()).toBe(null);
   await take(page, 'refunds');
-  expect(await unkept()).toBe('words');
+  expect(await unkept()).toBe('new feed');
   await page.evaluate((part) => window.visit.sentence.shaping.takeOut(part), about('refunds'));
   expect(await unkept()).toBe(null);
   expect(sent(server)).toEqual([]);

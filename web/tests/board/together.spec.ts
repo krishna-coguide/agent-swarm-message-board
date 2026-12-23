@@ -786,7 +786,7 @@ test('no room for a begun feed: closing the page would lose it, and it is no tex
     const part = { topics: ['refunds'], authors: [], posts: [], everything: false };
     window.together.session('support').mine?.presses.of(null)?.shaping.take(part);
   });
-  expect(await page.evaluate(() => window.together.unkept)).toBe('words');
+  expect(await page.evaluate(() => window.together.unkept)).toBe('new feed');
   expect(await page.evaluate(() => window.together.stake(['support']))).toMatchObject({
     stakes: [],
     hasFeed: true,

@@ -4,6 +4,7 @@
 <script lang="ts">
   import type { Unkept } from './board/board';
   import { followWidth } from './frame/width';
+  import { again } from './parts/again';
   import Icon from './parts/Icon.svelte';
   import Word from './parts/Word.svelte';
   import Nowhere from './window/Nowhere.svelte';
@@ -23,7 +24,7 @@
     if (unkept === undefined) return '';
     if (unkept === null) return 'Nothing you wrote is lost.';
     if (unkept === 'words') return 'What you wrote last may be lost.';
-    return `Add your ${unkept} again after you reload.`;
+    return again(unkept);
   });
 </script>
 
