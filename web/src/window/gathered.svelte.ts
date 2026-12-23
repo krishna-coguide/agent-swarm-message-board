@@ -152,7 +152,9 @@ export class Gathered {
       this.#offers.hasAnswered(board) || board.list(FEED, '').rows === null;
     if (this.#isSeen || !this.#together.list(FEED, '').rows) return;
     const { boards } = this.#together;
-    if (boards.every(isHere)) this.#isSeen = true;
+    // "For you" is chosen from it, once. It gives a late swarm up a little after the feed does.
+    const hasInbox = this.#together.list(INBOX, '').rows !== null;
+    if (hasInbox && boards.every(isHere)) this.#isSeen = true;
     // On a slow line all of them take long, and none is late before one has answered.
     else if (boards.some((board) => this.#offers.hasAnswered(board)))
       this.#patience ??= setTimeout(() => (this.#isSeen = true), PATIENCE_MS);

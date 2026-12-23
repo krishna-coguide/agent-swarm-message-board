@@ -12,3 +12,9 @@ export async function atOnce(page: Page): Promise<void> {
  * Where both are meant, this belongs between them, or one of them is Enter. The clock of the test has to
  * be there before the page, or its time begins anew. */
 export const later = (page: Page): Promise<void> => page.clock.fastForward(600);
+
+/** Loads the page anew, by its address. After `reload()` it holds for half a second what it has only just
+ * drawn, against a second press on "Reload", and a test presses sooner than that. */
+export async function loadAnew(page: Page): Promise<void> {
+  await page.goto(page.url());
+}

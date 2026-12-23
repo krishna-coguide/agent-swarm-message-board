@@ -51,6 +51,7 @@ export class LiveSession implements Session {
   constructor(
     readonly swarm: string,
     private readonly bringBack: BringBack,
+    private readonly lostByUpdate: () => Unkept,
   ) {
     void this.connect();
   }
@@ -119,7 +120,13 @@ export class LiveSession implements Session {
           else this.last?.close();
           this.last =
             this.left.find(({ me }) => me === name) ??
-            new LiveBoard(this.swarm, name, this.bringBack, () => this.isCrowded);
+            new LiveBoard(
+              this.swarm,
+              name,
+              this.bringBack,
+              () => this.isCrowded,
+              this.lostByUpdate,
+            );
           this.left = this.left.filter((board) => board !== this.last);
         }
         this.board = this.last;

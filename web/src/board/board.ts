@@ -92,6 +92,10 @@ export type Together = {
   isPostToCome(id: string | null): boolean;
   /** What closing the page would lose, in all of them. */
   readonly unkept: Unkept;
+  /** The same once the server was updated: as it starts, it deletes every file that no post has, and she
+   * has to add them again. Those that this page never had are among them, and those that did not get
+   * through. */
+  readonly unkeptByUpdate: Unkept;
   /** Something was sent, in whatever swarm, and nobody knows yet whether it is stored. */
   readonly isOnItsWay: boolean;
   /** Who signs out there: whoever is in here, also if another tab has signed somebody else in since, or
@@ -233,6 +237,8 @@ export type Board = {
   readonly unsettled: readonly Sent[];
   /** What stands only on this page, and closing it would lose it. */
   readonly unkept: Unkept;
+  /** As in `Together`, where it is explained. */
+  readonly unkeptByUpdate: Unkept;
 };
 
 /** `words`: the browser has no room for them, or another name has signed in since. Otherwise one file

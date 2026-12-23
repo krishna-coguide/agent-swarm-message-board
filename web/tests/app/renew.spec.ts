@@ -3,6 +3,7 @@
 
 import { type Browser, type BrowserContext, expect, type Page, test } from '@playwright/test';
 import examples from '../../../crates/wire/examples.json' with { type: 'json' };
+import { loadAnew } from '../press';
 import { buildServer, Server } from './program';
 
 // A new password for somebody who is signed in, against the server itself.
@@ -144,7 +145,7 @@ test('both work until the old one is ended, and then only the new one does', asy
   await expect(window(other)).toBeVisible();
 
   // Loaded anew it makes no other one, and nothing has happened.
-  await page.reload();
+  await loadAnew(page);
   await expect(window(page)).toBeVisible();
   await press(page, 'Settings');
   await press(page, 'New password');
@@ -527,7 +528,7 @@ test('she copied one, and the answer to another gets lost: she is asked again', 
   await press(page, 'Copy password');
   const lose = await losesAnswers(page);
   lose();
-  await page.reload();
+  await loadAnew(page);
   await press(page, 'Settings');
   await press(page, 'New password');
   await answer(page, 'Make a new one');
@@ -547,7 +548,7 @@ test('a newer one waits, and the answer to another gets lost: she reads that it 
   const second = await context.newPage();
   await second.goto(`${server.origin}/s/atlas/`);
   const lose = await losesAnswers(page);
-  await page.reload();
+  await loadAnew(page);
   await make(page);
   await make(second);
   await press(page, 'Copy password');

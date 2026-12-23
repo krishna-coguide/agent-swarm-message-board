@@ -103,7 +103,7 @@
 
 {#snippet others(open: (name: string) => void)}
   {const next = $derived(lying.others[0])}
-  {#if next && lying.others.length === 1 && kindOf(next) === 'document'}
+  {#if next && lying.others.length === 1 && kindOf(next) === 'document' && !next.words}
     {const page = $derived(isReadable(next.file) ? owner?.pageOf?.(next.file) : undefined)}
     <a
       href={page ?? addressOf(swarm, next.file)}

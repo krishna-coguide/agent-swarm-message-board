@@ -164,6 +164,7 @@ test('she comes to the feed, where Best is chosen, while support is slow: no ord
   store(support, 'Last', 7, 8);
   const side = page.getByRole('navigation', { name: 'Lists' });
   await expect(side.getByRole('link', { name: 'platform, 1 new' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '1 new' })).toBeVisible();
   const letGo = hold(support);
   await side.getByRole('link', { name: 'Feed' }).click();
   await expect(page.locator('section.list h1')).toHaveText('Feed');

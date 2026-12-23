@@ -18,8 +18,8 @@ export const placeOf = (words: string) => `all ${words}`;
 /** And the feed read best first. */
 export const BEST_PLACE = 'best';
 
-const isHere = ({ boards }: Pick<Together, 'boards'>, one: Placed | null): boolean =>
-  one !== null && boards.some((board) => board === one.board);
+const isHere = ({ boards }: Pick<Together, 'boards'>, one: Placed | null | undefined): boolean =>
+  boards.some((board) => board === one?.board);
 
 const hasListed = (board: Board | undefined, source: typeof FEED | typeof INBOX): boolean =>
   board !== undefined && board.list(source, '').rows !== null;
@@ -220,10 +220,11 @@ export class CommonInbox {
 export class Common {
   readonly #together: Pick<Together, 'boards' | 'silent' | 'list' | 'best'>;
   /** What was open last. It stays while the list grows, and when its swarm has gone nothing takes its
-   * place by itself: her next letters would vote on another post. */
-  last = $state.raw<Placed | null>(null);
+   * place by itself: her next letters would vote on another post. Null if nothing may, and undefined
+   * until something has been open: then the first one opens. */
+  last = $state.raw<Placed | null | undefined>();
   /** What was open when a search began. What is opened in a search does not outlast it. */
-  #before: { open: Placed | null } | null = null;
+  #before: { open: Placed | null | undefined } | null = null;
   /** Changes each time something is let in. */
   round = $state(0);
   /** The feed was pressed in the side, and what waits there has not been let in yet. */
@@ -240,7 +241,7 @@ export class Common {
 
   constructor(together: Pick<Together, 'boards' | 'silent' | 'list' | 'best'>) {
     this.#together = together;
-    this.gathered = new Gathered(together, () => this.last);
+    this.gathered = new Gathered(together, () => this.last ?? null);
     this.inbox = new CommonInbox(together, this.kept);
   }
 
@@ -258,8 +259,9 @@ export class Common {
 
   /** As in the Inbox. What was open when a search began comes back after the press. */
   forgetGone(): void {
-    if (!isHere(this.#together, this.last)) this.last = null;
-    if (this.#before && !isHere(this.#together, this.#before.open)) this.#before = { open: null };
+    if (!isHere(this.#together, this.last)) this.last = undefined;
+    if (this.#before && !isHere(this.#together, this.#before.open))
+      this.#before = { open: undefined };
   }
 
   /** Says how much that was. */

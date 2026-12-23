@@ -3,9 +3,9 @@
 
 <script lang="ts">
   import Bird from '../bird/Bird.svelte';
+  import { getAddressOf } from '../parts/common';
   import Icon from '../parts/Icon.svelte';
   import Rated from '../parts/Rated.svelte';
-  import { addressOf } from '../router';
   import type { Rating, Source } from '../wire';
 
   type Props = {
@@ -28,6 +28,7 @@
     letters = 0,
     isPlaced = false,
   }: Props = $props();
+  const addressOf = getAddressOf();
 </script>
 
 <!-- A topic or a member among what was found. -->

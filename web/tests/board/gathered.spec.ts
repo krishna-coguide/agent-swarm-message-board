@@ -184,7 +184,13 @@ test('what came too late for the list does not come in here either while another
   store(support, 'Late', 2, { up: 1 });
   const best = Promise.withResolvers<boolean>();
   const late = Promise.withResolvers<boolean>();
-  platform.onCall = ({ type }) => type !== 'ranked' || best.promise;
+  // Its own feed is there by then, and nobody is late before that.
+  let isHere = false;
+  platform.onCall = ({ type }) => {
+    if (type !== 'ranked') return true;
+    isHere = true;
+    return best.promise;
+  };
   let isAsked = false;
   support.onCall = ({ type }) => {
     if (type !== 'feed') return true;
@@ -192,7 +198,7 @@ test('what came too late for the list does not come in here either while another
     return late.promise;
   };
   const opened = open(page);
-  await expect.poll(() => isAsked).toBe(true);
+  await expect.poll(() => isAsked && isHere).toBe(true);
   await waitOnce(page);
   late.resolve(true);
   await expect(page.getByRole('button', { name: '1 new' })).toBeVisible();
@@ -313,7 +319,10 @@ test('the best comes too late: it pushes nothing down, and stands there the next
   await watch(page);
   const opened = open(page);
   await expect.poll(() => isAsked).toBe(true);
-  await waitOnce(page);
+  await expect(async () => {
+    await waitOnce(page);
+    await expect(page.getByRole('list', { name: 'Newest' })).toBeAttached({ timeout: 100 });
+  }).toPass();
   await opened;
   resolve(true);
   await page.evaluate(() => window.together.session('support').board?.ask({ type: 'topics' }));

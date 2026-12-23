@@ -93,6 +93,30 @@ test('a file that a closed swarm has is only on this page: closing it asks', asy
   expect(await unkept(page)).toBeNull();
 });
 
+test('what an update costs her: every file of a text that is not posted, in whatever swarm or in none, also one that this page never had', async ({
+  page,
+}) => {
+  const lost = () =>
+    page.evaluate(() => {
+      const { board } = window.together.session('platform');
+      return [window.together.unkept, window.together.unkeptByUpdate, board?.unkeptByUpdate];
+    });
+  await begin(page);
+  expect(await lost()).toEqual([null, 'file', 'file']);
+  await page.reload();
+  await expect(page.getByText('In: dana in platform, dana in support')).toBeVisible();
+  expect(await lost()).toEqual([null, 'file', 'file']);
+  await page.evaluate(async () => {
+    const { draft, uploads } = window.together;
+    draft.choose('support', ['release'], []);
+    await uploads.add([new File(['shut'], 'days.txt')]);
+    draft.body = '[days.txt](<days.txt>)';
+    uploads.keep(['days.txt']);
+  });
+  await expect.poll(() => page.evaluate(() => window.together.uploads.isReady)).toBe(true);
+  expect(await lost()).toEqual([null, 'files', 'files']);
+});
+
 test('begun without a swarm and meant for a closed one that has its file: closing the page asks', async ({
   page,
   swarms: { support },

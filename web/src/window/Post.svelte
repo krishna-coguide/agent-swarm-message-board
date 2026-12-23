@@ -22,6 +22,7 @@
   import Coming from './Coming.svelte';
   import Follow from './Follow.svelte';
   import { onceDrawn } from './drawn';
+  import { setLetIn } from '../markdown/around';
   import type { Full } from './full';
   import FullNote from './FullNote.svelte';
   import Gap from './Gap.svelte';
@@ -515,6 +516,7 @@
   let endWay: (() => ScrollBehavior) | null = null;
   /** She goes back up by then. */
   function letGo(): ScrollBehavior {
+    ledTo = undefined;
     if (!endWay) return 'auto';
     const behavior = endWay();
     endWay = null;
@@ -522,6 +524,28 @@
     scroll?.scrollTo({ top: scroll.scrollTop, behavior: 'instant' });
     return behavior;
   }
+
+  // Its watchers would go on asking when the post is gone.
+  $effect(() => () => endWay?.());
+
+  let ledTo: (() => Element | null | undefined | false) | undefined;
+  /** Where she was led stays in its place when a text comes in: the browser holds only the top of the
+   * page. Not once she has gone on from there. */
+  setLetIn(async (draw) => {
+    const led = isHeld ? null : ledTo?.();
+    if (!led || !scroll) return draw();
+    const foot = () => led.getBoundingClientRect().bottom;
+    const { top, bottom } = scroll.getBoundingClientRect();
+    const place = foot();
+    draw();
+    if (place <= top || place > bottom + 1) return;
+    // It folds, and then gets its button.
+    await tick();
+    await tick();
+    const by = led.isConnected ? foot() - place : 0;
+    // Even one by nothing would end a glide.
+    if (by) scroll?.scrollBy({ top: by, behavior: 'instant' });
+  });
 
   /** The last comment stands above the field. If those after it are not shown, hers does, or the row
    * that says so. Of new ones the page shows as many as have room, with hers below them, and does not
@@ -549,6 +573,9 @@
       comments.querySelector(`[data-comment="${item}"]`),
     );
     const end = newest && unsettled.length ? comments.lastElementChild : newest;
+    const hersOnly = () =>
+      !isPastHers && isOpenEnded && comments.lastElementChild?.previousElementSibling;
+    ledTo = first ? undefined : () => hersOnly() || comments.lastElementChild;
     const toEnd = () => {
       const below = (element: Element) =>
         element.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom;
@@ -557,7 +584,7 @@
         if (below(end) > 0 && by > 0) box.scrollTo(goBy(by));
         return;
       }
-      const hers = !isPastHers && isOpenEnded && comments.lastElementChild?.previousElementSibling;
+      const hers = hersOnly();
       const rest = (last?.offsetHeight ?? 0) + (room?.offsetHeight ?? 0);
       const by = hers ? below(hers) : box.scrollHeight - rest - box.clientHeight - box.scrollTop;
       // There is more below the end, and she may have gone on to it.
@@ -576,6 +603,7 @@
       watcher.disconnect();
       flushSync();
       toEnd();
+      ledTo = undefined;
     });
     const leaving = new AbortController();
     const { signal } = leaving;
@@ -990,6 +1018,13 @@
             where={whereIs(index)}
             asker={found?.author}
             lines={index < end ? linesAt(seated, index) : []}
+            onfurther={() => {
+              letGo();
+              const above = parts[index - 1];
+              ledTo = () =>
+                above && 'item' in above && scroll?.querySelector(`[data-comment="${above.item}"]`);
+              part.readFirst();
+            }}
             onnewest={() => {
               part.readLast();
               isGoingToNewest = true;

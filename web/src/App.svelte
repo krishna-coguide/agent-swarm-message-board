@@ -4,6 +4,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import All from './All.svelte';
+  import Broken from './Broken.svelte';
   import Entry from './Entry.svelte';
   import { apart } from './board/apart.svelte';
   import { LiveTogether } from './board/together.svelte';
@@ -28,7 +29,7 @@
   }
 
   let url = $state.raw(leadOn(new URL(location.href)));
-  const page = $derived.by((): Place | Extract<Page, { type: 'all' | 'newAmong' }> => {
+  const page = $derived.by((): Place | Among => {
     const page = pageAt(url);
     if (page.type !== 'unknown') return page;
     const swarm = openedLast();
@@ -44,11 +45,17 @@
     return next === null ? address : new URL(newPostIn(next, null), address);
   }
 
-  $effect(() =>
-    followLinks((next) => {
-      url = leadOn(withNext(next));
-    }),
-  );
+  /** After an error, and only at another address: at the same one it would fail again. */
+  let tryAgain: (() => void) | undefined;
+  let letGo = () => {};
+  $effect(() => {
+    letGo = followLinks((next, isPut) => {
+      url = isPut ? next : leadOn(withNext(next));
+      tryAgain?.();
+      tryAgain = undefined;
+    });
+    return letGo;
+  });
 
   // For as long as the page is open, whichever swarm she looks at.
   const together = new LiveTogether();
@@ -58,7 +65,8 @@
   let made: Common | undefined;
   const common = () => (made ??= untrack(() => apart(() => new Common(together))));
 
-  type Place = Extract<Page, { swarm: string | null }>;
+  type Among = Extract<Page, { type: 'all' | 'newAmong' | 'person' }>;
+  type Place = Exclude<Extract<Page, { swarm: string | null }>, Among>;
   // Not state: only the next address looks at it.
   let last: Place | null = null;
   /** The swarm that the key opened at `/enter`. */
@@ -72,8 +80,8 @@
   }
 
   /** She looks at all swarms together, or writes there. */
-  const isAmong = (page: Page): page is Extract<Page, { type: 'all' | 'newAmong' }> =>
-    page.type === 'all' || page.type === 'newAmong';
+  const isAmong = (page: Page): page is Among =>
+    page.type === 'all' || page.type === 'newAmong' || page.type === 'person';
 
   const visit = $derived.by(() => {
     if (isAmong(page)) {
@@ -97,10 +105,25 @@
 
 <svelte:window ondragover={keepPage} ondrop={keepPage} />
 
-{#if isAmong(page)}
-  <All {page} {together} common={common()} {saving} last={lastOf()} />
-{:else}
-  {#key visit}
-    <Entry {page} {together} onfound={(swarm) => (found = swarm)} {common} {saving} />
-  {/key}
-{/if}
+<!-- Without it an error while the page is drawn would leave it empty. The browser still hears of it. -->
+<svelte:boundary
+  onerror={(error, reset) => {
+    tryAgain = reset;
+    reportError(error);
+  }}
+>
+  {#if isAmong(page)}
+    <All {page} {together} common={common()} {saving} last={lastOf()} />
+  {:else}
+    {#key visit}
+      <Entry {page} {together} onfound={(swarm) => (found = swarm)} {common} {saving} />
+    {/key}
+  {/if}
+  {#snippet failed()}
+    <!-- That all is kept is only said to somebody who is in. -->
+    <Broken
+      unkept={together.unkept ?? (mine().length ? null : undefined)}
+      onleave={() => letGo()}
+    />
+  {/snippet}
+</svelte:boundary>

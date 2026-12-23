@@ -47,6 +47,8 @@ export class Server {
   following: number[] = [];
   /** The topics in it. */
   followedTopics: string[] = [];
+  /** The people in it. */
+  followedAuthors: string[] = [];
   /** In a subscription that she has made in a terminal. */
   elsewhere: Partial<Follows> | null = null;
   /** By the number of the post. */
@@ -63,6 +65,7 @@ export class Server {
   takesNothing: Refusal | null = null;
   /** The hashes of what has gone up. The kinds are no matter here. */
   readonly files = new Set<string>();
+  takesFiles = true;
   /** Instead of deleting a file that is taken back. */
   deletesNothing = false;
   /** Before anybody is let in. False: the line breaks. */
@@ -156,11 +159,19 @@ export class Server {
       if (refusal) return this.say(line, { type: 'refused', id: null, refusal });
       line.name = name;
       this.lines.push(line);
-      return this.say(line, { type: 'welcome', swarm: this.swarm, name, takes_files: true });
+      return this.say(line, {
+        type: 'welcome',
+        swarm: this.swarm,
+        name,
+        takes_files: this.takesFiles,
+      });
     }
     if (message.type !== 'call' || !this.lines.includes(line)) return;
     const { id, call } = message;
-    if (!(await this.onCall(call)) || !this.lines.includes(line)) return this.cut();
+    const isHeard = await this.onCall(call);
+    // Its page has gone meanwhile, or been loaded anew. Nobody else loses the line for that.
+    if (!this.lines.includes(line)) return;
+    if (!isHeard) return this.cut();
     this.calls.push(call);
     if (call.type === 'watch') line[call.source.type] = id;
     const answer = this.answer(call, line.name);
@@ -251,6 +262,7 @@ export class Server {
         return { type: 'voted', ...item.votes };
       }
       case 'send_part':
+        if (!this.takesFiles) return { code: 'takes_no_files' };
         if (call.bytes) this.files.add(call.file);
         return { type: 'has', has: this.files.has(call.file) ? call.size : 0 };
       case 'take_back':
@@ -279,6 +291,7 @@ export class Server {
         };
       case 'subscribe':
         this.following.push(...call.add.posts);
+        this.followedAuthors.push(...call.add.authors);
         return {
           type: 'subscribed',
           holds: this.follows(),
@@ -308,14 +321,21 @@ export class Server {
   private subscriptions(): Record<string, Follows> {
     const following = this.follows();
     return {
-      ...(this.following.length + this.followedTopics.length && { following }),
+      ...(following.posts.length + following.topics.length + following.authors.length && {
+        following,
+      }),
       ...(this.elsewhere && { terminal: { ...following, posts: [], ...this.elsewhere } }),
     };
   }
 
   private follows(): Follows {
     const topics = [...this.followedTopics];
-    return { topics, authors: [], posts: [...this.following], everything: false };
+    return {
+      topics,
+      authors: [...this.followedAuthors],
+      posts: [...this.following],
+      everything: false,
+    };
   }
 
   private rowsOf(source: Source | Choices): Item[] {

@@ -10,7 +10,7 @@
 
 <script lang="ts">
   import type { Board, Sent } from '../board/board';
-  import { lateOf } from '../parts/busy';
+  import { reasonOf } from '../parts/refusal';
   import { addressOf, besideAll } from '../router';
   import { isPost, placeOf } from '../writing/sent';
   import { isSame, type Placed, postOf } from './gathered.svelte';
@@ -28,22 +28,28 @@
   // Until it is known what she came for, that is all there is to compare.
   const openPost = $derived(postOf(open) ?? open);
   /** Of each swarm in the order she pressed. The swarm whose first one is the oldest stands first. */
-  const late = $derived(
+  const outOfSight = (type: Sent['state']['type']) =>
     boards
       .map((board) =>
-        board.unsettled.flatMap((sent) => {
-          const { state, on } = sent;
-          if (state.type !== 'refused' || state.refusal.code !== 'over_limit') return [];
-          const isInSight = on !== null && isSame(openPost, { board, item: on });
-          return isInSight ? [] : [{ board, sent, limit: state.refusal.limit }];
-        }),
+        board.unsettled
+          .filter(({ state, on }) => {
+            const isInSight = on !== null && isSame(openPost, { board, item: on });
+            return state.type === type && !isInSight;
+          })
+          .map((sent) => ({ board, sent })),
       )
       .toSorted(([a], [b]) => (a?.sent.written ?? 0) - (b?.sent.written ?? 0))
-      .flat(),
-  );
+      .flat();
+  const refused = $derived(outOfSight('refused'));
+  // What waits only for its answer is not here: with a bad line it would come and go all the time.
+  const late = $derived(refused.length > 0 ? refused : outOfSight('unconfirmed'));
+  const whyOf = ({ board, sent }: (typeof late)[number]) =>
+    sent.state.type === 'refused'
+      ? reasonOf(sent.state.refusal, board.swarm, sent)
+      : `${late.length > 1 ? 'They' : 'It'} may be there already.`;
   const [first] = $derived(late);
-  /** Then the reason of the first one is not that of all. */
-  const isInSeveral = $derived(late.some(({ board }) => board !== first?.board));
+  const why = $derived(first && whyOf(first));
+  const hasOtherReasons = $derived(late.some((one) => whyOf(one) !== why));
   const several = $derived.by(() => {
     const { length } = late;
     const kind = late.some(({ sent }) => isPost(sent)) ? 'texts' : 'answers';
@@ -61,7 +67,7 @@
 
 <!-- What only loading again helps is said in the same place. -->
 {#if first && !boards.some(({ isOutdated }) => isOutdated)}
-  {const { board, sent, limit } = $derived(first)}
+  {const { board, sent } = $derived(first)}
   <div role="status">
     <p>
       <b>
@@ -74,11 +80,9 @@
         {:else}
           Your answer is
         {/if}
-        not posted yet.
+        {refused.length > 0 ? 'not posted yet.' : 'not confirmed.'}
       </b>
-      <span>
-        {isInSeveral ? 'The first: ' : ''}{lateOf(limit, { swarm: board.swarm, by: sent.by })}
-      </span>
+      <span>{hasOtherReasons ? 'The first: ' : ''}{why}</span>
     </p>
     <a href={whereIs(board.swarm, sent)}>Show it</a>
   </div>
@@ -102,9 +106,10 @@
 
   p {
     flex: 1;
+    overflow-wrap: anywhere;
   }
 
-  /* Breaks between the two sentences if at all, and never in a name. */
+  /* Breaks between the two sentences if it can, and in a name only if that is longer than a line. */
   b,
   span {
     display: inline-block;

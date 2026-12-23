@@ -3,7 +3,7 @@
 
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { addressOf } from '../router';
+  import { getAddressOf } from './common';
 
   type Props = {
     swarm: string;
@@ -13,6 +13,7 @@
     children: Snippet;
   };
   let { swarm, name, isBird = false, children }: Props = $props();
+  const addressOf = getAddressOf();
 </script>
 
 <!-- To somebody's page. -->

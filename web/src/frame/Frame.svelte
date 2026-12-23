@@ -42,6 +42,7 @@
   import type { SigningOut } from '../signOut';
   import Find, { type Finding } from './Find.svelte';
   import { followKeyboard } from './keyboard';
+  import type { Followed } from './followed';
   import { setHers } from './hers';
   import Keys from './Keys.svelte';
   import Mine from './Mine.svelte';
@@ -62,6 +63,8 @@
     calls?: number | 'many';
     /** The list whose row is lit in the side. Null if there is none, as beside a new post. */
     view: View | null;
+    /** Whose page is open among all swarms, once its board is there. `view` is that of the page then. */
+    person?: Followed | null;
     go: Go;
     /** A row in the side was pressed, or a sign in the bar of the phone. */
     onenter?: (address: URL) => void;
@@ -91,6 +94,7 @@
     isCommon = false,
     calls,
     view,
+    person = null,
     go,
     onenter,
     swarms,
@@ -298,7 +302,7 @@
   style:transform={keyboard && `translateY(${keyboard.top}px)`}
 >
   {#if width === 'phone' && isUnfolded}
-    <Mine {boards} {at} {isCommon} {swarms} {signOut} {renewing} />
+    <Mine {boards} {at} {isCommon} {person} {swarms} {signOut} {renewing} />
   {:else if width !== 'phone' || isFinding}
     <Side
       bind:this={side}
@@ -308,6 +312,7 @@
       {news}
       {moving}
       {view}
+      {person}
       search={hear}
       onask={isStrip ? ask : undefined}
       {width}

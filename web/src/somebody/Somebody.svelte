@@ -1,14 +1,23 @@
 <!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
+<script lang="ts" module>
+  import type { Silence } from '../board/board';
+
+  /** Among several swarms his wall comes whole, once. Until then only he stands there, and why the rest
+   * does not. */
+  export type Awaited = { silence: Silence | null };
+</script>
+
 <script lang="ts">
   import { getAbortSignal, untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import type { Board } from '../board/board';
   import type { Room } from '../frame/Frame.svelte';
+  import { getAddressOf, isCommon } from '../parts/common';
   import Icon from '../parts/Icon.svelte';
   import { isTyping } from '../parts/keys';
-  import { addressOf, goTo, newPostIn } from '../router';
+  import { goTo, newPostAmong, newPostIn } from '../router';
   import { type Choice, keyOf, rowsOf } from '../window/choice.svelte';
   import OfflineFoot from '../window/OfflineFoot.svelte';
   import { type Around, NOBODY, speakingWith } from './company';
@@ -26,23 +35,35 @@
     /** Another name is another page: made anew with `{#key}`. */
     name: string;
     room: Room;
+    /** Why nobody hears of his swarm, where several are read together. */
+    silence?: Silence | null;
   };
-  let { board, among, choice, name, room }: Props = $props();
+  let { board, among, choice, name, room, silence = null }: Props = $props();
 
   const source = $derived({ type: 'author', name } as const);
   const list = $derived(board.list(source, ''));
-  const rows = $derived(rowsOf(list));
-  const heard = $derived(new Heard(board, getAbortSignal()));
-  const isLoaded = $derived(list.rows !== null);
-  const isSilent = $derived(isLoaded && rows.length === 0);
+  const isPlaced = isCommon();
+  const addressOf = getAddressOf();
   const isPhone = $derived(room.width === 'phone');
+  /** The side goes on without a swarm that is late. */
+  const topicsHere = $derived(room.moving.answerOf(board) ?? board.topics);
+  const isLoaded = $derived.by(() => {
+    if (!list.rows) return false;
+    if (!isPlaced) return true;
+    // On the phone they stand below the wall, and would jump when it comes.
+    return board.following !== null && (!isPhone || topicsHere !== null);
+  });
+  const isKnown = $derived(isLoaded && topicsHere !== null);
+  const awaited = $derived(isPlaced && !isKnown ? { silence } : null);
+  const rows = $derived(isLoaded ? rowsOf(list) : []);
+  const heard = $derived(new Heard(board, getAbortSignal()));
+  const isSilent = $derived(isLoaded && !awaited && rows.length === 0);
   /** Beside an open post the same list stands in another form, with a place of its own. */
   const place = $derived(`page of ${name}`);
 
-  const way = untrack(() => wayBack(board.swarm, name));
+  const way = untrack(() => wayBack(isPlaced ? null : board.swarm, { swarm: board.swarm, name }));
 
   let round = $state(0);
-  const isKnown = $derived(isLoaded && room.moving.answerOf(board) !== null);
   // Taken when both are there and when new ones are let in. Until then nobody comes or goes.
   const around = $derived.by(() => {
     // After more than 200 new ones the list comes a moment later.
@@ -56,7 +77,7 @@
   function gather(): Around {
     return {
       talksWith: list.talksWith ?? NOBODY,
-      speaking: speakingWith(name, rows, room.moving.answerOf(board)?.topics ?? []),
+      speaking: speakingWith(name, rows, topicsHere?.topics ?? []),
       rating: rows[0]?.listed.rating ?? null,
     };
   }
@@ -145,7 +166,6 @@
 
   /** First it lets go of a sentence, then it leads to where she came from. */
   function goBack(): void {
-    if (document.querySelector(':popover-open')) return;
     if (rows.every(({ listed }) => listed.item !== held)) {
       way.go();
       return;
@@ -174,7 +194,7 @@
       case 'n':
         return letIn;
       case 'c':
-        return () => goTo(newPostIn(board.swarm, null), 'push');
+        return () => goTo(isPlaced ? newPostAmong(null) : newPostIn(board.swarm, null), 'push');
       case 'Escape':
         return goBack;
     }
@@ -189,13 +209,21 @@
       <Way
         {way}
         {name}
+        swarm={isPlaced ? board.swarm : null}
         isBadly={rows[0]?.listed.rating?.badly ?? false}
         isNamed={!isNameSeen}
         onup={() => page?.scrollTo(0, 0)}
       />
     {/if}
     <div class="wall">
-      <Portrait {board} {name} {around} {isPhone} onseen={(isSeen) => (isNameSeen = isSeen)} />
+      <Portrait
+        {board}
+        {name}
+        {around}
+        {awaited}
+        {isPhone}
+        onseen={(isSeen) => (isNameSeen = isSeen)}
+      />
     </div>
     {#if !isSilent}
       <section
@@ -234,7 +262,7 @@
       </section>
     {/if}
   </div>
-  <OfflineFoot {board} {among} />
+  {#if !awaited}<OfflineFoot {board} {among} />{/if}
 </div>
 
 <style>
@@ -261,14 +289,23 @@
     background: var(--sheet);
   }
 
+  /* He stands in the middle. In a low window he goes up, and the faces above him out of sight. */
   .wall {
     position: absolute;
     inset: 0 auto 0 0;
+    display: grid;
+    grid-template: minmax(0, 1fr) auto minmax(var(--below, 0px), 1fr) / 100%;
+    align-content: end;
     width: var(--wall);
     /* Not `hidden`: what is out of sight at its edge could be scrolled into it, and the bird with it. */
     overflow: clip;
     background: var(--list);
     box-shadow: inset -1px 0 var(--edge);
+
+    /* Room for three lines about why she can't follow. */
+    &:has(:global(.follow)) {
+      --below: 82px;
+    }
   }
 
   .silent {
@@ -304,6 +341,8 @@
 
   /* It hangs above the first sentence, so that nothing moves when it comes. */
   .fresh {
+    --tone: var(--on);
+
     position: sticky;
     z-index: 2;
     /* Counted from inside the padding. */
@@ -315,14 +354,15 @@
     margin: -16px auto -10px;
     padding: 0 10px 0 7px;
     border-radius: 13px;
-    background: var(--on);
+    /* Solid, for the sentences go by under it. */
+    background: linear-gradient(var(--tone) 0 0) var(--sheet);
     color: var(--text-1);
     font-size: 13px;
     font-variant-numeric: tabular-nums;
     font-weight: 550;
 
     &:hover {
-      background: var(--edge-strong);
+      --tone: var(--edge-strong);
     }
   }
 
@@ -347,6 +387,7 @@
 
     .wall {
       position: static;
+      display: block;
       width: 100%;
       box-shadow: none;
     }
@@ -361,9 +402,17 @@
     .fresh {
       top: 56px;
       height: 34px;
-      margin: 8px auto -42px;
+      /* Half over the edge of the sheet, between Follow and the first sentence. */
+      margin: -14px auto -20px;
       padding: 0 14px 0 10px;
       border-radius: 17px;
+
+      /* A finger that comes a little too high means this, and not Follow right above it. */
+      &::before {
+        position: absolute;
+        inset: -4px 0 0;
+        content: '';
+      }
     }
   }
 </style>

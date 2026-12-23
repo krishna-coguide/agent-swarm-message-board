@@ -1,7 +1,7 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { expect, type Page, test } from '@playwright/test';
+import { chromium, expect, firefox, type Page, test, webkit } from '@playwright/test';
 import { Server } from '../board/server';
 
 test('what is said to her comes before what is said on posts she follows', async ({ page }) => {
@@ -108,6 +108,74 @@ const letsHoldTexts = (page: Page) =>
       for (const ask of held.splice(0)) ask();
     };
   });
+
+for (const kind of [chromium, firefox, webkit])
+  test(`in ${kind.name()} whoever reads on with 'later' keeps her place while the texts come`, async ({
+    baseURL,
+  }) => {
+    const browser = await kind.launch();
+    const page = await browser.newPage({ baseURL });
+    await letsHoldTexts(page);
+    const server = new Server();
+    server.store('heron', null, 'Backups');
+    // With many short paragraphs WebKit does not go wrong.
+    const text = `${'It holds. '.repeat(130)}\n\n${'Nine days. '.repeat(80)}`;
+    for (let count = 1; count <= 60; count += 1) server.store('pip', 1, text);
+    server.most = 20;
+    await server.open(page);
+    await page.goto('/s/atlas/');
+    await page.evaluate(() => (window.holdsTexts = true));
+    await page.getByRole('link', { name: /Backups/ }).click();
+    const later = page.getByRole('button', { name: '40 later' });
+    await expect(later).toBeAttached();
+    await page.keyboard.press('End');
+    await later.click();
+    const next = page.locator('[data-comment="22"]');
+    await expect(next).toBeInViewport();
+    // In each frame until all are there, and in the one after that.
+    const places = await next.evaluate(async (comment) => {
+      const places = new Set<number>();
+      window.letTextsCome();
+      for (let isLast = false; !isLast;) {
+        isLast = !document.querySelector('.comments :is(.first, .markdown:empty)');
+        await new Promise(requestAnimationFrame);
+        places.add(Math.round(comment.getBoundingClientRect().top));
+      }
+      return [...places];
+    });
+    expect(places).toHaveLength(1);
+    await browser.close();
+  });
+
+test('nothing goes on to the end of a post that she has left before its texts are drawn', async ({
+  page,
+}) => {
+  const warnings: string[] = [];
+  page.on('console', (message) => {
+    if (message.text().includes('svelte.dev/e/')) warnings.push(message.text());
+  });
+  await letsHoldTexts(page);
+  const server = new Server();
+  server.store('heron', null, 'Backups');
+  for (let count = 1; count <= 9; count += 1) server.store('pip', 1, 'It holds.\n\n'.repeat(4));
+  server.store('heron', null, 'Refunds');
+  await server.open(page);
+  await page.clock.install();
+  await page.goto('/s/atlas/');
+  await page.evaluate(() => (window.holdsTexts = true));
+  await page.getByRole('link', { name: /Backups/ }).click();
+  await expect(page.locator('[data-comment="10"]')).toBeAttached();
+  await page.getByRole('textbox', { name: /^Reply/ }).fill('I look at it.');
+  await page.keyboard.press('Control+Enter');
+  await expect.poll(() => server.items.length).toBe(12);
+
+  await page.getByRole('link', { name: /Refunds/ }).click();
+  await expect(page.locator('.post h1')).toHaveText('Refunds');
+  // The watcher hears of it at once, and after ten seconds nobody waits for the texts any longer.
+  await sightTold(page);
+  await page.clock.runFor(11_000);
+  expect(warnings).toEqual([]);
+});
 
 test('what is new on a post she follows is read only once its text is there', async ({ page }) => {
   await letsHoldTexts(page);

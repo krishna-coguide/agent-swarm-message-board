@@ -201,7 +201,8 @@
   <span class="either">
     <span style:visibility={isOffline ? 'hidden' : null}>
       {#if note}{note}.{/if}
-      {#if isFirst}<b>Nobody has seen this.</b>{:else}Nobody has seen this.{/if}
+      <!-- Below what is missing there is room for one of the two, and the second says the first. -->
+      {#if isFirst}<b>Nobody has seen this.</b>{:else if hasFiles || isPhone}Nobody has seen this.{/if}
       {#if !hasFiles}Only this browser has it.{/if}
     </span>
     <span style:visibility={isOffline ? null : 'hidden'}>
@@ -217,7 +218,9 @@
 {/snippet}
 
 <footer data-part="leaves" bind:clientWidth={width} {@attach fit}>
-  <div class={{ says: true, one: foot.says === 'left' && !foot.missing }}>
+  <div
+    class={{ says: true, left: foot.says === 'left', one: foot.says === 'left' && !foot.missing }}
+  >
     <p class="first" role="status">
       {#if isOutdated}
         <Outdated {unkept} />
@@ -456,9 +459,21 @@
     }
   }
 
-  /* Without a second line its button stands beside the others. */
   .one > p:last-child {
     display: none;
+  }
+
+  /* Its button stands beside the others whatever is missing, or it would move once that is known. */
+  .left {
+    grid-template-columns: 1fr auto;
+
+    > p:last-child {
+      grid-column: 1;
+    }
+
+    &:not(.one) > .tell {
+      grid-area: 1 / 2 / span 2;
+    }
   }
 
   .first {

@@ -7,8 +7,10 @@
   import type { LiveTogether } from './board/together.svelte';
   import Entry from './Entry.svelte';
   import Frame from './frame/Frame.svelte';
+  import type { Followed } from './frame/followed';
   import { swarmsOf } from './frame/swarm';
   import Leaving from './Leaving.svelte';
+  import { setCommon } from './parts/common';
   import { isForInput, isTyping } from './parts/keys';
   import { isMarked, type Remembered, swarms } from './remembered';
   import {
@@ -18,11 +20,13 @@
     newPostAmong,
     type Page,
     pageAt,
+    putInPlace,
     signInAt,
     type View,
   } from './router';
   import { signingOut, type SigningOut } from './signOut';
   import { offlineSinceIn, outIn, silentBoard } from './silent';
+  import Among from './somebody/Among.svelte';
   import type { Saving } from './unheard/saving.svelte';
   import AllWindow from './window/AllWindow.svelte';
   import { keyOf } from './window/choice.svelte';
@@ -32,7 +36,7 @@
   import AllNew from './writing/AllNew.svelte';
 
   type Props = {
-    page: Extract<Page, { type: 'all' | 'newAmong' }>;
+    page: Extract<Page, { type: 'all' | 'newAmong' | 'person' }>;
     together: LiveTogether;
     common: Common;
     saving: Saving;
@@ -40,6 +44,8 @@
     last: string | null;
   };
   let { page, together, common, saving, last }: Props = $props();
+
+  setCommon();
 
   const FEED: View = { source: { type: 'swarm' }, words: '', item: null };
 
@@ -94,6 +100,7 @@
   );
   const calls = $derived(together.list({ type: 'inbox' }, ''));
   const view = $derived.by((): View | null => {
+    if (page.type === 'person') return { ...FEED, source: { type: 'author', name: page.name } };
     if (page.type !== 'all') return null;
     return isInbox ? { ...FEED, source: { type: 'inbox' } } : { ...FEED, words: page.words };
   });
@@ -115,12 +122,51 @@
     signingOut(together, leaving, remembered.length > 1);
   const signOut = $derived(signOutFrom(remembered.map(({ swarm }) => swarm)));
 
+  /** Also while his swarm does not answer: whoever has his name in another one is not him. */
+  const person = $derived.by((): Followed | null => {
+    if (page.type !== 'person') return null;
+    const { swarm, name } = page;
+    const nobody = { swarm, offlineSince: null, waitsForTab: false };
+    return { board: boardOf(swarm) ?? silentBoard(nobody, ''), source: { type: 'author', name } };
+  });
+
+  /** Whoever a swarm lets in no more, or has signed out of it in another tab, sees nothing of it. */
+  const isShutOut = $derived.by(() => {
+    if (page.type !== 'person') return false;
+    const { swarm } = page;
+    const silent = together.silent.find((one) => one.swarm === swarm);
+    return silent?.silence.type === 'refused' || !remembered.some((who) => who.swarm === swarm);
+  });
+  // Not state: only what follows looks at them.
+  let hisBoard: Board | null = null;
+  let isGoing = false;
+  $effect(() => {
+    if (page.type !== 'person') {
+      isGoing = false;
+      return;
+    }
+    const { swarm, item } = page;
+    hisBoard = boardOf(swarm) ?? (hisBoard?.swarm === swarm ? hisBoard : null);
+    // Without any swarm left her way leads to the door, below.
+    if (!isShutOut || isGoing || remembered.length === 0) return;
+    isGoing = true;
+    // Then nothing opens there by itself, nor what was open before a search: her next letters would vote
+    // on it.
+    if (hisBoard) {
+      common.search(false);
+      common.last = item === null ? null : { board: hisBoard, item };
+    }
+    void putInPlace(besideAll(''), swarm);
+  });
+
   const isWriting = $derived(page.type === 'newAmong');
-  let stood = untrack(() => isWriting);
+  /** Another person is another page, and each of his sentences is not. */
+  const standing = $derived(page.type === 'person' ? `${page.swarm} ${page.name}` : isWriting);
+  let stood = untrack(() => standing);
   // As in Swarm: what she pressed is gone with the page before.
   $effect(() => {
-    if (isWriting === stood) return;
-    stood = isWriting;
+    if (standing === stood) return;
+    stood = standing;
     if (document.activeElement === document.body)
       document.querySelector('h1')?.focus({ preventScroll: true });
   });
@@ -165,6 +211,7 @@
     {at}
     isCommon
     {view}
+    {person}
     calls={calls.news}
     isBare={isWriting || isBeginning}
     {go}
@@ -179,6 +226,10 @@
         {#key page}
           <AllNew {together} {me} {room} open={page.open} sent={page.sent} />
         {/key}
+      {:else if page.type === 'person'}
+        {#if !isShutOut}
+          {#key standing}<Among {page} {together} {room} />{/key}
+        {/if}
       {:else if isBeginning}
         <NeverCalled
           me={at.me}
