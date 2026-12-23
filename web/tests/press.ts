@@ -8,6 +8,7 @@ export async function atOnce(page: Page): Promise<void> {
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
 }
 
-/** A hand does not press this fast. What is pressed now is meant, and no second half of the press before.
- * The clock of the test has to be there before the page, or its time begins anew. */
+/** Two presses at one place are a double one in a test too, and `click({ trial: true })` counts as a press.
+ * Where both are meant, this belongs between them, or one of them is Enter. The clock of the test has to
+ * be there before the page, or its time begins anew. */
 export const later = (page: Page): Promise<void> => page.clock.fastForward(600);

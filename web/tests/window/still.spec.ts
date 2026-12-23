@@ -1035,8 +1035,8 @@ test.describe('by finger and by mouse', () => {
         expect(at[1]).toBeGreaterThan(under.y);
         expect(at[1]).toBeLessThan(under.y + under.height);
 
-        await page.clock.runFor(500);
         await take(isHers ? name : 'Throw it away');
+        await later(page);
         await press();
         await expect(sent).toHaveCount(0);
       });
