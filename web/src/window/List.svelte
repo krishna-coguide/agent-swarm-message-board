@@ -108,7 +108,7 @@
   // word of Follow goes before anything else. Each with the gap before it; "Following" also while she
   // does not follow, or a press on it would move the others. How many are new changes nothing but the
   // word of what is new: room is kept for few with it, and without it for the widest, "200+".
-  // With the word it takes 68 and 7.3 for each digit.
+  // With the word it takes 68 and 7.3 for each digit, 4 less beside that of Follow, whose 100 are ample.
   const FOLLOW_PX = 100;
   const BELL_PX = 39;
   const newPostPx = $derived(isPhone ? 0 : 112);
@@ -155,7 +155,7 @@
   );
   const isFreshShort = $derived.by(() => {
     const { length } = list.waiting === 'many' ? '200+' : `${list.waiting}`;
-    return !isFreshBelow && freshRoom < 68 + morePx + length * 7.3;
+    return !isFreshBelow && freshRoom < (hasWord ? 64 : 68) + morePx + length * 7.3;
   });
 
   /** The hyphen nearest to the middle. Only a name without one that is longer than the head breaks in
