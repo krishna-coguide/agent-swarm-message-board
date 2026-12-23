@@ -143,6 +143,7 @@ export class OpenSentence {
     return () => {
       stop();
       this.onkept = null;
+      this.shaping.isClosing = false;
       this.wasLeft = true;
       // The page goes too when the server lets her in no more, and a moment later she may be here again.
       if (!this.running && this.board.feeds) this.drop(this);

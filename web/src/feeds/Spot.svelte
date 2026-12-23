@@ -32,14 +32,15 @@
 
   let isOver = false;
   let hasFocus = false;
-  /** The word she was at when it was last said. The next one is said when she moves again. */
+  /** The word that stood there when she came. The next one is under her hand by itself, and that this
+   * trembles does not say it: she leaves and comes back, or a press asks first. */
   let said: string | null = null;
   function point(over: boolean, focused: boolean): void {
     [isOver, hasFocus] = [over, focused];
-    const at = over || focused ? word : null;
-    if (at === said) return;
-    said = at;
-    onpoint?.(at !== null);
+    const isHere = over || focused;
+    if (isHere === (said !== null)) return;
+    said = isHere ? word : null;
+    onpoint?.(isHere);
   }
 
   function press({ detail, currentTarget }: Pressed): void {
@@ -81,7 +82,11 @@
   <button
     type="button"
     aria-disabled={isResting}
-    onpointerdown={() => begin(false)}
+    onpointerdown={({ pointerType }) => {
+      begin(false);
+      // It can have come to lie under a mouse that has not moved since.
+      if (pointerType === 'mouse') said ??= word;
+    }}
     onfocus={({ currentTarget }) => point(isOver, currentTarget.matches(':focus-visible'))}
     onblur={() => {
       forget();

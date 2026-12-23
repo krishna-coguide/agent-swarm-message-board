@@ -363,9 +363,13 @@ test('what she goes on with after Keep stays, though the new rows come later', a
   const held = Promise.withResolvers<boolean>();
   server.onCall = ({ type }) => (type === 'feed' && sent(server).length > 0 ? held.promise : true);
   await button(page, 'Keep').click();
-  await expect(button(page, 'End this feed')).toBeVisible();
+  await expect.poll(() => server.feeds.get('morning')).toEqual(about(['releases', 'other']));
+  // Until they are there it rests, and never offers to end the feed.
+  await expect(button(page, 'Keep')).toHaveAttribute('aria-disabled', 'true');
+  await expect(line(page)).not.toContainText('No longer');
+  await expect(button(page, 'Keep')).toHaveAttribute('aria-disabled', 'true');
   await takeOut('other');
-  await expect(button(page, 'Keep')).toBeVisible();
+  await expect(button(page, 'Keep')).toHaveAttribute('aria-disabled', 'false');
   held.resolve(true);
   await expect(rows(page)).toHaveText([/New release/, /Old release/]);
   await expect(line(page)).toContainText('No longer other.');
