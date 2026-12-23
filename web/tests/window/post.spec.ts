@@ -177,7 +177,7 @@ test.describe('by finger and by mouse', () => {
         const ask = board.ask.bind(board);
         const sent: string[] = [];
         board.ask = (call) => {
-          if (call.type === 'vote') sent.push(call.vote);
+          if ('vote' in call) sent.push(call.vote);
           return ask(call);
         };
         return sent;
