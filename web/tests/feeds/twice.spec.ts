@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, type Page, test } from '@playwright/test';
-import { laterOpen } from '../press';
+import { atOnce, laterOpen } from '../press';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const pressed = (page: Page) => page.evaluate(() => window.opened.pressed.map(({ type }) => type));
@@ -107,6 +107,24 @@ test.describe('with a finger', () => {
     await page.touchscreen.tap(x, y);
     await expect(page.locator('.small')).toContainText('feed-3 ends.');
     expect(await pressed(page)).toEqual([]);
+  });
+
+  test('two taps on the end of a word only mark it, though its cross comes there', async ({
+    page,
+  }) => {
+    await page.goto('/naming/?case=morning');
+    await laterOpen(page);
+    const word = page.locator('[data-word]', { hasText: 'refunds' });
+    const box = await word.boundingBox();
+    if (!box) throw new Error('no word');
+    const tap = () => page.touchscreen.tap(box.x + box.width - 8, box.y + box.height / 2);
+    await atOnce(page);
+    await tap();
+    await tap();
+    await expect(button(page, 'Take refunds out')).toBeVisible();
+    await laterOpen(page);
+    await tap();
+    await expect(word).toHaveCount(0);
   });
 });
 
