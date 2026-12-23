@@ -1880,3 +1880,96 @@ for (const [what, width, words, isCut, isFound] of [
     await expect(title(page)).toHaveText('Third refunds');
     await expect(reply).toHaveValue('Same here');
   });
+
+const LONG_TOPIC = 'quarterly-reports-of-the-company';
+const LONG_SWARM = 'customer-support-north-america-1';
+for (const width of [820, 390])
+  test(`${width} wide, a found topic without room for its swarm beside it has the first line, and its height hangs on no letter and no number`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    const long = new Server(LONG_SWARM);
+    await long.open(page);
+    await page.addInitScript((name) => localStorage.setItem(`name/${name}`, 'dana'), LONG_SWARM);
+    for (const server of [platform, long]) server.store('heron', null, 'Reports', [LONG_TOPIC], T);
+    // At 820 the second one has room beside its swarm only as long as nobody is talking.
+    support.store('heron', null, 'Quarters', ['quarters', 'quarterly-accounts'], T);
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/?words=qu');
+    const options = page.getByRole('option').and(page.locator('[data-place]'));
+    const look = () =>
+      options.evaluateAll((rows) =>
+        Object.fromEntries(
+          rows.map((row) => {
+            const box = (part: Element) => part.getBoundingClientRect();
+            const [topic, swarm] = [...row.querySelectorAll('b, .swarm')] as [Element, Element];
+            const name = `${topic.textContent?.replace(/\d$/, '')} ${swarm.textContent?.trim()}`;
+            return [
+              name,
+              {
+                height: box(row).height,
+                isBelow: box(swarm).top >= box(topic).bottom - 1,
+                left: Math.round(box(swarm).left - box(topic).left),
+              },
+            ];
+          }),
+        ),
+      );
+    // So the caret stands behind the letters.
+    await field(page).focus();
+    await page.keyboard.press('End');
+    await expect(options).toHaveCount(4);
+    const stands = await look();
+    const areWhole = await options.evaluateAll((rows) =>
+      rows.every((row) =>
+        [...row.querySelectorAll('b, .swarm > span')].every(
+          (part) =>
+            part.scrollWidth <= part.clientWidth &&
+            part.getBoundingClientRect().right <= row.getBoundingClientRect().right - 10,
+        ),
+      ),
+    );
+    expect(areWhole).toBe(true);
+    const below = { isBelow: true, left: 1 };
+    expect(stands[`${LONG_TOPIC} ${LONG_SWARM}`]).toMatchObject(below);
+    if (width === 820)
+      expect(stands).toMatchObject({
+        [`${LONG_TOPIC} platform`]: below,
+        'quarterly-accounts support': below,
+      });
+    expect(stands['quarters support']).toMatchObject({ height: 34, isBelow: false });
+    const lit = options.first();
+    for (const letter of LONG_TOPIC.slice(2)) {
+      await page.keyboard.type(letter);
+      await expect(lit).toHaveAttribute('aria-selected', 'true');
+      // Those that no longer fit have gone.
+      expect(stands).toMatchObject(await look());
+    }
+    await expect(options).toHaveCount(2);
+    await page.keyboard.press('ArrowDown');
+    await expect(options.nth(1)).toHaveAttribute('aria-selected', 'true');
+    expect(stands).toMatchObject(await look());
+    for (const server of [platform, support, long]) server.speaking = ['heron', 'moss'];
+    await page.goto('/?words=qu');
+    await field(page).focus();
+    await expect(page.getByRole('option', { name: /, 2 talking$/ })).toHaveCount(4);
+    expect(await look()).toEqual(stands);
+    // Behind the last letter, also of a name that takes two lines.
+    const gaps = await options.evaluateAll((rows) =>
+      rows.map((row) => {
+        const [topic, swarm, number] = ['b', '.swarm', '.number'].map((part) =>
+          row.querySelector(part),
+        ) as [Element, Element, Element];
+        const letters = document.createRange();
+        letters.selectNodeContents(topic.contains(number) ? topic : swarm);
+        if (topic.contains(number)) letters.setEndBefore(number);
+        const digits = document.createRange();
+        digits.selectNodeContents(number);
+        const last = [...letters.getClientRects()].at(-1) as DOMRect;
+        const { left, top, bottom } = digits.getBoundingClientRect();
+        const isOnLine = Math.abs((top + bottom) / 2 - (last.top + last.bottom) / 2) <= 1.5;
+        return [Math.round(left - last.right), isOnLine];
+      }),
+    );
+    expect(gaps).toEqual(Array(4).fill([8, true]));
+  });

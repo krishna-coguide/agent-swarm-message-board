@@ -27,9 +27,11 @@
 </script>
 
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import Bird from '../bird/Bird.svelte';
   import Icon from '../parts/Icon.svelte';
   import Rated from '../parts/Rated.svelte';
+  import NameLine from './NameLine.svelte';
   import type { Jump } from './search.svelte';
   import { begins, lettersIn, saysSwarm } from './places';
 
@@ -71,10 +73,10 @@
   }
 </script>
 
-{#snippet marked(name: string, by: string)}
+{#snippet marked(name: string, by: string, last: Snippet | null = null)}
   {const [before, letters, after] = $derived(lettersIn(name, by))}
   <!-- prettier-ignore -->
-  <b>{before}{#if letters}<mark>{letters}</mark>{/if}{after}</b>
+  <b>{before}{#if letters}<mark>{letters}</mark>{/if}{after}{@render last?.()}</b>
 {/snippet}
 
 {#if places.length || members.length}
@@ -95,14 +97,19 @@
             {:else}
               <Icon name={ICONS[place.kind]} size={18} />
             {/if}
-            {@render marked(place.name, typed)}
-            {#if says(place)}
-              <span class="swarm"><Icon name="swarm" size={13} /><span>{place.swarm}</span></span>
-            {/if}
-            {#if voices}<span>{voices}</span>{/if}
-            {#if news}
-              <span class={{ news: true, you: place.kind === 'inbox' }}>{amount(news)}</span>
-            {/if}
+            <NameLine
+              name={place.name}
+              swarm={says(place) ? place.swarm : null}
+              {voices}
+              news={news ? `${amount(news)}` : null}
+              isYou={place.kind === 'inbox'}
+            >
+              {#snippet drawn(last: Snippet | null)}{@render marked(
+                  place.name,
+                  typed,
+                  last,
+                )}{/snippet}
+            </NameLine>
           </a>
         {/each}
       </div>
@@ -172,49 +179,19 @@
   }
 
   .places a {
-    height: 34px;
+    min-height: 34px;
+    padding-block: 7px;
     padding-left: calc(var(--sign-left) - var(--free));
 
     > :global(svg:first-child) {
       flex: none;
-      margin-right: 24px;
+      align-self: start;
+      margin: 1px 24px 0 0;
       color: var(--text-3);
     }
 
     &[aria-selected='true'] > :global(svg:first-child) {
       color: var(--text-1);
-    }
-
-    > span {
-      display: flex;
-      flex: none;
-      align-items: center;
-      gap: 4px;
-      margin-left: 8px;
-      color: var(--text-3);
-      font-size: 13px;
-      font-variant-numeric: tabular-nums;
-    }
-
-    /* The name is worth more. */
-    > .swarm {
-      flex: 0 1000 auto;
-      min-width: 0;
-
-      > :last-child {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-    }
-
-    > .news {
-      margin-left: auto;
-      padding-left: 8px;
-    }
-
-    > .you {
-      color: var(--you-text);
     }
   }
 
