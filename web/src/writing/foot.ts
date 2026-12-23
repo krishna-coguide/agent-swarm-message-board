@@ -16,6 +16,8 @@ export type Foot =
       says: 'unconfirmed';
       refusal: Refusal | null;
       shut: Shut | null;
+      /** In another tab, and nothing goes there any more. */
+      isSignedOut?: true | undefined;
       /** By itself, as soon as there is a connection. */
       goesAgain: boolean;
       canRetry: boolean;
@@ -94,8 +96,9 @@ export function footOf(facts: Facts): Foot {
         says: 'unconfirmed',
         refusal: sent.refusal,
         shut,
+        isSignedOut: sent.isSignedOut,
         goesAgain: false,
-        canRetry: !facts.isOffline && !shut,
+        canRetry: !facts.isOffline && !shut && !sent.isSignedOut,
       };
     case 'queued':
       return { says: 'queued', wait: sent };

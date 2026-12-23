@@ -607,6 +607,163 @@ test('one was sent and may not have arrived, and she begins another beside it: b
   await expect.poll(() => keeps(page)).toBe(false);
 });
 
+/** In a tab of its own, at the door. */
+async function signInAgain(other: Page, support: Server): Promise<void> {
+  support.refusal = { code: 'bad_credential' };
+  await other.goto('/s/support/?item=1');
+  await other.route('**/s/support/sign-in', (route) => {
+    support.refusal = null;
+    const json = { type: 'welcome', swarm: 'support', name: 'dana', takes_files: true };
+    return route.fulfill({ json });
+  });
+  await other.getByRole('textbox', { name: 'Name', exact: true }).fill('dana');
+  await other.getByLabel('Your password').fill('a password of hers');
+  await other.getByRole('button', { name: 'Sign in' }).click();
+  await expect(reply(other)).toBeVisible();
+}
+
+test('signed out, and in again in another tab before the answer comes: what she has begun there since stays', async ({
+  page,
+  context,
+  swarms,
+}) => {
+  const first = await holdFirst(page);
+  const other = await context.newPage();
+  for (const server of Object.values(swarms)) await server.open(other);
+  await page.goto('/s/support/');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Sign out of support' }).click();
+  await answer(page).click();
+  await expect.poll(() => first.outs).toHaveLength(1);
+  await signInAgain(other, swarms.support);
+  await reply(other).fill('I can call them');
+  await expect.poll(() => keeps(other)).toBe(true);
+  first.answer(true);
+  await expect(page).toHaveURL(/\/s\/support\/enter/);
+  expect(await keeps(other)).toBe(true);
+  await expect(reply(other)).toHaveValue('I can call them');
+});
+
+for (const since of ['in since this page', 'in since an older page'] as const)
+  test(`her post may have arrived, and she signs out there in another tab: she reads it, keeps her words, and it never goes out again, ${since}`, async ({
+    page,
+    context,
+    swarms,
+  }) => {
+    const { support } = swarms;
+    support.store('heron', null, 'Three in support', ['promises']);
+    let posts = 0;
+    support.onCall = ({ type }) => {
+      if (type !== 'post') return true;
+      posts += 1;
+      return new Promise(() => {});
+    };
+    await context.route('**/sign-out', (route) => route.fulfill({ status: 204 }));
+    const other = await context.newPage();
+    for (const server of Object.values(swarms)) await server.open(other);
+    if (since === 'in since an older page')
+      await context.addInitScript(() => {
+        if (localStorage.getItem('of/support/dana/in') === null)
+          localStorage.setItem('of/support/dana/in', '');
+      });
+    // Before she posts: a tab that is opened later finds her post kept, and sends it too.
+    await other.goto('/s/support/');
+    await expect(title(other)).toBeVisible();
+    await page.goto('/new');
+    await page.getByRole('textbox', { name: 'Title' }).fill('Two schools wait');
+    await page.getByRole('textbox', { name: 'Text' }).fill('I can call them');
+    await page.getByRole('button', { name: 'Topic', exact: true }).click();
+    await page.keyboard.type('promises');
+    await page.getByRole('button', { name: 'promises in support' }).click();
+    const send = page.getByRole('button', { name: 'Post to support' });
+    await expect(send).toHaveCSS('pointer-events', 'auto');
+    await send.click();
+    await expect.poll(() => posts).toBe(1);
+    await other.getByRole('button', { name: 'Settings' }).click();
+    await other.getByRole('button', { name: 'Sign out of support' }).click();
+    await answer(other).click();
+    const foot = page.locator('footer[data-part=leaves]');
+    const says =
+      /Not confirmed\. You signed out of support in another tab\.\s+It may be there already\. Only this page still has your words\./;
+    await expect(foot).toHaveText(says);
+    const row = lists(page).getByRole('link', { name: 'support' });
+    await expect(row).toHaveCount(0);
+    await other.evaluate(() => {
+      localStorage.setItem('of/support/dana/in', 'again');
+      localStorage.setItem('name/support', 'dana');
+    });
+    await expect(row).toBeVisible();
+    await expect(foot).toHaveText(says);
+    await expect(page.getByRole('textbox', { name: 'Text' })).toHaveValue('I can call them');
+    await expect(foot.getByRole('button', { name: 'Retry' })).toHaveCount(0);
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.bringToFront();
+    await foot.getByRole('button', { name: 'Copy your words' }).click();
+    await expect(foot.getByText('Copied')).toBeVisible();
+    expect(posts).toBe(1);
+  });
+
+for (const wakes of ['hears it all on waking', 'never hears of it'] as const)
+  test(`a page sleeps while she signs out of both and moss comes in, and ${wakes}: nothing of her post is on it`, async ({
+    page,
+    context,
+    swarms,
+  }) => {
+    const { support } = swarms;
+    support.store('heron', null, 'Three in support', ['promises']);
+    let posts = 0;
+    support.onCall = ({ type }) => {
+      if (type !== 'post') return true;
+      posts += 1;
+      return new Promise(() => {});
+    };
+    await page.addInitScript(() => {
+      const missed: StorageEvent[] = [];
+      let sleeps = false;
+      window.addEventListener('storage', (event) => {
+        if (!sleeps) return;
+        event.stopImmediatePropagation();
+        missed.push(event);
+      });
+      window.addEventListener('freeze', () => (sleeps = true));
+      window.addEventListener('resume', () => {
+        sleeps = false;
+        for (const event of missed)
+          setTimeout(() => window.dispatchEvent(new StorageEvent('storage', event)));
+      });
+    });
+    await page.goto('/new');
+    await page.getByRole('textbox', { name: 'Title' }).fill('Two schools wait');
+    await page.getByRole('textbox', { name: 'Text' }).fill('I can call them');
+    await page.getByRole('button', { name: 'Topic', exact: true }).click();
+    await page.keyboard.type('promises');
+    await page.getByRole('button', { name: 'promises in support' }).click();
+    const send = page.getByRole('button', { name: 'Post to support' });
+    await expect(send).toHaveCSS('pointer-events', 'auto');
+    await send.click();
+    await expect.poll(() => posts).toBe(1);
+    for (const server of Object.values(swarms)) server.name = 'moss';
+    const other = await context.newPage();
+    await other.goto('/index.html');
+    await page.evaluate(() => window.dispatchEvent(new Event('freeze')));
+    await other.evaluate(() => {
+      const marks = ['of/platform/dana/in', 'of/support/dana/in'];
+      for (const key of [...marks, ...Object.keys(localStorage)]) localStorage.removeItem(key);
+      for (const swarm of ['platform', 'support']) {
+        localStorage.setItem(`of/${swarm}/moss/in`, 'his');
+        localStorage.setItem(`name/${swarm}`, 'moss');
+      }
+    });
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('name/support'))).toBe('moss');
+    await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('Two schools wait');
+    await page.evaluate(
+      (event) => window.dispatchEvent(new Event(event)),
+      wakes === 'hears it all on waking' ? 'resume' : 'focus',
+    );
+    await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('');
+    await expect(page.getByRole('textbox', { name: 'Text' })).toHaveValue('');
+  });
+
 test('another tab signs in as moss in the swarm that is not open here: opened here, it is his', async ({
   page,
   swarms: { support },

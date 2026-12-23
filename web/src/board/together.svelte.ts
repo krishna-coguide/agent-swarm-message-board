@@ -42,7 +42,11 @@ export class LiveTogether implements Together {
   private order: LiveBest | null = null;
   private readonly anywhere = new Anywhere(
     (id) => this.known.some(({ mine }) => mine?.unsettled.some(({ from }) => from === id)),
-    () => this.uploads.forgetEmptied(),
+    () => {
+      this.uploads.forgetEmptied();
+      for (const { swarm, mine } of this.known)
+        if (mine && !isIn({ swarm, name: mine.me })) mine.leaveSheet();
+    },
   );
   readonly draft: LivePlaceless = apart(
     () =>

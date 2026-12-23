@@ -197,12 +197,15 @@ export class LiveSent implements Sent, InQueue {
   private waited = $state.raw<Queued | null>(null);
   readonly uploads: Sent['uploads'];
   private delivery: Delivery;
+  /** As long as it is kept, the one she is in with. */
+  private signIn: string | null;
 
   constructor(
     private letter: Letter,
     private readonly post: Post,
   ) {
     const { refusal } = letter;
+    this.signIn = post.kept.signInFor(letter, null);
     this.uploads = filesOf(letter.call.files, post.uplink);
     this.delivery = this.deliveryOf(letter);
     // What an earlier page was refused waits for the person and not in the queue.
@@ -260,7 +263,7 @@ export class LiveSent implements Sent, InQueue {
   }
 
   retry(): void {
-    if (this.known.type === 'unconfirmed') void this.delivery.retry();
+    if (this.known.type === 'unconfirmed' && !this.known.isSignedOut) void this.delivery.retry();
     if (this.state.type !== 'refused') return;
     if (!this.post.queue.refusal) void this.send();
     else if (this.post.kept.holds(this.letter)) this.post.queue.join(this);
@@ -314,7 +317,7 @@ export class LiveSent implements Sent, InQueue {
   /** Another tab has written. */
   look(): void {
     const { kept } = this.post;
-    if (this.known.type === 'stored') return;
+    if (this.known.type === 'stored' || this.hasSignedOut()) return;
     // A refused one can also have gone out again there.
     if (this.known.type === 'refused' ? !kept.holds(this.letter) : kept.isGone(this.letter))
       this.leave();
@@ -333,6 +336,10 @@ export class LiveSent implements Sent, InQueue {
     // Nothing else would keep that while a file it needs is sent once more.
     if (isClosed) this.hear(type === 'sending' ? this.known : { type: 'unconfirmed', refusal });
     if (type === 'sending') this.delivery.shutOut(refusal);
+  }
+
+  leaveSheet(): void {
+    if (this.letter.from !== null) this.leave();
   }
 
   /** What would show it is gone. A stored one needs nothing more. */
@@ -359,9 +366,26 @@ export class LiveSent implements Sent, InQueue {
     this.post.drop(this);
   }
 
+  /** In another tab, and nobody knows whether this one has arrived. A post that was begun while no swarm
+   * was open stands on a page that stays, and has its words nowhere else now. */
+  private hasSignedOut(): boolean {
+    const { known, letter } = this;
+    if (known.type === 'unconfirmed' && known.isSignedOut) return true;
+    if (known.type === 'refused' || letter.from === null) return false;
+    const before = this.signIn;
+    this.signIn = this.post.kept.signInFor(letter, before);
+    if (before === null || this.signIn !== null) return false;
+    this.delivery.stop();
+    this.known = { type: 'unconfirmed', refusal: null, isSignedOut: true };
+    return true;
+  }
+
   private hear(state: Known): void {
     // Written back it would stand here again, or even go out.
-    if (state.type !== 'stored' && this.post.kept.isGone(this.letter)) return this.leave();
+    if (state.type !== 'stored') {
+      if (this.hasSignedOut()) return;
+      if (this.post.kept.isGone(this.letter)) return this.leave();
+    }
     this.known = state;
     if (state.type !== 'sending' && state.type !== 'stored') this.waited = null;
     if (state.type === 'refused' && state.refusal.code === 'files_missing') {

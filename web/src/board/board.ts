@@ -101,6 +101,8 @@ export type Together = {
   /** Who signs out there: whoever is in here, also if another tab has signed somebody else in since, or
    * if the browser remembers nobody. */
   whoIn(swarm: string): { swarm: string; name: string } | undefined;
+  /** Somebody has just come in there again: its line opens anew. */
+  letIn(swarm: string): void;
   /** She has signed out of it here, and the server knows. */
   forget(who: { swarm: string; name: string }): void;
 };
@@ -384,8 +386,9 @@ export type Sent = {
     | { type: 'sending'; waited?: Queued }
     /** No answer came. It is sent once more by itself when there is a connection. */
     | { type: 'waiting' }
-    /** Only `retry` goes on. The refusal is one at sign-in and says nothing about the first try. */
-    | { type: 'unconfirmed'; refusal: Refusal | null }
+    /** Only `retry` goes on. The refusal is one at sign-in and says nothing about the first try.
+     * `isSignedOut`: she has signed out there in another tab, and it never goes out again. */
+    | { type: 'unconfirmed'; refusal: Refusal | null; isSignedOut?: true }
     /** Only here, never in `unsettled`. */
     | { type: 'stored'; answer: Answers['post'] | Answers['comment'] }
     /** Nothing was stored. */

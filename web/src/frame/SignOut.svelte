@@ -81,6 +81,8 @@
       named = { stakes: [], files: [] };
       return;
     }
+    // Still here if she has come in again in another tab.
+    stage = 'row';
   }
 </script>
 
