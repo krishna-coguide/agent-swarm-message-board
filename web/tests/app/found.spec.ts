@@ -131,7 +131,10 @@ test('what is found while she answers takes no post from under her hand', async 
   await page.keyboard.type('Yes, ');
   // It says that what is open is not among them.
   first.letGo();
-  await waitOnce(page);
+  await expect(async () => {
+    await waitOnce(page);
+    await expect(rows(page)).toHaveCount(0, { timeout: 100 });
+  }).toPass();
   late.letGo();
   await expect(rows(page)).toHaveText(/Refunds fail/);
   await page.keyboard.type('nine days');
@@ -323,6 +326,67 @@ for (const [title, count] of [
     if (count) await expect(page.getByRole('button', { name: '1 new' })).toBeVisible();
     else await expect(list(page).getByRole('option', { name: /^refunds-desk/ })).toBeVisible();
   });
+
+test('loaded on the phone, and one lets her in late: whoever is called so stands there from both', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  platform.members = ['heron'];
+  support.members = ['heron'];
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  support.onHello = () => promise;
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto('/?words=heron');
+  await expect.poll(() => platform.calls.some(({ type }) => type === 'feed')).toBe(true);
+  for (let seconds = 0; seconds < 4; seconds += 1) await waitOnce(page);
+  resolve(true);
+  await expect(list(page).locator('a[data-near]')).toHaveText([/platform/, /support/]);
+  await expect(said(page)).toHaveText('In no post and no comment');
+});
+
+test('all were away, and one is back after the other: whoever is called so stands there from both', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  const near = list(page).locator('a[data-near]');
+  platform.members = ['heron'];
+  support.members = ['heron'];
+  for (const server of [platform, support]) server.onHello = () => false;
+  await page.goto('/?words=heron');
+  await expect(list(page).getByText('The search starts when the connection is back')).toBeVisible();
+  for (const [server, here] of [
+    [support, [/support/]],
+    [platform, [/support/, /platform/]],
+  ] as const) {
+    server.onHello = () => true;
+    await expect(async () => {
+      await waitOnce(page);
+      await expect(near).toHaveText([...here], { timeout: 100 });
+    }).toPass();
+  }
+});
+
+test('one never says who is called so, and another lets her in late: the others stand there all the same', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  const office = new Server('office');
+  await office.open(page);
+  await page.addInitScript(() => localStorage.setItem('name/office', 'dana'));
+  for (const server of [office, platform]) server.members = ['heron'];
+  support.onCall = ({ type }) => type !== 'names' || new Promise(() => {});
+  office.onHello = () => false;
+  await page.goto('/?words=heron');
+  const near = list(page).locator('a[data-near]');
+  // Each time the names of support have their second, and not only the first time.
+  for (const here of [[/platform/], [/office/, /platform/]]) {
+    await expect(async () => {
+      await waitOnce(page);
+      await expect(near).toHaveText(here, { timeout: 100 });
+    }).toPass();
+    office.onHello = () => true;
+  }
+});
 
 test('nowhere is said only when all have answered, however long one takes', async ({
   page,

@@ -10,7 +10,11 @@ import { Shaped } from './shaped.svelte';
 import { Visit } from './visit.svelte';
 
 window.Shaped = Shaped;
-const session = new LiveSession('atlas', () => false);
+const session = new LiveSession(
+  'atlas',
+  () => false,
+  () => null,
+);
 window.session = session;
 window.carryOut = (press) => {
   if (!session.board) throw new Error('nobody is let in yet');

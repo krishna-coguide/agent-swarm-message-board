@@ -3,7 +3,7 @@
 
 import { expect, type Page } from '@playwright/test';
 import { Server } from '../board/server';
-import { scrollTo, T, test, waitOnce } from '../board/swarms';
+import { letIn, scrollTo, T, test, waitOnce } from '../board/swarms';
 
 // The feed of all her swarms, best first.
 
@@ -190,6 +190,7 @@ test('she comes to the feed, where Best is chosen, while support is slow: no ord
   store(support, 'Last', 7, 8);
   const side = page.getByRole('navigation', { name: 'Lists' });
   await expect(side.getByRole('link', { name: 'platform, 1 new' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '1 new' })).toBeVisible();
   const letGo = hold(support);
   await side.getByRole('link', { name: 'Feed' }).click();
   await expect(page.locator('section.list h1')).toHaveText('Feed');
@@ -296,11 +297,11 @@ for (const isSlow of [false, true])
     support.mostRows = 2;
     await page.goto('/?in=platform&item=1');
     await readBest(page);
-    await support.cut();
+    await support.stayCut();
     for (let hour = 1; hour < 12; hour += 1) store(support, `Hour ${hour}`, 10 + hour, 20 + hour);
     store(platform, 'Later', 30, 6);
     store(platform, 'Last', 31, 8);
-    await waitOnce(page);
+    await letIn(page, support);
     await expect(page.locator('section.list .fresh')).toHaveAccessibleName(
       /^(many|200\+|\d+\+) new/,
     );
@@ -590,10 +591,10 @@ for (const at of ['/', '/s/support/'])
     support.mostRows = 2;
     await page.goto(`${at}?in=support&item=2`);
     await readBest(page);
-    await support.cut();
+    await support.stayCut();
     for (let hour = 1; hour < 12; hour += 1)
       store(support, `Hour ${hour}`, 10 + hour, 20 + hour, hour === 10 ? 'dana' : 'heron');
-    await waitOnce(page);
+    await letIn(page, support);
     await expect(page.getByRole('button', { name: '200+ new' })).toBeVisible();
     await page.keyboard.press('n');
     await expect(titles(page).first()).toHaveText('Hour 11');

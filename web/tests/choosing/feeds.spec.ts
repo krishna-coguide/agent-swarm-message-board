@@ -44,10 +44,13 @@ test('the line changes only at the button, and no row moves', async ({ page }) =
   await expect(spot('lyon')).toHaveText('End it');
   await expect(pressed).toHaveText('ends lyon, bringsBack lyon');
 
-  // The next press would end it again, and the line says so before.
-  await expect(line).toBeEmpty();
+  // The word has changed under her hand: only once she comes back to it the line says what it does.
   const box = await spot('lyon').boundingBox();
   if (box) await page.mouse.move(box.x + 8, box.y + 8);
+  await expect(line).toBeEmpty();
+  await row('lyon').hover({ position: { x: 100, y: 30 } });
+  await laterOpen(page);
+  await spot('lyon').hover();
   await expect(line).toHaveText('lyon ends');
 });
 

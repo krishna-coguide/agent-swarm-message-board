@@ -88,12 +88,12 @@ export type Together = {
   /** Before New post is shown. If only one swarm is left, what was begun without one comes into its own
    * New post, once that is empty. Until then `draft` holds it. */
   takeOver(): void;
-  /** What signing out of these swarms would lose. `stake` counts no feeds: `hasFeed` is one that she has
+  /** What signing out of these swarms would lose. `stakes` counts no feeds: `hasFeed` is one that she has
    * begun, and of those in `changed` only the change goes. `draft` goes once nobody is left who was in when
    * she began it. If its words stay, `files` names those that would not: no server of the others has
    * them, nor this page. Asked at the press and not kept, because another tab may have written since. */
   stake(leaving: readonly string[]): {
-    stake: Stake;
+    stakes: readonly Stake[];
     hasFeed: boolean;
     changed: readonly string[];
     files: readonly string[];
@@ -110,8 +110,12 @@ export type Together = {
   isPostToCome(id: string | null): boolean;
   /** What closing the page would lose, in all of them. */
   readonly unkept: Unkept;
+  /** The same once the server was updated: as it starts, it deletes every file that no post has, and she
+   * has to add them again. Those that this page never had are among them, and those that did not get
+   * through. */
+  readonly unkeptByUpdate: Unkept;
   /** Something was sent, in whatever swarm, and nobody knows yet whether it is stored, or a feed is to be
-   * changed, ended or brought back as soon as there is a line. Or she has changed one and not kept it. */
+   * changed, ended or brought back as soon as there is a line. */
   readonly isUnsettled: boolean;
   /** Who signs out there: whoever is in here, also if another tab has signed somebody else in since, or
    * if the browser remembers nobody. */
@@ -264,11 +268,14 @@ export type Board = {
   readonly unsettled: readonly Sent[];
   /** What stands only on this page, and closing it would lose it. */
   readonly unkept: Unkept;
+  /** As in `Together`, where it is explained. */
+  readonly unkeptByUpdate: Unkept;
 };
 
-/** `words`: the browser has no room for them, or another name has signed in since. Otherwise one file
- * is on its way, or several. */
-export type Unkept = 'words' | 'file' | 'files' | null;
+/** `words`: the browser has no room for them, or another name has signed in since. A file is on its
+ * way, or several. A number: so many of her feeds she has changed and not kept. `new feed`: the browser
+ * has no room for the one she has begun. */
+export type Unkept = 'words' | 'file' | 'files' | number | 'new feed' | null;
 
 export type Refused = { type: 'refused'; refusal: Refusal };
 

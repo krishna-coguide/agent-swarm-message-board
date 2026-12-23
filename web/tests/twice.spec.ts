@@ -209,6 +209,24 @@ for (const taps of [1, 2])
     await expect.poll(async () => (await poster.sent()).length).toBe(1);
   });
 
+test('a finger a little above "1 new" means that, and not Follow above it', async ({ page }) => {
+  await page.goto('/somebody/?name=heron-ops');
+  await page.evaluate(() => {
+    const his = window.board.items.find(({ author }) => author === 'heron-ops');
+    if (!his) throw new Error('He has said nothing.');
+    window.board.arrive({ ...his, item: window.board.newest + 1 });
+  });
+  const fresh = page.getByRole('button', { name: '1 new' });
+  const box = await fresh.boundingBox();
+  if (!box) throw new Error('Nothing is new.');
+  await page.touchscreen.tap(box.x + box.width / 2, box.y - 2);
+  await expect(fresh).toBeHidden();
+  await expect(page.getByRole('button', { name: /^Follow/ })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+});
+
 for (const how of ['mouse', 'finger'] as const)
   test(`by ${how} she corrects "Agree" to "Disagree" beside it at once`, async ({ page }) => {
     await page.goto(`/window/?item=${numberOf('Checkout failed')}`);
@@ -332,7 +350,7 @@ test('she does not sign out with a press from before she could read the question
   page,
 }) => {
   await page.clock.install();
-  await page.addInitScript(() => Object.assign(window, { isAll: true, stake: 'begun' }));
+  await page.addInitScript(() => Object.assign(window, { isAll: true, stakes: ['begun'] }));
   await page.setViewportSize({ width: 1440, height: 844 });
   await page.goto('/window/');
   await page.getByRole('button', { name: 'Settings' }).tap();
@@ -345,6 +363,32 @@ test('she does not sign out with a press from before she could read the question
   await expect(page.getByRole('alert')).toHaveText(/^You need all three passwords/);
   await answer.tap();
   await expect(page.getByRole('alert')).toHaveText(/^You are still in office/);
+});
+
+test('a double tap on "Sign out" does not go past what is named only then', async ({ page }) => {
+  await page.clock.install();
+  await page.setViewportSize({ width: 1440, height: 844 });
+  await page.goto('/window/');
+  await page.getByRole('button', { name: 'Settings' }).tap();
+  await page.getByRole('button', { name: 'Sign out of platform' }).tap();
+  const answer = page.getByRole('button', { name: 'Sign out', exact: true });
+  await expect(answer).toHaveCSS('pointer-events', 'auto');
+  await atOnce(page);
+  await later(page);
+  await page.evaluate(() => (window.stakes = ['begun']));
+  await answer.tap();
+  await expect(page.getByRole('alert')).toContainText(
+    'Signing out clears what you have not posted.',
+  );
+  // Where it stands now.
+  await page.touchscreen.tap(...(await middleOf(answer)));
+  await later(page);
+  const platform = page
+    .getByRole('navigation', { name: 'Lists' })
+    .getByRole('link', { name: 'platform', exact: true });
+  await expect(platform).toBeVisible();
+  await answer.tap();
+  await expect(platform).toHaveCount(0);
 });
 
 // It moves up as it opens, and what belongs to it comes under the finger.

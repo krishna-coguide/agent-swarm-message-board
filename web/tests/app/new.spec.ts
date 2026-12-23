@@ -3,7 +3,7 @@
 
 import { expect, type Page } from '@playwright/test';
 import type { Server } from '../board/server';
-import { T, test } from '../board/swarms';
+import { T, test, waitOnce } from '../board/swarms';
 import { later } from '../press';
 
 // New post while no swarm is open, at its own address.
@@ -322,6 +322,36 @@ for (const [way, add] of [
     await later(page);
     await button(page, 'Post to support').click();
     await expect.poll(() => support.items.at(-1)?.body).toBe('The wall.\n\n![](<photo.png>)');
+    expect(platform.files.size).toBe(0);
+  });
+
+for (const takesFiles of [true, false])
+  test(`she pastes a photo before anybody has let her in, and the server takes ${takesFiles ? 'it' : 'none'}`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    for (const server of [platform, support]) {
+      server.onHello = () => promise;
+      server.takesFiles = takesFiles;
+    }
+    const refused = page.getByText('This server takes no files.');
+    await page.goto('/new');
+    await write(page, 'The wall');
+    await give(page, 'paste');
+    await expect(photo(page)).toBeVisible();
+    await expect(refused).toHaveCount(0);
+    resolve(true);
+    if (!takesFiles) {
+      await expect(refused).toBeVisible();
+      await page.getByRole('button', { name: 'Take out photo.png' }).click();
+      await expect(refused).toHaveCount(0);
+    }
+    await choose(page, 'promises', 'support');
+    await later(page);
+    await button(page, 'Post to support').click();
+    const body = takesFiles ? 'The wall.\n\n![](<photo.png>)' : 'The wall.';
+    await expect.poll(() => support.items.at(-1)?.body.trim()).toBe(body);
     expect(platform.files.size).toBe(0);
   });
 
@@ -685,7 +715,7 @@ test.describe('a photo is still being read for her next post, and one for suppor
   async function refuse(page: Page, support: Server): Promise<void> {
     support.takesNothing = { code: 'near_topic', topic: 'promises', near: NEAR };
     await expect(async () => {
-      await page.clock.runFor(5_000);
+      await waitOnce(page);
       expect(posts(support)).toHaveLength(2);
     }).toPass({ intervals: [20] });
     // Its row goes with the answer.

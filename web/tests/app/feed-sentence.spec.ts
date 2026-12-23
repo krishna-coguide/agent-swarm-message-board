@@ -71,6 +71,7 @@ test('a row says strong by which word of the open sentence it has come', async (
   await open(page, server);
   await button(page, 'Add a topic or a member').click();
   await field(page).fill('oth');
+  await expect(place(page).getByRole('option', { name: /^other/ })).toBeVisible();
   await page.keyboard.press('Enter');
   await expect(rows(page).first().locator('.strong')).toHaveText(['kestrel', 'other']);
 });
@@ -362,9 +363,13 @@ test('what she goes on with after Keep stays, though the new rows come later', a
   const held = Promise.withResolvers<boolean>();
   server.onCall = ({ type }) => (type === 'feed' && sent(server).length > 0 ? held.promise : true);
   await button(page, 'Keep').click();
-  await expect(button(page, 'End this feed')).toBeVisible();
+  await expect.poll(() => server.feeds.get('morning')).toEqual(about(['releases', 'other']));
+  // Until they are there it rests, and never offers to end the feed.
+  await expect(button(page, 'Keep')).toHaveAttribute('aria-disabled', 'true');
+  await expect(line(page)).not.toContainText('No longer');
+  await expect(button(page, 'Keep')).toHaveAttribute('aria-disabled', 'true');
   await takeOut('other');
-  await expect(button(page, 'Keep')).toBeVisible();
+  await expect(button(page, 'Keep')).toHaveAttribute('aria-disabled', 'false');
   held.resolve(true);
   await expect(rows(page)).toHaveText([/New release/, /Old release/]);
   await expect(line(page)).toContainText('No longer other.');
@@ -538,6 +543,21 @@ test('Enter twice on the way out leaves the sentence closed, and opens it later'
 const asks = (page: Page) =>
   page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
 
+test('after an update of the server: a changed feed would be lost, and only then the page asks', async ({
+  page,
+  server,
+}) => {
+  await open(page, server);
+  server.refusal = { code: 'version', server: 99 };
+  await server.cut();
+  await expect(page.getByText('Nothing you wrote is lost.')).toBeVisible();
+  expect(await asks(page)).toBe(false);
+  await place(page).locator('[data-word]', { hasText: 'kestrel' }).hover();
+  await button(page, 'Take kestrel out').click();
+  await expect(page.getByText('Change your feed again after you reload.')).toBeVisible();
+  expect(await asks(page)).toBe(true);
+});
+
 test('changed and not kept, the page asks before it is closed, and no longer once she has left the sentence', async ({
   page,
   server,
@@ -556,6 +576,21 @@ test('changed and not kept, the page asks before it is closed, and no longer onc
   await button(page, 'Keep').click();
   await expect(sentence(page)).toHaveAccessibleName('Tell me about releases.');
   expect(await asks(page)).toBe(false);
+});
+
+test('sent away and let in again, as after a new password in another tab: what she has changed is there', async ({
+  page,
+  server,
+}) => {
+  await open(page, server);
+  await place(page).locator('[data-word]', { hasText: 'kestrel' }).hover();
+  await button(page, 'Take kestrel out').click();
+  server.turnOut({ code: 'bad_credential' });
+  server.refusal = null;
+  await expect(sentence(page)).toHaveAccessibleName(/releases.*kestrel/);
+  await sentence(page).click();
+  await expect(line(page)).toContainText('No longer kestrel.');
+  await expect(button(page, 'Keep')).toBeVisible();
 });
 
 /** Pointing asks, pressing answers. */

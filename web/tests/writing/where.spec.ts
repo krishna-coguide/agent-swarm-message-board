@@ -206,15 +206,22 @@ test('both lines drop and are back, one after the other: foot and list say so at
   await page.keyboard.type('zebra');
   const sentence = page.getByText('Nobody has spoken here yet');
   await expect(sentence).toBeVisible();
-  for (const server of Object.values(swarms)) await server.cut();
+  // Nobody is let in yet: the page also tries again when the browser says that it is online or in
+  // sight, and for that no clock has to go on.
+  for (const server of Object.values(swarms)) {
+    server.onHello = () => false;
+    await server.cut();
+  }
   const foot = page.locator('footer');
   await expect(foot).toContainText('No connection. Go on writing, it is kept here.');
   await expect(sentence).toHaveCount(0);
   await expect(list(page).getByRole('button')).toHaveCount(0);
-  swarms.support.onHello = () => false;
-  await waitOnce(page);
+  swarms.platform.onHello = () => true;
+  await expect(async () => {
+    await waitOnce(page);
+    await expect(button(page, 'zebra in platform')).toBeVisible({ timeout: 100 });
+  }).toPass();
   await expect(foot).toContainText('Where? Choose a swarm');
-  await expect(button(page, 'zebra in platform')).toBeVisible();
   await expect(list(page).getByText('no connection')).toHaveCount(1);
   await expect(sentence).toHaveCount(0);
   swarms.support.onHello = () => true;
@@ -272,7 +279,10 @@ for (const width of [1280, 390]) {
     const { promise, resolve } = Promise.withResolvers<boolean>();
     if (atlas) atlas.onCall = ({ type }) => type !== 'topics' || promise;
     await open(page);
-    await waitOnce(page);
+    await expect(async () => {
+      await waitOnce(page);
+      await expect(button(page, 'payments in support')).toBeVisible({ timeout: 100 });
+    }).toPass();
     await page.keyboard.type(TOPIC);
     const offers = () =>
       list(page)

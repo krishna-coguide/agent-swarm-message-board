@@ -459,6 +459,10 @@ test('refused, she can ask for the older ones again', async ({ page, server }) =
   const before = asked();
   await showEarlier(page);
   await expect.poll(asked).toBeGreaterThan(before);
+  // Its answer comes after the refusal.
+  await page.evaluate(
+    async () => void (await window.session.board?.ask({ type: 'names', start: 'x' })),
+  );
   expect(await now(page)).toMatchObject({ hasEarlier: false, goesOn: true, earlier: [] });
   server.givesNoRows = null;
   await showEarlier(page);

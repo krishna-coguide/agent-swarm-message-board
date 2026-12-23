@@ -49,9 +49,13 @@ export const isWritingOutside = (box: HTMLElement) =>
 /** What she reads before she sends it. While a file lies over it, it is out of sight and inert. */
 const READ = '[data-part="text"].reading:not([inert] *)';
 
-/** Ctrl Enter, or a file she pastes, is meant for what she reads in `hers`. A link, a button or a field
- * outside of it does something itself on Enter. */
+/** It lies over the page, and the keys belong to it. Asked at each key, and not kept. */
+const isMenuOpen = () => document.querySelector(':popover-open') !== null;
+
+/** Ctrl Enter, or a file she pastes, is meant for what she reads in `hers`, unless a menu lies over it.
+ * A link, a button or a field outside of it does something itself on Enter. */
 export const isForRead = ({ target }: Event, hers: string) =>
+  !isMenuOpen() &&
   document.querySelector(`${hers} ${READ}`) !== null &&
   !(target instanceof Element && target.matches(`:is(a, button, input, textarea):not(${hers} *)`));
 
@@ -60,7 +64,11 @@ export const isForRead = ({ target }: Event, hers: string) =>
 const isLetterOverHers = (key: string) =>
   key.length === 1 && key !== ' ' && document.querySelector(READ) !== null;
 
-/** Single keys rest while somebody types, also while an input method puts a letter together, and
- * letters while she reads her own words. */
+/** Single keys rest while somebody types, also while an input method puts a letter together, letters
+ * while she reads her own words, and while a menu is open all but the one that it shows. */
 export const isTyping = (event: KeyboardEvent) =>
-  isForInput(event) || isField(event.target) || isWriting || isLetterOverHers(event.key);
+  isForInput(event) ||
+  isField(event.target) ||
+  isWriting ||
+  isLetterOverHers(event.key) ||
+  (event.key !== '?' && isMenuOpen());

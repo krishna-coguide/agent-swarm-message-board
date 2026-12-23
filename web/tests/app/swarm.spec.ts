@@ -4,7 +4,7 @@
 import { expect, type Locator, type Page, test as base } from '@playwright/test';
 import type { Item } from '../../src/wire';
 import { changePassword, NOW, Server } from '../board/server';
-import { later } from '../press';
+import { atOnce, later, loadAnew } from '../press';
 
 const test = base.extend<{ server: Server }>({
   server: async ({ page, context }, use) => {
@@ -119,6 +119,8 @@ test('while another tab holds a new password this one says so, and only as long 
   await page.goto('/s/atlas/');
   await expect(title(page)).toHaveText('Night 20');
   const change = await changePassword(page, 'atlas');
+  // It says so after a second, and the first look may come late in it.
+  await atOnce(page);
   server.turnOut(refusal);
   await expect(page.getByText('Night 20')).toHaveCount(0);
   await page.clock.runFor(900);
@@ -387,7 +389,7 @@ test('what waited when the page was loaded anew says so from the list, and goes 
   await page.getByRole('button', { name: 'Post', exact: true }).click();
   await expect(page.getByText('Not posted yet')).toHaveCount(0);
   await expect(page.getByText('Same here')).toHaveCount(1);
-  expect(server.items.filter(({ body }) => body === 'Same here')).toHaveLength(1);
+  await expect.poll(() => server.items.filter(({ body }) => body === 'Same here')).toHaveLength(1);
 });
 
 test('a new post still goes by itself after Close if New post was opened by its address', async ({
@@ -783,6 +785,90 @@ test('a page older than the server offers to load again, and keeps what was writ
   await expect(reply(page)).toHaveValue('Half a line');
 });
 
+test('after "Reload" what she cannot have seen yet takes no press, however often she presses', async ({
+  page,
+}) => {
+  const server = new Server();
+  await server.open(page);
+  // The clock of the test forgets how the page was loaded. WebKit does not know it yet at this moment, so
+  // the question is kept and not its answer.
+  await page.context().addInitScript(() => {
+    Object.assign(window, { ask: performance.getEntriesByType.bind(performance) });
+  });
+  await page.clock.install();
+  await page.addInitScript(() => {
+    const { ask } = window as unknown as { ask: Performance['getEntriesByType'] };
+    performance.getEntriesByType = ask;
+  });
+  await page.goto('/s/atlas/');
+  const line = page.getByRole('textbox', { name: /first thing/ });
+  await line.fill('Half a line');
+  server.refusal = { code: 'version', server: 99 };
+  await server.cut();
+  const reload = page.getByRole('button', { name: 'Reload' });
+  await expect(reload).toBeVisible();
+  server.refusal = null;
+  await atOnce(page);
+  await reload.click();
+  const post = page.getByRole('button', { name: 'Post', exact: true });
+  await expect(post).toBeVisible();
+  // Of a finger that went down before the page was there.
+  await post.dispatchEvent('click', { detail: 1 });
+  await page.clock.fastForward(300);
+  await post.click();
+  await page.clock.fastForward(300);
+  await post.click();
+  await expect(line).toHaveValue('Half a line');
+  expect(server.items).toEqual([]);
+  await later(page);
+  await post.click();
+  await expect.poll(() => server.items.length).toBe(1);
+});
+
+for (const isUp of [true, false])
+  test(`after an update the bar says that a file has to come again, and the browser asks ${isUp ? 'nothing' : 'too while it is still going up'}`, async ({
+    page,
+    server,
+  }) => {
+    // Its bytes never arrive. Whether the server has it is answered, also after loading anew.
+    if (!isUp)
+      server.onCall = (call) => call.type !== 'send_part' || !call.bytes || new Promise(() => {});
+    await page.goto('/s/atlas/?item=1');
+    await expect(title(page)).toHaveText('Refunds fail');
+    const log = {
+      name: 'night.log',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('Two tests fail'),
+    };
+    await page.locator('input[type=file]').first().setInputFiles(log);
+    // Words that are quicker would stand above it.
+    await expect(page.getByRole('group', { name: 'night.log' })).toBeVisible();
+    if (isUp) await expect.poll(() => server.files.size).toBe(1);
+    await reply(page).last().fill('Read the end');
+    // A server that starts deletes what no post has.
+    server.files.clear();
+    server.refusal = { code: 'version', server: 99 };
+    await server.cut();
+    const form = page.locator('form');
+    await expect(form.getByText('Add your file again after you reload.')).toBeVisible();
+    server.refusal = null;
+    let asked = 0;
+    page.on('dialog', (dialog) => {
+      asked += 1;
+      void dialog.accept();
+    });
+    await form.getByRole('button', { name: 'Reload' }).click();
+    await expect(form.getByText('night.log is no longer here.')).toBeVisible();
+    await expect(reply(page).last()).toHaveValue('Read the end');
+    expect(asked).toBe(isUp ? 0 : 1);
+
+    // Of an update it may only see that one of its own files is missing, and her reply may not be open.
+    const { item } = server.store('heron', null, 'What to do');
+    await page.route('**/worker-*.js', (route) => route.fulfill({ status: 404 }));
+    await page.goto(`/s/atlas/?item=${item}`);
+    await expect(page.getByText('Add your file again after you reload.')).toBeVisible();
+  });
+
 test('after an update an open page still draws its first post, and says so if it cannot', async ({
   page,
   server,
@@ -885,6 +971,58 @@ for (const width of [1440, 1024, 820, 761, 390])
     expect(blanks).toEqual(await lies(list.locator('a[data-item]'), 'svg'));
   });
 
+test('while the menu is open no key votes behind it, and Escape closes it on every page', async ({
+  page,
+  server,
+}) => {
+  const settings = page.getByRole('button', { name: 'Settings' });
+  const keys = page.getByRole('button', { name: /^Keys/ });
+  const votes = () => server.calls.filter(({ type }) => type === 'vote');
+  await page.goto('/s/atlas/?item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  // Before it no key would vote anyway.
+  await expect(text(page)).toBeVisible();
+  await settings.click();
+  await expect(keys).toBeVisible();
+  await page.keyboard.press('u');
+  await page.keyboard.press('Escape');
+  await expect(keys).toBeHidden();
+  // Had the first one voted too, this one would take it back.
+  await page.keyboard.press('u');
+  await expect.poll(votes).toHaveLength(1);
+  await expect(page.getByRole('button', { name: /^Agree/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+
+  await page.goto('/s/atlas/by/heron');
+  await settings.click();
+  await expect(keys).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(keys).toBeHidden();
+});
+
+test('Ctrl Enter over an open menu does not send what she reads behind it', async ({
+  page,
+  server,
+}) => {
+  const sent = () => server.calls.filter(({ type }) => type === 'comment');
+  await page.goto('/s/atlas/?item=1');
+  await reply(page).fill('Since noon, and');
+  await page.getByRole('button', { name: 'Read it' }).click();
+  await page.getByRole('button', { name: 'Settings' }).click();
+  // On nothing in it, so that the focus goes back to the page.
+  const line = page.locator('[popover]:popover-open hr').first();
+  await line.click();
+  await page.keyboard.press('Control+Enter');
+  await expect(line).toBeVisible();
+  expect(sent()).toEqual([]);
+  await page.keyboard.press('Escape');
+  await expect(line).toBeHidden();
+  await page.keyboard.press('Control+Enter');
+  await expect.poll(sent).toHaveLength(1);
+});
+
 test('a slow server: the window stands there, still, and fills', async ({ page, server }) => {
   await page.goto('/s/atlas/');
   await expect(title(page)).toHaveText('Night 20');
@@ -896,6 +1034,70 @@ test('a slow server: the window stands there, still, and fills', async ({ page, 
   await expect(title(page)).toHaveCount(0);
   answer();
   await expect(title(page)).toHaveText('Night 20');
+});
+
+// Without the fixture, which fails on every error: this one is made on purpose.
+test('a page that cannot be drawn says so, keeps her words, and lets her out', async ({ page }) => {
+  const server = new Server();
+  server.store('heron', null, 'Refunds fail');
+  server.store('heron', null, 'Night 1');
+  await server.open(page);
+  await page.goto('/s/atlas/?item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  await reply(page).fill('Since noon, and');
+
+  // What the server sends is checked first, so something of the browser's has to fail.
+  await page.addInitScript(() => {
+    if (location.search !== '?item=1') return;
+    ResizeObserver.prototype.observe = () => {
+      throw new Error('This cannot be drawn.');
+    };
+  });
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const broken = page
+    .getByRole('main')
+    .getByRole('alert')
+    .getByRole('heading', { name: 'Something went wrong here' });
+  await loadAnew(page);
+  await expect(broken).toBeVisible();
+  await expect(page.getByText('Nothing you wrote is lost.')).toBeVisible();
+  // The console still hears of it, and so do the tests.
+  expect(errors).toHaveLength(1);
+  await page.getByRole('button', { name: 'Reload' }).click();
+  await expect.poll(() => errors.length).toBe(2);
+  await expect(broken).toBeVisible();
+
+  await page.getByRole('link', { name: 'Qualm' }).click();
+  // Only a page that was loaded anew has it again.
+  await expect(title(page)).toHaveText('Night 1');
+  await page.getByRole('link', { name: 'Refunds fail' }).click();
+  await expect(reply(page)).toHaveValue('Since noon, and');
+});
+
+test('a page that cannot be drawn does not call safe what has not been kept', async ({ page }) => {
+  const server = new Server();
+  server.store('heron', null, 'Refunds fail');
+  server.store('heron', null, 'Night 1');
+  await server.open(page);
+  // Not even that she is in.
+  await page.addInitScript(() => {
+    Storage.prototype.setItem = () => {
+      throw new Error('There is no room.');
+    };
+  });
+  await page.goto('/s/atlas/?item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  await reply(page).fill('Since noon, and');
+  await expect(page.getByRole('link', { name: 'Night 1' })).toBeVisible();
+  await page.evaluate(() => {
+    ResizeObserver.prototype.observe = () => {
+      throw new Error('This cannot be drawn.');
+    };
+  });
+  await page.getByRole('link', { name: 'Night 1' }).click();
+  await expect(page.getByRole('heading', { name: 'Something went wrong here' })).toBeVisible();
+  await expect(page.getByText('What you wrote last may be lost.')).toBeVisible();
 });
 
 test('a long name, the rows and New post stay where they are when the connection drops and comes back', async ({
@@ -1157,6 +1359,8 @@ test('from a button that goes with the room her next letter is a reply, and a he
   page,
 }) => {
   const server = await endsWhileAt(page, page.getByRole('button', { name: 'Let others in' }));
+  // Before it no key would vote anyway.
+  await expect(text(page)).toBeVisible();
   await page.keyboard.down('u');
   await page.keyboard.up('u');
   await page.keyboard.type('but');
@@ -1734,11 +1938,13 @@ test("a post in a topic called 'constructor' leaves the page and what she has be
   await page.keyboard.type(', and still');
   await page.keyboard.press('Control+Enter');
   await expect(reply(page)).toHaveValue('');
-  expect(server.items.at(-1)).toMatchObject({
-    item: item + 1,
-    body: 'Since noon, and still',
-    kind: { type: 'comment', on: 21 },
-  });
+  await expect
+    .poll(() => server.items.at(-1))
+    .toMatchObject({
+      item: item + 1,
+      body: 'Since noon, and still',
+      kind: { type: 'comment', on: 21 },
+    });
 });
 
 test("a topic called 'constructor' moves as any other, also once she has posted there", async ({

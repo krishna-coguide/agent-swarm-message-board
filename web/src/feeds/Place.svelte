@@ -216,13 +216,17 @@
   /** The place comes back with the new words and their rows, and not first with the old ones. That can
    * take a while, and if she has gone on with the sentence by then, she is not led away from it. */
   async function closeKept({ shaping }: OpenSentence, signal: AbortSignal): Promise<void> {
+    shaping.isClosing = true;
     const holds = await once(() => {
       const holds = board.feeds?.get(feed) ?? NOTHING;
       return isNothing(holds) || isSame(holds, reading.follows) ? holds : null;
     }, signal);
+    shaping.isClosing = false;
     fromTheTop();
     choice.round += 1;
-    if (!shaping.choosing && !shaping.running && isSame(shaping.wants, holds)) letGo();
+    // Somebody can have changed the feed since. Only what she has done to the sentence keeps it open.
+    const isHers = shaping.isChanged && !isSame(shaping.wants, holds);
+    if (!isNothing(holds) && !shaping.choosing && !shaping.running && !isHers) letGo();
   }
   const out = $derived.by(() => {
     if (followsNothing) return way;

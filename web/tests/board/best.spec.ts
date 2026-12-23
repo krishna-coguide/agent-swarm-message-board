@@ -3,7 +3,7 @@
 
 import { expect, type Page } from '@playwright/test';
 import { changePassword, type Server } from './server';
-import { cutOff, post, press, silent, T, test, waitOnce } from './swarms';
+import { cutOff, letIn, post, press, silent, T, test, waitOnce } from './swarms';
 
 const best = (page: Page) => page.getByRole('list', { name: 'Best' }).getByRole('listitem');
 const asked = ({ calls }: Server) => calls.filter(({ type }) => type === 'ranked').length;
@@ -92,7 +92,7 @@ test('more is new than is loaded: nothing of it is in there either', async ({ pa
   await expect(page.getByRole('list', { name: 'Posts' }).getByRole('listitem')).toHaveCount(2);
   await cutOff(page, platform);
   for (let hour = 1; hour < 12; hour += 1) rank(platform, { [`Hour ${hour}`]: 20 });
-  await waitOnce(page);
+  await letIn(page, platform);
   await expect(page.getByRole('button', { name: 'many new', exact: true })).toBeVisible();
   await press(page, 'Best');
   await expect(best(page)).toHaveText([/Lock/]);
@@ -111,8 +111,10 @@ test('of a late swarm, what waits by time comes here only when it is let in', as
   await page.goto('/together/');
   await press(page, 'Best');
   await expect(best(page)).toHaveCount(0);
-  await waitOnce(page);
-  await expect(best(page)).toHaveText([/Lock/, /Refunds/, /Night/]);
+  await expect(async () => {
+    await waitOnce(page);
+    await expect(best(page)).toHaveText([/Lock/, /Refunds/, /Night/], { timeout: 100 });
+  }).toPass();
   support.onCall = () => true;
   answer();
   await expect(page.getByRole('button', { name: '1 new', exact: true })).toBeVisible();
@@ -135,9 +137,11 @@ test('a late swarm comes at the end, and anew at its place', async ({ page, swar
   await press(page, 'Best');
   await expect.poll(() => asked(swarms.platform)).toBe(1);
   await expect(best(page)).toHaveCount(0);
-  await waitOnce(page);
   const platform = [/Lock/, /Refunds/, /Night/];
-  await expect(best(page)).toHaveText(platform);
+  await expect(async () => {
+    await waitOnce(page);
+    await expect(best(page)).toHaveText(platform, { timeout: 100 });
+  }).toPass();
   support.onCall = () => true;
   answer();
   await press(page, 'More of the best');
@@ -161,6 +165,12 @@ test('an answer for the order before changes nothing any more', async ({ page, s
   support.onCall = () => true;
   answer();
   await expect.poll(() => asked(support)).toBe(3);
+  // The new order looks like the old one. It is there once each has answered what is asked after it.
+  for (const swarm of ['platform', 'support'])
+    await page.evaluate(
+      (swarm) => window.together.session(swarm).board?.ask({ type: 'topics' }),
+      swarm,
+    );
   await expect(best(page)).toHaveText([/Lock/, /Promises/]);
   await press(page, 'More of the best');
   await expect(best(page)).toHaveText(ALL);
@@ -246,7 +256,7 @@ test.describe('a swarm goes', () => {
     let answer = () => {};
     support.onCall = ({ type }) =>
       type !== 'ranked' || new Promise((resolve) => (answer = () => resolve(true)));
-    await waitOnce(page);
+    await letIn(page, support);
     await expect(page.getByText('moss in support')).toBeVisible();
     await expect(best(page)).toHaveText(OF_PLATFORM);
     support.onCall = () => true;
@@ -264,7 +274,7 @@ test('out of reach: what is loaded stays, and more brings the others', async ({ 
   await cutOff(page, swarms.platform);
   await press(page, 'More of the best');
   await expect(best(page)).toHaveText(ALL.slice(0, 4));
-  await waitOnce(page);
+  await letIn(page, swarms.platform);
   await expect(silent(page)).toHaveCount(0);
   await press(page, 'More of the best');
   await expect(best(page)).toHaveText(ALL);

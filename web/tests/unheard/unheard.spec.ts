@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, type Page } from '@playwright/test';
 import type { Server } from '../board/server';
-import { post, press, T, test, waitOnce } from '../board/swarms';
+import { letIn, post, press, T, test } from '../board/swarms';
 import { later } from '../press';
 import { expectCopied } from './copied';
 
@@ -92,7 +92,7 @@ test('the line drops while she reads: its row comes with the next list, and goes
 }) => {
   const lost = feed(page).getByText("support can't be reached");
   await open(page);
-  await support.cut();
+  await support.stayCut();
   await expect
     .poll(() => page.evaluate(() => window.together.silent.map(({ swarm }) => swarm)))
     .toEqual(['support']);
@@ -101,12 +101,12 @@ test('the line drops while she reads: its row comes with the next list, and goes
   await press(page, '1 new');
   await expect(lost).toBeVisible();
   await expect(feed(page)).toContainText(/since \d\d:00, trying again/);
-  await waitOnce(page);
+  await letIn(page, support);
   await expect(lost).toHaveCount(0);
   await expect(feed(page)).toContainText(/support is back\s*since \d\d:00/);
-  await support.cut();
+  await support.stayCut();
   await expect(lost).toBeVisible();
-  await waitOnce(page);
+  await letIn(page, support);
   post(platform, 'heron', 'Day shift', T + 30);
   await press(page, '1 new');
   await expect(feed(page).getByRole('link', { name: 'Day shift' })).toBeVisible();
@@ -182,8 +182,8 @@ for (const isRefused of [false, true])
     await expect(post).toContainText('Three customers wrote');
     await expect(room(page).getByText('Not confirmed')).toHaveCount(isRefused ? 0 : 1);
     await expect(post.getByText('Not confirmed')).toHaveCount(isRefused ? 0 : 1);
-    const lost = isRefused ? 'what you have not posted' : 'words that may not have arrived';
-    await expect(room(page)).toContainText(`Signing out clears ${lost}.`);
+    const also = isRefused ? '' : ', and words that may not have arrived';
+    await expect(room(page)).toContainText(`Signing out clears what you have not posted${also}.`);
     await post.getByRole('button').click();
     await expectCopied(page, 'Three customers wrote');
   });
@@ -274,7 +274,7 @@ test('a file of a post without a swarm that only this one has: the question in t
   await open(page);
   support.turnOut(CLOSED);
   await press(page, 'Sign out of support');
-  await expect(feed(page)).toContainText('What you are writing stays, without october.png.');
+  await expect(feed(page)).toContainText('The post with october.png stays, without it.');
 });
 
 test('a double press saves a file once, and the next file may follow at once', async ({

@@ -3,6 +3,7 @@
 
 import { expect, type Page, test as base } from '@playwright/test';
 import { Server } from '../board/server';
+import { loadAnew } from '../press';
 
 const test = base.extend<{ platform: Server }>({
   platform: async ({ page }, use) => {
@@ -207,7 +208,7 @@ test('one swarm is left, a post of its own was refused, and one without a place 
   await text.press('End');
   await page.keyboard.type(' At ten.');
   await expect(text).toHaveValue('Here. At ten.');
-  await page.reload();
+  await loadAnew(page);
   await expect(title).toHaveValue('Hers');
   await expect(text).toHaveValue('Here. At ten.');
   await expect(said).toBeVisible();

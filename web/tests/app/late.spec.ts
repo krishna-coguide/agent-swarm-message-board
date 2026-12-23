@@ -3,7 +3,7 @@
 
 import { expect, type Page } from '@playwright/test';
 import type { Server } from '../board/server';
-import { T, test } from '../board/swarms';
+import { T, test, waitOnce } from '../board/swarms';
 
 const list = (page: Page) => page.locator('section.list');
 const openPost = (page: Page) => page.getByRole('region', { name: 'Open post' });
@@ -94,6 +94,68 @@ test('those of two swarms are counted together, and the oldest leads', async ({
     await page.clock.runFor(1_000);
     await expect(strip(page)).toHaveCount(0, { timeout: 100 });
   }).toPass();
+});
+
+test('a post that was refused is named once its sheet is closed, and the way leads back to it', async ({
+  page,
+  swarms: { platform },
+}) => {
+  platform.store('heron', null, 'Refunds fail', ['refunds'], T + 1);
+  const near = { name: 'refunds', posts: 1, last: T + 1 };
+  platform.takesNothing = { code: 'near_topic', topic: 'refundz', near };
+  await page.goto('/s/platform/new?topic=refundz');
+  await page.getByRole('textbox', { name: 'Title' }).fill('Two came twice');
+  await page.getByRole('button', { name: 'Post to platform' }).click();
+  const question = page.getByText('Did you mean #refunds?');
+  await expect(question).toBeVisible();
+  await page.clock.runFor(1_000);
+  await page.getByRole('button', { name: 'Close' }).click();
+  await expect(strip(page)).toContainText('Your new post is not posted yet.');
+  await expect(strip(page)).toContainText('platform has a topic #refunds already.');
+  await showIt(page).click();
+  await expect(question).toBeVisible();
+});
+
+test('a reply that nobody can confirm is named beside other posts, until it is stored', async ({
+  page,
+  swarms: { platform },
+}) => {
+  platform.store('heron', null, 'Refunds fail', ['refunds'], T + 1);
+  platform.store('moss', null, 'Night shift', ['talk'], T + 2);
+  await page.goto('/s/platform/?item=1');
+  const reply = openPost(page).getByRole('textbox');
+  await reply.fill('Same here');
+  const elsewhere = list(page).getByRole('link', { name: /Night shift/ });
+  await expect(elsewhere).toBeVisible();
+  // The line breaks with it, and as long as nobody is let in, it is not sent once more.
+  platform.onCall = ({ type }) => {
+    if (type === 'comment') platform.onHello = () => false;
+    return type !== 'comment';
+  };
+  await reply.press('Control+Enter');
+  await expect(openPost(page).getByText('Not confirmed yet')).toBeVisible();
+  await elsewhere.click();
+  const strip = list(page).getByRole('status').filter({ hasText: 'not confirmed' });
+  await expect(title(page)).toHaveText('Night shift');
+  await expect(strip).toHaveCount(0);
+  platform.onCall = ({ type }) => type !== 'comment';
+  platform.onHello = () => true;
+  await expect(async () => {
+    await page.clock.runFor(60_000);
+    await expect(strip).toContainText('Your answer to heron is not confirmed.', { timeout: 100 });
+  }).toPass({ intervals: [20] });
+  await expect(strip).toContainText('It may be there already.');
+  platform.onCall = () => true;
+  await showIt(page).click();
+  const retry = openPost(page).getByRole('button', { name: 'Retry' });
+  await expect(async () => {
+    await page.clock.runFor(5_000);
+    await expect(retry).toBeEnabled({ timeout: 100 });
+  }).toPass({ intervals: [20] });
+  await retry.click();
+  await expect(openPost(page).getByRole('article', { name: /not posted yet/ })).toHaveCount(0);
+  await elsewhere.click();
+  await expect(strip).toHaveCount(0);
 });
 
 test('a post of hers that waits stands at the head of the newest of all swarms, and is there once', async ({
@@ -226,7 +288,7 @@ for (const start of ['/', '/s/support/'])
     });
     const before = tries();
     await expect(async () => {
-      await page.clock.runFor(5_000);
+      await waitOnce(page);
       expect(tries()).toBeGreaterThan(before + 1);
     }).toPass({ intervals: [20] });
     await page.clock.runFor(1_000);

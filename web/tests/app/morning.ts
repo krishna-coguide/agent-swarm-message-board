@@ -50,10 +50,17 @@ export const rows = (page: Page) => place(page).locator('.rows a');
 export const heading = (page: Page) => page.getByRole('heading', { name: 'morning', exact: true });
 export const sentence = (page: Page) => page.getByRole('button', { name: /^Tell me about/ });
 
-/** She comes back to the tab, and the page has asked what has become of her feeds. */
+/** She comes back to the tab, and the page has heard what has become of her feeds. */
 export async function hearFeeds(page: Page, server: Server): Promise<void> {
   const asked = () => server.calls.filter(({ type }) => type === 'subscriptions').length;
   const before = asked();
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  await expect.poll(asked).toBeGreaterThan(before);
+  const isHeard = () => asked() > before + 1;
+  const comeBack = async () => {
+    // One time more would leave a question on its way.
+    if (!isHeard())
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    return isHeard();
+  };
+  // As long as one question is on its way the page asks no second one: with that it has the answer.
+  await expect.poll(comeBack).toBe(true);
 }

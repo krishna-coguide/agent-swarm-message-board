@@ -88,7 +88,7 @@ test('texts come back as they were, also after another name was signed in here',
   const moss = { swarm: 'atlas', name: 'moss' };
   remember(moss);
   expect(new Kept('atlas', 'moss').draft(post)).toBe(null);
-  expect(stakeIn(moss, null)).toBe('nothing');
+  expect(stakeIn(moss, null)).toEqual([]);
   forget(moss);
   expect(new Kept('atlas', 'dana').draft(post)).toEqual(text);
   expect(new Kept('atlas', 'dana').letters()).toEqual([letter]);
@@ -97,7 +97,7 @@ test('texts come back as they were, also after another name was signed in here',
   remember(moss);
   new Kept('atlas', 'moss').keepDraft(post, text);
   forget({ swarm: 'atlas', name: 'dana' });
-  expect(stakeIn({ swarm: 'atlas', name: 'dana' }, null)).toBe('nothing');
+  expect(stakeIn({ swarm: 'atlas', name: 'dana' }, null)).toEqual([]);
   expect(new Kept('atlas', 'moss').draft(post)).toEqual(text);
 });
 
@@ -379,17 +379,20 @@ test('signing out says what it would lose, in the browser or only on the page', 
     after: 60,
     refusal: null,
   };
-  const empty = { unsettled: [], unkept: null };
+  const empty = { unsettled: [], unkeptBut: () => null };
   kept.markRead({ item: 52, posted_at: 1 });
   new Kept('support', 'dana').keepDraft(null, { ...EMPTY, body: 'elsewhere' });
-  expect(stakeIn(dana, null)).toBe('nothing');
-  expect(stakeIn(dana, empty)).toBe('nothing');
-  expect(stakeIn(dana, { ...empty, unkept: 'file' })).toBe('begun');
+  expect(stakeIn(dana, null)).toEqual([]);
+  expect(stakeIn(dana, empty)).toEqual([]);
+  expect(stakeIn(dana, { ...empty, unkeptBut: () => 'file' })).toEqual(['begun']);
   kept.keepLetter({ ...letter, refusal: REFUSAL });
-  expect(stakeIn(dana, null)).toBe('begun');
+  expect(stakeIn(dana, null)).toEqual(['begun']);
   kept.dropLetter(letter);
   kept.keepDraft({ item: 52, posted_at: 1 }, { ...EMPTY, body: 'begun' });
-  expect(stakeIn(dana, null)).toBe('begun');
+  expect(stakeIn(dana, null)).toEqual(['begun']);
   kept.keepLetter(letter);
-  expect(stakeIn(dana, null)).toBe('unconfirmed');
+  expect(stakeIn(dana, null)).toEqual(['begun', 'unconfirmed']);
+  kept.keepDraft({ item: 52, posted_at: 1 }, null);
+  // It is no second loss that the letter itself is kept.
+  expect(stakeIn(dana, null)).toEqual(['unconfirmed']);
 });

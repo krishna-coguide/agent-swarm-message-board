@@ -7,7 +7,7 @@ import { on } from 'svelte/events';
 /** Two presses closer together are one. */
 export const DOUBLE_MS = 500;
 
-const closedUntil = new WeakMap<Element, number>();
+const closedUntil = new WeakMap<Node, number>();
 /** For what comes where she may just have pressed: the pointer goes through it at first. */
 export function letThrough(element: HTMLElement): void {
   const now = performance.now();
@@ -30,10 +30,25 @@ export const notAtOnce: Attachment<HTMLElement> = (element) => {
   });
 };
 /** By finger it is asked only when that is let go, and may be open by then. */
-function wasClosed(element: Element | null, at: number): boolean {
+function wasClosed(element: Element | null, at: number, until = closedUntil): boolean {
   if (!element) return false;
-  return (closedUntil.get(element) ?? 0) > at || wasClosed(element.parentElement, at);
+  return (until.get(element) ?? 0) > at || wasClosed(element.parentElement, at, until);
 }
+
+/** After "Reload" only the page before this one knows of her first press, and if it is slow she presses
+ * again. Until she has done something here, what is drawn takes none before she can have seen it, unless
+ * it only leads somewhere. No style can do that: on a busy page it is over before the press is heard. */
+const unseenUntil = new WeakMap<Node, number>();
+const drawing = new MutationObserver((changes) => {
+  const until = performance.now() + DOUBLE_MS;
+  for (const { type, target, addedNodes } of changes)
+    for (const drawn of type === 'attributes' ? [target] : addedNodes)
+      unseenUntil.set(drawn, until);
+});
+const [load] = performance.getEntriesByType('navigation');
+if (load instanceof PerformanceNavigationTiming && load.type === 'reload')
+  drawing.observe(document, { childList: true, subtree: true, attributeFilter: ['disabled'] });
+addEventListener('keydown', () => drawing.disconnect(), { capture: true, once: true });
 
 /** Further away than a hand moves between the two. */
 const ELSEWHERE_PX = 24;
@@ -58,7 +73,8 @@ let last: Press & { on: HTMLElement | null } = {
   x: 0,
   y: 0,
   focus: null,
-  on: null,
+  // Of a press that loaded the page: something that is gone.
+  on: document.createElement('button'),
 };
 /** The one that is under way. */
 let down: (Press & { isStray?: boolean }) | null = null;
@@ -96,7 +112,9 @@ function isStray(press: Press, target: Element | null): boolean {
   const isSecond = comesSecond(press);
   isAgain = isSecond && isSame(last.on, on);
   if (wasClosed(target, press.at)) return true;
-  if (!isSecond || isAgain || target?.closest('input, textarea, select, label')) return false;
+  if (target?.closest('input, textarea, select, label')) return false;
+  if (on && !on.matches(WAY) && wasClosed(on, press.at, unseenUntil)) return true;
+  if (!isSecond || isAgain) return false;
   const hasLed = press.focus !== last.focus && press.focus?.matches('input, textarea');
   const isDone = last.on?.matches(WAY) ? on !== null && !on.matches(WAY) : last.on !== null;
   // What the first one met still lies there: this one is for its neighbour.
@@ -107,17 +125,22 @@ function isStray(press: Press, target: Element | null): boolean {
 /** What a press meets the browser knows best, and says it only here: Safari gives a finger beside a button
  * to the button. */
 function holdStray(event: MouseEvent): void {
+  const { detail, button, timeStamp: at, clientX: x, clientY: y } = event;
+  const target = event.target instanceof Element ? event.target : null;
+  // Her finger may have been down before this page could hear of it.
+  if (detail !== 0 && button === 0 && wasClosed(pressable(target), at, unseenUntil))
+    down ??= { at, x, y, focus: document.activeElement };
   // A click of the keyboard, or of a voice, has no press.
-  if (!down || event.detail === 0) {
+  if (!down || detail === 0) {
     isAgain = false;
     return;
   }
-  const target = event.target instanceof Element ? event.target : null;
   if (down.isStray === undefined) {
     down.isStray = isStray(down, target);
     // A third one is held against the first, too.
     const { on, focus } = down.isStray ? last : { on: pressable(target), focus: down.focus };
     last = { ...down, on, focus };
+    if (!down.isStray && on) drawing.disconnect();
   }
   if (down.isStray) {
     event.preventDefault();

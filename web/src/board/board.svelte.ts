@@ -84,6 +84,7 @@ export class LiveBoard implements Board {
     readonly me: string,
     bringBack: BringBack,
     private readonly hasNoRoom: () => boolean,
+    private readonly lostByUpdate: () => Unkept,
   ) {
     const { calls, items } = this;
     const kept = new Kept(swarm, me);
@@ -367,7 +368,12 @@ export class LiveBoard implements Board {
   }
 
   get unkept(): Unkept {
-    return this.presses.hasUnkept ? 'words' : this.unkeptBut([]);
+    const { changed, hasUnkept } = this.presses;
+    return this.unkeptBut([]) ?? (changed.length || (hasUnkept ? 'new feed' : null));
+  }
+
+  get unkeptByUpdate(): Unkept {
+    return this.lostByUpdate();
   }
 
   /** Not counting the texts with these IDs. */
@@ -434,6 +440,8 @@ export class LiveBoard implements Board {
   /** The server lets her in no more. What came from it goes, and what she typed stays: this browser
    * may have had no room for it, or a second tab may have kept another text over it. */
   empty(): void {
+    // First: without her feeds each of them looks ended, and one she has emptied as if she had not changed it.
+    this.presses.empty();
     this.lists.clear();
     this.threads.clear();
     this.items.clear();
@@ -442,7 +450,6 @@ export class LiveBoard implements Board {
     this.feeds = null;
     this.held.clear();
     this.turns.clear();
-    this.presses.empty();
     for (const sent of this.sents) sent.letGo();
   }
 

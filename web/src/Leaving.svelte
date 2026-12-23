@@ -38,5 +38,5 @@
 
 <!-- Not beside the door: a password that nobody has copied may stand there. -->
 {#if isTooOld || (isFileGone && !isBehind)}
-  <Updated unkept={together.unkept} />
+  <Updated unkept={together.unkeptByUpdate} />
 {/if}

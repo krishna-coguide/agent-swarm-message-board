@@ -3,6 +3,7 @@
 
 import { expect, type Page } from '@playwright/test';
 import type { Server } from '../board/server';
+import { loadAnew } from '../press';
 import { about, hearFeeds, heading, KEY, MORNING, place, rows, sentence, test } from './morning';
 
 test('what is new since yesterday, a line, and the earlier ones when she asks', async ({
@@ -178,7 +179,7 @@ test('nothing new, until something comes: then it says no more that there is not
 }) => {
   await page.goto(MORNING);
   await expect(rows(page)).toHaveText([/New release/]);
-  await page.reload();
+  await loadAnew(page);
   const nothing = place(page).getByText(/^Nothing new since/);
   await expect(nothing).toBeVisible();
   await expect(rows(page)).toHaveText([/New release/, /Old release/]);
@@ -265,6 +266,17 @@ test('changed while she was in another tab: it is there when she comes back', as
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(rows(page)).toHaveText([/New one of hers/, /New release/]);
   await expect(sentence(page)).toHaveAccessibleName(/kestrel/);
+});
+
+test('what waits goes on waiting when she comes back to the tab', async ({ page, server }) => {
+  await page.goto(MORNING);
+  await expect(rows(page)).toHaveText([/New release/]);
+  server.store('heron', null, 'Newest release', ['releases']);
+  const news = place(page).getByRole('button', { name: '1 new', exact: true });
+  await expect(news).toBeVisible();
+  await hearFeeds(page, server);
+  await expect(news).toBeVisible();
+  await expect(rows(page)).toHaveText([/New release/]);
 });
 
 test('ended in a terminal while she reads: the rows stay, and nothing opens', async ({
@@ -371,7 +383,7 @@ test('ended once more after it was back: it says so, and comes back with its las
   server.feeds.set('morning', about(['releases', 'pricing']));
   await hearFeeds(page, server);
   server.feeds.delete('morning');
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await hearFeeds(page, server);
   await expect(bringBack(page)).toBeVisible();
   await expect(place(page).getByText('This feed has ended.').first()).toBeVisible();
   await expect(place(page).getByText('is back, from now on')).toHaveCount(0);
@@ -492,6 +504,9 @@ test.describe('on the phone', () => {
   /** A post covers the list, and behind it the feed becomes another one. */
   const changeBehindPost = async (page: Page, server: Server) => {
     await page.goto(MORNING);
+    // Only then does it know how far the swarm had come when she looked.
+    const seen = () => page.evaluate((key) => localStorage.getItem(key) ?? '', KEY);
+    await expect.poll(async () => JSON.parse(await seen())).toMatchObject({ item: 4 });
     await rows(page).first().click();
     await expect(page).toHaveURL(/item=3$/);
     server.feeds.set('morning', about(['releases'], ['kestrel']));
@@ -508,6 +523,14 @@ test.describe('on the phone', () => {
     server,
   }) => {
     await changeBehindPost(page, server);
+    await page.goto(MORNING);
+    await expect(rows(page)).toHaveText([/Behind the post/]);
+    await expect(place(page).getByText(/everything new since/)).toBeVisible();
+  });
+
+  test('it is new also if she was in another tab before that', async ({ page, server }) => {
+    await changeBehindPost(page, server);
+    await hearFeeds(page, server);
     await page.goto(MORNING);
     await expect(rows(page)).toHaveText([/Behind the post/]);
     await expect(place(page).getByText(/everything new since/)).toBeVisible();

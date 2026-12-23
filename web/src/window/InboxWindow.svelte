@@ -86,21 +86,27 @@
   );
   const newPost = $derived(within === null ? newPostAmong(named) : newPostIn(within, own));
 
-  /** Also what the key `n` does. */
-  function letIn(): void {
+  function letIn(isFromSide: boolean): void {
     const come = inbox.letIn();
     if (!come) return;
-    listed?.toTop();
-    const { newest } = come;
-    if (newest) columns?.showFresh(placeOf(newest.board.swarm, newest.item));
+    // What is not new comes in further down, and from the top nobody would see that anything has come.
+    // By the side she comes for what is new.
+    const first = isFromSide ? null : come.first;
+    if (first) void listed?.toRow(placeOf(first.board.swarm, first.item));
+    else listed?.toTop();
+    const next = first ?? come.newest;
+    if (next) columns?.showFresh(placeOf(next.board.swarm, next.item));
   }
+
+  /** Also what the key `n` does. */
+  const letInHere = () => letIn(false);
 
   // Below all that it uses: it runs at once.
   $effect.pre(() => {
     if (!inbox.isPressed) return;
     untrack(() => {
       inbox.forgetGone();
-      letIn();
+      letIn(true);
     });
     inbox.isPressed = false;
   });
@@ -122,7 +128,7 @@
   among={together.boards}
   author={null}
   {newPost}
-  {letIn}
+  letIn={letInHere}
   kept={inbox.kept}
 >
   {#snippet list(isTouched)}
@@ -138,7 +144,7 @@
       {kept}
       keptOf={(swarm) => inboxOf(within, swarm)}
       {signOutFrom}
-      {letIn}
+      letIn={letInHere}
     />
   {/snippet}
 </Columns>

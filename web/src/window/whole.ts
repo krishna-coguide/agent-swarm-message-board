@@ -5,11 +5,15 @@ import type { Attachment } from 'svelte/attachments';
 
 const partsIn = (line: Element) => [...line.querySelectorAll<HTMLElement>('[data-whole]')];
 
+/** One for all that is measured. Each that is alive costs time whenever something in the document
+ * changes, and WebKit keeps them until it next collects: 1400 for 500 rows, and the next rows took
+ * seconds. */
+const range = new Range();
+
 /** Of all its words, also where they are cut. */
 export function widthOf(element: Element): number {
-  const text = new Range();
-  text.selectNodeContents(element);
-  return text.getBoundingClientRect().width;
+  range.selectNodeContents(element);
+  return range.getBoundingClientRect().width;
 }
 
 /** A part of a pixel is enough for the dots, and `scrollWidth` is rounded. */
@@ -77,9 +81,8 @@ function isClipped(line: Element): boolean {
 function roomAbove(line: Element): number | null {
   const [topic, clip] = ['[data-sinks]', '[data-clips]'].map((part) => line.querySelector(part));
   if (!topic || !clip) return null;
-  const text = new Range();
-  text.selectNodeContents(topic);
-  const words = [...text.getClientRects()];
+  range.selectNodeContents(topic);
+  const words = [...range.getClientRects()];
   const [first, last] = [words[0], words.at(-1)];
   const [above, below] = [topic, clip].map((part) => part.getBoundingClientRect());
   if (!first || !last || !above || !below || last.top < first.bottom) return null;

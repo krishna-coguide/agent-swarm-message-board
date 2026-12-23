@@ -15,6 +15,7 @@
   import { History, type Kind } from './history';
   import { breakAt, type Edit, findUnheard, joinAt, type Piece, readText } from './marks';
   import {
+    belowFiles,
     changed,
     enclosed,
     joinPieces,
@@ -62,6 +63,8 @@
     isStuck: boolean;
     /** What is written already goes beside the first picture. */
     isSaidBeside?: boolean;
+    /** The files do not lie between the lines, and whatever is dropped goes to the end. */
+    isApart?: boolean;
     /** Whoever is around it shows the offer: see `offered`. */
     isOfferOutside?: boolean;
     ontouch: () => void;
@@ -86,6 +89,7 @@
     isLocked = false,
     isStuck,
     isSaidBeside = false,
+    isApart = false,
     isOfferOutside,
     ontouch,
     onsend,
@@ -198,7 +202,8 @@
     if (!added.length) return;
     const lines = added.map(({ name, isPicture }) => ({ name, words: isPicture ? '' : null }));
     const place = placeAfter(mine.text, text, mine.at);
-    const asked = spotAt(parts, place);
+    const stood = spotAt(parts, place);
+    const asked = belowFiles(pieces, stood);
     const now = moment();
     const isStill = text === left?.text && now.start === left.start && now.end === left.end;
     const { length } = text;
@@ -214,9 +219,9 @@
           { index: 0, isWords: true, offset: now.start },
         ]
       : enclosed(pieces, asked, lines);
-    // They go behind the whole word, or the picture whose words these are.
+    // They go behind the whole word. Whoever stands right below the pictures goes on below the new one.
     const offset = partsOf(next).find((part) => isIn(asked, part))?.text.length ?? 0;
-    const end = placeOf(parts, { ...asked, offset });
+    const end = placeOf(parts, { ...asked, offset }) - (stood.isWords ? 1 : 0);
     followText();
     const later = waiting.filter((other) => other.at >= place);
     put(next, spot, 'other', false, isOutside);
@@ -231,7 +236,7 @@
     if (!isStill || waiting.length > 0 || !areas()[last]?.checkVisibility()) {
       const moved = (caret: number) => (caret > end ? caret + text.length - length : caret);
       select(moved(now.start), moved(now.end), isOutside);
-    }
+    } else areas()[last]?.closest('figure')?.scrollIntoView({ block: 'nearest' });
     if (isStill) left = moment();
   }
 
@@ -240,10 +245,11 @@
   const copyOf = (area: HTMLElement) => area.previousElementSibling as HTMLElement;
 
   let last = Infinity;
-  /** The field one writes in, or was writing in. The last one at first. */
+  /** The field one writes in, or was writing in. The last one at first, and also when a text comes
+   * back for which there was only one field left. */
   function current(): number {
     const active = areas().findIndex((area) => area === document.activeElement);
-    if (active >= 0) last = active;
+    if (active >= 0) last = parts.length > 1 ? active : Infinity;
     return Math.min(last, parts.length - 1);
   }
 
@@ -631,6 +637,18 @@
     const between = parts.flatMap((part, index) => {
       const area = all[index];
       if (!area || part.isWords) return [];
+      // It is folded, and its own line would reach into the next file.
+      if (!part.text && pieces.files.length > 0) {
+        const own = area.closest('.parts > *');
+        let above = own?.previousElementSibling;
+        if (above?.matches('.remarks:empty')) above = above.previousElementSibling;
+        // Behind the last one stands only the line itself.
+        const below = part.index < pieces.files.length ? own?.nextElementSibling : null;
+        const from = above?.getBoundingClientRect().bottom;
+        const to = below?.getBoundingClientRect().top;
+        const y = ((from ?? to ?? top) + (to ?? from ?? top)) / 2;
+        return [{ place: placeOf(parts, { ...part, offset: 0 }), y }];
+      }
       let offset = 0;
       return [...copyOf(area).children].flatMap((line, row) => {
         const { length } = part.text.split('\n')[row] ?? '';
@@ -652,7 +670,7 @@
   function ondragover(event: DragEvent): void {
     if (!hasFiles(event)) return;
     event.preventDefault();
-    landing = reading || isLocked ? null : landingAt(event.clientY);
+    landing = reading || isLocked || isApart ? null : landingAt(event.clientY);
   }
 
   function ondrop(event: DragEvent): void {
@@ -661,7 +679,8 @@
     const { place } = landing ?? {};
     landing = null;
     // While she reads there are no lines to aim between, and it goes where she was writing.
-    if (place !== undefined || reading) onfiles([...(event.dataTransfer?.files ?? [])], place);
+    if (place !== undefined || reading || (isApart && !isLocked))
+      onfiles([...(event.dataTransfer?.files ?? [])], place);
   }
 
   /** Where a press began that may go on into another field. */

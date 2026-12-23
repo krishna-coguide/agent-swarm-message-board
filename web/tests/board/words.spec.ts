@@ -93,6 +93,30 @@ test('a file that a closed swarm has is only on this page: closing it asks', asy
   expect(await unkept(page)).toBeNull();
 });
 
+test('what an update costs her: every file of a text that is not posted, in whatever swarm or in none, also one that this page never had', async ({
+  page,
+}) => {
+  const lost = () =>
+    page.evaluate(() => {
+      const { board } = window.together.session('platform');
+      return [window.together.unkept, window.together.unkeptByUpdate, board?.unkeptByUpdate];
+    });
+  await begin(page);
+  expect(await lost()).toEqual([null, 'file', 'file']);
+  await page.reload();
+  await expect(page.getByText('In: dana in platform, dana in support')).toBeVisible();
+  expect(await lost()).toEqual([null, 'file', 'file']);
+  await page.evaluate(async () => {
+    const { draft, uploads } = window.together;
+    draft.choose('support', ['release'], []);
+    await uploads.add([new File(['shut'], 'days.txt')]);
+    draft.body = '[days.txt](<days.txt>)';
+    uploads.keep(['days.txt']);
+  });
+  await expect.poll(() => page.evaluate(() => window.together.uploads.isReady)).toBe(true);
+  expect(await lost()).toEqual([null, 'files', 'files']);
+});
+
 test('begun without a swarm and meant for a closed one that has its file: closing the page asks', async ({
   page,
   swarms: { support },
@@ -268,7 +292,7 @@ test('the last swarm closes: what she began without one is there too, until anot
   expect((await words(page)).map(({ title }) => title)).toEqual(['Of dana']);
   await other.evaluate(() => localStorage.removeItem('anywhere/dana'));
   await expect.poll(() => page.evaluate(() => 'anywhere/dana' in localStorage)).toBe(false);
-  expect(await page.evaluate(() => window.together.stake(['support']).stake)).toBe('nothing');
+  expect(await page.evaluate(() => window.together.stake(['support']).stakes)).toEqual([]);
 });
 
 test('begun while she was in support alone, it goes with that: it stands among her words there', async ({
@@ -284,9 +308,9 @@ test('begun while she was in support alone, it goes with that: it stands among h
   await expect(silent(page)).toHaveText(/swarm_closed.*with words of hers/s);
   expect((await words(page)).map(({ title }) => title)).toEqual(['Night shift']);
   const stake = (swarm: string) =>
-    page.evaluate((swarm) => window.together.stake([swarm]).stake, swarm);
-  expect(await stake('platform')).toBe('nothing');
-  expect(await stake('support')).toBe('begun');
+    page.evaluate((swarm) => window.together.stake([swarm]).stakes, swarm);
+  expect(await stake('platform')).toEqual([]);
+  expect(await stake('support')).toEqual(['begun']);
 });
 
 test('another tab writes, or keeps what this page cannot read', async ({
@@ -310,5 +334,5 @@ test('another tab writes, or keeps what this page cannot read', async ({
   expect(await words(page)).toEqual([REPLY]);
   await keep({ body: 7 });
   await expect(silent(page)).not.toContainText('with words of hers');
-  expect(await page.evaluate(() => window.together.stake(['support']).stake)).toBe('begun');
+  expect(await page.evaluate(() => window.together.stake(['support']).stakes)).toEqual(['begun']);
 });

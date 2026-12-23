@@ -56,6 +56,8 @@ export class Shaping {
   /** Its end is under way. It goes from her feeds before that is answered here, and keeps its row. */
   private ending = $state.raw<readonly [string, Follows] | null>(null);
   private tried: Tried;
+  /** It is kept, and what it brings now is on its way. Then the sentence closes by itself. */
+  isClosing = $state(false);
 
   constructor(
     private readonly around: Around,
@@ -184,7 +186,7 @@ export class Shaping {
     const isEmpty = isNothing(this.wants);
     if (this.name !== null && isEmpty) return 'ends';
     if (this.choosing || isEmpty) return null;
-    if (this.name !== null) return this.isChanged ? 'keeps' : 'ends';
+    if (this.name !== null) return this.isChanged || this.isClosing ? 'keeps' : 'ends';
     return this.full === null ? 'keeps' : null;
   });
 
@@ -196,6 +198,7 @@ export class Shaping {
   readonly isResting = $derived.by(() => {
     if (!this.takesPresses) return true;
     if (this.button !== 'keeps') return false;
+    if (this.isClosing && !this.isChanged) return true;
     return this.isOver || (this.name === null && !this.said.isFree);
   });
 

@@ -1,8 +1,15 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { type BrowserContext, expect, type Page, test as base } from '@playwright/test';
+import {
+  type BrowserContext,
+  expect,
+  type Locator,
+  type Page,
+  test as base,
+} from '@playwright/test';
 import { NOW, Server } from '../board/server';
+import { loadAnew } from '../press';
 
 // One draft, open in two tabs of the same browser.
 
@@ -87,7 +94,7 @@ for (const [what, becomes] of [
     server.onCall = () => true;
     if (what !== 'stored') server.takesNothing = { code: 'cannot_store' };
     // Opened while it is on its way, a tab brings it too.
-    await other.reload();
+    await loadAnew(other);
     if (what === 'stored') {
       await expect.poll(() => server.items.length).toBe(2);
       // Until that tab has its answer, this one may ask too, and the server makes one of both.
@@ -436,6 +443,8 @@ test('a second photo that is pasted into the title goes into the post as well', 
   await page.getByRole('button', { name: 'Topic', exact: true }).click();
   await page.keyboard.type('hello');
   await page.keyboard.press('Enter');
+  // Not before both files are there.
+  await expect(page.getByRole('button', { name: 'Post to atlas' })).toBeEnabled();
   await page.keyboard.press('Control+Enter');
   await expect
     .poll(() => server.calls.findLast((call) => call.type === 'post')?.files.length)
@@ -493,7 +502,74 @@ for (const first of ['one.png', 'two.png'])
         await expect(page.getByRole('textbox', { name: 'What one.png shows' })).toHaveValue(
           'Since noon',
         );
+      // Also when she has said meanwhile what the first one shows.
+      await page.keyboard.type(' today');
+      await chooser.setInputFiles({ ...PHOTO, name: 'three.png' });
+      await expect(page.getByRole('figure')).toHaveCount(3);
+      await expect(page.getByRole('figure').last()).toHaveAccessibleName('three.png');
     });
+
+test('a press at the end of her line lands in the line, also at the lower edge of the field', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const server = new Server();
+  server.store('heron', null, 'Refunds fail');
+  await server.open(page);
+  await page.goto('/s/atlas/?item=1');
+  const pdf = (name: string) => ({
+    name,
+    mimeType: 'application/pdf',
+    buffer: Buffer.from('%PDF'),
+  });
+  await page.locator('input[type=file]').setInputFiles([pdf('plan.pdf'), pdf('bill.pdf')]);
+  const between = page.getByRole('textbox', { name: 'Reply to heron below plan.pdf' });
+  const line = (n: number) =>
+    `${n} The valve stood open till four and nobody had looked at the lamp here`;
+  await between.fill(Array.from({ length: 30 }, (_, n) => line(n)).join('\n'));
+  await between.press('Control+Home');
+  for (let n = 0; n < 20; n += 1) await page.keyboard.press('ArrowDown');
+  const own = page.getByText(line(20), { exact: true });
+  await expect(own).toBeInViewport({ ratio: 1 });
+  const box = await own.boundingBox();
+  await page.mouse.click((box?.x ?? NaN) + (box?.width ?? NaN), (box?.y ?? NaN) + 8);
+  await page.keyboard.type('!');
+  await expect(between).toHaveValue(new RegExp(`${line(20)}!`));
+
+  // And one that the wheel has brought to the lower edge. If the arrow lay there, it would all be sent.
+  await page.mouse.wheel(0, -200);
+  await expect(page.getByText(`${line(20)}!`, { exact: true })).not.toBeInViewport();
+  const arrow = await page.getByRole('button', { name: 'Reply', exact: true }).boundingBox();
+  const field = await page.locator('form .box').boundingBox();
+  await page.mouse.click((arrow?.x ?? NaN) + 16, (field?.y ?? NaN) + (field?.height ?? NaN) - 10);
+  await page.keyboard.type('?');
+  await expect(between).toHaveValue(/here\?/);
+  expect(server.items).toHaveLength(1);
+});
+
+test('beside a photo as many names are said as have room, and whether one is left out or more', async ({
+  page,
+}) => {
+  // Here the small line has the least room before it gets a row more.
+  await page.setViewportSize({ width: 1406, height: 900 });
+  const server = new Server();
+  server.members = ['kestrel-care', 'customer-support-north-america-1', 'heron-ops'];
+  server.store('legal-desk', null, 'The contract');
+  await server.open(page);
+  await page.goto('/s/atlas/?item=1');
+  await page.locator('input[type=file]').setInputFiles(PHOTO);
+  const below = page.getByRole('textbox', { name: `Reply to legal-desk below ${PHOTO.name}` });
+  await below.focus();
+  const told = page.getByText('will be told.');
+  await page.keyboard.type('Look, @kestrel-care ');
+  await expect(told).toHaveText('legal-desk and kestrel-care will be told.');
+  await page.keyboard.type('@customer-support-north-america-1 ');
+  await expect(told).toHaveText('legal-desk, kestrel-care and one other will be told.');
+  await page.keyboard.type('@heron-ops ');
+  await expect(told).toHaveText('legal-desk, kestrel-care and others will be told.');
+  await below.fill('@customer-support-north-america-1 @kestrel-care');
+  await expect(told).toHaveText('legal-desk and others will be told.');
+});
 
 test('a photo stands behind the word that she corrects while it is read', async ({ page }) => {
   await new Server().open(page);
@@ -509,6 +585,61 @@ test('a photo stands behind the word that she corrects while it is read', async 
   await read('one.png');
   await expect(page.getByRole('figure')).toBeVisible();
   await expect(text.first()).toHaveValue('Fix it');
+});
+
+test('a file held over the lower half of another lands below it, and the line says so', async ({
+  page,
+}) => {
+  await new Server().open(page);
+  await page.goto('/s/atlas/new');
+  await page.getByRole('textbox', { name: 'Text' }).click();
+  const pdf = (name: string) => ({
+    name,
+    mimeType: 'application/pdf',
+    buffer: Buffer.from('%PDF'),
+  });
+  await page.locator('input[type=file]').setInputFiles([pdf('one.pdf'), pdf('two.pdf')]);
+  const row = (name: string) => page.getByLabel(name, { exact: true });
+  const bottomOf = async (place: Locator) => {
+    const box = await place.boundingBox();
+    return (box?.y ?? NaN) + (box?.height ?? NaN);
+  };
+  const drag = (type: string) =>
+    row('two.pdf').evaluate((row, type) => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File(['%PDF'], 'three.pdf', { type: 'application/pdf' }));
+      const { x: clientX, y, height } = row.getBoundingClientRect();
+      const at = { dataTransfer, clientX, clientY: y + height * 0.75 };
+      row.dispatchEvent(new DragEvent(type, { ...at, bubbles: true, cancelable: true }));
+    }, type);
+  await drag('dragover');
+  const bottom = await bottomOf(row('two.pdf'));
+  expect(await bottomOf(page.locator('.landing'))).toBeGreaterThanOrEqual(bottom);
+  await drag('drop');
+  await expect.poll(() => bottomOf(row('three.pdf'))).toBeGreaterThan(bottom);
+});
+
+test('a photo taken out while the next one is read leaves her sentence whole', async ({ page }) => {
+  await new Server().open(page);
+  await page.goto('/s/atlas/new');
+  await page.getByRole('textbox', { name: 'Text' }).click();
+  const read = await holdPhotos(page);
+  const choose = (name: string) =>
+    page.locator('input[type=file]').setInputFiles({ ...PHOTO, name });
+  await choose('one.png');
+  await read('one.png');
+  const words = page.getByRole('textbox', { name: 'What one.png shows' });
+  await words.fill('The tills are red since noon');
+  await page.getByRole('textbox', { name: 'Text below one.png' }).fill('Two of them.');
+  await words.click();
+  await choose('two.png');
+  await page.getByRole('button', { name: 'Take out one.png' }).click();
+  await read('two.png');
+  const below = page.getByRole('textbox', { name: 'Text below two.png' });
+  await expect(below).toHaveValue('Two of them.');
+  await expect(page.getByRole('textbox', { name: 'Text' }).first()).toHaveValue(
+    'The tills are red since noon',
+  );
 });
 
 test('whoever writes on while a photo is read stays in her word, and beside the picture she describes', async ({
@@ -595,6 +726,8 @@ test('in the first room too it stays with the comment, also if somebody speaks b
   await room.getByRole('textbox', { name: 'Reply to moss' }).pressSequentially('This');
   await read();
   await expect(photo(page)).toBeVisible();
+  // It stands in the place of "photo.png is on its way."
+  await expect(room.getByText('Words stay for good, so no secrets.')).toBeVisible();
   await room.getByRole('button', { name: 'Reply', exact: true }).click();
   await expect
     .poll(() => server.calls.findLast((call) => call.type === 'comment'))

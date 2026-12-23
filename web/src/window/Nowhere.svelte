@@ -2,6 +2,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
+  import type { Snippet } from 'svelte';
+
   type Props = {
     /** An address that leads nowhere, as it was typed. */
     address?: string;
@@ -9,16 +11,22 @@
     post?: number;
     /** A name that nobody has. */
     nobody?: string;
+    /** The page could not be drawn. This has become of her words, if anything is known of them. */
+    broken?: string;
+    children?: Snippet;
   };
-  let { address = '', post, nobody }: Props = $props();
+  let { address = '', post, nobody, broken, children }: Props = $props();
 
   /** Every second piece is what may be wrong in it: the swarm, and the number. */
   const pieces = $derived(address.split(/((?<=\/s\/)[^/]+|(?<=[?&]item=)\d+)/));
 </script>
 
-<div>
+<div role={broken === undefined ? undefined : 'alert'}>
   {#if nobody}
     <h1 tabindex="-1">Nobody has the name {nobody}</h1>
+  {:else if broken !== undefined}
+    <h1 tabindex="-1">Something went wrong here</h1>
+    {#if broken}<p>{broken}</p>{/if}
   {:else if post === undefined}
     <h1 tabindex="-1">Nothing at this address</h1>
     <p>{address}</p>
@@ -29,6 +37,7 @@
       {#each pieces as piece, index (index)}{#if index % 2}<b>{piece}</b>{:else}{piece}{/if}{/each}
     </p>
   {/if}
+  {@render children?.()}
 </div>
 
 <style>

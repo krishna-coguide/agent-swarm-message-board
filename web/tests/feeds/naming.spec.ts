@@ -92,7 +92,7 @@ test('from the keyboard: it ends, comes back, and the focus stays', async ({ pag
   expect(await listAt(page)).toBe(before);
 });
 
-test('with the pointer still on the spot it ends nothing before the line has said so', async ({
+test('once an answer has changed the word under her hand, that it trembles says nothing: a press asks first', async ({
   page,
 }) => {
   await open(page, 'morning');
@@ -102,9 +102,12 @@ test('with the pointer still on the spot it ends nothing before the line has sai
   await expect(lineOf(page)).toHaveText(back);
   const box = await button(page, 'End this feed').boundingBox();
   if (!box) throw new Error('no button');
-  await page.mouse.move(box.x + 12, box.y + 12);
+  await laterOpen(page);
+  await page.mouse.click(box.x + 12, box.y + 12);
   await expect(lineOf(page)).toHaveText(ENDS);
   expect(await pressed(page)).toEqual(['end', 'make']);
+  await page.mouse.move(700, 600);
+  await expect(lineOf(page)).not.toHaveText(ENDS);
   await button(page, 'End this feed').click();
   await expect.poll(() => pressed(page)).toEqual(['end', 'make', 'end']);
 });

@@ -18,6 +18,7 @@
   /* The line breaks behind it, and inside it only if it has no room by itself. */
   .reason {
     display: inline-block;
+    overflow-wrap: anywhere;
   }
 
   /* Nothing of it is left where the link begins a line. */
