@@ -3,6 +3,7 @@
 
 import { expect, type Page } from '@playwright/test';
 import type { Server } from '../board/server';
+import { loadAnew } from '../press';
 import { about, hearFeeds, heading, KEY, MORNING, place, rows, sentence, test } from './morning';
 
 test('what is new since yesterday, a line, and the earlier ones when she asks', async ({
@@ -178,7 +179,7 @@ test('nothing new, until something comes: then it says no more that there is not
 }) => {
   await page.goto(MORNING);
   await expect(rows(page)).toHaveText([/New release/]);
-  await page.reload();
+  await loadAnew(page);
   const nothing = place(page).getByText(/^Nothing new since/);
   await expect(nothing).toBeVisible();
   await expect(rows(page)).toHaveText([/New release/, /Old release/]);

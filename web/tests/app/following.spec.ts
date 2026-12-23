@@ -3,7 +3,7 @@
 
 import { expect, type Locator, type Page } from '@playwright/test';
 import { NOW, type Server } from '../board/server';
-import { laterOpen } from '../press';
+import { laterOpen, loadAnew } from '../press';
 import { about, hearFeeds, test } from './morning';
 
 const FOLLOWING = '/s/atlas/following';
@@ -163,7 +163,7 @@ test('what she has taken out she still follows: the line says so, also when she 
   await expect(line).toContainText('You still follow kestrel. 2 since yesterday');
   // Followed since, so she has not taken it out.
   server.feeds.set('following', about(['releases', 'other'], ['kestrel']));
-  await page.reload();
+  await loadAnew(page);
   await sentence(page).click();
   await expect(words(page)).toHaveText([/releases/]);
   await expect(line).toContainText('You still follow kestrel. 2');
@@ -304,7 +304,7 @@ test('one that she has begun opens again as she left it', async ({ page, server 
   await button(page, 'Following').click();
   await expect(sentence(page)).toHaveAccessibleName(/releases.*kestrel/);
   await expect(rows(page)).toHaveText([/New one of hers/, /New release/]);
-  await page.reload();
+  await loadAnew(page);
   await sentence(page).click();
   await expect(words(page)).toHaveText([/releases/]);
 });
@@ -858,7 +858,7 @@ test.describe('on the phone', () => {
       await sentence(page).tap({ position: { x: 5, y: 5 } });
       await page.getByRole('textbox', { name: 'Call it' }).fill(called);
       for (let at = 20; at <= 37; at += 1) server.feeds.set(`feed-${at}`, about(['quiet']));
-      await page.reload();
+      await loadAnew(page);
       await sentence(page).tap({ position: { x: 5, y: 5 } });
       const small = place(page).locator('.small').first();
       await expect(small).toContainText('there is no room for more.');
