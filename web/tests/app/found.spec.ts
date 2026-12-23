@@ -916,6 +916,46 @@ for (const address of ['/s/platform/', '/s/platform/topics'])
     expect(await field(page).boundingBox()).toEqual(place);
   });
 
+for (const [width, address] of [
+  [1440, '/'],
+  [1440, '/s/platform/search'],
+  [820, '/'],
+  [820, '/s/platform/search'],
+  [390, '/'],
+] as const)
+  test(`${width} wide at ${address}, whoever presses "1 new" while she searches ${width === 390 ? 'sees the list without the keyboard' : 'types on'}`, async ({
+    page,
+    swarms: { platform },
+  }) => {
+    for (let at = 1; at <= 30; at += 1) store(platform, `Refunds, day ${at}`, at);
+    await page.setViewportSize({ width, height: 700 });
+    await page.goto(`${address}?words=refund`);
+    await expect(rows(page)).toHaveCount(30);
+    await field(page).focus();
+    const goal = () => field(page).getAttribute('aria-activedescendant');
+    const lit = await goal();
+    store(platform, 'Refunds, the new one', 40);
+    await page.getByRole('button', { name: '1 new' }).click();
+    await expect(rows(page).first()).toContainText('Refunds, the new one');
+    await expect(rows(page).first()).toBeInViewport();
+    if (width === 390) return expect(field(page)).not.toBeFocused();
+    expect(await goal()).toBe(lit);
+
+    // Her letter comes before she lets go, and takes the button away.
+    store(platform, 'Refunds, one more', 41);
+    const fresh = page.getByRole('button', { name: '1 new' });
+    await fresh.hover();
+    await page.mouse.down();
+    await page.keyboard.press('s');
+    await expect(fresh).toHaveCount(0);
+    await expect(rows(page)).toHaveCount(32);
+    await page.mouse.up();
+    await rest(page);
+    await expect(page).toHaveURL(`${address}?words=refunds`);
+    await expect(field(page)).toBeFocused();
+    expect(platform.calls.filter(({ type }) => type === 'vote')).toEqual([]);
+  });
+
 /** What it was asked for with letters, in this order. */
 const searchedIn = ({ calls }: Server) =>
   calls.flatMap((call) =>
