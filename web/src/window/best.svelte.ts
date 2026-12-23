@@ -3,6 +3,7 @@
 
 import { untrack } from 'svelte';
 import type { Board } from '../board/board';
+import { liftOf } from '../board/ranked';
 import type { Follows, Place, Row, Source } from '../wire';
 
 /** The posts of the feed or of a topic, the best first, in the order of the server. Asked for when
@@ -37,10 +38,8 @@ export class Best<From extends Source = Source> {
   }
 
   /** Why a post stands higher than its votes and its age say: a topic she follows, or its author. */
-  reasonFor({ listed: { author, topics } }: Row): { topic: string } | 'author' | null {
-    const topic = topics.find((name) => this.#follows.some((held) => held.topics.includes(name)));
-    if (topic) return { topic };
-    return this.#follows.some(({ authors }) => authors.includes(author)) ? 'author' : null;
+  reasonFor(row: Row): { topic: string } | 'author' | null {
+    return liftOf(this.#follows, row);
   }
 
   async again(): Promise<void> {
