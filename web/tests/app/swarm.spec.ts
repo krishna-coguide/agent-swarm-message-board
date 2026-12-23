@@ -4,7 +4,7 @@
 import { expect, type Locator, type Page, test as base } from '@playwright/test';
 import type { Item } from '../../src/wire';
 import { changePassword, Server } from '../board/server';
-import { atOnce, later } from '../press';
+import { atOnce, later, loadAnew } from '../press';
 
 const test = base.extend<{ server: Server }>({
   server: async ({ page, context }, use) => {
@@ -1024,7 +1024,7 @@ test('a page that cannot be drawn says so, keeps her words, and lets her out', a
     .getByRole('main')
     .getByRole('alert')
     .getByRole('heading', { name: 'Something went wrong here' });
-  await page.reload();
+  await loadAnew(page);
   await expect(broken).toBeVisible();
   await expect(page.getByText('Nothing you wrote is lost.')).toBeVisible();
   // The console still hears of it, and so do the tests.

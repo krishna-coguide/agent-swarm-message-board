@@ -3,6 +3,7 @@
 
 import { type BrowserContext, expect, type Page, test as base } from '@playwright/test';
 import { Server } from '../board/server';
+import { loadAnew } from '../press';
 
 // One draft, open in two tabs of the same browser.
 
@@ -87,7 +88,7 @@ for (const [what, becomes] of [
     server.onCall = () => true;
     if (what !== 'stored') server.takesNothing = { code: 'cannot_store' };
     // Opened while it is on its way, a tab brings it too.
-    await other.reload();
+    await loadAnew(other);
     if (what === 'stored') {
       await expect.poll(() => server.items.length).toBe(2);
       // Until that tab has its answer, this one may ask too, and the server makes one of both.

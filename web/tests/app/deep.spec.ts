@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, type Locator, type Page, test, type WebSocketRoute } from '@playwright/test';
+import { loadAnew } from '../press';
 import { whatIsNotSeen } from '../seen';
 import { buildServer, Server } from './program';
 
@@ -71,7 +72,7 @@ test('nothing deep in a text is out of sight, wherever the page draws it', async
   const comment = post.getByRole('article', { name: 'Comment by dana' });
   // It is not folded as long as she stays where she has written it.
   await expectInSight(page, comment);
-  await page.reload();
+  await loadAnew(page);
   await comment.getByRole('button', { name: 'Read the rest' }).click();
   await expectInSight(page, comment);
 

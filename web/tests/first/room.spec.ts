@@ -3,7 +3,7 @@
 
 import { test as base, expect, type Locator, type Page } from '@playwright/test';
 import type { File, Item } from '../../src/wire';
-import { later } from '../press';
+import { later, loadAnew } from '../press';
 import type { Data } from '../window/scripted.svelte';
 
 type Box = { x: number; y: number; width: number; height: number };
@@ -146,7 +146,7 @@ test('the first hello needs no topic of her own', async ({ dana, page }) => {
   await topic.fill('');
   await expect(topic).toHaveValue('');
 
-  await page.reload();
+  await loadAnew(page);
   await page.keyboard.type('H');
   await dana.room.getByRole('button', { name: 'Post' }).click();
   await expect(page.getByText('Say more')).toBeVisible();
