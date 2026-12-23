@@ -7,13 +7,15 @@ import { partsOf } from './files/shown';
 
 const PATIENCE_MS = 10_000;
 
+export type Lost = ReturnType<Together['stake']>;
+
 export type SigningOut = {
   /** What she is looking at: one swarm, or all that this browser remembers. */
   swarms: string[];
   /** This browser remembers more than one, so a swarm is said by its name. */
   isSeveral: boolean;
   /** What it would lose, taken together. */
-  stake: () => ReturnType<Together['stake']>;
+  stake: () => Lost;
   /** False if the server did not say so. Then she is still signed in. */
   out: (swarm: string) => Promise<boolean>;
 };
@@ -25,23 +27,25 @@ export function allOf(count: number): string {
   return count === 2 ? 'both' : `all ${NUMBERS[count - 3] ?? count}`;
 }
 
-const CLEARED: Record<Stake, string | null> = {
-  nothing: null,
+const CLEARED: Record<Stake, string> = {
   begun: 'what you have not posted',
   unconfirmed: 'words that may not have arrived',
 };
 
-type Lost = Pick<ReturnType<Together['stake']>, 'stake' | 'hasFeed' | 'changed'>;
-
 const NAMES = new Intl.ListFormat('en-GB');
 
+/** What goes, each by itself. The files are of a post that stays. */
+export const goesWith = ({ stakes, hasFeed, changed }: Lost): string[] => [
+  ...stakes,
+  ...(hasFeed ? ['feed'] : []),
+  ...changed.map((name) => `feed ${name}`),
+];
+
 /** What goes with it. Null if nothing would be lost. */
-export function clearedBy({ stake, hasFeed, changed }: Lost): string | null {
-  const what = [
-    CLEARED[stake],
-    hasFeed ? 'the feed you have begun' : null,
-    changed.length > 0 ? `the changes you have not kept in ${NAMES.format(changed)}` : null,
-  ].filter((one) => one !== null);
+export function clearedBy({ stakes, hasFeed, changed }: Lost): string | null {
+  const what = stakes.map((stake) => CLEARED[stake]);
+  if (hasFeed) what.push('the feed you have begun');
+  if (changed.length > 0) what.push(`the changes you have not kept in ${NAMES.format(changed)}`);
   const last = what.pop();
   if (!last) return null;
   return `Signing out clears ${what.length > 0 ? `${what.join(', ')}, and ` : ''}${last}.`;
@@ -49,11 +53,16 @@ export function clearedBy({ stake, hasFeed, changed }: Lost): string | null {
 
 const NAME_CHARS = 24;
 
-/** What a text that stays would go on without. Null if all its files come along. */
-export function without(files: readonly string[]): string | null {
-  if (files.length === 0) return null;
-  const which = files.length > 2 ? `its ${files.length} files` : files.map(shortened).join(' and ');
-  return `What you are writing stays, without ${which}.`;
+/** What a text that stays would go on without. Null if all its files come along. It stands below what
+ * goes, if something does. */
+export function without(lost: Lost): string | null {
+  const { files } = lost;
+  const [first, second] = files.map(shortened);
+  if (first === undefined) return null;
+  const others = files.length > 2 ? `${files.length - 1} more files` : second;
+  const which = others === undefined ? first : `${first} and ${others}`;
+  const post = goesWith(lost).length > 0 ? 'But the post' : 'The post';
+  return `${post} with ${which} stays, without ${others === undefined ? 'it' : 'them'}.`;
 }
 
 /** Its ending says what it is. */

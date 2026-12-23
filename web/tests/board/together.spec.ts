@@ -686,7 +686,7 @@ test('a feed that is begun or changed is named when she signs out, but not of a 
       },
       [name, about('refunds')] as const,
     );
-  const nothing = { stake: 'nothing', hasFeed: false, changed: [] };
+  const nothing = { stakes: [], hasFeed: false, changed: [] };
   expect(await stake()).toMatchObject(nothing);
   await take('morning');
   expect(await stake()).toMatchObject({ ...nothing, changed: ['morning'] });
@@ -788,7 +788,7 @@ test('no room for a begun feed: closing the page would lose it, and it is no tex
   });
   expect(await page.evaluate(() => window.together.unkept)).toBe('words');
   expect(await page.evaluate(() => window.together.stake(['support']))).toMatchObject({
-    stake: 'nothing',
+    stakes: [],
     hasFeed: true,
   });
 });

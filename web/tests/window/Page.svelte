@@ -38,7 +38,7 @@
     swarms: window.isAll ? names : ['platform'],
     isSeveral: swarms.length > 1,
     stake: () => ({
-      stake: window.stake ?? 'nothing',
+      stakes: window.stakes ?? [],
       hasFeed: window.hasFeed ?? false,
       changed: window.changedFeeds ?? [],
       files: window.lostFiles ?? [],

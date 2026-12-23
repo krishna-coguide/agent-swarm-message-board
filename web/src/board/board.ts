@@ -80,12 +80,12 @@ export type Together = {
   /** Before New post is shown. If only one swarm is left, what was begun without one comes into its own
    * New post, once that is empty. Until then `draft` holds it. */
   takeOver(): void;
-  /** What signing out of these swarms would lose. `stake` counts no feeds: `hasFeed` is one that she has
+  /** What signing out of these swarms would lose. `stakes` counts no feeds: `hasFeed` is one that she has
    * begun, and of those in `changed` only the change goes. `draft` goes once nobody is left who was in when
    * she began it. If its words stay, `files` names those that would not: no server of the others has
    * them, nor this page. Asked at the press and not kept, because another tab may have written since. */
   stake(leaving: readonly string[]): {
-    stake: Stake;
+    stakes: readonly Stake[];
     hasFeed: boolean;
     changed: readonly string[];
     files: readonly string[];
