@@ -467,6 +467,27 @@ for (const width of [1440, 390])
     expect(await away.boundingBox()).toEqual(place);
   });
 
+for (const width of [1440, 820])
+  test(`at ${width} "Throw it away" stays where it is once something is missing in a draft from before`, async ({
+    poster,
+  }) => {
+    const { page } = poster;
+    await page.setViewportSize({ width, height: 792 });
+    await poster.open();
+    await poster.write(TITLE, 'March is', 'design');
+    await page.getByRole('link', { name: 'Feed' }).click();
+    await page.goBack();
+    await poster.says('Nobody has seen this.');
+    const away = poster.button('Throw it away');
+    const place = await away.boundingBox();
+    await page.evaluate(() => {
+      window.board.draft(null).topics = [];
+    });
+    await poster.says('Add a topic');
+    await poster.says('Only this browser has it.');
+    expect(await away.boundingBox()).toEqual(place);
+  });
+
 // On a phone, where one button stands in the place of three.
 test('what is thrown away comes back whole', async ({ poster }) => {
   await poster.page.setViewportSize({ width: 390, height: 792 });
