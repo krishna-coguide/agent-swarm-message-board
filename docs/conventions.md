@@ -307,16 +307,15 @@ acceptable and lag handled. A channel send is not durable delivery.
 - By mouse and finger, the page holds back the second of two presses that are near each
   other and less than half a second apart when what it meets was not there at the first
   (`web/src/parts/double.ts`). Otherwise a double press does what nobody meant, such as
-  posting. A form field or its label takes the second press all the same, so that a double
-  tap leaves somebody in it; only `notAtOnce` stops that. A checkbox that can come under a
-  button therefore needs it, around its label as well. Write no timer of your own, and ask
-  four things of a new button:
+  posting. So write no timer of your own, and ask four things of a new button:
   - Does it only lead somewhere? Mark it with `data-leads`, so that "Back" twice goes two
     steps. A link needs no mark. Ground that closes something when it is pressed gets
     `data-acts`.
   - Can't it be undone, and does it appear where somebody may just have pressed? Use
     `notAtOnce` (`web/src/frame/Question.svelte`). It does not stop the keyboard, so put
-    the focus on what changes nothing.
+    the focus on what changes nothing. A form field or its label takes the second press all
+    the same, so that a double tap leaves somebody in it; if one that must not can appear
+    there, put `notAtOnce` around both.
   - Does it stay but change what it does after a press beside it? The page does not see
     that. Call `notAtOnce(button)` when it changes
     (`web/src/writing/Foot.svelte::notAsItWakes`).
@@ -324,9 +323,9 @@ acceptable and lag handled. A channel send is not durable delivery.
     send or store it again, or can the next one with the same words move up into its place?
     Ask `isRepeated()` first in the button's own `onclick` (`web/src/writing/Foot.svelte`),
     never in a function that a key calls too, such as `web/src/parts/Votes.svelte::press`:
-    its answer stays from the last press by hand, and after a double click the key would do
-    nothing. A button that sends its form has `onlyFirst` on `click`, and on `mousedown`
-    too if the caret should stay in the field (`web/src/window/Reply.svelte`).
+    its answer stays from the last press by hand. A button that sends its form has
+    `onlyFirst` on `click`, and on `mousedown` too if the caret should stay in the field
+    (`web/src/window/Reply.svelte`).
 
   Check: read each hit of `DOUBLE_MS` and `detail` outside `double.ts`; one that only
   tells the keyboard from a hand is fine. At a phone's width, by finger, in WebKit and
