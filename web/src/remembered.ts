@@ -6,7 +6,8 @@
 //   name/atlas              the name used in atlas
 //   last                    the swarm that was open last
 //   of/atlas/dana/...       what the window keeps for dana in atlas
-//   of/atlas/dana/in        she was let in to atlas and has not signed out there, whoever came since
+//   of/atlas/dana/in        she was let in to atlas and has not signed out there, whoever came since. A
+//                           value of its own for each time at the door, empty from an older page
 //   of/atlas/dana/unsaved   she may have lost the only copy of her password
 //   of/atlas/dana/untried   here she made a new password, and nobody has used it
 //   of/atlas/dana/refused   since when atlas does not let her in, in ms
@@ -40,13 +41,15 @@ export function openedLast(): string | null {
   return localStorage.getItem(LAST) ?? swarms()[0]?.swarm ?? null;
 }
 
-/** Called whenever the server has said who is signed in to a swarm, open or not. */
-export function remember({ swarm, name }: Remembered): void {
+/** Called whenever the server has said who is signed in to a swarm, open or not. `isAnew`: at the door,
+ * just now. */
+export function remember({ swarm, name }: Remembered, isAnew = false): void {
   localStorage.removeItem(keyOf(swarm, name, REFUSED));
   const before = localStorage.getItem(nameKey(swarm));
   try {
     // First, so that it says so too where there is room for this and not for the name.
-    localStorage.setItem(keyOf(swarm, name, IN), '');
+    if (isAnew || signInOf({ swarm, name }) === null)
+      localStorage.setItem(keyOf(swarm, name, IN), crypto.randomUUID());
     localStorage.setItem(nameKey(swarm), name);
   } catch {
     // The browser has no room. She is in all the same. Only another name must not stay: the next
@@ -54,6 +57,10 @@ export function remember({ swarm, name }: Remembered): void {
     if (before !== name) localStorage.removeItem(nameKey(swarm));
   }
 }
+
+/** Tells one sign-in from the next. Null once she has signed out, or if there was no room for it. */
+export const signInOf = ({ swarm, name }: Remembered): string | null =>
+  localStorage.getItem(keyOf(swarm, name, IN));
 
 /** She is in, and looks at this one. */
 export function rememberOpen(swarm: string): void {
@@ -66,6 +73,8 @@ export function rememberOpen(swarm: string): void {
 
 /** Only after the server has answered the signing out: until then the cookie is still there. */
 export function forget({ swarm, name }: Remembered): void {
+  // First, or another tab would take a text that goes now for one that was taken back.
+  localStorage.removeItem(keyOf(swarm, name, IN));
   dropAll(keyOf(swarm, name, ''));
   if (openedLast() === swarm) localStorage.removeItem(LAST);
   // Last, because the other tabs hear of this one.
@@ -112,8 +121,7 @@ export function dropPointers(id: string): void {
 /** She has signed out herself, and has not been in since, whoever stands there now. While her own name does
  * she has not: a tab from before an update writes it without the mark, and there may be no room for that. */
 export const hasLeft = ({ swarm, name }: Remembered): boolean =>
-  localStorage.getItem(keyOf(swarm, name, IN)) === null &&
-  localStorage.getItem(nameKey(swarm)) !== name;
+  signInOf({ swarm, name }) === null && localStorage.getItem(nameKey(swarm)) !== name;
 
 /** In every tab that hears of her signing out: something can have been written in that same moment, and of
  * two tabs that leave the last two swarms each still sees the pointer of the other. A tab that has slept

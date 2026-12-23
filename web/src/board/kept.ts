@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { SvelteSet } from 'svelte/reactivity';
-import { dropPointers, keyOf, swarms } from '../remembered';
+import { dropPointers, keyOf, signInOf, swarms } from '../remembered';
 import type { Source } from '../wire';
 import type { DraftFile, Sent } from './board';
 import {
@@ -251,9 +251,21 @@ export class Kept {
   }
 
   /** Another tab has seen the text stored, has taken it back or thrown it away. */
-  isGone({ id }: Letter): boolean {
+  isGone(letter: Letter): boolean {
+    return !this.has(letter) && this.isHere();
+  }
+
+  /** Whatever another tab has made of it. */
+  private has({ id }: Letter): boolean {
     const key = this.key(`sent/${id}`);
-    return !this.unkept.has(key) && localStorage.getItem(key) === null && this.isHere();
+    return this.unkept.has(key) || localStorage.getItem(key) !== null;
+  }
+
+  /** Under which sign-in it stands here, if it was `last` seen under that one. Null if she has signed out
+   * since, also if she is in again. */
+  signInFor(letter: Letter, last: string | null): string | null {
+    const now = signInOf({ swarm: this.swarm, name: this.name });
+    return this.has(letter) || now === last ? now : null;
   }
 
   /** A refused text goes out once more. Null if it is no longer here to be sent. It is written over

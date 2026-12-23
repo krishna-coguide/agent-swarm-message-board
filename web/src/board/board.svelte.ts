@@ -459,6 +459,11 @@ export class LiveBoard implements Board {
     this.presses.end();
   }
 
+  /** She has signed out here, and nobody is in any more who may see what stands in New post. */
+  leaveSheet(): void {
+    for (const sent of this.sents) sent.leaveSheet();
+  }
+
   close(): void {
     this.stood = nowhere();
     this.queue.end();
