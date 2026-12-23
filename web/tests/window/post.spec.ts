@@ -1069,8 +1069,11 @@ test('the fifty-first and the first beside twenty feeds are refused with a word'
   await press();
   const fifty = dana.post.getByText('You already follow 50, the most there can be.');
   await expect(fifty).toHaveCount(1);
+  const all = dana.post.getByRole('link', { name: 'See them all' });
+  await expect(all).toHaveAttribute('href', '/s/platform/following');
   await dana.post.getByRole('button', { name: 'Follow wren-2' }).click();
   await expect(fifty).toHaveCount(2);
+  await expect(all).toHaveCount(2);
   await dana.list.getByRole('link', { name: /^Checkout failed/ }).click();
   await expect(fifty).toHaveCount(0);
 

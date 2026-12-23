@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Page, WebSocketRoute } from '@playwright/test';
+import examples from '../../../crates/wire/examples.json' with { type: 'json' };
 import type { AnyCall } from '../../src/board/checks';
 import type { Step } from '../../src/feeds/press';
 import { Feeds } from '../feeds/feeds';
@@ -276,6 +277,11 @@ export class Server {
         };
       case 'subscribe':
         if (call.name !== 'following') return this.held('subscribed', call);
+        if (
+          this.followedTopics.length + this.following.length >=
+          examples.limits.subscription_max_parts
+        )
+          return { code: 'invalid', field: 'subscription', problem: 'too_many' };
         this.following.push(...call.add.posts);
         return {
           type: 'subscribed',

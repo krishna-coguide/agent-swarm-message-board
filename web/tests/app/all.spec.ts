@@ -64,6 +64,21 @@ test('replies begun on both stand each in its own row, and go each to its own sw
   expect(said(platform)).toHaveLength(1);
 });
 
+test('she follows fifty in the swarm of the open post: the way to all of them leads there', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  store(platform, 'Refunds fail', 2);
+  store(support, 'Promises', 1);
+  support.followedTopics = Array.from({ length: 50 }, (_, index) => `topic-${index}`);
+  await page.goto('/?in=support&item=1');
+  await expect(title(page)).toHaveText('Promises');
+  await post(page).getByRole('button', { name: 'Follow this post' }).click();
+  await post(page).getByRole('link', { name: 'See them all' }).click();
+  await expect(page).toHaveURL('/s/support/following');
+  await expect(page.getByRole('heading', { name: 'Following', level: 1 })).toBeVisible();
+});
+
 test('while the swarm of the address is late nothing else opens in its place', async ({
   page,
   swarms: { platform, support },

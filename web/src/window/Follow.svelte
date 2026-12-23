@@ -44,7 +44,7 @@
     if (!isFollowed) {
       const answer = await board.ask({ type: 'subscribe', name: 'following', add: part });
       const isFull = answer.type === 'refused' && answer.refusal.code === 'invalid';
-      if (isFull && board.following) full = fullOf(board.following, board.me);
+      if (isFull && board.following) full = fullOf(board.following, board);
       onfull?.(full);
       await tick();
       note?.scrollIntoView({ block: 'nearest' });

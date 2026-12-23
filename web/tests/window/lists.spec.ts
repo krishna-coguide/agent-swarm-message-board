@@ -1102,6 +1102,18 @@ test('at a topic the fifty-first is refused below the name, and it stays while s
   await expect(fifty).toHaveCount(0);
 });
 
+test('from there a press leads to all she follows', async ({ dana, page }) => {
+  await dana.open();
+  await page.evaluate(async () => {
+    const topics = Array.from({ length: 50 }, (_, index) => `topic-${index}`);
+    window.board.following = { topics, authors: [], posts: [], everything: false };
+    await navigation.navigate('/s/platform/topic/customers').finished;
+  });
+  await dana.list.getByRole('button', { name: 'Follow customers' }).click();
+  await dana.list.getByRole('link', { name: 'See them all' }).click();
+  await expect(page).toHaveURL(/\/s\/platform\/following$/);
+});
+
 test('a row says that most disagree once the list is made, and never under "Most agreed"', async ({
   dana,
   page,
