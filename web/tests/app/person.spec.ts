@@ -179,6 +179,78 @@ for (const { item, his } of [
     expect(votes(platform)).toEqual([]);
   });
 
+for (const [where, address] of [
+  ['on his page', '/by/heron?in=support'],
+  ['beside the feed', '/?in=support&item=1'],
+] as const)
+  test(`a swarm goes ${where}: nothing opens until she presses Feed, and then its first post does`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    post(platform, 'moss', 'Night shift', T + 20);
+    await page.goto(address);
+    await expect(page.getByText('Promises').first()).toBeVisible();
+    support.turnOut({ code: 'key_changed' });
+    await expect(page.getByText('support has a new key')).toBeVisible();
+    await lists(page).getByRole('link', { name: 'Inbox' }).click();
+    await expect(page).toHaveURL('/inbox');
+    await page.goBack();
+    await expect(page.getByRole('region', { name: 'Feed' })).toContainText('Night shift');
+    await expect(title(page)).toHaveCount(0);
+    await page.keyboard.press('u');
+    const feed = lists(page).getByRole('link', { name: 'Feed', exact: true });
+    await feed.click();
+    await expect(title(page)).toHaveText('Night shift');
+    expect(votes(platform)).toEqual([]);
+    await page.keyboard.press('u');
+    await expect.poll(() => votes(platform)).toMatchObject([{ item: 2 }]);
+  });
+
+test('a swarm goes, and out of a search too Feed opens its first post', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  post(platform, 'moss', 'Night shift', T + 20);
+  await page.goto('/by/heron?in=support');
+  await expect(sentences(page)).toHaveCount(1);
+  support.turnOut({ code: 'key_changed' });
+  await expect(page).toHaveURL('/');
+  await page.evaluate(() => void navigation.navigate('/?words=refunds'));
+  await expect(page.getByRole('region', { name: 'Results' })).toContainText('Refunds fail');
+  await lists(page).getByRole('link', { name: 'Feed', exact: true }).click();
+  await expect(page).toHaveURL('/');
+  await expect(title(page)).toHaveText('Night shift');
+});
+
+test('a swarm goes, and `j` begins at the first row', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  post(platform, 'moss', 'Night shift', T + 20);
+  await page.goto('/by/heron?in=support');
+  await expect(sentences(page)).toHaveCount(1);
+  support.turnOut({ code: 'key_changed' });
+  await expect(page.getByRole('region', { name: 'Feed' })).toContainText('Night shift');
+  await expect(title(page)).toHaveCount(0);
+  await page.keyboard.press('j');
+  await expect(title(page)).toHaveText('Night shift');
+});
+
+test('a swarm goes, and on the phone Feed opens no post', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/by/heron?in=support');
+  await expect(sentences(page)).toHaveCount(1);
+  support.turnOut({ code: 'key_changed' });
+  await expect(page).toHaveURL('/');
+  await page.getByRole('link', { name: 'Feed', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Feed' })).toContainText('Refunds fail');
+  await expect(title(page)).toHaveCount(0);
+  expect(votes(platform)).toEqual([]);
+});
+
 test('New post from his page has no place yet, and closed it leads back to him', async ({
   page,
 }) => {

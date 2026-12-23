@@ -197,6 +197,15 @@ export class Common {
     }
   }
 
+  /** She came for the feed: where nothing is left of what was open, its first one opens again. */
+  begin(): void {
+    const { boards } = this.#together;
+    const isGone = (one: Placed | null | undefined) => !one || !boards.includes(one.board);
+    if (isGone(this.last)) this.last = undefined;
+    // She may still be on her way out of a search.
+    if (this.#before && isGone(this.#before.open)) this.#before.open = undefined;
+  }
+
   /** Says how much that was. */
   letIn(words: string): number | 'many' {
     const feed = this.#together.list(FEED, words);

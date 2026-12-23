@@ -55,7 +55,10 @@
   // Whoever presses the feed in the side comes for what is new.
   $effect.pre(() => {
     if (!common.isPressed) return;
-    untrack(() => letIn(''));
+    untrack(() => {
+      letIn('');
+      common.begin();
+    });
     common.isPressed = false;
   });
 
