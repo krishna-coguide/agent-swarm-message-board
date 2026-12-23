@@ -11,6 +11,7 @@ import type { Source, Topic } from '../wire';
 import { Names } from '../writing/told.svelte';
 import { apartOf } from './apart';
 import { rowsOf } from './choice.svelte';
+import type { Met } from './met';
 import { Searching } from './searching.svelte';
 import { topicsNear } from './slip';
 
@@ -84,6 +85,9 @@ export const inOne = (board: () => Board, source: () => Source): Searched => ({
 export type Member = { readonly board: Board; readonly name: string };
 type PlacedTopic = { readonly board: Board; readonly topic: Topic };
 
+const membersOf = (board: Board, names: readonly string[] | null): Member[] =>
+  (names ?? []).map((name) => ({ board, name }));
+
 /** Whose names begin with a word, in each swarm. */
 class Called {
   readonly #boards: () => readonly Board[];
@@ -95,15 +99,11 @@ class Called {
   #isSeen = $state(false);
   #patience: ReturnType<typeof setTimeout> | undefined;
 
-  /** Null until it is seen. */
+  /** Null until it is seen. What comes later is not shown any more. */
   readonly members = $derived.by((): readonly Member[] | null => {
     if (!this.#isSeen) return null;
-    return this.#boards().flatMap((board) =>
-      (this.#names.of(board) ?? []).map((name) => ({ board, name })),
-    );
+    return this.#boards().flatMap((board) => membersOf(board, this.namesIn(board)));
   });
-  /** Nobody was missing then. What comes later is not shown any more. Not state: it is known once they are. */
-  isWhole = false;
 
   constructor(
     readonly word: string,
@@ -112,7 +112,7 @@ class Called {
   ) {
     this.#boards = boards;
     this.#names = new FromEach(
-      () => this.#heard,
+      () => (this.#isSeen ? this.#boards().filter((board) => this.namesIn(board)) : this.#heard),
       // Without its names the posts are worth reading all the same.
       (board, signal) =>
         new Names((call, end) => board.ask(call, end)).find(word, signal).catch(() => []),
@@ -126,15 +126,19 @@ class Called {
    * and the clock runs from the first that has said all, so that there is one wait and not one after the
    * other. */
   follow(isListed: boolean): void {
-    if (this.#isSeen) return;
+    // Also once they are seen: whoever has gone goes from here too.
     this.#names.follow();
+    if (this.#isSeen) return;
     const heard = this.#heard.filter(({ offlineSince }) => offlineSince === null);
     const complete = heard.filter((board) => this.#names.hasAnswered(board));
-    if (isListed && complete.length === heard.length) {
-      this.isWhole = complete.length === this.#boards().length;
-      this.#isSeen = true;
-    } else if (complete.length > 0)
+    if (isListed && complete.length === heard.length) this.#isSeen = true;
+    else if (complete.length > 0)
       this.#patience ??= setTimeout(() => (this.#isSeen = true), PATIENCE_MS);
+  }
+
+  /** Null if it has not said them in time. */
+  namesIn(board: Board): readonly string[] | null {
+    return this.#names.of(board);
   }
 
   close(): void {
@@ -149,12 +153,15 @@ export class Hits {
   readonly #words: () => string;
   readonly #round: () => number;
   readonly searching: Searching;
-  /** Whom this search has found so far, by the word. Whoever goes back a letter waits for nobody, nor who
-   * comes Back to it. Not state: only the next word looks at it. */
-  readonly #found: () => Record<string, readonly Member[]>;
+  /** Whoever goes back a letter waits for nobody, nor who comes Back to it. */
+  readonly #met: () => Met;
   readonly #called = $derived.by(() => {
     const { word } = this.searching;
-    if (!word || this.#found()[word]) return null;
+    const searched = this.#searched();
+    // Not again when a swarm comes or goes: what stands there would go away until all have answered.
+    const isKnown = ({ boards }: Searched) =>
+      boards.length > 0 && boards.every((board) => this.#met().of(board, word));
+    if (!word || untrack(() => isKnown(searched))) return null;
     return apart(
       () =>
         new Called(
@@ -199,9 +206,9 @@ export class Hits {
   readonly members = $derived.by(() => {
     const { word } = this.searching;
     if (!word) return [];
+    if (this.#called) return this.#called.members;
     const { boards } = this.#searched();
-    const found = this.#found()[word]?.filter(({ board }) => boards.includes(board));
-    return found ?? this.#called?.members ?? null;
+    return boards.flatMap((board) => membersOf(board, this.#met().of(board, word)));
   });
   readonly #topics = $derived.by(() =>
     this.#searched().boards.flatMap((board) =>
@@ -253,16 +260,11 @@ export class Hits {
   });
 
   /** `round`: another one each time something is let in. */
-  constructor(
-    searched: () => Searched,
-    words: () => string,
-    round: () => number,
-    found: () => Record<string, readonly Member[]>,
-  ) {
+  constructor(searched: () => Searched, words: () => string, round: () => number, met: () => Met) {
     this.#searched = searched;
     this.#words = words;
     this.#round = round;
-    this.#found = found;
+    this.#met = met;
     this.searching = new Searching(words, () => this.groups !== null);
     $effect(() => {
       const called = this.#called;
@@ -271,7 +273,11 @@ export class Hits {
     $effect(() => this.#called?.follow(this.#rows !== null));
     $effect(() => {
       const called = this.#called;
-      if (called?.members && called.isWhole) this.#found()[called.word] = called.members;
+      if (!called?.members) return;
+      for (const board of this.#searched().boards) {
+        const names = called.namesIn(board);
+        if (names) this.#met().keep(board, called.word, names);
+      }
     });
   }
 

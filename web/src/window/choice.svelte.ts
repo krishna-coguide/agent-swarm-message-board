@@ -7,7 +7,7 @@ import { nowhere, type Stood } from '../board/stood';
 import type { View } from '../router';
 import type { Answers, Row, Source } from '../wire';
 import { Best } from './best.svelte';
-import type { Member } from './hits.svelte';
+import { Met } from './met';
 
 const FEED: Source = { type: 'swarm' };
 const INBOX: Source = { type: 'inbox' };
@@ -28,8 +28,7 @@ export class Choice {
   readonly #stood: Stood;
   /** What was open when a search began. What is opened in a search does not outlast it. */
   #before: { item: number | null } | null = null;
-  /** Who has been found in this search, by the beginning of the name. */
-  members: Record<string, readonly Member[]> = {};
+  met = new Met();
   /** The list whose row in the side was pressed, until it has let in what waits. */
   pressed = $state.raw<string | null>(null);
   /** Changes each time something is let in. */
@@ -87,7 +86,7 @@ export class Choice {
     else if (this.#before) {
       this.lastOpen = this.#before.item;
       this.#before = null;
-      this.members = {};
+      this.met = new Met();
     }
   }
 

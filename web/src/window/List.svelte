@@ -232,7 +232,7 @@
     () => here,
     () => view.words,
     () => choice.round,
-    () => choice.members,
+    () => choice.met,
   );
   export const enter = (): void => found.searching.enter();
 

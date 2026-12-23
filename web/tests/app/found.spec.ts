@@ -415,6 +415,55 @@ test('a name in two swarms is two rows, each with its swarm, and three at most s
   await expect(near.nth(1)).toHaveAttribute('href', '/s/support/by/heron');
 });
 
+test('a swarm that comes in while she searches is asked for the word before as well, and leaves with its names', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  platform.members = ['heron'];
+  support.members = ['heron-care'];
+  const office = new Server('office');
+  office.members = ['heron-ops'];
+  await office.open(page);
+  await page.goto('/');
+  await expect(field(page)).toBeVisible();
+  const near = list(page).locator('a[data-near]');
+  for (const word of ['hero', 'heron']) {
+    await field(page).fill(word);
+    await rest(page);
+    await expect(near).toHaveCount(2);
+  }
+  const signElsewhere = (newValue: string | null) =>
+    page.evaluate((newValue) => {
+      const key = 'name/office';
+      if (newValue) localStorage.setItem(key, newValue);
+      else localStorage.removeItem(key);
+      window.dispatchEvent(new StorageEvent('storage', { key, newValue }));
+    }, newValue);
+  await signElsewhere('dana');
+  await expect.poll(() => office.visitors).toBe(1);
+  await expect(near).toHaveCount(2);
+  await field(page).fill('hero');
+  await rest(page);
+  await expect(near).toHaveCount(3);
+  // The posts are asked for anew for it, and the names are not.
+  await field(page).pressSequentially(' ');
+  await rest(page);
+  await expect(near).toHaveCount(3);
+  // One that leaves takes its names with it, without another letter.
+  await signElsewhere(null);
+  await expect(near).toHaveCount(2);
+  await expect(near.filter({ hasText: 'office' })).toHaveCount(0);
+});
+
+test('a word that every object of the browser knows is searched like any other', async ({
+  page,
+  swarms: { platform },
+}) => {
+  store(platform, 'The constructor fails', 1);
+  await page.goto('/?words=constructor');
+  await expect(rows(page)).toHaveCount(1);
+});
+
 test('nobody can be reached: the search waits for the connection', async ({
   page,
   swarms: { platform, support },
