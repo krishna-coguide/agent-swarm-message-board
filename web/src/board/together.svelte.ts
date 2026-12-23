@@ -156,7 +156,10 @@ export class LiveTogether implements Together {
             ({ session, mine }) => session === was.session && mine === (was.mine ?? mine),
           );
         // Also what she typed there, and in the others what led there. One that comes late takes nothing.
-        if (before.some(isGone)) this.lit = {};
+        if (before.some(isGone)) {
+          this.lit = {};
+          this.met.forget();
+        }
         before = there;
       });
       $effect(() => {
