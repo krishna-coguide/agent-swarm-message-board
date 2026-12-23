@@ -3,10 +3,15 @@
 
 import type { Together } from '../board/board';
 import { dayOf } from '../parts/age';
+import { swarms } from '../remembered';
 import type { Silent } from './says';
 
 /** One that is only out of reach. It is often back within seconds. */
 const isLoose = ({ silence }: Silent) => silence.type === 'unreached' || silence.type === 'crowded';
+
+/** Of all her swarms not one is heard, and more is to be said than that there is no connection. */
+export const isUnheard = ({ silent }: Pick<Together, 'silent'>): boolean =>
+  silent.length === swarms().length && silent.some(({ silence }) => silence.type !== 'unreached');
 
 /** `isOld`: it lets her in no more since a day before this one. She has read it by now. */
 export type Stands = Silent & { readonly isOld: boolean };
@@ -42,6 +47,11 @@ export class Standing {
       .filter((one) => !isLoose(one) || this.#noted.includes(one.swarm))
       .map((one) => ({ ...one, isOld: isOld(one.refusedSince) }));
   });
+
+  /** Where the head says since when nothing can be reached (`isSaid`), no row says it once more. */
+  rowsBeside(isSaid: boolean): readonly Stands[] {
+    return this.rows.filter(({ silence }) => !isSaid || silence.type !== 'unreached');
+  }
 
   constructor(together: Pick<Together, 'silent'>, made: () => number | null) {
     this.#together = together;

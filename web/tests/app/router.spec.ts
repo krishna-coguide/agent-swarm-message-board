@@ -5,6 +5,7 @@ import { expect, test } from '@playwright/test';
 import {
   addressOf,
   besideAll,
+  inboxOf,
   newPostAmong,
   newPostIn,
   pageAt,
@@ -88,13 +89,47 @@ test('with several swarms the feed is a page of all of them, and says of what is
   ];
   for (const [address, page] of stays) {
     expect(into(address), address).toBe(null);
-    expect(at(address), address).toEqual({ type: 'all', kept: null, ...page });
+    expect(at(address), address).toEqual({ type: 'all', list: 'feed', kept: null, ...page });
   }
   // That one is not hers, and its door says so.
   expect(into('/?in=office&item=52')).toBe('/s/office/?item=52');
   expect(into('/?in=office')).toBe('/s/office/');
   expect(into('/?words=late&in=support')).toBe('/s/support/?words=late');
-  expect(into('/inbox')).toBe('/s/atlas/inbox');
+});
+
+test('the Inbox of all swarms has an address beside none of them, and beside each', () => {
+  const into = (address: string, mine = ['atlas', 'support']) =>
+    wayInto(new URL(address, 'http://localhost'), 'atlas', mine);
+  const open = { swarm: 'support', item: 52 };
+  expect(at(inboxOf(null))).toEqual({
+    type: 'all',
+    list: 'inbox',
+    words: '',
+    open: null,
+    kept: null,
+  });
+  expect(at(inboxOf(null, 'support'))).toMatchObject({ list: 'inbox', kept: 'support' });
+  expect(at(inboxOf(null, 'support', 52))).toMatchObject({ type: 'all', list: 'inbox', open });
+  const inbox = { source: { type: 'inbox' }, words: '', item: null };
+  const beside = { type: 'window', swarm: 'atlas', view: inbox };
+  expect(at(inboxOf('atlas', 'support', 52))).toEqual({ ...beside, elsewhere: open });
+  expect(at(inboxOf('atlas', 'atlas', 7))).toEqual({ ...beside, view: { ...inbox, item: 7 } });
+  // Her own words in it, if it is closed.
+  expect(at(inboxOf('atlas', 'support'))).toEqual({ ...beside, kept: 'support' });
+  for (const address of [
+    '/inbox',
+    '/s/atlas/inbox?in=support',
+    '/inbox?in=support&item=52',
+    '/s/atlas/inbox?in=support&item=52',
+  ])
+    expect(into(address), address).toBe(null);
+  // Of one that is not hers, or if she has only one.
+  const file = '&file=2#yours';
+  for (const address of ['/inbox?in=office&item=52', '/s/atlas/inbox?in=office&item=52'])
+    expect(into(address + file), address).toBe(`/s/office/inbox?item=52${file}`);
+  expect(into('/s/atlas/inbox?in=atlas&item=7')).toBe('/s/atlas/inbox?item=7');
+  expect(into('/s/atlas/inbox?in=office')).toBe('/s/office/inbox');
+  expect(into('/inbox', ['atlas'])).toBe('/s/atlas/inbox');
 });
 
 test('a new post has a page without a swarm only as long as there are several', () => {

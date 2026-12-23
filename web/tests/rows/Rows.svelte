@@ -21,6 +21,8 @@
     rating?: Rating;
     /** It is a comment on the post with this title. */
     on?: string;
+    /** It is a post of hers that is not stored yet. */
+    waits?: string;
   };
 
   // ?rows=[...] says what stands there, ?list=390 how wide, and ?width=phone in which form. With
@@ -64,6 +66,7 @@
       draft=""
       isOpen={false}
       isUnread
+      waits={said.waits}
       round={0}
       isLead={false}
       isAgreed={false}

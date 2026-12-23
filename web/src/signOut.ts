@@ -59,3 +59,21 @@ export async function signOutOf(swarm: string): Promise<boolean> {
     return false;
   }
 }
+
+/** Out of these, while she stays where she is. */
+export const signingOut = (
+  together: Pick<Together, 'stake' | 'whoIn' | 'forget'>,
+  leaving: string[],
+  isSeveral: boolean,
+): SigningOut => ({
+  swarms: leaving,
+  isSeveral,
+  stake: () => together.stake(leaving),
+  async out(swarm) {
+    // Another tab may have signed in another name by the time of the answer.
+    const who = together.whoIn(swarm);
+    const isOut = await signOutOf(swarm);
+    if (isOut && who) together.forget(who);
+    return isOut;
+  },
+});

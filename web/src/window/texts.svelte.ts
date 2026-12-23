@@ -5,6 +5,12 @@ import type { Board } from '../board/board';
 import { LIMITS } from '../board/contract';
 import { plainOf } from '../markdown/plain';
 
+/** Those of several swarms, each asked for its own. */
+export function textsIn(boards: readonly Board[]): (board: Board) => Texts | undefined {
+  const all = boards.map((board) => ({ board, texts: new Texts(board) }));
+  return (board) => all.find((one) => one.board === board)?.texts;
+}
+
 /** The texts of rows that were found for a word further down than a row reaches: without their marks,
  * then the names of their files, and at last with their marks. They are read one after the other,
  * and only as long as the row is on view. */

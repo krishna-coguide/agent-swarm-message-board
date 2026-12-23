@@ -51,7 +51,6 @@
   import NewPostLink from '../parts/NewPostLink.svelte';
   import type { Search } from '../frame/Frame.svelte';
   import Herself from '../frame/Herself.svelte';
-  import InSwarm from '../frame/InSwarm.svelte';
   import Elsewhere from '../parts/Elsewhere.svelte';
   import Offline from '../parts/Offline.svelte';
   import { begunIn } from '../parts/said';
@@ -334,7 +333,6 @@
 {/snippet}
 
 {#snippet beside()}
-  {#if isInbox}<InSwarm />{/if}
   {#if view.source.type === 'topic' && !view.words}
     <span class={{ bell: !hasWord }}>
       <Follow {board} source={view.source} look="word" onfull={(why) => (full = why)} />

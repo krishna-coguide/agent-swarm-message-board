@@ -36,6 +36,8 @@
     /** There is something to read. */
     hasText: boolean;
     hasFiles: boolean;
+    /** Her words are in the clipboard. */
+    isCopied: boolean;
     /** Only loading the page again helps. */
     isOutdated: boolean;
     unkept: Unkept;
@@ -55,6 +57,7 @@
     /** To the door of the swarm it goes to. */
     ondoor: () => void;
     onelsewhere: () => void;
+    oncopy: () => void;
   };
   let {
     foot,
@@ -69,6 +72,7 @@
     note,
     hasText,
     hasFiles,
+    isCopied,
     isOutdated,
     unkept,
     reading,
@@ -84,10 +88,26 @@
     onbringback,
     ondoor,
     onelsewhere,
+    oncopy,
   }: Props = $props();
 
   const AND = new Intl.ListFormat('en-GB');
   const OR = new Intl.ListFormat('en-GB', { type: 'disjunction' });
+
+  const saysShut = (why: Shut): string => {
+    switch (why) {
+      case 'new key':
+        return `${swarm} has a new key.`;
+      case 'signed out':
+        return `${swarm} needs your password again.`;
+      case 'closed':
+        return `${swarm} is closed.`;
+      case 'too many open':
+        return `${swarm} is open ten times as ${who}.`;
+      case 'new password':
+        return `A new password for ${swarm} is in another tab.`;
+    }
+  };
 
   /** As it stands on the button there. */
   const WAYS: Partial<Record<Shut, string>> = {
@@ -128,6 +148,27 @@
       ? !foot.isOffline && foot.refusal.code === 'cannot_store'
       : 'canRetry' in foot && foot.canRetry,
   );
+  /** Nothing goes to a closed swarm any more. Others may have read it there, so it is not free for
+   * another swarm, and she can only take her words along. */
+  const isOver = $derived(foot.says === 'unconfirmed' && foot.shut === 'closed');
+  /** Why nobody is let in, where a button can help. */
+  const barred = $derived(
+    foot.says === 'shut' ? foot.why : foot.says === 'unconfirmed' && !isOver ? foot.shut : null,
+  );
+  const next = $derived.by(() => {
+    if (foot.says !== 'unconfirmed') return '';
+    const { shut, goesAgain, canRetry } = foot;
+    if (isOver) return 'It may be there already. Your words are kept in the Feed.';
+    if (shut === 'too many open')
+      return `Close one${goesAgain ? ' and it goes again by itself' : ', and retrying is safe'}.`;
+    const once = shut ? 'Once you are in' : 'Once the connection is back';
+    const how = goesAgain
+      ? 'It goes again by itself.'
+      : canRetry
+        ? 'Retrying is safe.'
+        : `${once}, retrying is safe.`;
+    return `${how} It will never be there twice.`;
+  });
 </script>
 
 <footer data-part="leaves" bind:clientWidth={width} {@attach fit}>
@@ -144,7 +185,7 @@
           </span>{/if}
       {:else if foot.says === 'unconfirmed'}
         <b>Not confirmed.</b>
-        {reason ?? 'It may be there already.'}
+        {foot.shut ? saysShut(foot.shut) : (reason ?? 'It may be there already.')}
       {:else if foot.says === 'queued'}
         <b>{wait?.[0]}</b>
         {wait?.[1]}
@@ -168,17 +209,14 @@
       {:else if foot.says === 'offline'}
         <b>No connection.</b> Go on writing, it is kept here.
       {:else if foot.says === 'shut'}
-        {#if foot.why === 'new key'}
-          <b>{swarm} has a new key.</b>
-        {:else if foot.why === 'signed out'}
-          <b>{swarm} needs your password again.</b>
-        {:else if foot.why === 'closed'}
-          <b>{swarm} is closed.</b>
-        {:else if foot.why === 'too many open'}
-          <b>{swarm} is open ten times as {who}.</b>
+        {#if foot.was}
+          <!-- To a closed swarm it never goes any more. -->
+          <b>{foot.why === 'closed' ? 'Not posted.' : 'Not posted yet.'}</b>
+          {saysShut(foot.why)}
         {:else}
-          <b>A new password for {swarm} is in another tab.</b> Go on there.
+          <b>{saysShut(foot.why)}</b>
         {/if}
+        {#if foot.why === 'new password'}Go on there.{/if}
       {:else if foot.says === 'problem' || foot.says === 'left' || foot.says === 'no topic'}
         {const problem = $derived(
           foot.says === 'left' ? foot.missing : foot.says === 'problem' ? foot.problem : foot.ask,
@@ -216,14 +254,14 @@
       <button onmousedown={keepFocus} type="button" class="tell" onclick={onthrowaway}>
         Throw it away
       </button>
-    {:else if foot.says === 'shut' && WAYS[foot.why]}
+    {:else if barred && WAYS[barred]}
       <button
         onmousedown={keepFocus}
         type="button"
         class="tell"
-        onclick={foot.why === 'closed' ? onelsewhere : ondoor}
+        onclick={barred === 'closed' ? onelsewhere : ondoor}
       >
-        {WAYS[foot.why]}
+        {WAYS[barred]}
       </button>
     {:else if foot.says === 'thrown away'}
       <button onmousedown={keepFocus} type="button" class="tell" onclick={onbringback}>
@@ -233,9 +271,7 @@
     {#if !isOutdated}
       <p>
         {#if foot.says === 'unconfirmed'}
-          {foot.canRetry
-            ? 'Retrying is safe. It will never be there twice.'
-            : 'It goes again by itself. It will never be there twice.'}
+          {next}
         {:else if foot.says === 'queued'}
           {sleeps.current
             ? `Come back after ${clockOf(foot.wait.until)} to post it.`
@@ -292,7 +328,7 @@
     >
       Post in #{near.name}
     </button>
-  {:else if foot.says === 'queued'}
+  {:else if foot.says === 'queued' || (foot.says === 'shut' && foot.was === 'queued')}
     <!-- It stands where Post stood, and is not meant by the second half of that press. -->
     <button
       onmousedown={keepFocus}
@@ -304,6 +340,11 @@
       onkeydown={ignoreHeld}
     >
       Take back
+    </button>
+  {:else if isOver}
+    <button onmousedown={keepFocus} type="button" class="post" onclick={oncopy}>
+      <span>Copy your words</span>
+      {#if isCopied}<b>Copied</b>{/if}
     </button>
   {:else}
     {#if hasText && !isGone && hasEye}

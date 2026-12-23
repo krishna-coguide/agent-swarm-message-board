@@ -9,14 +9,26 @@
   import Frame from './frame/Frame.svelte';
   import { swarmsOf } from './frame/swarm';
   import Leaving from './Leaving.svelte';
+  import { isTyping } from './parts/keys';
   import { isMarked, type Remembered, swarms } from './remembered';
-  import { besideAll, type Go, goTo, type Page, pageAt, signInAt, type View } from './router';
-  import { signOutOf, type SigningOut } from './signOut';
-  import { silentBoard } from './silent';
+  import {
+    besideAll,
+    type Go,
+    goTo,
+    newPostAmong,
+    type Page,
+    pageAt,
+    signInAt,
+    type View,
+  } from './router';
+  import { signingOut, type SigningOut } from './signOut';
+  import { offlineSinceIn, silentBoard } from './silent';
   import type { Saving } from './unheard/saving.svelte';
   import AllWindow from './window/AllWindow.svelte';
   import { keyOf } from './window/choice.svelte';
-  import type { Common } from './window/common.svelte';
+  import { type Common, isNeverCalled } from './window/common.svelte';
+  import InboxWindow from './window/InboxWindow.svelte';
+  import NeverCalled from './window/NeverCalled.svelte';
   import AllNew from './writing/AllNew.svelte';
 
   type Props = {
@@ -75,30 +87,32 @@
   const newsIn = (swarm: string) => boardOf(swarm)?.list(FEED.source, '').news ?? 0;
   const known = $derived(swarmsOf(remembered, together, newsIn));
 
-  const view = $derived(page.type === 'all' ? { ...FEED, words: page.words } : null);
-  const go: Go = ({ words }, history) => goTo(besideAll(words), history);
+  const isInbox = $derived(page.type === 'all' && page.list === 'inbox');
+  const isBeginning = $derived(
+    isInbox && page.type === 'all' && !page.open && !page.kept && isNeverCalled(together),
+  );
+  const calls = $derived(together.list({ type: 'inbox' }, ''));
+  const view = $derived.by((): View | null => {
+    if (page.type !== 'all') return null;
+    return isInbox ? { ...FEED, source: { type: 'inbox' } } : { ...FEED, words: page.words };
+  });
+  // What she reads beside the Inbox stays beside the feed, in which she searches from there.
+  const go: Go = ({ words }, history) => {
+    const { last } = common.inbox;
+    const isKept = isInbox && !words && boards.some((board) => board === last?.board);
+    goTo(isKept && last ? besideAll('', last.board.swarm, last.item) : besideAll(words), history);
+  };
   /** Whoever presses a row in the side sees what its number counted. */
   function enter(address: URL): void {
     const next = pageAt(address);
-    if (next.type === 'all') common.isPressed = true;
+    if (next.type === 'all') (next.list === 'inbox' ? common.inbox : common).isPressed = true;
     const board = next.type === 'window' ? boardOf(next.swarm) : null;
     if (board && next.type === 'window') board.stood.pressed = keyOf(next.view);
   }
 
-  const signOutOfThem = (swarms: string[]): SigningOut => ({
-    swarms,
-    isSeveral: remembered.length > 1,
-    stake: () => together.stake(swarms),
-    out,
-  });
-  const signOut = $derived(signOutOfThem(remembered.map(({ swarm }) => swarm)));
-  async function out(swarm: string): Promise<boolean> {
-    // Another tab may have signed in another name by the time of the answer.
-    const who = together.whoIn(swarm);
-    const isOut = await signOutOf(swarm);
-    if (isOut && who) together.forget(who);
-    return isOut;
-  }
+  const signOutFrom = (leaving: string[]): SigningOut =>
+    signingOut(together, leaving, remembered.length > 1);
+  const signOut = $derived(signOutFrom(remembered.map(({ swarm }) => swarm)));
 
   const isWriting = $derived(page.type === 'newAmong');
   let stood = untrack(() => isWriting);
@@ -110,6 +124,20 @@
       document.querySelector('h1')?.focus({ preventScroll: true });
   });
 
+  // Beside the window the window does it. Here nothing is open.
+  function press(event: KeyboardEvent): void {
+    // The door may stand before it.
+    if (!isBeginning || asked || event.defaultPrevented) return;
+    if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+    if (event.key === 'Escape' && !document.querySelector(':popover-open')) {
+      if (isTyping(event)) (event.target as HTMLElement).blur();
+      else goTo(besideAll(''), 'push');
+    } else if (event.key === 'c' && !isTyping(event)) {
+      event.preventDefault();
+      goTo(newPostAmong(null), 'push');
+    }
+  }
+
   // She stays as long as there is one left, also if another tab signs out.
   let left = '';
   $effect(() => {
@@ -119,10 +147,14 @@
   });
 </script>
 
+<svelte:window onkeydown={press} />
+
 {#if asked}
   <Entry
     page={{ type: 'door', swarm: asked.swarm }}
     {together}
+    common={() => common}
+    {saving}
     onfound={() => {}}
     onanswered={goOn}
   />
@@ -132,7 +164,8 @@
     {at}
     isCommon
     {view}
-    isBare={isWriting}
+    calls={calls.news}
+    isBare={isWriting || isBeginning}
     {go}
     onenter={enter}
     swarms={known}
@@ -145,6 +178,25 @@
         {#key page}
           <AllNew {together} {me} {room} open={page.open} sent={page.sent} />
         {/key}
+      {:else if isBeginning}
+        <NeverCalled
+          me={at.me}
+          list={calls}
+          line={{ offlineSince: offlineSinceIn(together), isOutdated: together.isTooOld }}
+          newPost={newPostAmong(null)}
+        />
+      {:else if isInbox}
+        <InboxWindow
+          {together}
+          inbox={common.inbox}
+          within={null}
+          {room}
+          open={page.open}
+          file={page.file}
+          kept={page.kept}
+          {saving}
+          signOutFrom={(swarm) => signOutFrom([swarm])}
+        />
       {:else}
         <AllWindow
           {together}
@@ -156,7 +208,7 @@
           file={page.file}
           kept={page.kept}
           {saving}
-          signOutFrom={(swarm) => signOutOfThem([swarm])}
+          signOutFrom={(swarm) => signOutFrom([swarm])}
         />
       {/if}
     {/snippet}

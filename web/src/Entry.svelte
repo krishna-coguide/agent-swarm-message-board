@@ -17,19 +17,22 @@
   import { isMarked, mark, onForgotten, openedLast, swarms } from './remembered';
   import { addressOf, goTo, type Page, signInAt, type View } from './router';
   import Swarm from './Swarm.svelte';
+  import type { Saving } from './unheard/saving.svelte';
+  import type { Common } from './window/common.svelte';
 
   type Props = {
     page: Exclude<Page, { type: 'unknown' | 'all' | 'newAmong' }>;
     together: LiveTogether;
     /** At `/enter`, once the key has said which swarm it opens. */
     onfound: (swarm: string) => void;
-    /** The feed of all swarms was pressed, so what waits there comes in. */
-    onall?: () => void;
+    /** What she sees of all her swarms together. */
+    common: () => Common;
+    saving: Saving;
     /** Before the page of all swarms: she is in at this one already, and the door only asks whether she
      * has saved her password. Called when nothing is asked any more. */
     onanswered?: () => void;
   };
-  let { page, together, onfound, onall = () => {}, onanswered }: Props = $props();
+  let { page, together, onfound, common, saving, onanswered }: Props = $props();
 
   // Long enough that an ordinary slow start stays still.
   const LATE_MS = 1000;
@@ -314,7 +317,8 @@
       {morning}
       {renewing}
       {seat}
-      {onall}
+      {common}
+      {saving}
       uncover={() => (seat = null)}
     />
   </div>
