@@ -71,6 +71,7 @@ test('a row says strong by which word of the open sentence it has come', async (
   await open(page, server);
   await button(page, 'Add a topic or a member').click();
   await field(page).fill('oth');
+  await expect(place(page).getByRole('option', { name: /^other/ })).toBeVisible();
   await page.keyboard.press('Enter');
   await expect(rows(page).first().locator('.strong')).toHaveText(['kestrel', 'other']);
 });

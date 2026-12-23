@@ -268,6 +268,7 @@ test('she has opened a post since she pressed Keep: she stays there, and the sen
   await sentence(page).click();
   await takeOut(page, 'kestrel');
   await page.getByLabel('Call it').fill('ships');
+  await expect(rows(page).filter({ hasText: 'Old release' })).toBeVisible();
   const held = Promise.withResolvers<boolean>();
   server.onCall = ({ type }) => (type === 'subscribe' ? held.promise : true);
   await button(page, 'Keep').click();
@@ -366,6 +367,7 @@ test('Keep is refused while she is at a post: words and reason are there when sh
   await sentence(page).click();
   await takeOut(page, 'kestrel');
   await page.getByLabel('Call it').fill('ships');
+  await expect(rows(page).filter({ hasText: 'Old release' })).toBeVisible();
   const held = Promise.withResolvers<boolean>();
   server.onCall = ({ type }) => (type === 'subscriptions' ? held.promise : true);
   await button(page, 'Keep').click();
@@ -528,12 +530,17 @@ for (const [what, count, follows] of [
       if (how === 'by keyboard') await page.keyboard.press('Enter');
       else await ends.click();
       const said = how === 'refused' ? 'feed-9 is still there.' : 'feed-9 has ended.';
-      await expect(place(page).locator('.small').first()).toContainText(said);
+      const line = place(page).locator('.small').first();
+      await expect.poll(() => isLost).toBe(false);
+      // Without a line the page waits before it looks for one again.
+      await expect(async () => {
+        if (how === 'its answer lost') await page.clock.runFor(1_000);
+        await expect(line).toContainText(said, { timeout: 100 });
+      }).toPass();
       const word = how === 'refused' ? 'End it' : 'Bring it back';
       const button = row.getByRole('button', { name: word });
       await expect(button).toBeVisible();
       if (how === 'by keyboard') await expect(button).toBeFocused();
-      expect(isLost).toBe(false);
       expect(await gone.evaluate((gone) => gone)).toEqual([]);
       expect((await row.boundingBox())?.y).toBe(top);
     });

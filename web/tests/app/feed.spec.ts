@@ -372,7 +372,7 @@ test('ended once more after it was back: it says so, and comes back with its las
   server.feeds.set('morning', about(['releases', 'pricing']));
   await hearFeeds(page, server);
   server.feeds.delete('morning');
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await hearFeeds(page, server);
   await expect(bringBack(page)).toBeVisible();
   await expect(place(page).getByText('This feed has ended.').first()).toBeVisible();
   await expect(place(page).getByText('is back, from now on')).toHaveCount(0);
@@ -493,6 +493,9 @@ test.describe('on the phone', () => {
   /** A post covers the list, and behind it the feed becomes another one. */
   const changeBehindPost = async (page: Page, server: Server) => {
     await page.goto(MORNING);
+    // Only then does it know how far the swarm had come when she looked.
+    const seen = () => page.evaluate((key) => localStorage.getItem(key) ?? '', KEY);
+    await expect.poll(async () => JSON.parse(await seen())).toMatchObject({ item: 4 });
     await rows(page).first().click();
     await expect(page).toHaveURL(/item=3$/);
     server.feeds.set('morning', about(['releases'], ['kestrel']));

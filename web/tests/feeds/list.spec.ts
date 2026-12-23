@@ -18,6 +18,10 @@ const test = base.extend<{ server: Server }>({
     await server.open(page);
     await page.goto('/feeds/');
     await expect.poll(() => page.evaluate(() => window.session.board?.me)).toBe('dana');
+    // Until then it asks for the rows by the feed's name.
+    await expect
+      .poll(() => page.evaluate(() => window.session.board?.feeds ?? null))
+      .not.toBe(null);
     await use(server);
   },
 });
