@@ -94,8 +94,8 @@
   );
   const standing = new Standing(
     untrack(() => together),
-    // Another order is another list too.
-    () => (groups || isUnheard(together) ? `${common.round} ${common.isBest}` : null),
+    // Another order is another list too, once it is on view.
+    () => (groups || isUnheard(together) ? `${common.round} ${common.isBest && !isHeld}` : null),
     () => isEmpty,
     () => offlineSince !== null || together.isTooOld,
   );
