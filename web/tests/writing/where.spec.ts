@@ -56,6 +56,18 @@ test('she types where it goes, and Enter takes it only if it is there once', asy
   await expect(text(page)).toBeFocused();
 });
 
+test('the Enter that ends a composition in Safari takes no place', async ({ page, swarms }) => {
+  fill(swarms);
+  await open(page);
+  await page.keyboard.type('repl');
+  await expect(lit(page)).toHaveAccessibleName('replies in support');
+  await line(page).dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
+  await expect(line(page)).toHaveValue('repl');
+  expect(await place(page)).toEqual([null]);
+  await page.keyboard.press('Enter');
+  expect(await place(page)).toEqual(['support', 'replies']);
+});
+
 test('while a swarm is still on its way nothing is lit', async ({ page, swarms }) => {
   fill(swarms);
   const { promise, resolve } = Promise.withResolvers<boolean>();
