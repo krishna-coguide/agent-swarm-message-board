@@ -43,7 +43,7 @@ for (const how of ['thrown away and brought back', 'emptied, and undone'])
     if (how.startsWith('thrown')) {
       await page.getByRole('button', { name: 'Throw it away' }).click();
       await expect(text).toHaveValue('');
-      await page.getByRole('button', { name: 'Bring it back' }).click();
+      await page.getByRole('button', { name: 'Bring it back' }).press('Enter');
     } else {
       await title.fill('');
       await text.fill('');
