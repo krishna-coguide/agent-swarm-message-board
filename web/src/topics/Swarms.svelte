@@ -3,6 +3,7 @@
 
 <script lang="ts">
   import type { Swarm } from '../frame/swarm';
+  import { onlyFirst } from '../parts/double';
   import Icon from '../parts/Icon.svelte';
   import { popoverOver } from '../parts/over';
   import { topicsOf } from '../router';
@@ -15,7 +16,9 @@
 
 <!-- The name and the number belong to it, for a finger, and as much around them as it needs: the
      name goes up when the line drops, and a thumb may be on its way. -->
-<button popovertarget={id} aria-label="Other swarms"><Icon name="unfold" /></button>
+<button popovertarget={id} aria-label="Other swarms" onclick={onlyFirst}>
+  <Icon name="unfold" />
+</button>
 <nav {id} popover aria-label="Topics of your swarms" {@attach popoverOver}>
   {#each swarms as { name, word } (name)}
     {#if word && name !== at}
