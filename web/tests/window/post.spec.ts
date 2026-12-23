@@ -762,6 +762,65 @@ test('where a picture leaves no room, Take out does not lie under the arrow', as
   expect(await page.evaluate(() => window.board.items.length)).toBe(before);
 });
 
+for (const [width, count] of [
+  [1440, 1],
+  [390, 2],
+] as const)
+  test(`'Take out' stays where it is until the picture is up, ${width}`, async ({ dana, page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    let next = Promise.withResolvers<null>();
+    let asked = 0;
+    await page.routeWebSocket('**/s/platform/socket', (route) => {
+      const say = (message: object) => route.send(JSON.stringify(message));
+      route.onMessage(async (text) => {
+        const { type, id, call } = JSON.parse(String(text));
+        if (type === 'hello')
+          say({ type: 'welcome', swarm: 'platform', name: 'dana', takes_files: true });
+        else if (type === 'call') {
+          asked += 1;
+          await next.promise;
+          const has = call.from ? call.size : Math.ceil(call.size / 2);
+          say({ type: 'answer', id, answer: { type: 'has', has } });
+        }
+      });
+    });
+    const goOn = () => {
+      next.resolve(null);
+      next = Promise.withResolvers();
+    };
+    await dana.open(`?item=${CHECKOUT}`);
+    await dana.post.getByRole('textbox').evaluate(async (field, count) => {
+      const clipboardData = new DataTransfer();
+      // Noise, which cannot be packed small: with less than a megabyte the size would be a short one.
+      const { data } = new ImageData(750, 1000);
+      let last = 1;
+      for (let at = 0; at < data.length; at += 1) {
+        last = (last * 48_271) % 2_147_483_647;
+        data[at] = at % 4 === 3 ? 255 : last;
+      }
+      const canvas = new OffscreenCanvas(750, 1000);
+      canvas.getContext('2d')?.putImageData(new ImageData(data, 750), 0, 0);
+      const picture = await canvas.convertToBlob();
+      for (let one = 1; one <= count; one += 1)
+        clipboardData.items.add(new File([picture], `IMG_482${one}.PNG`));
+      field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true }));
+    }, count);
+    const takeOut = dana.post.getByRole('button', { name: /^Take out/ });
+    const places = () =>
+      takeOut.evaluateAll((all) => all.map((one) => one.getBoundingClientRect().left));
+    await expect(takeOut).toHaveCount(count);
+    await expect.poll(() => asked).toBe(1);
+    const before = await places();
+    for (let part = 2; part <= 2 * count; part += 1) {
+      goOn();
+      await expect.poll(() => asked).toBe(part);
+      expect(await places()).toEqual(before);
+    }
+    goOn();
+    await expect(dana.post.locator('.way')).toHaveCount(0);
+    expect(await places()).toEqual(before);
+  });
+
 test('on the phone a tap on a topic below Follow opens the topic', async ({ dana, page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await dana.open(`?item=${CHECKOUT}`);
