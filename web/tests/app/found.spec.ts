@@ -161,11 +161,12 @@ test('she presses what is found while one still owes the names: no row goes away
   await expect(rows(page)).toHaveCount(2);
   support.onCall = (call) => call.type !== 'names' || new Promise(() => {});
   await field(page).fill('refunds');
-  // The names of support have their time once platform has answered.
-  await expect(async () => {
-    await waitOnce(page);
-    await expect(rows(page)).toHaveText(/Refunds fail/, { timeout: 100 });
-  }).toPass();
+  await expect.poll(() => platform.calls.some(({ type }) => type === 'names')).toBe(true);
+  // The page hears of it after that answer. From then on the names of support have their time.
+  store(platform, 'Night shift', 3);
+  await expect(page.getByRole('link', { name: 'platform, 1 new' })).toBeVisible();
+  await page.clock.runFor(1_500);
+  await expect(rows(page)).toHaveText(/Refunds fail/);
   const counts = await page.evaluateHandle(() => {
     const counts = new Set<number>();
     const look = () => counts.add(document.querySelectorAll('section.list a[data-item]').length);
