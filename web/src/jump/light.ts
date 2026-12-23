@@ -259,24 +259,25 @@ const isElsewhere = ({ kind, swarm }: Place, { swarms }: Now) =>
   kind === 'topic' && swarms.some((heard) => heard.swarm === swarm && !heard.isOpen);
 
 /** The rows of members, below them. Null until the open swarms have said whom they have. All of them have to
- * above posts, where what is late gets no row, and where nothing in the open ones fits. */
+ * above posts, where what is late gets no row, their topics as well, and where nothing in the open ones fits. */
 function calledIn(
   shown: readonly Place[],
   below: Light['below'],
   leads: Leads,
   now: Now,
 ): readonly Place[] | null {
-  const isAwaited = now.swarms.some(
-    ({ isOpen, hasLine, names }) =>
-      (isOpen || hasPosts(below)) && hasLine && answerIn(names, now) === undefined,
+  // Not for an old topic of hers: it is asked for only after a rest, and the posts would wait for that.
+  const canBring = ({ hasLine, topics, names }: Heard) =>
+    hasLine && (topics === null || answerIn(names, now) === undefined);
+  const isAwaited = now.swarms.some((heard) =>
+    hasPosts(below)
+      ? canBring(heard)
+      : heard.isOpen && heard.hasLine && answerIn(heard.names, now) === undefined,
   );
   if (!leads.found) return null;
   const all = members(now.typed, answersIn(now).names, leads.found, shown);
   const isInOpen = (place: Place) =>
     now.swarms.some(({ isOpen, swarm }) => isOpen && swarm === place.swarm);
-  // Not for an old topic of hers: it is asked for only after a rest, and the posts would wait for that.
-  const canBring = ({ hasLine, topics, names }: Heard) =>
-    hasLine && (topics === null || answerIn(names, now) === undefined);
   // The light waits for everybody then, and who comes meanwhile would be late.
   const isUndecided =
     leads.place === null && !askedFor([], now).some(isInOpen) && now.swarms.some(canBring);

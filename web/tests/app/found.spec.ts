@@ -1035,6 +1035,18 @@ test('on Topics names are asked for with the letters, and no posts', async ({
   expect(searchedIn(platform)).toEqual(['names refunds']);
 });
 
+test('a search opened by its address says nothing is new, and has the rows it has when she types', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  for (const server of [platform, support])
+    server.store('heron', null, 'Refunds fail', ['refunds'], T);
+  await page.goto('/s/platform/search?words=refunds');
+  await expect(rows(page)).toHaveCount(2);
+  await expect(list(page).locator('[data-place]')).toHaveText([/platform/, /support/]);
+  await expect(page.getByRole('button', { name: /new$/ })).toHaveCount(0);
+});
+
 test('nothing has the word, and one slip away there is a topic: it is lit, and Enter leads to it, but not while anything is found', async ({
   page,
   swarms: { platform, support },
