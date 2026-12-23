@@ -60,6 +60,8 @@
     isStuck: boolean;
     /** What is written already goes beside the first picture. */
     isSaidBeside?: boolean;
+    /** The files do not lie between the lines, and whatever is dropped goes to the end. */
+    isApart?: boolean;
     /** Whoever is around it shows the offer: see `offered`. */
     isOfferOutside?: boolean;
     ontouch: () => void;
@@ -83,6 +85,7 @@
     isLocked = false,
     isStuck,
     isSaidBeside = false,
+    isApart = false,
     isOfferOutside,
     ontouch,
     onsend,
@@ -647,7 +650,7 @@
   function ondragover(event: DragEvent): void {
     if (!hasFiles(event)) return;
     event.preventDefault();
-    landing = reading || isLocked ? null : landingAt(event.clientY);
+    landing = reading || isLocked || isApart ? null : landingAt(event.clientY);
   }
 
   function ondrop(event: DragEvent): void {
@@ -656,7 +659,8 @@
     const { place } = landing ?? {};
     landing = null;
     // While she reads there are no lines to aim between, and it goes where she was writing.
-    if (place !== undefined || reading) onfiles([...(event.dataTransfer?.files ?? [])], place);
+    if (place !== undefined || reading || (isApart && !isLocked))
+      onfiles([...(event.dataTransfer?.files ?? [])], place);
   }
 
   /** Where a press began that may go on into another field. */
