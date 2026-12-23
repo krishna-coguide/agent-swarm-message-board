@@ -27,6 +27,12 @@ const signOutElsewhere = (page: Page, swarm: string) =>
     localStorage.removeItem(key);
     window.dispatchEvent(new StorageEvent('storage', { key, oldValue: 'dana', newValue: null }));
   }, swarm);
+/** With a third swarm the page stays that of several when one goes. */
+async function joinOffice(page: Page): Promise<void> {
+  await new Server('office').open(page);
+  await page.addInitScript(() => localStorage.setItem('name/office', 'dana'));
+}
+const votes = ({ calls }: Server) => calls.filter(({ type }) => type === 'vote');
 const said = ({ calls }: Server) => calls.filter(({ type }) => type === 'comment');
 
 test('two posts with one number: each opens, and is answered, in its own swarm', async ({
@@ -911,9 +917,7 @@ test('signed out of one while she searches: back in the feed the first post of a
   page,
   swarms: { platform, support },
 }) => {
-  const office = new Server('office');
-  await office.open(page);
-  await page.addInitScript(() => localStorage.setItem('name/office', 'dana'));
+  await joinOffice(page);
   store(platform, '@dana Refunds fail', 2);
   store(support, '@dana Mails fail', 1);
   await page.goto('/?words=fail');
@@ -923,6 +927,83 @@ test('signed out of one while she searches: back in the feed the first post of a
   await lists(page).getByRole('link', { name: 'Feed' }).click();
   await expect(page).toHaveURL('/');
   await expect(title(page)).toHaveText('@dana Mails fail');
+});
+
+const goes = {
+  'signed out': (page: Page) => signOutElsewhere(page, 'platform'),
+  'with a new key': async (_: Page, platform: Server) => platform.turnOut({ code: 'key_changed' }),
+};
+for (const [how, leave] of Object.entries(goes)) {
+  test(`${how}, the post that was open there gives way to nothing, and Feed opens the first of the others`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    await joinOffice(page);
+    store(platform, 'Refunds fail', 1);
+    store(support, 'Promises', 2);
+    await page.goto('/?in=platform&item=1');
+    await expect(title(page)).toHaveText('Refunds fail');
+    await leave(page, platform);
+    await expect(row(page, 'Refunds fail')).toHaveCount(0);
+    await expect(title(page)).toHaveCount(0);
+    await page.keyboard.press('u');
+    await lists(page).getByRole('link', { name: 'Feed' }).click();
+    await expect(title(page)).toHaveText('Promises');
+    expect(votes(support)).toEqual([]);
+    await page.keyboard.press('u');
+    await expect.poll(() => votes(support)).toHaveLength(1);
+    expect(votes(platform)).toEqual([]);
+  });
+}
+
+test('signed out while she searches, where a search began beside its post: Feed opens the first of the others', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  await joinOffice(page);
+  store(platform, 'Refunds fail', 1);
+  store(support, 'Promises', 2);
+  await page.goto('/?in=platform&item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  await goTo(page, '/?words=promises');
+  await row(page, 'Promises').click();
+  await expect(title(page)).toHaveText('Promises');
+  await signOutElsewhere(page, 'platform');
+  await lists(page).getByRole('link', { name: 'Feed' }).click();
+  await expect(page).toHaveURL('/');
+  await expect(title(page)).toHaveText('Promises');
+});
+
+test('one that only drops keeps its post open, also when she presses Feed', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  store(platform, 'Refunds fail', 1);
+  store(support, 'Promises', 2);
+  await page.goto('/?in=platform&item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  platform.onHello = () => false;
+  await platform.cut();
+  await waitOnce(page);
+  await expect(page.locator('section.list')).toContainText("platform can't be reached");
+  await lists(page).getByRole('link', { name: 'Feed' }).click();
+  await expect(page).toHaveURL('/');
+  await expect(title(page)).toHaveText('Refunds fail');
+});
+
+test('signed out of the swarm whose call is open: Inbox opens the first of the others', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  await joinOffice(page);
+  store(platform, '@dana Refunds fail', 2);
+  store(support, '@dana Promises', 1);
+  await page.goto('/inbox');
+  await expect(title(page)).toHaveText('@dana Refunds fail');
+  await signOutElsewhere(page, 'platform');
+  await expect(title(page)).toHaveCount(0);
+  await lists(page).getByRole('link', { name: 'Inbox' }).click();
+  await expect(title(page)).toHaveText('@dana Promises');
 });
 
 test('out of the first and not out of the second: that one is named, and what she began there stays', async ({
