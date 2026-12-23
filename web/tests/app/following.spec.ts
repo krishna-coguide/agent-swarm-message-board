@@ -696,20 +696,26 @@ test.describe('on the phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
   // Above all the others where it is long, or a tap would scroll to it.
-  for (const [width, name] of [
+  for (const [width, name, other = 'feed-19'] of [
     [390, 'feed-10'],
     [396, 'ammmmmmmmm-mmmmmmmmmm-mmmmmmmmmm'],
     [412, 'amwmwmwmwmwmwmwmwmwmwmwmwmwmwmwm'],
     [320, `a${'m'.repeat(31)}`],
+    // The one with the most letters is not the one that needs the most room.
+    [320, `a${'m'.repeat(24)}`, 'i'.repeat(32)],
   ] as const)
-    test(`at twenty and ${width} none of her feeds moves for the line, whatever it says of ${name}`, async ({
+    test(`at twenty and ${width} none of her feeds moves for the line, whatever it says of ${name} beside ${other}`, async ({
       page,
       server,
     }) => {
       await page.clock.install();
       await page.setViewportSize({ width, height: 844 });
-      for (let at = 2; at <= 19; at += 1) server.feeds.set(`feed-${at}`, about(['quiet']));
-      server.feeds.set(name === 'feed-10' ? 'feed-20' : name, about(['quiet']));
+      const names = new Set([
+        name,
+        other,
+        ...Array.from({ length: 20 }, (_, at) => `feed-${at + 1}`),
+      ]);
+      for (const one of [...names].slice(0, 19)) server.feeds.set(one, about(['quiet']));
       await page.goto(FOLLOWING);
       const row = place(page).getByRole('listitem').filter({ hasText: name });
       const small = place(page).locator('.small').first();

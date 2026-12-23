@@ -118,18 +118,19 @@
     return !isLiving && !wants.everything && broughtBy(wants, row) === null;
   }
 
-  /** The three that need most of all that can stand in the place of the sentence, with her longest name. It
-   * has room for each, so none of her feeds moves for it. */
+  /** Those that need most of all that can stand in the place of the sentence. It has room for each, so none
+   * of her feeds moves for it. Which name needs most only the browser knows, so all of them are there. */
   function longestOf(moment: Moment, feeds: readonly [string, Follows][]): Moment[] {
-    const name = feeds.reduce((long, [name]) => (name.length > long.length ? name : long), '');
     const atRest = { ...moment, hand: null, running: null, last: null, full: moment.places };
     return [
       atRest,
-      { ...atRest, hand: { type: 'ends', name } },
-      {
-        ...atRest,
-        last: { pressed: { type: 'ends', name }, outcome: { type: 'ended', brings: NOTHING } },
-      },
+      ...feeds.flatMap(([name]): Moment[] => [
+        { ...atRest, hand: { type: 'ends', name } },
+        {
+          ...atRest,
+          last: { pressed: { type: 'ends', name }, outcome: { type: 'ended', brings: NOTHING } },
+        },
+      ]),
     ];
   }
 
