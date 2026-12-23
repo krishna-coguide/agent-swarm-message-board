@@ -121,6 +121,41 @@ test('the last word is the last by somebody else, in plain words', async ({ page
   await expect(page.locator('.last')).toContainText('All three.');
 });
 
+test('why nothing more can be followed stands whole below the button', async ({ page }) => {
+  await open(page, '?name=heron-ops');
+  const him = page.getByRole('heading', { level: 1 }).first();
+  for (const [width, reason, feeds] of [
+    [1440, 'You already follow 50, the most there can be.', false],
+    [820, 'dana has 20 feeds, and there is no room for one more.', true],
+    [390, 'You already follow 50, the most there can be.', false],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.evaluate((hasTwentyFeeds) => {
+      const topics = Array.from({ length: hasTwentyFeeds ? 0 : 50 }, (_, at) => `topic-${at}`);
+      window.board.following = { topics, authors: [], posts: [], everything: false };
+      window.board.hasTwentyFeeds = hasTwentyFeeds;
+    }, feeds);
+    const place = await him.boundingBox();
+    await page.getByRole('button', { name: 'Follow heron-ops' }).click();
+    const line = page.getByText(reason);
+    await expect(line).toBeVisible();
+    /** Nothing cuts it or lies over it. */
+    const isWhole = () =>
+      line.evaluate((words) => {
+        const { left, top, width, height } = words.getBoundingClientRect();
+        const parts = [0.05, 0.5, 0.95];
+        return parts.every((x) =>
+          parts.every((y) => {
+            const hit = document.elementFromPoint(left + x * width, top + y * height);
+            return hit !== null && words.contains(hit);
+          }),
+        );
+      });
+    expect(await isWhole(), `${width}`).toBe(true);
+    expect(await him.boundingBox(), `${width}`).toEqual(place);
+  }
+});
+
 test('the faces round a name are one stop for the keyboard, and each leads to its page', async ({
   page,
 }) => {

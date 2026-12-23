@@ -122,7 +122,7 @@
   {#if canFollow}
     <div class="follow">
       <Follow {board} {source} onfull={(why) => (full = why)} />
-      {#if full}<p class="full" role="status"><span><FullNote {full} /></span></p>{/if}
+      {#if full}<div class="full" role="status"><FullNote {full} /></div>{/if}
     </div>
   {/if}
   {#if faces.length}
@@ -142,8 +142,8 @@
     margin: auto 0;
     padding-top: var(--above);
     text-align: center;
-    /* The outermost faces end before the line of the wall. */
-    clip-path: inset(-9px 1px -9px 0);
+    /* The outermost faces end before the line of the wall. What stands below the block is not cut. */
+    clip-path: inset(-9px 1px -100vh 0);
   }
 
   /* A quick answer comes first, and he stands in his place at once. */
@@ -215,10 +215,12 @@
     position: absolute;
     left: 50%;
     width: max-content;
+    max-width: calc(100% - 40px);
     margin-top: 10px;
     translate: -50%;
     color: var(--text-2);
-    text-align: center;
+    font-size: 13px;
+    line-height: 18px;
   }
 
   .heard {
@@ -241,8 +243,22 @@
       top: calc(6px + var(--above) + var(--half));
     }
 
+    .follow {
+      display: grid;
+      justify-items: center;
+      max-width: calc(100% - 40px);
+    }
+
     .follow :global(button) {
       height: 36px;
+    }
+
+    /* Here the sentences stand below, and make room for it. */
+    .full {
+      position: static;
+      width: auto;
+      max-width: none;
+      translate: none;
     }
   }
 </style>
