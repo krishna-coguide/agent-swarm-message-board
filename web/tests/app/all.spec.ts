@@ -732,11 +732,16 @@ test('Moving gives way for a word below its swarm, and comes back only when it i
   await page.setViewportSize({ width: 1280, height: 720 - (await room()) });
   await expect.poll(room).toBe(0);
   await expect(topics).toHaveCount(4);
+  // Only the word is asked about here. With the new line comes once more what she follows there, and with
+  // that Moving is made anew.
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  long.onCall = ({ type }) => type !== 'subscriptions' || promise;
   await long.cut();
   await expect(topics).toHaveCount(3);
   await waitOnce(page);
   await expect(row).toHaveAccessibleName('customer-support');
   await expect(topics).toHaveCount(3);
+  resolve(true);
   await lists(page).getByRole('link', { name: 'platform' }).click();
   await lists(page).getByRole('link', { name: 'Feed' }).click();
   await expect(topics).toHaveCount(4);
