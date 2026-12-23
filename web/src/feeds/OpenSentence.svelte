@@ -68,10 +68,10 @@
   const places: Record<string, number> = {};
 
   /** As it was when each came to stand here: no row moves under her hand because another tab opens one. */
-  const opened: Record<string, number | null> = {};
+  let opened: ReadonlyMap<string, number | null> = new Map();
   function openedThen(name: string): number | null {
-    if (!Object.hasOwn(opened, name)) opened[name] = openedAt(name);
-    return opened[name] ?? null;
+    if (!opened.has(name)) opened = new Map([...opened, [name, openedAt(name)]]);
+    return opened.get(name) ?? null;
   }
   const others = $derived(
     shaping.others
