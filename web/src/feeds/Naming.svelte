@@ -3,6 +3,7 @@
 
 <script lang="ts">
   import { LIMITS } from '../board/contract';
+  import { isSecondPress } from '../parts/double';
   import { isForInput } from '../parts/keys';
   import { namesOnly } from '../parts/name';
   import type { Follows } from '../wire';
@@ -48,10 +49,13 @@
     else point(true);
   }
 
+  /** Elsewhere it takes the question back. The word that asks is shorter, so the second press of a double
+   * one can fall beside it, and is no such press. */
   function onpointerdown({ target, pointerType }: PointerEvent): void {
     if (target instanceof Node && spot?.contains(target)) {
-      if (pointerType === 'touch') isHere = false;
-    } else if (isAsked) point(false);
+      // What her keyboard has had said, the finger that comes to it needs not ask again.
+      if (pointerType === 'touch' && !isSaid) isHere = false;
+    } else if (isAsked && !isSecondPress()) point(false);
   }
 
   function onkeydown(event: KeyboardEvent): void {
