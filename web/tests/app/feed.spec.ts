@@ -99,6 +99,46 @@ test('one just made in a terminal, of which the page has not heard, shows its ro
   await expect(evening.locator('.rows a').first()).toHaveText(/New one of hers/);
 });
 
+for (const [width, count] of [
+  [1024, 2],
+  [820, 2],
+  [1024, 1],
+] as const)
+  test(`the connection goes at ${width} beside ${count}: it says so clear of the name, and no row moves`, async ({
+    page,
+    server,
+  }) => {
+    if (count === 2) server.store('heron', null, 'Newer release', ['releases']);
+    await page.setViewportSize({ width, height: 700 });
+    await page.goto(MORNING);
+    await expect(rows(page)).toHaveCount(count);
+    const newPost = place(page).getByRole('link', { name: 'New post' });
+    const boxes = () =>
+      Promise.all([heading(page), newPost, rows(page).first()].map((one) => one.boundingBox()));
+    const before = await boxes();
+    server.onHello = () => false;
+    await server.cut();
+    const said = place(page).getByText(/^No connection since/);
+    await expect(said).toBeVisible();
+    expect(await boxes()).toEqual(before);
+    const [name] = before;
+    const pill = await said.boundingBox();
+    expect(pill?.y).toBeGreaterThan((name?.y ?? 0) + (name?.height ?? 0));
+  });
+
+test('at 1024 it says that the connection is gone also before there are any rows', async ({
+  page,
+  server,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 700 });
+  server.onCall = ({ type }) => type !== 'feed' || new Promise(() => {});
+  await page.goto(MORNING);
+  await expect(heading(page)).toBeVisible();
+  server.onHello = () => false;
+  await server.cut();
+  await expect(place(page).getByText(/^No connection since/)).toBeVisible();
+});
+
 test('beside the strip the glass opens the field at the head of a list, and "Stop searching" leads back', async ({
   page,
 }) => {

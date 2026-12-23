@@ -34,10 +34,13 @@
     back: { label: string; go: () => void };
     /** The address of New post. */
     newPost: string;
-    /** What came meanwhile, or that the connection is gone. */
+    /** What came meanwhile. */
     fresh?: Snippet;
-    /** It has no room beside the name and stands at the end of the line with Newest and Best. */
+    /** That the connection is gone. */
+    offline?: Snippet;
+    /** What has no room beside the name stands at the end of the line with Newest and Best. */
     isFreshBelow?: boolean;
+    isOfflineBelow?: boolean;
     stands: Stands;
     /** She comes out of the open sentence, and the focus would be lost with that. */
     takesFocus?: boolean;
@@ -56,7 +59,9 @@
     back,
     newPost,
     fresh,
+    offline,
     isFreshBelow = $bindable(false),
+    isOfflineBelow = $bindable(false),
     stands,
     takesFocus = false,
     isLate = false,
@@ -68,6 +73,7 @@
   // Each with the gap before it.
   const NEW_POST_PX = 112;
   const FRESH_PX = 92;
+  const OFFLINE_PX = 188;
   /** What the whole name leaves. It does not depend on what stands there. */
   let left = $state(0);
   /** Nothing on the phone, where New post stands at the bottom. */
@@ -75,7 +81,8 @@
   const isSign = $derived(left < NEW_POST_PX);
   function measured(room: number, post: number): void {
     [left, postWidth] = [room, post];
-    isFreshBelow = room < (post > 0 ? NEW_POST_PX : 0) + FRESH_PX;
+    const free = room - (post > 0 ? NEW_POST_PX : 0);
+    [isFreshBelow, isOfflineBelow] = [free < FRESH_PX, free < OFFLINE_PX];
   }
 
   /** What can stand on one line of the large sentence, however narrow the list is. */
@@ -141,7 +148,12 @@
       {#each partsOf(name, 0) as text, at (at)}{#if at > 0}<wbr />{/if}{text}{/each}
     </h1>
     <div class="beside" bind:clientWidth={() => left, (room) => measured(room, postWidth)}>
-      {#if fresh && !isFreshBelow}<div class="fresh">{@render fresh()}</div>{/if}
+      {#if !isFreshBelow}
+        <div class="fresh">
+          {@render fresh?.()}
+          {#if !isOfflineBelow}{@render offline?.()}{/if}
+        </div>
+      {/if}
       <div bind:offsetWidth={() => postWidth, (post) => measured(left, post)}>
         <NewPostLink href={newPost} {isSign} />
       </div>
