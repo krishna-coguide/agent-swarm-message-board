@@ -100,13 +100,15 @@ export class Gathered {
     if (!calls || !this.#isSeen) return null;
     const each = this.isWhole ? this.#each : this.#each.slice(0, MOST_SWARMS);
     const above = [...calls, ...each];
+    /** Nothing stands twice. */
+    const below = (rows: readonly PlacedRow[]) =>
+      rows.filter((row) => !above.some((one) => isSame(one, placedOf(row))));
     return {
       calls: rowsAt(calls),
       each: rowsAt(each),
       further: this.#each.length - each.length,
-      rest: (rows ?? []).filter(
-        ({ board, row }) => !above.some((one) => isSame(one, { board, item: row.listed.item })),
-      ),
+      rest: below(rows ?? []),
+      below,
     };
   });
 

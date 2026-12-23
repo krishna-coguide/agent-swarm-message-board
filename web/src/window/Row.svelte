@@ -123,6 +123,9 @@
   /** More letters would not fit beside the bird. */
   const MOST_NEEDED = 30;
 
+  /** Among several swarms it never goes, and has a line below if it needs one. */
+  const reason = $derived(swarm ? { 'data-sinks': '' } : { 'data-whole': '' });
+
   const needsText: Attachment = (element) => {
     if (!isFurtherDown) return;
     let leave: (() => void) | undefined;
@@ -202,7 +205,14 @@
         {/if}
       </bdi>
     </span>
-    <span class={{ facts: true, placed: swarm }} {@attach whole}>
+    <span
+      class={{
+        facts: true,
+        placed: swarm,
+        rated: kind.type === 'post' && !sought && rating?.badly === true,
+      }}
+      {@attach whole}
+    >
       {#if kind.type === 'comment' && swarm}
         <b data-breaks>{listed.author}</b>
         {@render place()}
@@ -234,9 +244,9 @@
           <b data-breaks={rating?.badly || wasMost || swarm ? '' : undefined}>{listed.author}</b>
           <span class={{ about: true, counted: hasCounts }}>
             {#if rating?.badly}<Rated {rating} />{/if}
-            {#if lift === 'author'}<span class="topic" data-whole>you follow</span>{/if}
+            {#if lift === 'author'}<span class="topic" {...reason}>you follow</span>{/if}
             {#if typeof lift === 'object' && lift}
-              <span class="topic" data-whole>you follow {lift.topic}</span>
+              <span class="topic" {...reason}>you follow {lift.topic}</span>
             {:else if hasTopic && listed.topics[0]}
               <span class="topic" data-whole>{listed.topics[0]}</span>
             {/if}
@@ -249,7 +259,7 @@
             {@render most()}
             <span
               class={{ count: true, mine: listed.votes.mine === side }}
-              data-stays={wasMost ? undefined : ''}
+              data-stays={wasMost || !balance ? undefined : ''}
             >
               {#if balance}
                 <Icon name={side} size={15} /><span class="spoken">{side}</span>{Math.abs(balance)}
@@ -468,7 +478,7 @@
       flex: none;
     }
 
-    .topic {
+    .topic:not([data-sinks]) {
       display: none;
     }
   }
@@ -528,7 +538,7 @@
 
   /* Where not even the name and the record of its author stand side by side, that has a line of its
    * own. */
-  .placed:global([data-broken~='all']):has(:global(.badly)) {
+  .placed.rated:global([data-broken~='all']) {
     &::before {
       order: 2;
       width: 100%;
@@ -543,14 +553,54 @@
   }
 
   /* In the narrowest list the longest name stands alone. */
-  .placed:global([data-broken~='name']) {
+  .placed:global([data-broken~='name']:not([data-broken~='sunk'])) {
     > .when {
       order: 3;
     }
 
-    &:has(:global(.badly)) > .when {
+    &.rated > .when {
       order: 1;
     }
+  }
+
+  /* Beside what says why the row is there the age is the first that goes down: behind the swarm, or
+   * alone. */
+  .facts:global([data-broken~='aged']) {
+    > .about {
+      display: contents;
+    }
+
+    > .when {
+      order: 3;
+    }
+
+    .topic {
+      flex: 1 1 0;
+      max-width: max-content;
+    }
+  }
+
+  /* What says why the row is there is never cut. Without room beside the name it stands before the age,
+   * behind the swarm if there is room for both. */
+  .placed:global([data-broken~='sunk']) {
+    [data-sinks] {
+      flex: none;
+      max-width: 100%;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    [data-sinks],
+    > .when,
+    > .most,
+    > .counts {
+      order: 4;
+    }
+  }
+
+  /* Side by side they go one line further. */
+  .placed:global([data-broken~='apart']) > .swarm {
+    flex: 0 0 100%;
   }
 
   /* Beside the longest swarm the words and the numbers have a line of their own too. The age comes
