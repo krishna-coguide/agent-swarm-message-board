@@ -536,7 +536,7 @@ test('too many new names this hour: until when, and the same key goes out again'
   page,
   server,
 }) => {
-  await page.clock.setFixedTime(new Date(2027, 0, 4, 14, 0));
+  await page.clock.setFixedTime('2027-01-04T14:00:00Z');
   await page.goto('/s/atlas/enter');
   server.answers = [
     refused({ code: 'over_limit', limit: 'swarm_names', seconds: 900 }),

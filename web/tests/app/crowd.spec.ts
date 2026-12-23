@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, type Page, test } from '@playwright/test';
-import { Server } from '../board/server';
+import { NOW, Server } from '../board/server';
 
 const TEN = { code: 'over_limit', limit: 'connections', seconds: 45 } as const;
 
@@ -15,7 +15,7 @@ async function open(page: Page): Promise<Server> {
   server.store('heron', null, 'Refunds fail');
   server.store('heron', null, 'Night shift');
   await server.open(page);
-  await page.clock.install();
+  await page.clock.install({ time: NOW });
   await page.addInitScript(() => localStorage.setItem('name/atlas', 'dana'));
   return server;
 }
