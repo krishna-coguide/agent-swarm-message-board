@@ -17,9 +17,9 @@
   import { woven } from '../unheard/woven';
   import { BEST_PLACE, type Common, isAwaited, placeOf } from './common.svelte';
   import Found from './Found.svelte';
-  import { FoundInAll } from './foundInAll.svelte';
   import Fresh from './Fresh.svelte';
   import { litAmong, type Placed } from './gathered.svelte';
+  import { Hits, inAll } from './hits.svelte';
   import Late from './Late.svelte';
   import Orders from './Orders.svelte';
   import Queued, { queuedIn } from './Queued.svelte';
@@ -57,8 +57,9 @@
   }: Props = $props();
 
   const list = $derived(together.list({ type: 'swarm' }, words));
-  const found = new FoundInAll(
-    untrack(() => together),
+  const everywhere = untrack(() => inAll(together));
+  const found = new Hits(
+    () => everywhere,
     () => words,
     () => common.round,
     () => common.members,

@@ -6,7 +6,7 @@ import type { Board, PlacedRow, Together } from '../board/board';
 import { once } from '../board/once.svelte';
 import { nowhere, type Stood } from '../board/stood';
 import { swarms } from '../remembered';
-import type { Member } from './foundInAll.svelte';
+import type { Member } from './hits.svelte';
 import { Gathered, isSame, type Placed, placedOf } from './gathered.svelte';
 
 const FEED = { type: 'swarm' } as const;

@@ -217,6 +217,32 @@ test('one that never answers is waited for once, and not for the names again', a
   expect(asked()).toBe(before);
 });
 
+for (const [where, address] of [
+  ['one swarm', '/s/platform/'],
+  ['all of them', '/'],
+] as const)
+  test(`in ${where} the line drops while each word is asked for by itself: the search waits for it`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    store(platform, 'Refunds fail', 1);
+    await page.goto(address);
+    await expect(rows(page)).toHaveCount(1);
+    for (const server of [platform, support])
+      server.onCall = (call) => {
+        if (call.type !== 'feed' || !call.words || call.words.includes(' ')) return true;
+        server.onHello = () => false;
+        return false;
+      };
+    await field(page).fill('invoice harbour');
+    await expect(async () => {
+      await waitOnce(page);
+      const waits = list(page).getByText('The search starts when the connection is back');
+      await expect(waits).toBeVisible({ timeout: 100 });
+    }).toPass();
+    await expect(head(page)).toHaveText('invoice harbour');
+  });
+
 test('nowhere is not said of a word that is still being typed', async ({
   page,
   swarms: { platform, support },

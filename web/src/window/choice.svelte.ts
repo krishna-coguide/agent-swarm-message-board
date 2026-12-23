@@ -6,8 +6,8 @@ import type { Board, List, Refused } from '../board/board';
 import { nowhere, type Stood } from '../board/stood';
 import type { View } from '../router';
 import type { Answers, Row, Source } from '../wire';
-import { Names } from '../writing/told.svelte';
 import { Best } from './best.svelte';
+import type { Member } from './hits.svelte';
 
 const FEED: Source = { type: 'swarm' };
 const INBOX: Source = { type: 'inbox' };
@@ -28,9 +28,8 @@ export class Choice {
   readonly #stood: Stood;
   /** What was open when a search began. What is opened in a search does not outlast it. */
   #before: { item: number | null } | null = null;
-  readonly #names: Names;
-  /** The members whose names begin with a word of this search. */
-  #members = $state.raw<Record<string, string[]>>({});
+  /** Who has been found in this search, by the beginning of the name. */
+  members: Record<string, readonly Member[]> = {};
   /** The list whose row in the side was pressed, until it has let in what waits. */
   pressed = $state.raw<string | null>(null);
   /** Changes each time something is let in. */
@@ -59,7 +58,6 @@ export class Choice {
   constructor(board: Board, stood = nowhere()) {
     this.#board = board;
     this.#stood = stood;
-    this.#names = new Names((call, signal) => board.ask(call, signal));
     // What the board looks at while it asks must not make this anew.
     untrack(() => void this.again());
   }
@@ -89,19 +87,8 @@ export class Choice {
     else if (this.#before) {
       this.lastOpen = this.#before.item;
       this.#before = null;
-      this.#members = {};
+      this.members = {};
     }
-  }
-
-  /** Null until they are known. */
-  membersOf(word: string): string[] | null {
-    return this.#members[word] ?? null;
-  }
-
-  async findMembers(word: string, signal: AbortSignal): Promise<void> {
-    if (this.#members[word]) return;
-    const found = await this.#names.find(word, signal).catch(() => []);
-    if (!signal.aborted) this.#members = { ...this.#members, [word]: found };
   }
 
   /** What waits in a list comes in, and the list is at its top again. Says how much that was. */

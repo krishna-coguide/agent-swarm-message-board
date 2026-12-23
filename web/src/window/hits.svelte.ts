@@ -2,18 +2,84 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { untrack } from 'svelte';
-import type { Board, PlacedRow } from '../board/board';
+import type { Board, MergedList, PlacedRow, Silence } from '../board/board';
 import { apart } from '../board/apart.svelte';
 import { FromEach, PATIENCE_MS } from '../board/fromEach.svelte';
 import type { LiveTogether } from '../board/together.svelte';
 import { swarms } from '../remembered';
-import type { Topic } from '../wire';
+import type { Source, Topic } from '../wire';
 import { Names } from '../writing/told.svelte';
 import { apartOf } from './apart';
+import { rowsOf } from './choice.svelte';
 import { Searching } from './searching.svelte';
 import { topicsNear } from './slip';
 
 const FEED = { type: 'swarm' } as const;
+
+/** What is searched: one swarm, or all of hers. */
+export type Searched = {
+  /** Everybody who has to answer. */
+  readonly names: readonly string[];
+  readonly boards: readonly Board[];
+  /** Those that nobody hears. */
+  readonly silent: readonly { readonly swarm: string; readonly silence: Silence }[];
+  readonly isTooOld: boolean;
+  list(words: string): Pick<MergedList, 'rows' | 'waiting' | 'hasMore' | 'letIn' | 'more'>;
+  hasAnswered(board: Board, words: string): boolean;
+};
+
+export const inAll = (together: LiveTogether): Searched => ({
+  /** Also in a browser that keeps nothing. */
+  get names() {
+    const { boards, silent } = together;
+    const all = [boards, silent, swarms()].flatMap((some) => some.map(({ swarm }) => swarm));
+    return all.filter((name, at) => all.indexOf(name) === at).sort();
+  },
+  get boards() {
+    return together.boards;
+  },
+  get silent() {
+    return together.silent;
+  },
+  get isTooOld() {
+    return together.isTooOld;
+  },
+  list: (words) => together.list(FEED, words),
+  hasAnswered: (board, words) => board.list(FEED, words).rows !== null,
+});
+
+export const inOne = (board: () => Board, source: () => Source): Searched => ({
+  get names() {
+    return [board().swarm];
+  },
+  get boards() {
+    return [board()];
+  },
+  get silent() {
+    const { offlineSince: since, swarm } = board();
+    return since === null ? [] : [{ swarm, silence: { type: 'unreached', since } as const }];
+  },
+  get isTooOld() {
+    return board().isOutdated;
+  },
+  list: (words) => {
+    const list = board().list(source(), words);
+    return {
+      get rows() {
+        return list.rows && rowsOf(list).map((row) => ({ board: board(), row }));
+      },
+      get waiting() {
+        return list.waiting;
+      },
+      get hasMore() {
+        return list.hasMore;
+      },
+      letIn: () => list.letIn(),
+      more: () => list.more(),
+    };
+  },
+  hasAnswered: (board, words) => board.list(source(), words).rows !== null,
+});
 
 export type Member = { readonly board: Board; readonly name: string };
 type PlacedTopic = { readonly board: Board; readonly topic: Topic };
@@ -77,9 +143,9 @@ class Called {
   }
 }
 
-/** What a search through all swarms has found, and what it may say of it. Made with the page. */
-export class FoundInAll {
-  readonly #together: LiveTogether;
+/** What a search has found, and what it may say of it. Made with the list. */
+export class Hits {
+  readonly #searched: () => Searched;
   readonly #words: () => string;
   readonly #round: () => number;
   readonly searching: Searching;
@@ -93,22 +159,16 @@ export class FoundInAll {
       () =>
         new Called(
           word,
-          () => this.#together.boards,
-          (board) => board.list(FEED, this.#words()).rows !== null,
+          () => this.#searched().boards,
+          (board) => this.#searched().hasAnswered(board, this.#words()),
         ),
     );
   });
 
-  /** Every swarm that she is signed in to, also in a browser that keeps nothing. */
-  readonly #all = $derived.by(() => {
-    const { boards, silent } = this.#together;
-    const names = [boards, silent, swarms()].flatMap((some) => some.map(({ swarm }) => swarm));
-    return names.filter((name, at) => names.indexOf(name) === at).sort();
-  });
-  readonly #silent = $derived.by(() => this.#together.silent.map(({ swarm }) => swarm));
+  readonly #silent = $derived.by(() => this.#searched().silent.map(({ swarm }) => swarm));
   readonly #rows = $derived.by(() => {
     const words = this.#words();
-    return words ? this.#together.list(FEED, words).rows : null;
+    return words ? this.#searched().list(words).rows : null;
   });
   readonly #hasRows = $derived.by(() => (this.#rows?.length ?? 0) > 0);
   readonly #unanswered = $derived.by(() => this.#unansweredFor(this.#words()));
@@ -128,22 +188,23 @@ export class FoundInAll {
   readonly #isNowhere = $derived.by(
     () => this.#words() !== '' && this.#settled(this.#words())?.length === 0,
   );
-  readonly apart = $derived.by(() => {
-    if (!this.#isNowhere || this.isOffline) return null;
+  readonly #parts = $derived.by(() => {
+    if (!this.#isNowhere) return null;
     return apartOf(this.#words(), (words) => (this.isRested ? this.#settled(words) : null));
   });
+  readonly apart = $derived.by(() => (this.isOffline ? null : this.#parts));
   /** The only word, if it is nowhere. It can still be the name of somebody or something. */
   readonly lone = $derived.by(() => (this.apart ? this.searching.word : ''));
   /** Whose names begin with the only word. */
   readonly members = $derived.by(() => {
     const { word } = this.searching;
     if (!word) return [];
-    const boards: readonly Board[] = this.#together.boards;
+    const { boards } = this.#searched();
     const found = this.#found()[word]?.filter(({ board }) => boards.includes(board));
     return found ?? this.#called?.members ?? null;
   });
   readonly #topics = $derived.by(() =>
-    this.#together.boards.flatMap((board) =>
+    this.#searched().boards.flatMap((board) =>
       (board.topics?.topics ?? []).map((topic): PlacedTopic => ({ board, topic })),
     ),
   );
@@ -153,26 +214,27 @@ export class FoundInAll {
   /** One slip away, if nobody and nothing is called so. */
   readonly topicsNear = $derived.by((): PlacedTopic[] => {
     if (!this.lone || this.members?.length || this.topics.length) return [];
-    return this.#together.boards.flatMap((board) =>
+    return this.#searched().boards.flatMap((board) =>
       topicsNear(this.lone, board.topics?.topics ?? []).map((topic) => ({ board, topic })),
     );
   });
 
   /** She has stopped typing. */
   readonly isRested = $derived.by(() => this.searching.rested === this.#words());
-  /** Nobody can be asked. */
+  /** Nobody can be asked, or not any more for what is still to be known. */
   readonly isOffline = $derived.by(() => {
-    const silent = this.#together.isTooOld ? this.#unanswered : this.missing;
-    return this.#words() !== '' && silent.length === this.#all.length;
+    if (this.#words() === '') return false;
+    const { isTooOld, names } = this.#searched();
+    const silent = isTooOld ? this.#unanswered : this.missing;
+    const isUnheard = isTooOld || names.every((name) => this.#silent.includes(name));
+    return silent.length === names.length || (isUnheard && this.#isNowhere && !this.#parts);
   });
   /** One of them is only out of reach, and is searched once it is back. */
   readonly isDropped = $derived.by(() =>
-    this.#together.silent.some(
-      ({ swarm, silence }) => silence.type === 'unreached' && this.missing.includes(swarm),
-    ),
+    this.#searched().silent.some(({ silence }) => silence.type === 'unreached'),
   );
   get isTooOld(): boolean {
-    return this.#together.isTooOld;
+    return this.#searched().isTooOld;
   }
 
   /** Null while something is on its way. Together, or the members would push down what she is about to
@@ -192,12 +254,12 @@ export class FoundInAll {
 
   /** `round`: another one each time something is let in. */
   constructor(
-    together: LiveTogether,
+    searched: () => Searched,
     words: () => string,
     round: () => number,
     found: () => Record<string, readonly Member[]>,
   ) {
-    this.#together = together;
+    this.#searched = searched;
     this.#words = words;
     this.#round = round;
     this.#found = found;
@@ -214,16 +276,16 @@ export class FoundInAll {
   }
 
   #unansweredFor(words: string): string[] {
-    const { boards } = this.#together;
+    const searched = this.#searched();
     const hasAnswered = (swarm: string) =>
-      boards.some((board) => board.swarm === swarm && board.list(FEED, words).rows !== null);
-    return words ? this.#all.filter((swarm) => !hasAnswered(swarm)) : [];
+      searched.boards.some((board) => board.swarm === swarm && searched.hasAnswered(board, words));
+    return words ? searched.names.filter((swarm) => !hasAnswered(swarm)) : [];
   }
 
   /** Null as long as anybody who can be heard still owes an answer: the list of all goes on without one
    * that is late, but that something is nowhere only all of them can say. */
   #settled(words: string): readonly PlacedRow[] | null {
     const isOwed = this.#unansweredFor(words).some((swarm) => !this.#silent.includes(swarm));
-    return isOwed ? null : this.#together.list(FEED, words).rows;
+    return isOwed ? null : this.#searched().list(words).rows;
   }
 }

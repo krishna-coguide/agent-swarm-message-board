@@ -22,6 +22,9 @@
     isTouched: boolean;
     round: number;
     isLead?: boolean;
+    /** Each says its swarm. */
+    isPlaced?: boolean;
+    hasTopic?: boolean;
     textsOf: (board: Board) => Texts | undefined;
     isUnread?: (one: PlacedRow) => boolean;
     /** While the field leads through them. */
@@ -38,6 +41,8 @@
     isTouched,
     round,
     isLead = false,
+    isPlaced = true,
+    hasTopic = true,
     textsOf,
     isUnread = ({ board, row }) => isUnreadIn(board, row),
     optionFor = () => ({}),
@@ -47,7 +52,6 @@
   const openPost = $derived(postOf(open));
 </script>
 
-<!-- Of several swarms, each with its own. -->
 {#each rows as one (`${one.board.swarm} ${one.row.listed.item}`)}
   {const { board, row } = $derived(one)}
   {const { item } = $derived(row.listed)}
@@ -58,7 +62,7 @@
     {row}
     href={hrefOf(board.swarm, item)}
     me={board.me}
-    swarm={board.swarm}
+    swarm={isPlaced ? board.swarm : null}
     {words}
     draft={isInField ? '' : begunIn(board.draft(item))}
     isOpen={isSame(place, lit)}
@@ -67,7 +71,7 @@
     {round}
     {isLead}
     isAgreed={false}
-    hasTopic
+    {hasTopic}
     lift={liftOf(one)}
     texts={textsOf(board)?.of(item)}
     onneed={() => textsOf(board)?.want(item) ?? (() => {})}

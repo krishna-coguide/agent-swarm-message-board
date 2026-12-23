@@ -4,18 +4,20 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import type { PlacedRow } from '../board/board';
-  import type { FoundInAll } from './foundInAll.svelte';
+  import type { Hits } from './hits.svelte';
   import { leading, ratingOf } from './members';
   import Near from './Near.svelte';
 
   type Props = {
-    found: FoundInAll;
+    found: Hits;
+    /** Several swarms are searched, and each row says which one it is in. */
+    isPlaced?: boolean;
     words: string;
     /** The field stands in the place of the head, so the head stands here. */
     isAtHead: boolean;
     rows: Snippet<[some: readonly PlacedRow[], searched: string]>;
   };
-  let { found, words, isAtHead, rows }: Props = $props();
+  let { found, isPlaced = true, words, isAtHead, rows }: Props = $props();
 
   const NUMBERS = ['three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
 
@@ -45,9 +47,9 @@
   </p>
 {/snippet}
 
-{#snippet near(some: FoundInAll['topics'])}
+{#snippet near(some: Hits['topics'])}
   {#each some as { board, topic } (`${board.swarm} ${topic.name}`)}
-    <Near swarm={board.swarm} source={{ type: 'topic', name: topic.name }} isPlaced />
+    <Near swarm={board.swarm} source={{ type: 'topic', name: topic.name }} {isPlaced} />
   {/each}
 {/snippet}
 
@@ -70,7 +72,7 @@
           source={{ type: 'author', name }}
           rating={ratingOf(board, name)}
           letters={lone ? 0 : word.length}
-          isPlaced
+          {isPlaced}
         />
       {/each}
     </div>
