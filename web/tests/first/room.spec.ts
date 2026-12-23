@@ -1047,6 +1047,33 @@ test('a picture that is still being read answers whom it was pasted for, whoever
     .toMatchObject({ author: 'dana', to: 2 });
 });
 
+test('the first picture taken out while the second is being read leaves her words in her hand', async ({
+  dana,
+  page,
+}) => {
+  await dana.takeFiles();
+  await dana.open({ items: [post(1, 'dana', 'Good morning'), answer(2, 'heron', 'Is it red?')] });
+  await dana.line.fill('Two tests');
+  await dana.paste('build.png');
+  await expect(dana.room.getByRole('textbox', { name: 'What build.png shows' })).toBeFocused();
+  const gate = await page.evaluateHandle(() => {
+    const [look, { promise, resolve }] = [window.createImageBitmap, Promise.withResolvers<null>()];
+    window.createImageBitmap = async (file: ImageBitmapSource) => {
+      await promise;
+      return look(file);
+    };
+    return { read: () => resolve(null) };
+  });
+  await dana.paste('second.png');
+  await dana.room.getByRole('button', { name: 'Take out build.png' }).click();
+  await page.keyboard.type(' fail');
+  await gate.evaluate(({ read }) => read());
+  await expect(dana.room.getByRole('figure', { name: 'second.png' })).toBeVisible();
+  await page.keyboard.type(' here.');
+  const words = dana.room.getByRole('textbox', { name: 'What second.png shows' });
+  await expect(words).toHaveValue('Two tests fail here.');
+});
+
 test('a second file dropped in front of the first leaves her line as it is', async ({
   dana,
   page,
