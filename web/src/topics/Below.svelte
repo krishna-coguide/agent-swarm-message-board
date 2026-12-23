@@ -4,15 +4,14 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import Bird from '../bird/Bird.svelte';
-  import { type Goal, isSameGoal } from '../jump/light';
   import { type Place, saysSwarm } from '../jump/places';
   import { ICONS } from '../jump/Places.svelte';
   import { onlyWhatLayThere } from '../jump/pressed';
   import type { Jump } from '../jump/search.svelte';
   import Icon from '../parts/Icon.svelte';
-  import { whole } from '../window/whole';
   import None from './None.svelte';
   import type { Typing } from './typing.svelte';
+  import Ways from './Ways.svelte';
 
   /** What stands at the field while somebody types: under it, on the phone above it. */
   type Props = {
@@ -32,17 +31,14 @@
   /** On the phone the sentence stands beside the rows, and other words would move them. */
   const isNowhere = $derived(isPhone ? drawn.wasNowhere : typing.isNowhere);
   const SEARCH = { kind: 'search' } as const;
-  const isLit = (goal: Goal) => jump.lit !== null && isSameGoal(goal, jump.lit);
 
   onDestroy(() => typing.forget());
 
   const keyOf = ({ kind, swarm, name }: Place) => `${kind} ${swarm} ${name}`;
-  /** The field keeps the focus, or the keyboard of the phone would go. */
-  const stay = (event: Event) => event.preventDefault();
 </script>
 
 {#snippet none()}
-  <span class="none" style:visibility={typing.saysNone ? null : 'hidden'}>
+  <span class={{ none: true, phone: isPhone }} style:visibility={typing.saysNone ? null : 'hidden'}>
     {#if within}<None {words} within={isNowhere ? null : within} />{:else}No topic is called <b>
         {words}
       </b>{/if}
@@ -66,35 +62,7 @@
 {/snippet}
 
 {#if words && isPhone}
-  {const { beside } = $derived(typing)}
-  <!-- Beside an old name the others stand whole or not at all, and it comes last: they stay where
-       they are. -->
-  {#key beside?.name}
-    <div class="ways" {@attach whole} {@attach onlyWhatLayThere}>
-      {#if drawn.isNone}{@render none()}{/if}
-      {#if drawn.canSearch}
-        <a class={{ lit: isLit(SEARCH) }} href={jump.hrefOf(SEARCH)} data-whole={beside && 'last'}>
-          Search posts
-        </a>
-      {/if}
-      {#if typing.away}
-        <button
-          class="away"
-          data-whole={beside && ''}
-          onpointerdown={stay}
-          onclick={typing.away.show}
-        >
-          {typing.away.says}
-          {typing.away.arrow}
-        </button>
-      {/if}
-      {#if beside}
-        <a class={{ old: true, lit: isLit(beside) }} href={jump.hrefOf(beside)}>
-          #{beside.name}
-        </a>
-      {/if}
-    </div>
-  {/key}
+  <Ways {typing} {jump} {none} />
 {:else if words && list && (all.length || drawn.canSearch || (drawn.isNone && typing.saysNone))}
   <div class="below" {@attach onlyWhatLayThere}>
     {#if drawn.isNone}{@render none()}{/if}
@@ -114,8 +82,7 @@
 {/if}
 
 <style>
-  a,
-  button {
+  a {
     display: flex;
     align-items: center;
     color: var(--text-2);
@@ -196,55 +163,12 @@
     clip-path: inset(50%);
   }
 
-  .ways {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    height: 42px;
-    padding: 0 0 6px 4px;
-
-    .none {
-      overflow: hidden;
-      color: var(--text-1);
-      font-size: 15px;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    :is(a, button) {
-      flex: none;
-      height: 34px;
-      padding: 0 13px;
-      border-radius: 17px;
-      background: var(--on);
-      font-size: 14px;
-      white-space: nowrap;
-    }
-
-    [data-whole] {
-      flex: 0 1 auto;
-      overflow: hidden;
-      min-width: 0;
-
-      &:global([hidden]) {
-        display: none;
-      }
-    }
-
-    :is(.away, .old, .lit) {
-      background: var(--edge-strong);
-      color: var(--text-1);
-    }
-
-    /* Room for a finger. */
-    .old {
-      position: relative;
-
-      &::after {
-        position: absolute;
-        inset: -5px 0;
-        content: '';
-      }
-    }
+  .phone {
+    display: block;
+    overflow: hidden;
+    color: var(--text-1);
+    font-size: 15px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 </style>

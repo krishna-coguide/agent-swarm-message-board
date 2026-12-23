@@ -8,18 +8,23 @@ const WAYS = 'a, button';
 /** What it is for, also if it is drawn anew meanwhile. Of a button the words can change, and no two of them
  * stand there. */
 const saysOf = (way: Element) => (way instanceof HTMLAnchorElement ? way.href : 'button');
-const allIn = (rows: HTMLElement) => Array.from(rows.querySelectorAll(WAYS), saysOf).join(' ');
+/** Each with its place: it can move without another one coming. */
+const allIn = (rows: HTMLElement) =>
+  Array.from(rows.querySelectorAll(WAYS), (way) => {
+    const { left, top } = way.getBoundingClientRect();
+    return `${saysOf(way)} ${left} ${top}`;
+  }).join(' ');
 
 function wayIn(rows: HTMLElement, { target }: Event): string | null {
   const way = target instanceof Element ? target.closest(WAYS) : null;
   return way && rows.contains(way) ? saysOf(way) : null;
 }
 
-/** On what holds rows that an answer can change, also while she presses: once they have changed, a press is
- * only for the row on which it went down. The browser gives that of a finger to whatever lies there when it
- * is let go. As long as nothing has changed the browser knows best: near the border of two rows it can take
- * the one for the press and the other for the click. One that went down beside the rows counts, because
- * Safari gives it to the nearest, and so does a key, which has no press before it. */
+/** On what holds rows that an answer can change, also while she presses: once one of them has changed
+ * or moved, a press is only for the row on which it went down. The browser gives that of a finger to whatever
+ * lies there when it is let go. As long as all stand as they did the browser knows best: near the border of
+ * two rows it can take the one for the press and the other for the click. One that went down beside the rows
+ * counts, because WebKit gives it to the nearest, and so does a key, which has no press before it. */
 export const onlyWhatLayThere: Attachment<HTMLElement> = (rows) => {
   let pressed: { way: string; all: string } | null = null;
   const capture = { capture: true };

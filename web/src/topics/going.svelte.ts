@@ -2,19 +2,22 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Attachment } from 'svelte/attachments';
-import type { Typing } from './typing.svelte';
+import type { Standing, Typing } from './typing.svelte';
 
 /** Says what is found out of sight, and goes there when she asks for it. Typing never moves the page. */
 export class Going {
   constructor(
     private readonly typing: Typing,
     private readonly isAtHead: () => boolean,
+    /** Under the field, and all that is found stands in it. */
+    private readonly hasList: () => boolean,
   ) {}
 
   readonly follow: Attachment<HTMLElement> = (box) => {
     const { typing } = this;
     if (!typing.words.trim()) {
       typing.away = typing.onPage = null;
+      typing.inSight = [];
       return;
     }
     const { hits } = typing;
@@ -30,7 +33,15 @@ export class Going {
       const below = places.find((link) => nameOf(link).bottom > lowerEdgeOf(box));
       box.scrollTop = placeFor(below ?? first, box);
     };
-    const look = () => (typing.away = beyond(box, found, (name) => typing.show?.(name)));
+    const look = () => {
+      const isNamed = (name: string) => !this.hasList() && typing.isUnsaid(name);
+      typing.away = beyond(box, found, isNamed, (name) => typing.show?.(name));
+      const seen = [...found].flatMap(([name, links]) => {
+        const link = links.find((link) => isSeen(link, box));
+        return link ? [[name, standingOf(link)] as const] : [];
+      });
+      if (String(seen) !== String(typing.inSight)) typing.inSight = seen;
+    };
     // Also when the keyboard of a phone comes.
     const byHeight = new ResizeObserver(look);
     byHeight.observe(box);
@@ -43,6 +54,9 @@ export class Going {
     };
   };
 }
+
+const standingOf = (link: HTMLElement): Standing =>
+  link.closest('.register') ? 'register' : 'above';
 
 const lowerEdgeOf = (box: HTMLElement) => box.getBoundingClientRect().bottom;
 
@@ -61,10 +75,12 @@ function placeFor(link: HTMLElement, box: HTMLElement): number {
   return from - box.clientHeight * 0.3;
 }
 
-/** Counted is what lies where the arrow points. A name can stand on the page twice. */
+/** Counted is what lies where the arrow points. A name can stand on the page twice. `isNamed`: said by its
+ * name if it is out of sight, since nothing else says it. */
 function beyond(
   box: HTMLElement,
   found: Map<string, HTMLElement[]>,
+  isNamed: (name: string) => boolean,
   show: (name: string) => void,
 ): Typing['away'] {
   const hidden = [...found].flatMap(([name, links]) => {
@@ -73,9 +89,11 @@ function beyond(
   });
   const below = hidden.filter(({ isBelow }) => isBelow);
   const above = hidden.filter(({ isBelow }) => !isBelow);
-  const next = below[0] ?? above.at(-1);
+  const lost = hidden.find(({ name }) => isNamed(name));
+  const next = lost ?? below[0] ?? above.at(-1);
   if (!next) return null;
   const count = below.length || above.length;
-  const says = hidden.length === 1 ? next.name : `${count} ${next.isBelow ? 'below' : 'above'}`;
+  const says =
+    lost || hidden.length === 1 ? next.name : `${count} ${next.isBelow ? 'below' : 'above'}`;
   return { says, arrow: next.isBelow ? '↓' : '↑', show: () => show(next.name) };
 }

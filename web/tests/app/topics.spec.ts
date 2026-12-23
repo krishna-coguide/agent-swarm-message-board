@@ -1,7 +1,7 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { Server } from '../board/server';
 import { scrollTo, T, test, waitOnce } from '../board/swarms';
 
@@ -602,6 +602,7 @@ test('what platform does not have is found in support, and Enter waits for it', 
   swarms.support.store('moss', null, 'By its name', ['constructor'], T + 1);
   await page.goto('/s/platform/topics');
   await expect(total(page)).toHaveText('90');
+  await scrollTo(box(page), 200);
   await field(page).fill('promi');
   const rows = page.getByRole('option');
   await expect(rows).toHaveText(['Search posts']);
@@ -615,6 +616,7 @@ test('what platform does not have is found in support, and Enter waits for it', 
   await expect(field(page)).not.toBeFocused();
   await page.goBack();
   await expect(field(page)).toHaveValue('promi');
+  await expect.poll(() => place(page)).toBe(200);
   await expect(page.getByRole('option', { name: 'promises' })).toHaveAttribute(
     'aria-selected',
     'true',
@@ -669,6 +671,50 @@ test('as long as nothing has changed, a tap near the border of two rows opens th
     clicked?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
   });
   await expect(page).toHaveURL('/?words=re');
+});
+
+test('by finger, a pill opens nothing if its neighbour has moved under her thumb', async ({
+  page,
+  swarms,
+}) => {
+  fill(swarms);
+  const { platform, support } = swarms;
+  platform.store('heron', null, 'All', ['all-the-returns-of-everybody'], T - 2);
+  platform.store('heron', null, 'Zinc', ['zinc-returns'], T - 1);
+  support.store('moss', null, 'Back', ['returns'], T);
+  platform.members = ['returns-desk'];
+  // Still a phone, and all of them have room.
+  await page.setViewportSize({ width: 700, height: 500 });
+  await page.goto('/s/platform/topics');
+  await expect(total(page)).toHaveText('92');
+  await field(page).fill('ret');
+  const away = page.locator('.ways button');
+  const pill = page.locator('.ways a').filter({ hasText: 'support' });
+  await expect(page.locator('.ways a')).toHaveText([
+    'Search posts',
+    /returns.*support/,
+    'returns-desk',
+  ]);
+  const cdp = await page.context().newCDPSession(page);
+  await scrollTo(box(page), 200);
+  for (const [from, opens] of [
+    [78, null],
+    [24, '/s/support/topic/returns'],
+  ] as const) {
+    // Only with the caret there does something say where "go" leads.
+    await field(page).focus();
+    await scrollTo(box(page), 0);
+    await expect(away).toHaveText(/^all-the-returns-of-everybody/);
+    const stood = await pill.boundingBox();
+    const at = { x: (stood?.x ?? 0) + from, y: (stood?.y ?? 0) + 17 };
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+    // The page still rolls, and the shorter name takes the others along to the left.
+    await scrollTo(box(page), 200);
+    await expect(away).toHaveText(/^zinc-returns/);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await waitOnce(page);
+    await expect(page).toHaveURL(opens ?? '/s/platform/topics');
+  }
 });
 
 for (const width of [1440, 390])
@@ -733,4 +779,199 @@ test('nobody of a swarm she has left stays, also while the next letters are on t
   await other.goto('/index.html');
   await other.evaluate(() => localStorage.removeItem('name/support'));
   await expect(rex).toHaveCount(0);
+});
+
+/** The latest stands at the top of the page, and the first at its end. */
+function known({ platform }: { platform: Server }): void {
+  for (const [at, name] of ['password-reset', 'accounts', 'billing', 'refunds'].entries())
+    platform.store('heron', null, name, [name], T + at);
+}
+
+test('on the phone the row above the field goes on past the edge, and where "go" leads is whole in it', async ({
+  page,
+  swarms,
+}) => {
+  known(swarms);
+  const { platform, support } = swarms;
+  support.store('moss', null, 'Long', ['reviews-of-everything-in-support'], T);
+  platform.members = ['reed-9', 'replies-to-customers-in-the-south'];
+  await page.setViewportSize({ width: 360, height: 700 });
+  await page.goto('/s/platform/topics');
+  await expect(total(page)).toHaveText('4');
+  const pills = page.locator('.ways > :is(a, button)');
+  const row = page.locator('.ways');
+  const isWhole = (says: string) =>
+    row.evaluate((row, says) => {
+      const pill = [...row.children].find((one) => one.textContent?.includes(says));
+      const [at, edge] = [pill, row].map((one) => one?.getBoundingClientRect());
+      return at && edge && at.left >= edge.left && at.right <= edge.right;
+    }, says);
+  await field(page).fill('re');
+  await expect(pills).toHaveText(['Search posts', /reviews-of-everything.*support/, 'reed-9']);
+  await expect(row).toHaveClass(/right/);
+  await row.evaluate((row) => row.scrollBy(1_000, 0));
+  await expect(row).toHaveClass(/left/);
+  // With a letter it is at its beginning again.
+  await field(page).fill('rep');
+  await expect(pills.first()).toHaveText(/replies-to-customers/);
+  await expect(pills.first()).toHaveClass(/lit/);
+  expect(await row.evaluate((row) => row.scrollLeft)).toBe(0);
+  expect(await isWhole('replies-to-customers')).toBe(true);
+  // Also with the next one, when it stood there already.
+  await field(page).fill('repl');
+  await expect(pills.first()).toHaveText(/replies-to-customers/);
+  expect(await isWhole('replies-to-customers')).toBe(true);
+  await field(page).press('Enter');
+  await expect(page).toHaveURL('/s/platform/by/replies-to-customers-in-the-south');
+});
+
+test('in the strip each place Enter can lead to is said, and the arrows reach it', async ({
+  page,
+  swarms,
+}) => {
+  known(swarms);
+  const { platform, support } = swarms;
+  support.store('moss', null, 'We keep them', ['promises'], T);
+  platform.members = ['kestrel-care', 'kestrel-db'];
+  await page.setViewportSize({ width: 1024, height: 300 });
+  await page.goto('/s/platform/topics');
+  await expect(total(page)).toHaveText('4');
+  await page.keyboard.press('/');
+  const says = page.locator('.all header p');
+  const line = page.locator('.beside');
+  await field(page).fill('promi');
+  await expect(line.getByRole('link', { name: 'promises in support' })).toHaveClass(/lit/);
+  await expect(line).not.toContainText('No topic');
+  await page.clock.runFor(500);
+  await expect(says).toHaveText('No topics. Enter opens promises in support.');
+  // The field cannot finish it, so its name stands in the place of the number.
+  await field(page).fill('res');
+  const way = line.getByRole('button', { name: 'password-reset' });
+  await way.click();
+  await expect(box(page).locator('.name.best')).toHaveText('password-reset');
+  await field(page).fill('kes');
+  await page.clock.runFor(500);
+  await expect(says).toHaveText('No topics. Enter opens kestrel-care, a member.');
+  await field(page).press('ArrowDown');
+  await expect(says).toHaveText('Search posts');
+  await field(page).fill('nine');
+  await page.clock.runFor(500);
+  await expect(says).toHaveText('No topics. Enter searches the posts.');
+});
+
+test('the field says that a list is open once one stands there', async ({
+  page,
+  swarms: { platform },
+}) => {
+  platform.members = ['reed-9'];
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  platform.onCall = (call) => (call.type === 'names' ? promise : true);
+  await page.goto('/s/platform/topics');
+  await field(page).fill('re');
+  await expect(field(page)).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('listbox')).toHaveCount(0);
+  resolve(true);
+  await expect(page.getByRole('listbox')).toBeVisible();
+  await expect(field(page)).toHaveAttribute('aria-expanded', 'true');
+});
+
+for (const width of [761, 820])
+  test(`in the strip, ${width} wide, a long name to which Enter leads ends in dots, and pushes nothing away`, async ({
+    page,
+    swarms,
+  }) => {
+    fill(swarms);
+    const { platform, support } = swarms;
+    const [own, other] = [
+      'ask-for-a-reset-in-the-south-west',
+      'promises-that-we-made-in-the-south-west',
+    ];
+    platform.store('heron', null, 'Reset', [own], T - 2);
+    support.store('moss', null, 'Promised', [other], T + 9);
+    support.members = ['kes'];
+    await page.setViewportSize({ width, height: 600 });
+    await page.goto('/s/platform/topics');
+    await expect(total(page)).toHaveText('91');
+    await page.keyboard.press('/');
+    const line = page.locator('.beside');
+    const search = line.getByRole('link', { name: 'Search posts' });
+    const boxOf = async (way: Locator) => {
+      const { x = 0, width = 0 } = (await way.boundingBox()) ?? {};
+      return { left: x, right: x + width };
+    };
+    await field(page).fill('nine');
+    const stood = await boxOf(search);
+    for (const [words, name] of [
+      ['reset', own],
+      ['promises-', other],
+    ] as const) {
+      await field(page).fill(words);
+      const way = line.locator('.leads');
+      await expect(way.locator('.name')).toContainText(name);
+      expect(await boxOf(search)).toEqual(stood);
+      expect((await boxOf(way)).right).toBeLessThan(stood.left);
+      expect(await way.locator('.name').evaluate((name) => name.clientWidth)).toBeGreaterThan(42);
+      if (name === other) expect((await boxOf(way.locator('i'))).right).toBeLessThan(stood.left);
+    }
+    // The field finishes the name, but doesn't say whose member it is. The caret goes there, and nothing
+    // may change under the press.
+    await field(page).fill('ke');
+    const member = line.getByRole('link', { name: 'kes in support' });
+    await expect(member).toHaveClass(/lit/);
+    await member.focus();
+    await expect(member).toBeFocused();
+    await member.click();
+    await expect(page).toHaveURL('/s/support/by/kes');
+  });
+
+test('beside the field nobody of a swarm she has left stays, also with the caret on his name', async ({
+  page,
+  swarms,
+  context,
+}) => {
+  fill(swarms);
+  swarms.support.members = ['kes'];
+  await page.setViewportSize({ width: 820, height: 600 });
+  await page.goto('/s/platform/topics');
+  await expect(total(page)).toHaveText('90');
+  await page.keyboard.press('/');
+  await field(page).fill('ke');
+  const member = page.locator('.beside').getByRole('link', { name: 'kes in support' });
+  await member.focus();
+  await expect(member).toBeFocused();
+  const other = await context.newPage();
+  await other.goto('/index.html');
+  await other.evaluate(() => localStorage.removeItem('name/support'));
+  await expect(member).toHaveCount(0);
+});
+
+test('in the narrowest strip a long swarm keeps its ending, beside six letters of the topic or all of a short one', async ({
+  page,
+  swarms,
+}) => {
+  fill(swarms);
+  const swarm = 'customer-support-of-the-evening4';
+  const [other] = await join(page, [swarm]);
+  other?.store('moss', null, 'Promised', ['agreements-that-we-made', 'contract'], T);
+  await page.setViewportSize({ width: 761, height: 600 });
+  await page.goto('/s/platform/topics');
+  await expect(total(page)).toHaveText('90');
+  await page.keyboard.press('/');
+  for (const [words, name] of [
+    ['agree', 'agreements-that-we-made'],
+    ['contr', 'contract'],
+  ] as const) {
+    await field(page).fill(words);
+    const way = page.locator('.beside').getByRole('link', { name: `${name} in ${swarm}` });
+    await expect(way).toHaveClass(/lit/);
+    const ending = way.getByText('evening4', { exact: true });
+    await expect(ending).toBeVisible();
+    const { x = 0, width = 0 } = (await way.boundingBox()) ?? {};
+    const end = await ending.boundingBox();
+    expect((end?.x ?? 0) + (end?.width ?? 0)).toBeLessThanOrEqual(x + width);
+    const isCut = (part: Element) => part.scrollWidth > part.clientWidth;
+    expect(await way.locator('.stem').evaluate(isCut)).toBe(true);
+    expect(await way.locator('.name').evaluate(isCut)).toBe(name !== 'contract');
+    expect(await way.locator('.name').evaluate((name) => name.clientWidth)).toBeGreaterThan(50);
+  }
 });

@@ -3,17 +3,17 @@
 
 <script lang="ts">
   import { lettersIn } from '../jump/places';
-  import type { Typing } from './typing.svelte';
+  import type { Standing, Typing } from './typing.svelte';
 
   /** The name of a topic, with the letters in it that somebody types. */
-  let { name, typing }: { name: string; typing: Typing } = $props();
+  let { name, typing, at }: { name: string; typing: Typing; at: Standing } = $props();
 
   const isHit = $derived(typing.hits.includes(name));
   const [before, letters, after] = $derived(lettersIn(name, isHit ? typing.words : ''));
 </script>
 
 <!-- prettier-ignore -->
-<span class={{ name: true, hit: isHit, best: typing.lit === name }}
+<span class={{ name: true, hit: isHit, best: typing.isLitAt(name, at) }}
   >{before}{#if letters}<mark>{letters}</mark>{/if}{after}</span
 >
 

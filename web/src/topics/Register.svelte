@@ -43,9 +43,9 @@
     return news ? `${news === 'many' ? '50+' : news} new` : '';
   }
 
-  /** On the phone the keyboard covers the place where it speaks. */
+  /** While she types, or it would say twice how many there are. */
   function voicesIn(name: string): number {
-    const topic = isPhone && typing.hits.includes(name) && talking.find((one) => one.name === name);
+    const topic = typing.hits.includes(name) && talking.find((one) => one.name === name);
     return topic ? voicesOf(topic) : 0;
   }
 </script>
@@ -58,16 +58,18 @@
         {#each topics as { name, news, voices } (name)}
           <li>
             <a
-              class={{ news, best: typing.lit === name }}
+              class={{ news, best: typing.isLitAt(name, 'register') }}
               href={hrefOf(name)}
               data-topic={name}
-              aria-label={[name, voices && `${voices} talking`, news].filter(Boolean).join(', ')}
+              aria-label={[name, news || (voices && `${voices} talking`)]
+                .filter(Boolean)
+                .join(', ')}
             >
-              <Name {name} {typing} />
-              {#if voices}
-                <span class="voices">{voices}</span>
-              {:else if news}
+              <Name {name} {typing} at="register" />
+              {#if news}
                 <span class="count">{news}</span>
+              {:else if voices}
+                <span class="voices">{voices}</span>
               {/if}
             </a>
           </li>
@@ -157,7 +159,9 @@
     font-weight: 500;
   }
 
+  /* It comes while she types, and takes no width: the name must not break for it, and move the page. */
   .voices {
+    width: 0;
     color: var(--text-3);
     font-weight: 400;
   }
@@ -182,6 +186,10 @@
     p,
     .count {
       color: var(--silent);
+    }
+
+    a:has(> :global(.hit)) > .count {
+      color: var(--text-1);
     }
   }
 

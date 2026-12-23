@@ -3,8 +3,8 @@
 
 import { tick } from 'svelte';
 import type { Board } from '../board/board';
-import { type Goal, rowsOf } from '../jump/light';
-import { isSame, type Place, places as placesFor } from '../jump/places';
+import { type Goal, isSameGoal, rowsOf } from '../jump/light';
+import { begins, isSame, type Place, places as placesFor } from '../jump/places';
 import type { Jump } from '../jump/search.svelte';
 import { isForInput } from '../parts/keys';
 import type { Topic } from '../wire';
@@ -15,6 +15,8 @@ type Shown = {
   /** Where something is new for her. */
   readonly news: readonly string[];
 };
+
+export type Standing = 'above' | 'register';
 
 /** What stands below the places, all of it at once. */
 type Drawn = {
@@ -41,6 +43,8 @@ export class Typing {
   away = $state.raw<{ says: string; arrow: '↑' | '↓'; show: () => void } | null>(null);
   /** With the field at the head of the page: what is found, in the order in which it stands there. */
   onPage = $state.raw<readonly string[] | null>(null);
+  /** Of what is found the names in sight. One can stand on the page twice, in the register too. */
+  inSight = $state.raw<readonly (readonly [string, Standing])[]>([]);
   /** Brings a topic of the page into sight. Null while no page stands there. */
   show: ((name: string) => void) | null = null;
 
@@ -62,6 +66,10 @@ export class Typing {
   readonly beside = $derived.by(
     () => this.#beside.find(({ name }) => !this.shown()?.news.includes(name)) ?? null,
   );
+  /** Of another swarm. */
+  readonly elsewhere = $derived.by(
+    () => this.#topics.find(({ swarm }) => swarm !== this.board.swarm) ?? null,
+  );
   /** All topics of this swarm that fit. */
   readonly hits = $derived.by((): readonly string[] => {
     const { swarm } = this.board;
@@ -73,12 +81,16 @@ export class Typing {
   readonly ways = $derived.by((): readonly Goal[] | null => {
     if (!this.onPage) return null;
     const { swarm } = this.board;
-    const others = this.#topics.filter((topic) => topic.swarm !== swarm);
-    return [
+    const ways: Goal[] = [
       ...this.onPage.map((name): Place => ({ kind: 'topic', name, swarm })),
-      ...others,
+      ...(this.elsewhere ? [this.elsewhere] : []),
       ...(this.beside ? [this.beside] : []),
     ];
+    // Nobody gets less for it that no list stands there.
+    const rest = (this.#found?.rows ?? []).filter(
+      (row) => !ways.some((way) => isSameGoal(way, row)),
+    );
+    return [...ways, ...rest];
   });
   /** Not state: what was drawn last below the places. */
   #drawn: Drawn = NOTHING;
@@ -103,6 +115,8 @@ export class Typing {
       wasNowhere: words === this.#drawn.words ? this.#drawn.wasNowhere : this.isNowhere,
     });
   });
+  /** That is what the letters now in the field have found. */
+  readonly isDrawn = $derived.by(() => this.drawn.words === this.words.trim());
   readonly canSearch = $derived.by(() => this.board.offlineSince === null);
   /** Nothing fits, and nobody can say yet that no topic is called so. */
   readonly isUnsure = $derived.by(
@@ -119,6 +133,36 @@ export class Typing {
     const goal = this.jump().lit;
     return goal?.kind === 'topic' && goal.swarm === this.board.swarm ? goal.name : null;
   });
+
+  /** Not state: where Enter led last, and for which letters. */
+  #led: { words: string; goal: Goal } | null = null;
+  /** Where Enter leads, or led when the caret went to what stands beside the field: that may not change under
+   * her hand. */
+  readonly led = $derived.by((): Goal | null => {
+    const { words } = this;
+    const jump = this.jump();
+    const { lit, isInField } = jump;
+    if (lit || isInField || this.#led?.words !== words) this.#led = lit && { words, goal: lit };
+    const goal = this.#led?.goal ?? null;
+    return goal && 'swarm' in goal && !jump.isHers(goal.swarm) ? null : goal;
+  });
+  /** That, if the field cannot say all of it: it has to stand somewhere else. */
+  readonly unsaid = $derived.by((): Place | null => {
+    const goal = this.led;
+    if (!goal || !('name' in goal)) return null;
+    const isElsewhere = goal.kind !== 'swarm' && goal.swarm !== this.board.swarm;
+    return isElsewhere || !begins(goal.name, this.words) ? goal : null;
+  });
+  /** Of a topic of this page. */
+  isUnsaid(name: string): boolean {
+    const { unsaid } = this;
+    return unsaid?.kind === 'topic' && unsaid.swarm === this.board.swarm && unsaid.name === name;
+  }
+
+  /** Only where she sees it. Elsewhere the field says where Enter goes. */
+  isLitAt(name: string, at: Standing): boolean {
+    return this.lit === name && this.inSight.some(([seen, where]) => seen === name && where === at);
+  }
 
   get swarm(): string {
     return this.board.swarm;
@@ -142,6 +186,7 @@ export class Typing {
   /** Nobody looks at it any more. */
   forget(): void {
     this.#drawn = NOTHING;
+    this.#led = null;
   }
 
   /** Before the `Jump` hears it. */

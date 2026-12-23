@@ -55,10 +55,14 @@
   /** Then the field says where Enter goes, and its keys go through the rows. */
   const list = $derived(jump?.list ?? null);
   const drawn = $derived(hasRows ? list : null);
+  let stood = false;
   /** While what the new letters find is on its way, what stood there stays. */
-  const isOpen = $derived(
-    drawn !== null && words !== '' && (drawn.rows.length > 0 || drawn.members === null),
-  );
+  const isOpen = $derived.by(() => {
+    if (!drawn || words === '') stood = false;
+    else if (drawn.members !== null) stood = drawn.rows.length > 0;
+    else if (drawn.places.length > 0) stood = true;
+    return stood;
+  });
   const lit = $derived(jump?.lit ?? null);
 
   export function focus(): void {

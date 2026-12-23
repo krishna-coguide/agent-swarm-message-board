@@ -238,10 +238,12 @@ test('in the strip an old topic has its name at the field, and the arrows reach 
   const old = page(at).getByRole('link', { name: '#pricing' });
   await expect(old).toHaveText('#pricing');
   const newer = page(at).getByRole('link', { name: 'pricing-pages', exact: true });
-  await expect(newer).toHaveClass(/best/);
+  await expect(newer).not.toBeInViewport();
   await field(at).press('ArrowDown');
   await expect(old).toHaveClass(/lit/);
   await field(at).press('ArrowUp');
+  // The page goes along.
+  await expect(newer).toBeInViewport();
   await expect(newer).toHaveClass(/best/);
   await field(at).press('ArrowDown');
   await field(at).press('Enter');
@@ -255,6 +257,37 @@ test('on the phone an old topic is one press away, also with a newer one that fi
   await open(at, '?case=old');
   await at.keyboard.press('/');
   await at.keyboard.type('pricing');
-  await at.getByRole('link', { name: '#pricing' }).click();
+  await at.locator('.ways').getByRole('link', { name: 'pricing', exact: true }).click();
   await expect(at).toHaveURL(/\/topic\/pricing$/);
 });
+
+for (const [width, height] of [
+  [1440, 900],
+  [390, 844],
+] as const)
+  test(`${width} wide, a name is lit where she sees it, and nothing moves for the letters`, async ({
+    page: at,
+  }) => {
+    await at.setViewportSize({ width, height });
+    await open(at, '');
+    const box = page(at).locator('.box');
+    const stand = () =>
+      box
+        .locator('.register li, article')
+        .evaluateAll((all: HTMLElement[]) =>
+          all.map((one) => [one.offsetTop, one.offsetHeight, one.offsetLeft].join(' ')),
+        );
+    const stood = await stand();
+    await at.keyboard.press('/');
+    await at.keyboard.type('refunds');
+    const lit = box.locator('.name.best');
+    await expect(lit).toHaveCount(1);
+    await expect(box.locator('article .name.best')).toHaveText('refunds');
+    expect(await stand()).toEqual(stood);
+    const listed = box.locator('.register').getByRole('link', { name: 'refunds, 8 talking' });
+    await listed.scrollIntoViewIfNeeded();
+    await box.evaluate((box) => box.scrollBy(0, 250));
+    await expect(box.locator('.register .name.best')).toHaveText('refunds');
+    await expect(lit).toHaveCount(1);
+    await expect(listed).toContainText('8');
+  });

@@ -83,7 +83,14 @@
     if (headWidth - 36 - nameEnd - birdWidth < FRESH_PX) return 'over';
     return nameHeight > 30 ? 'second' : null;
   });
-  const going = untrack(() => new Going(typing, () => room.search.isAtHead));
+  const going = untrack(
+    () =>
+      new Going(
+        typing,
+        () => room.search.isAtHead,
+        () => !room.search.isAtHead && !isPhone,
+      ),
+  );
 
   let box = $state<HTMLElement>();
   let height = $state(0);
@@ -142,11 +149,39 @@
   const REST_MS = 500;
   /** For a screen reader, once typing rests. */
   let found = $state('');
+  /** Where the field has no list that says it. */
+  const opens = $derived.by(() => {
+    const goal = isPhone || room.search.isAtHead ? room.search.jump?.lit : null;
+    if (!goal) return null;
+    if (!('name' in goal)) return { name: 'Search posts', says: 'Enter searches the posts' };
+    const isElsewhere = goal.swarm !== board.swarm && goal.kind !== 'swarm';
+    const name = isElsewhere ? `${goal.name} in ${goal.swarm}` : goal.name;
+    const isMember = goal.kind === 'member';
+    return { name, says: `Enter opens ${name}${isMember ? ', a member' : ''}` };
+  });
+  /** All that has been said, or an answer that changes nothing would say it again. */
+  let said = { words: '', topics: '', name: '' };
   $effect(() => {
     const { length } = typing.hits;
-    const isSaid = isTyped && !typing.isUnsure;
-    const says = `${length || 'No'} ${length === 1 ? 'topic' : 'topics'}`;
-    const timer = setTimeout(() => (found = isSaid ? says : ''), REST_MS);
+    const { words } = typing;
+    const topics = `${length || 'No'} ${length === 1 ? 'topic' : 'topics'}`;
+    const now = { words, topics, name: opens?.name ?? '' };
+    if (!isTyped || typing.isUnsure) {
+      found = '';
+      said = { words: '', topics: '', name: '' };
+      return;
+    }
+    const isSaid = said.words === words && said.topics === topics;
+    if (isSaid && (said.name || !now.name)) {
+      // An arrow has moved the light.
+      if (now.name && said.name !== now.name) found = now.name;
+      said = { ...now, name: now.name || said.name };
+      return;
+    }
+    const timer = setTimeout(() => {
+      found = opens ? `${topics}. ${opens.says}.` : topics;
+      said = now;
+    }, REST_MS);
     return () => clearTimeout(timer);
   });
   /** Said of the topics on this page. */
