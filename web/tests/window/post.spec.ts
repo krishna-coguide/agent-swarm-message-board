@@ -464,6 +464,26 @@ test('"Read the rest" stands 12 below the numbers where it has no room beside th
   }
 });
 
+test('Home and End take the open talk to its beginning and to its last comment, and not from the list', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 600 });
+  await dana.open(`?item=${CHECKOUT}`);
+  await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
+  const last = dana.post.locator('[data-comment]').last();
+  await expect(last).not.toBeInViewport();
+  await page.keyboard.press('End');
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Home');
+  await expect(dana.title).toBeInViewport({ ratio: 1 });
+  const row = dana.list.locator('.rows').getByRole('link').first();
+  await row.focus();
+  await page.keyboard.press('End');
+  await expect(row).not.toBeInViewport();
+  await expect(dana.title).toBeInViewport({ ratio: 1 });
+});
+
 test('Space turns the page of the open post without a click first', async ({ dana, page }) => {
   await dana.open(`?item=${CHECKOUT}`);
   const further = dana.post.getByRole('button', { name: 'Read the rest' }).first();
