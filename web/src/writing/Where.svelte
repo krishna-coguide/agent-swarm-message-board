@@ -15,7 +15,15 @@
   import AddFile from './AddFile.svelte';
   import type { Where } from './foot';
   import { knownIn } from './known';
-  import { type Place, type Places, placesFor } from './places';
+  import {
+    type Group,
+    isUnmoved,
+    type Known,
+    type Place,
+    type Places,
+    placesFor,
+    rowOf,
+  } from './places';
   import type WhereRow from './WhereRow.svelte';
 
   type Props = {
@@ -58,6 +66,8 @@
   let at = $state.raw<Place | null>(null);
   /** So many topics of each swarm have no room. */
   let less = $state(0);
+  /** So many have room in the row on a phone, of the swarms as they stood there when it was counted. */
+  let room = $state.raw<{ of: unknown; most: number }>({ of: null, most: Infinity });
 
   const NOTHING_YET: Places = { groups: [], lit: null, isNew: false, isHers: true };
 
@@ -72,21 +82,43 @@
     return () => clearTimeout(late);
   });
 
-  let stood: { typed: string; known: typeof now } | null = null;
+  /** `most`: one has come back while topics to press stood there. So many stand in the row since, and nothing
+   * is measured anew, or fewer of the others would stand there and move. */
+  let stood: { typed: string; known: typeof now; most: number | null } | null = null;
   /** Once all is there it stays as it is until her next letter: a press must not meet another topic. Only
-   * where she is let in no more, that is seen at once. */
+   * where she is let in no more, that is seen at once, and where she is let in again if nothing she can
+   * press moves by it and Enter takes the same. */
   const known = $derived.by(() => {
-    if (isHere && isLoaded && stood?.typed !== typed) stood = { typed, known: now };
+    if (isHere && isLoaded && stood?.typed !== typed) stood = { typed, known: now, most: null };
     if (!stood) return now;
     stood.known = stood.known.flatMap((one) => {
       const next = now.find(({ swarm }) => swarm === one.swarm);
       return next?.word || !next ? (next ?? []) : one;
     });
+    for (const next of now) {
+      const isOut = stood.known.some(({ swarm, word }) => swarm === next.swarm && word);
+      if (!isOut || next.word || !next.isLoaded) continue;
+      const back = stood.known.map((one) => (one.swarm === next.swarm ? next : one));
+      const before = shownOf(stood.known);
+      const most = lengthOf(before.groups);
+      if (!isUnmoved(before, shownOf(back, most), isOfferOutside)) continue;
+      stood.known = back;
+      if (before.groups.some(({ topics }) => topics.length > 0)) stood.most = most;
+    }
     return stood.known;
   });
+  function shownOf(known: readonly Known[], most?: number): Pick<Places, 'groups' | 'lit'> {
+    const { groups, lit } = placesFor(known, typed, isExact, less);
+    return { groups: isOfferOutside ? inRow(groups, most) : groups, lit };
+  }
+  const inRow = (groups: readonly Group[], most = stood?.most ?? counted()) => rowOf(groups, most);
+  const counted = () => (room.of === (stood ?? now) ? room.most : Infinity);
+  const lengthOf = (groups: readonly Group[]) =>
+    groups.reduce((sum, { topics }) => sum + Math.max(1, topics.length), 0);
   const places = $derived(
     isLoaded || isLate ? placesFor(known, typed, isExact, less) : NOTHING_YET,
   );
+  const shown = $derived(isOfferOutside ? inRow(places.groups) : places.groups);
   const all = $derived(
     places.groups.flatMap(({ swarm, topics }) => topics.map((topic): Place => ({ swarm, topic }))),
   );
@@ -99,7 +131,19 @@
   const whole = $derived(isOfferOutside && taken?.topic.startsWith(typed) && typed ? taken : null);
 
   function mean(word: string, exactly = false): void {
-    [typed, isExact, at, less] = [word, exactly, null, 0];
+    [typed, isExact, at] = [word, exactly, null];
+    measure();
+  }
+
+  function measure(): void {
+    if (stood) stood.most = null;
+    less = 0;
+    room = { of: null, most: Infinity };
+  }
+
+  function shorten(): void {
+    const most = lengthOf(shown) - 1;
+    if (most > 0 && !stood?.most) room = { of: stood ?? now, most };
   }
 
   const nameOnly = namesOnly((name, odd) => {
@@ -110,7 +154,7 @@
 
   /** What stands above the keyboard of a phone. Null while she chooses nothing. */
   export function offers(): ComponentProps<typeof WhereRow> | null {
-    return isHere ? { groups: places.groups, taken, take, focus } : null;
+    return isHere ? { groups: shown, taken, take, focus, shorten } : null;
   }
 
   /** Said at once, also while the list still stands as it was. */
@@ -196,15 +240,15 @@
    * still too much it scrolls. */
   const fit: Attachment<HTMLElement> = (list) => {
     const most = Math.max(...places.groups.map(({ topics }) => topics.length));
-    const room = (innerHeight.current ?? 0) - list.getBoundingClientRect().top - EDGE_PX;
-    list.style.maxHeight = `${room}px`;
-    if (list.scrollHeight > room && most > 1) less += 1;
+    const height = (innerHeight.current ?? 0) - list.getBoundingClientRect().top - EDGE_PX;
+    list.style.maxHeight = `${height}px`;
+    if (list.scrollHeight > height && most > 1 && !stood?.most) less += 1;
   };
   const EDGE_PX = 16;
   const keepInSight: Attachment<HTMLElement> = (row) => row.scrollIntoView({ block: 'nearest' });
 </script>
 
-<svelte:window onresize={() => (less = 0)} />
+<svelte:window onresize={measure} />
 
 <div class="line">
   {#if isOpen}
@@ -227,6 +271,7 @@
           {onbeforeinput}
           onfocus={() => {
             stood = null;
+            measure();
             isHere = true;
           }}
           onblur={() => {
