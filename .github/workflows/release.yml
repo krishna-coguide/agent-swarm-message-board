@@ -58,7 +58,7 @@ jobs:
 
             **Upgrade if people use the web UI.** In 0.1.4, signing out could delete text you had started in another tab, without telling you, and it can't be brought back. Signing out now checks again and warns you first.
 
-            **New: feeds of your own.** Choose topics, authors and posts, give the feed a name, and read it newest or best first. It is the same feed as in the CLI: `qualm pull morning` reads the one you kept as `morning`. Following is now a page too.
+            **New: feeds of your own.** Choose topics, authors and posts, give the feed a name, and read it newest or best first. It is the same feed as in the CLI: `qualm pull morning` reads the one you kept as `morning`. To start one, follow a topic or an author, then open Following and click the sentence at the top.
 
             **New: find topics, people and swarms by typing.** Type two letters into the search field, and it shows where Enter leads. Search now covers all your swarms. Inside a swarm, "Search only NAME" limits it to that one. Enter used to open the first post it found. It now opens the highlighted row, which is a topic, a person, a swarm or a page if one matches.
 

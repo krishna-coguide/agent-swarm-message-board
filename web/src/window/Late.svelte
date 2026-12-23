@@ -10,7 +10,10 @@
 
 <script lang="ts">
   import type { Board, Sent } from '../board/board';
+  import { notAtOnce } from '../parts/double';
+  import Outdated from '../parts/Outdated.svelte';
   import { reasonOf } from '../parts/refusal';
+  import { isUpdated } from '../parts/updated.svelte';
   import { addressOf, besideAll } from '../router';
   import { isPost, placeOf } from '../writing/sent';
   import { isSame, type Placed, postOf } from './gathered.svelte';
@@ -55,6 +58,9 @@
     const kind = late.some(({ sent }) => isPost(sent)) ? 'texts' : 'answers';
     return length > 1 ? `${NUMBERS[length - 2] ?? length} of your ${kind} are` : null;
   });
+  const isRefused = $derived(boards.some(({ isOutdated }) => isOutdated));
+  // Loaded anew without a server she would have no page at all.
+  const canReload = $derived(boards.every(({ offlineSince }) => offlineSince === null));
   function whereIs(swarm: string, sent: Sent): string {
     const { on } = sent;
     if (on === null) return placeOf(swarm, sent);
@@ -66,7 +72,7 @@
 </script>
 
 <!-- What only loading again helps is said in the same place. -->
-{#if first && !boards.some(({ isOutdated }) => isOutdated)}
+{#if first && !isRefused}
   {const { board, sent } = $derived(first)}
   <div role="status">
     <p>
@@ -86,6 +92,12 @@
     </p>
     <a href={whereIs(board.swarm, sent)}>Show it</a>
   </div>
+{:else if isUpdated() && !isRefused && boards[0]}
+  <!-- It comes by itself, perhaps under a press that was meant for a row. And it keeps its height
+    while it says nothing, or the last rows would slide. -->
+  <div class={{ unseen: !canReload }} {@attach canReload && notAtOnce}>
+    <Outdated unkept={boards[0].unkeptByUpdate} />
+  </div>
 {/if}
 
 <style>
@@ -104,28 +116,45 @@
     line-height: 18px;
   }
 
-  p {
+  /* Only the edge of the list goes on beside it. */
+  .unseen {
+    box-shadow: inset -1px 0 var(--edge);
+
+    > :global(*) {
+      visibility: hidden;
+    }
+  }
+
+  /* What is said instead takes its place, and not one above it. */
+  :global(.list:has(> .unseen) > [role='status']) {
+    order: 1;
+    height: 60px;
+    margin-top: -60px;
+  }
+
+  p,
+  div > :global(span) {
     flex: 1;
     overflow-wrap: anywhere;
   }
 
   /* Breaks between the two sentences if it can, and in a name only if that is longer than a line. */
-  b,
-  span {
+  div :global(:is(b, span)) {
     display: inline-block;
     text-wrap: balance;
   }
 
-  b {
+  div :global(b) {
     margin-right: 4px;
     color: var(--text-1);
     font-weight: 500;
   }
 
-  a {
-    display: grid;
+  a,
+  div > :global(button) {
+    display: flex;
     flex: none;
-    place-items: center;
+    align-items: center;
     height: 32px;
     padding: 0 13px;
     border-radius: 8px;
@@ -148,5 +177,9 @@
   :global([data-width='phone']) div {
     padding-inline: 18px;
     box-shadow: inset 0 1px var(--edge);
+  }
+
+  :global([data-width='phone']) .unseen {
+    box-shadow: none;
   }
 </style>

@@ -808,6 +808,40 @@ test('a page older than the server offers to load again, and keeps what was writ
   await expect(reply(page)).toHaveValue('Half a line');
 });
 
+test('another build of the page is there once the line is back: a list offers it, and the page works on', async ({
+  page,
+  server,
+}) => {
+  let asked = 0;
+  await page.route('**/index.html', async (route) => {
+    asked += 1;
+    const response = await route.fetch();
+    const body = (await response.text()).replace(/index-[^".]+\.js/, 'index-another.js');
+    await route.fulfill({ response, body });
+  });
+  await page.goto('/s/atlas/?item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  const feed = page.getByRole('region', { name: 'Feed' });
+  const said = page.getByText('Qualm was updated.');
+  expect(asked).toBe(0);
+  await server.cut();
+  await expect(feed.getByText('Qualm was updated. Nothing you wrote is lost.')).toBeVisible();
+  await expect(said).toHaveCount(1);
+  await reply(page).fill('I can call them');
+  await page.keyboard.press('Control+Enter');
+  await expect.poll(() => server.items.at(-1)?.body).toBe('I can call them');
+  await page.getByRole('link', { name: 'New post' }).first().click();
+  await expect(page.getByRole('textbox', { name: 'Title' })).toBeVisible();
+  await expect(said).toHaveCount(0);
+  await page.goBack();
+  await expect(said).toBeVisible();
+  expect(asked).toBe(1);
+  // Loaded anew now, she would have no page at all.
+  await server.stayCut();
+  await expect(feed.getByText('No connection')).toBeVisible();
+  await expect(said).toBeHidden();
+});
+
 test('after "Reload" what she cannot have seen yet takes no press, however often she presses', async ({
   page,
 }) => {
