@@ -172,6 +172,32 @@ test('what she has taken out she still follows: the line says so, also when she 
   await expect(rows(page).filter({ hasText: 'New one of hers' })).toBeVisible();
 });
 
+test('beside the strip "/" searches from here too, and Escape leads back to what she has begun', async ({
+  page,
+  server,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await open(page, server);
+  await sentence(page).click();
+  await takeOut(page, 'kestrel');
+  await page.getByLabel('Call it').fill('ships');
+  await page.getByLabel('Call it').blur();
+  await page.keyboard.press('/');
+  const search = page.locator('section.list').getByRole('textbox', { name: 'Search' });
+  await expect(search).toBeFocused();
+  await expect(page).toHaveURL('/s/atlas/');
+  await page.keyboard.type('new');
+  await expect(search).toHaveValue('new');
+  await expect(page).toHaveURL(/\?words=new$/);
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(FOLLOWING);
+  await expect(rows(page).filter({ hasText: 'New one of hers' })).toBeVisible();
+  await sentence(page).click();
+  await expect(words(page)).toHaveText([/releases/]);
+  await expect(page.getByLabel('Call it')).toHaveValue('ships');
+  await expect(place(page).locator('.small p')).toContainText('You still follow kestrel.');
+});
+
 test('she stops following it elsewhere: the line says no more of it', async ({ page, server }) => {
   await open(page, server);
   await sentence(page).click();

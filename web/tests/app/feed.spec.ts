@@ -37,6 +37,27 @@ test('nothing new: the line, and at once the earlier ones, the first of them ope
   await expect(place(page).getByRole('button', { name: 'Earlier ones' })).toHaveCount(0);
 });
 
+test('beside the strip the glass opens the field at the head of a list, and "Stop searching" leads back', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.goto(MORNING);
+  await expect(rows(page)).toHaveText([/New release/]);
+  await page.getByRole('button', { name: 'Search' }).click();
+  const list = page.locator('section.list');
+  const field = list.getByRole('textbox', { name: 'Search' });
+  await expect(field).toBeFocused();
+  await expect(page).toHaveURL('/s/atlas/');
+  await page.keyboard.type('new');
+  await expect(field).toHaveValue('new');
+  await expect(page).toHaveURL(/\?words=new$/);
+  await list.getByRole('button', { name: 'Stop searching' }).click();
+  await expect(page).toHaveURL(MORNING);
+  await expect(sentence(page)).toHaveAccessibleName('Tell me about releases.');
+  await expect(rows(page).first()).toHaveText(/New release/);
+  await expect(page.getByRole('heading', { name: 'New release' })).toBeVisible();
+});
+
 test('a feed that has never had a post: only the line', async ({ page, server }) => {
   server.feeds.set('morning', about(['quiet']));
   await page.goto(MORNING);

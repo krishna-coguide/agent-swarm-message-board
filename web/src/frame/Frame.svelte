@@ -149,12 +149,13 @@
 
   const FEED: View = { source: { type: 'swarm' }, words: '', item: null };
   const isStrip = $derived((width === 'middle' || width === 'narrow') && !invite);
-  /** Where the field stays while she types. The Inbox of several swarms has none: with her first letter
-   * another window would come, and the next ones would be keys. */
+  /** Where the field stays while she types. The Inbox of several swarms has none, nor has one of her feeds:
+   * with her first letter another window would come, and the next ones would be keys. */
   const hasList = $derived(
     view !== null &&
       !isBare &&
       view.source.type !== 'author' &&
+      view.source.type !== 'subscription' &&
       !(view.source.type === 'inbox' && swarms.length > 1),
   );
   /** The field at the head of the list is open and still empty. With words the address says so. */
