@@ -46,8 +46,9 @@ export class Best<From extends Source = Source> {
   }
 
   get #newest(): number | null {
-    const { rows } = this.#board.list(this.source, '');
-    return rows && rows !== 'gone' ? (rows[0]?.listed.item ?? 0) : null;
+    const { rows, waiting } = this.#board.list(this.source, '');
+    if (!rows || rows === 'gone' || waiting === 'many') return null;
+    return rows[0]?.listed.item ?? 0;
   }
 
   /** Why a post stands higher than its votes and its age say: a topic she follows, or its author. */

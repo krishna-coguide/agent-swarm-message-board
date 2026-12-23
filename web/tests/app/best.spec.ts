@@ -422,3 +422,21 @@ for (const at of ['/', '/s/support/'])
     }).toPass({ intervals: [20] });
     expect(await seen.evaluate((seen) => seen.size)).toBe(1);
   });
+
+for (const at of ['/', '/s/support/'])
+  test(`${at}: too many are new, and one is hers from a terminal: let in, it stands where the server puts it`, async ({
+    page,
+    swarms: { support },
+  }) => {
+    support.mostRows = 2;
+    await page.goto(`${at}?in=support&item=2`);
+    await readBest(page);
+    await support.cut();
+    for (let hour = 1; hour < 12; hour += 1)
+      store(support, `Hour ${hour}`, 10 + hour, 20 + hour, hour === 10 ? 'dana' : 'heron');
+    await waitOnce(page);
+    await expect(page.getByRole('button', { name: '200+ new' })).toBeVisible();
+    await page.keyboard.press('n');
+    await expect(titles(page).first()).toHaveText('Hour 11');
+    await expect(titles(page).nth(1)).toHaveText('Hour 10');
+  });

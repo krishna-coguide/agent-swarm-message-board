@@ -195,7 +195,7 @@ export class LiveBest implements MergedBest {
       // At once, or as soon as that list is there, from its top.
       const list = board?.list(FEED, '');
       const made = rankings.get(swarm);
-      if (made && list?.loaded) made.since ??= list.loaded[0]?.item ?? 0;
+      if (made && list?.loaded && list.waiting !== 'many') made.since ??= list.loaded[0]?.item ?? 0;
     }
   }
 }
