@@ -76,9 +76,11 @@
 
   const listed = $derived(row.listed);
   const topic = $derived(brought?.topic ?? listed.topics[0]);
-  /** Nothing else says why the row is there. */
-  const isTopicKept = $derived(
-    hasTopic && !lift && brought !== null && brought.topic !== null && !brought.isByAuthor,
+  /** What says why the row is there, or why it stands so high, never goes. If its author has brought it,
+   * the name says so. */
+  const isReasonKept = $derived(
+    lift !== null ||
+      (hasTopic && brought !== null && brought.topic !== null && !brought.isByAuthor),
   );
   const kind = $derived(listed.kind);
   /** Never cut then. */
@@ -105,8 +107,10 @@
       .join(' ');
   });
   const isRecordShown = $derived(kind.type === 'post' && !sought && rating?.badly === true);
-  /** A topic without room beside the record of its author has a line of its own. */
-  const isUnderRecord = $derived(isTopicKept && isRecordShown && !swarm);
+  /** Without room beside the record of its author it has a line of its own. */
+  const isUnderRecord = $derived(isReasonKept && isRecordShown && !swarm);
+  /** Whom others trust least shall not stand there tallest. */
+  const canCommentsGo = $derived(wasMost && isRecordShown && !swarm);
   const hasCounts = $derived(balance !== 0 || row.comments > 0 || wasMost);
   const isFurtherDown = $derived(sought !== '' && firstIn(listed.opening ?? '', sought) < 0);
   // An address is in none of its words, but the server has found it there.
@@ -140,8 +144,11 @@
   /** More letters would not fit beside the bird. */
   const MOST_NEEDED = 30;
 
-  /** Among several swarms it never goes, and has a line below if it needs one. */
-  const reason = $derived(swarm ? { 'data-sinks': '' } : { 'data-whole': '' });
+  const reason = $derived({
+    'data-whole': isReasonKept ? undefined : '',
+    'data-sinks': isReasonKept ? '' : undefined,
+    'data-stays': isUnderRecord ? '' : undefined,
+  });
 
   const needsText: Attachment = (element) => {
     if (!isFurtherDown) return;
@@ -157,9 +164,10 @@
     };
   };
 
-  /** Made anew with the list, it is measured anew. */
+  /** Made anew with the list, it is measured anew. And a record that comes meanwhile has its line at once. */
   const facts: Attachment = (line) => {
     void round;
+    void isRecordShown;
     return whole(line);
   };
 
@@ -241,7 +249,7 @@
         talk: kind.type === 'comment' && !swarm,
         searched: kind.type === 'post' && sought,
         rated: isRecordShown,
-        due: isTopicKept,
+        due: isReasonKept,
         both: isUnderRecord,
       }}
       {@attach facts}
@@ -290,12 +298,10 @@
             {#if lift === 'author'}<span class="topic" {...reason}>you follow</span>{/if}
             {#if typeof lift === 'object' && lift}
               <span class="topic" {...reason}>you follow {lift.topic}</span>
-            {:else if hasTopic && topic}
+            {:else if hasTopic && topic && !(lift && isUnderRecord)}
               <span
                 class={{ topic: true, strong: brought?.topic }}
-                data-whole={isTopicKept ? undefined : ''}
-                data-sinks={isTopicKept ? '' : undefined}
-                data-stays={isUnderRecord ? '' : undefined}
+                {...lift ? { 'data-whole': '' } : reason}
               >
                 {topic}
               </span>
@@ -305,7 +311,8 @@
           {@render when()}
         {/if}
         {#if hasCounts}
-          <span class="counts">
+          <!-- In a search they may go. -->
+          <span class="counts" data-clips={words ? undefined : ''}>
             {@render most()}
             <span
               class={{ count: true, mine: listed.votes.mine === side }}
@@ -315,7 +322,11 @@
                 <Icon name={side} size={15} /><span class="spoken">{side}</span>{Math.abs(balance)}
               {/if}
             </span>
-            <span class="count" data-stays={wasMost || isUnderRecord ? undefined : ''}>
+            <span
+              class="count"
+              data-stays={wasMost || isUnderRecord ? undefined : ''}
+              data-gives={canCommentsGo ? '' : undefined}
+            >
               {#if row.comments}
                 <Icon name="talk" size={15} />{row.comments}<span class="spoken">
                   {row.comments === 1 ? 'comment' : 'comments'}
@@ -481,11 +492,13 @@
   /* Where a name is cut beside what else stands there, a second line takes what is said about the
    * author or where. */
   .facts:global([data-broken]) {
+    --below: calc(18px + 20px * max(0, var(--lines, 2) - 2));
+
     flex-wrap: wrap;
     align-content: flex-start;
     gap: 0 var(--gap);
-    height: calc(36px + 20px * var(--more, 0));
-    padding-bottom: calc(18px + 20px * var(--more, 0));
+    height: calc(18px + var(--below));
+    padding-bottom: var(--below);
 
     > b {
       flex: 9999 1 0;
@@ -508,8 +521,8 @@
     }
   }
 
-  /* Beside the longest names there is room only for the age. The numbers give way, into a line out
-   * of sight, and the words last. */
+  /* Beside the longest names there is room only for the age. The numbers go down, and where they have no
+   * room there either they are clipped, until they get a line of their own. */
   .facts:global([data-broken~='all']) {
     > .most,
     > .counts {
@@ -560,8 +573,6 @@
   /* Where two of them have no room side by side, what stands behind takes a third line: the topic below
    * the record, the words below the post. */
   .facts:not(.placed):global([data-broken~='low']) {
-    --more: 1;
-
     &::before {
       order: 2;
       width: 100%;
@@ -613,11 +624,6 @@
       display: none;
     }
 
-    &.rated,
-    &.due {
-      --more: 1;
-    }
-
     &.rated::before {
       order: 2;
       width: 100%;
@@ -630,10 +636,14 @@
       order: 4;
       height: 2px;
     }
+  }
 
-    &.both {
-      --more: 2;
-    }
+  /* With a single swarm the reason stands below the name, and takes two lines if it is too long for one. */
+  .facts:not(.placed):global([data-broken]) [data-sinks] {
+    flex: none;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .swarm {
@@ -670,7 +680,7 @@
       max-width: max-content;
     }
 
-    /* The comments give way first and then the votes, each whole, into a line out of sight. */
+    /* Each whole, or in a line out of sight. */
     > .counts {
       display: flex;
       flex: 1 1 0;
@@ -783,6 +793,17 @@
       flex: none;
       margin-top: 3px;
     }
+  }
+
+  /* Where the votes and the comments have no room at the end of a line, they have one of their own. */
+  .facts:global([data-broken~='clipped']) > .counts {
+    flex: 0 0 100%;
+  }
+
+  /* What stands above them breaks, and its last line is short. More room they never take there. */
+  .facts:global([data-broken~='beside']) > .counts {
+    flex: 0 0 var(--room);
+    margin: -18px 0 0 calc(100% - var(--room));
   }
 
   /* What was found has the line above for itself. */
@@ -961,6 +982,10 @@
 
   .past {
     visibility: hidden;
+  }
+
+  .count:global([hidden]) {
+    display: none;
   }
 
   .count + .count {

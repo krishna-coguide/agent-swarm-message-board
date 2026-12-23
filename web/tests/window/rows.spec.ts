@@ -67,7 +67,7 @@ test('a row says its swarm: first the topic goes, then the swarm goes below with
   expect(await lines(page, 2)).toEqual([`${LONG} 26 min`, 'customer-support 7 2']);
 });
 
-test('beside a long swarm the words that most disagree stay, and the comments go before the votes', async ({
+test('beside a long swarm the words that most disagree have a line of their own with the numbers, before one of them goes', async ({
   page,
 }) => {
   await open(page, 'phone', 390, TURNED_DOWN);
@@ -76,9 +76,10 @@ test('beside a long swarm the words that most disagree stay, and the comments go
     'customer-support Most disagree 7 12',
   ]);
   await open(page, 'phone', 360, TURNED_DOWN);
-  expect(await lines(page)).toEqual(['mail-desk promises 2 h', 'customer-support Most disagree 7']);
+  const below = ['mail-desk promises 2 h', 'customer-support', 'Most disagree 7 12'];
+  expect(await lines(page)).toEqual(below);
   await open(page, 'narrow', 284, TURNED_DOWN);
-  expect(await lines(page)).toEqual(['mail-desk promises 2 h', 'customer-support Most disagree']);
+  expect(await lines(page)).toEqual(below);
 });
 
 test('where the record of an author has no room beside the name, it has a line of its own', async ({
@@ -88,7 +89,8 @@ test('where the record of an author has no room beside the name, it has a line o
   expect(await lines(page)).toEqual([
     `${LONG} 2 h`,
     '14 good, 22 bad',
-    'customer-support Most disagree 7',
+    'customer-support',
+    'Most disagree 7 12',
   ]);
 });
 
@@ -132,9 +134,9 @@ test('in the narrowest list the longest name stands whole, and its age goes down
   expect(await lines(page, 0)).toEqual([
     LONG,
     '14 good, 22 bad 48 min',
-    'customer-support Most disagree',
+    'customer-support',
+    'Most disagree 7 12',
   ]);
-  // Without the words the numbers never go.
   expect(await lines(page, 1)).toEqual([LONG, 'customer-support 26 min', '7 2']);
   for (const name of await page.locator('.facts > b').all())
     expect(await name.evaluate((one) => one.scrollWidth <= one.clientWidth)).toBe(true);
@@ -371,6 +373,116 @@ test('in a swarm the topic that brought a row is never cut: first the age goes d
   expect(await lines(page)).toEqual([LONG, record, 'support', long, '50 min 9 1']);
 });
 
+test('votes and comments never go: without room at the end of a line they have one of their own', async ({
+  page,
+}) => {
+  const topic = 'customers-of-the-northern-region';
+  const post = { ...PORTO, swarm: null, author: LONG, topic, minutes: 50, up: 128, comments: 214 };
+  const byTopic = { ...post, brought: { ...NOBODY, topic } };
+  const badly = { good: 0, bad: 0, badly: true };
+  await open(
+    page,
+    'phone',
+    360,
+    byTopic,
+    { ...byTopic, topic: 'promises', brought: { ...NOBODY, topic: 'promises' } },
+    { ...byTopic, rating: badly },
+  );
+  const record = 'Badly rated by trusted members';
+  expect(await lines(page, 0)).toEqual([`${LONG} 50 min`, topic, '128 214']);
+  expect(await lines(page, 1)).toEqual([`${LONG} 50 min`, 'promises 128 214']);
+  expect(await lines(page, 2)).toEqual([`${LONG} 50 min`, record, topic, '128 214']);
+
+  // Only of the post that is trusted least the comments may go, and the votes not even there.
+  const most = { ...post, topic: 'promises', up: 2, down: 9, comments: 12 };
+  await open(page, 'phone', 360, { ...most, rating: RATED.rating }, { ...most, rating: badly });
+  expect(await lines(page, 0)).toEqual([`${LONG} 50 min`, '14 good, 22 bad Most disagree 7']);
+  expect(await lines(page, 1)).toEqual([`${LONG} 50 min`, record, 'Most disagree 7 12']);
+});
+
+test('under Best the reason never goes, with a single swarm too: it goes down, and the age stays', async ({
+  page,
+}) => {
+  const post = { ...PORTO, swarm: null, minutes: 50, up: 9, comments: 1 };
+  const long = 'customers-of-the-northern-region';
+  await open(
+    page,
+    'phone',
+    360,
+    { ...post, lift: { topic: 'releases' } },
+    { ...post, author: LONG, lift: { topic: 'releases' } },
+    { ...post, author: LONG, lift: { topic: long } },
+    { ...post, author: LONG, lift: 'author' },
+    { ...post, author: LONG, lift: { topic: 'releases' }, rating: RATED.rating },
+  );
+  const reasons = page.locator('.topic', { hasText: 'you follow' });
+  await expect(reasons).toHaveText([
+    ...['you follow releases', 'you follow releases', `you follow ${long}`],
+    ...['you follow', 'you follow releases'],
+  ]);
+  const seen = async () => {
+    for (const reason of await reasons.all()) {
+      await expect(reason).toBeVisible();
+      expect(await reason.evaluate((one) => one.scrollWidth <= one.clientWidth)).toBe(true);
+    }
+  };
+  await seen();
+  for (let at = 0; at < 5; at += 1) expect((await lines(page, at))[0]).toContain('50 min');
+
+  // Wider than its line, it takes two.
+  const byLong = { ...post, author: LONG, lift: { topic: long }, rating: RATED.rating };
+  await open(page, 'phone', 320, { ...post, lift: { topic: long } }, byLong);
+  await expect(reasons).toHaveCount(2);
+  await seen();
+  expect(await lines(page, 0)).toEqual(['mail-desk 50 min 9 1', `you follow ${long}`]);
+  expect((await lines(page, 1)).slice(-2)).toEqual([`you follow ${long}`, '9 1']);
+});
+
+test('the numbers stand at the end of the last line of a reason that breaks, if that has room', async ({
+  page,
+}) => {
+  const post = { ...PORTO, swarm: null, author: LONG, minutes: 50, up: 9, comments: 1 };
+  const [short, full] = ['customers-of-the-northern-region', 'customersofthenorthernregionnow1'];
+  const lift = (topic: string) => ({ ...post, lift: { topic } });
+  await open(
+    page,
+    'phone',
+    320,
+    lift(short),
+    lift(full),
+    { ...lift(short), rating: RATED.rating },
+    { ...lift(short), author: 'moss', up: 2, down: 9, comments: 12 },
+  );
+  const places = await page.locator('.row').evaluateAll((rows) =>
+    rows.map((row) => {
+      const [topic, votes, facts] = ['.topic', '.count', '.facts'].map((part) =>
+        row.querySelector(part)?.getBoundingClientRect(),
+      );
+      return {
+        lines: Math.round((topic?.height ?? 0) / 18),
+        below: Math.round((votes?.bottom ?? 0) - (topic?.bottom ?? 0)),
+        high: facts?.height,
+      };
+    }),
+  );
+  expect(places).toEqual([
+    { lines: 2, below: 0, high: 56 },
+    { lines: 2, below: 18, high: 76 },
+    { lines: 2, below: 0, high: 76 },
+    { lines: 2, below: 0, high: 56 },
+  ]);
+  // One that grows meanwhile stands on no word.
+  const votes = page.locator('.row').first().locator('.counts');
+  const words = await votes.evaluate((counts) => {
+    const text = counts.querySelector('.count')?.lastChild;
+    if (text) text.textContent = '128000000';
+    const range = new Range();
+    range.selectNodeContents(counts.parentElement?.querySelector('.topic') ?? counts);
+    return [...range.getClientRects()].at(-1)?.right ?? 0;
+  });
+  expect((await votes.boundingBox())?.x).toBeGreaterThanOrEqual(words + 7);
+});
+
 test('a pale row keeps the ground it has while it is open', async ({ page }) => {
   const row = { ...PORTO, swarm: null, isOpen: true };
   await open(page, 'full', 400, row, { ...row, isPale: true });
@@ -437,4 +549,54 @@ test('above a comment the title of its post reads in its own direction, and stan
   });
   expect(words).toEqual(words.toSorted((a, b) => b - a));
   expect(words.at(-1)).toBeCloseTo(room, 0);
+});
+
+test('a minute later a full row is measured only if its age has become longer, and then the comments go', async ({
+  page,
+}) => {
+  const row = { author: LONG, title: 'Do I write?', swarm: null, up: 7, comments: 2 };
+  const name = page.locator('.facts > b');
+  const height = () => page.locator('.row').evaluate((one) => one.clientHeight);
+  /** How often a width is asked for while a minute passes. Whether a row is measured in vain cannot be seen
+   * in it, only in how long five hundred of them take. */
+  const pass = () =>
+    page.evaluate(async () => {
+      const { getBoundingClientRect } = Range.prototype;
+      let asked = 0;
+      Range.prototype.getBoundingClientRect = function () {
+        asked += 1;
+        return getBoundingClientRect.call(this);
+      };
+      window.pass(1);
+      await new Promise(requestAnimationFrame);
+      Range.prototype.getBoundingClientRect = getBoundingClientRect;
+      return asked;
+    });
+  /** Until not one pixel is left between the age and the numbers. */
+  const fill = () =>
+    page.locator('.facts').evaluate(async (line) => {
+      const [age, votes] = ['time', '.count'].map((part) =>
+        line.querySelector(part)?.getBoundingClientRect(),
+      );
+      const list = line.closest<HTMLElement>('[data-width]');
+      if (!age || !votes || !list) throw new Error('No row.');
+      const left = votes.left - age.right - parseFloat(getComputedStyle(line).columnGap);
+      list.style.width = `${list.clientWidth - Math.floor(left)}px`;
+      // It is measured at the new width first.
+      for (let frame = 0; frame < 2; frame += 1) await new Promise(requestAnimationFrame);
+    });
+
+  await open(page, 'full', 472, { ...row, minutes: 11 });
+  await fill();
+  expect(await pass()).toBe(0);
+  expect(await lines(page)).toEqual([`${LONG} 12 min 7 2`]);
+  expect(await name.evaluate((one) => one.scrollWidth - one.clientWidth)).toBe(0);
+
+  await open(page, 'full', 472, { ...row, minutes: 9 });
+  await fill();
+  const before = await height();
+  expect(await pass()).toBeGreaterThan(0);
+  expect(await lines(page)).toEqual([`${LONG} 10 min 7`]);
+  expect(await name.evaluate((one) => one.scrollWidth - one.clientWidth)).toBe(0);
+  expect(await height()).toBe(before);
 });

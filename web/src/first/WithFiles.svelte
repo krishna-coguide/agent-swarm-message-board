@@ -9,6 +9,7 @@
   import type { UploadState } from '../board/uploads.svelte';
   import { partsOf } from '../files/shown';
   import { joinPieces, splitPieces } from '../parts/fileLine';
+  import { isWritingOutside } from '../parts/keys';
   import { isDrawn } from '../writing/Enclosure.svelte';
   import { readText } from '../writing/marks';
   import { remarksOn } from '../writing/remarks';
@@ -177,7 +178,8 @@
     // Side by side one cannot aim, and in front of the first it would take her words out of sight.
     await field?.enclose(chosen, isApart && !isFirst ? draft.body.length : at);
     // The caret goes to the new one, which waits out of sight.
-    if (isApart && !(isFirst && own() === document.activeElement)) goOn();
+    const isThere = isFirst && own() === document.activeElement;
+    if (isApart && !isThere && !(box && isWritingOutside(box))) goOn();
     // Or she would write the words for another one.
     const line = box?.querySelector(':focus')?.closest('.parts > *');
     // Between the two stands what is remarked about the file.
