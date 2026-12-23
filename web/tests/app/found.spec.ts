@@ -812,6 +812,36 @@ test('inside a swarm the birds lead to its pages, also if she comes there with a
   expect((await leads()).filter((to) => to?.startsWith('/by/'))).toEqual([]);
 });
 
+test('from all swarms whoever she follows leads where the side does, and somebody only found stays among them', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  for (const server of [platform, support]) server.members = ['heron'];
+  platform.followedAuthors = ['heron'];
+  await page.goto('/');
+  await field(page).fill('heron');
+  const inOf = (swarm: string) => {
+    const name = new RegExp(`^heron (Member )?in ${swarm}`);
+    return list(page).getByRole('option', { name }).or(list(page).getByRole('link', { name }));
+  };
+  await expect(inOf('platform')).toHaveAttribute('href', '/s/platform/by/heron');
+  await expect(inOf('support')).toHaveAttribute('href', '/by/heron?in=support');
+  const side = page.getByRole('navigation', { name: 'Lists' });
+  await expect(side.getByRole('link', { name: /^heron/ })).toHaveAttribute(
+    'href',
+    '/s/platform/by/heron',
+  );
+  await field(page).press('Enter');
+  await expect(page).toHaveURL('/s/platform/by/heron');
+  // From the moment on in which she follows him there too.
+  await page.goBack();
+  await inOf('support').click();
+  await expect(page).toHaveURL('/by/heron?in=support');
+  await page.getByRole('button', { name: /^Follow/ }).click();
+  await page.goBack();
+  await expect(inOf('support')).toHaveAttribute('href', '/s/support/by/heron');
+});
+
 for (const [from, to] of [
   ['/by/kestrel?in=support', '/by/kestrel?in=support'],
   ['/s/support/by/kestrel', '/s/support/by/kestrel'],
@@ -821,7 +851,6 @@ for (const [from, to] of [
     swarms: { support },
   }) => {
     support.members = ['kestrel'];
-    support.followedAuthors = ['kestrel'];
     store(support, 'The first', 1, 'kestrel');
     await page.goto(from);
     const his = page.locator('main');

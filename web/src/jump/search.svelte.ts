@@ -28,7 +28,7 @@ import {
   rowsOf,
 } from './light';
 import { idOf } from './option';
-import { type Cut, lettersOf, type Place } from './places';
+import { type Cut, isSame, lettersOf, type Place } from './places';
 
 /** What stands in the list, from the top. */
 type Found = {
@@ -417,9 +417,11 @@ export class Jump {
         return to({ type: 'topic', name });
       case 'member': {
         const his: View = { source: { type: 'author', name }, words: '', item: null };
-        // Whoever goes to somebody from all swarms stays among them. Her own page leads into hers, as in the side.
+        // Whoever goes to somebody from all swarms stays among them. But who stands in the side leads where the side
+        // does, she herself too.
         const isShe = together.boards.some((board) => board.swarm === swarm && board.me === name);
-        return open === null && !isShe ? addressAmong(swarm, his) : addressOf(swarm, his);
+        const isInSide = isShe || followedIn(this.#open).some((one) => isSame(placeOf(one), goal));
+        return open === null && !isInSide ? addressAmong(swarm, his) : addressOf(swarm, his);
       }
       case 'feed':
         return to({ type: 'subscription', name });
