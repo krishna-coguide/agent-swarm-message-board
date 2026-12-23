@@ -122,7 +122,11 @@
     return isBegun(draft) || desk.uploads.isAdding ? here : topic;
   }
 
-  const isLocked = $derived(sent !== undefined && sent.state.type !== 'refused');
+  /** A refused one that was begun while no swarm was open becomes a text of its own again, in front of
+   * the draft. What is still being read for that would have nowhere to go, so this is only shown until
+   * then. */
+  const isHeld = $derived(sent !== undefined && sent.from !== null && desk.uploads.isAdding);
+  const isLocked = $derived((sent !== undefined && sent.state.type !== 'refused') || isHeld);
   const chosen = $derived([...text.topics, ...text.new_topics]);
 
   // As in Reply.svelte: it lies there pale, and the first press only wakes it.
@@ -304,6 +308,7 @@
 
   /** Everything she changes goes through here. A refused text becomes the draft again. */
   function change(changed: Partial<Words>): void {
+    if (isHeld) return;
     const { body } = changed;
     if (!isBlank) awaited = draft.awaitsPlace;
     // As in Reply.svelte. A topic she has chosen would be gone if the other words came back.
@@ -565,7 +570,7 @@
 />
 
 <div
-  class={{ write: true, answers: asked, quiet: sent?.state.type === 'queued' }}
+  class={{ write: true, answers: asked, quiet: isHeld || sent?.state.type === 'queued' }}
   data-drop
   data-part="sight"
   onscroll={(event) => (scrolled = event.currentTarget.scrollTop)}
@@ -719,6 +724,7 @@
         ontell={tell}
         onpost={send}
         onretry={() => sent?.retry()}
+        canTakeBack={!isHeld}
         ontakeback={() => change({})}
         onpostin={postIn}
         onthrowaway={throwAway}

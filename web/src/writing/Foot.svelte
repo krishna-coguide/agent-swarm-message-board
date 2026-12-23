@@ -55,6 +55,8 @@
     onretry: () => void;
     /** Posts it with this topic in place of the one that looks like another. */
     onpostin: (name: string, isNew: boolean) => void;
+    /** False while a file is still being read for the text behind it. */
+    canTakeBack: boolean;
     ontakeback: () => void;
     onthrowaway: () => void;
     onbringback: () => void;
@@ -88,6 +90,7 @@
     onpost,
     onretry,
     onpostin,
+    canTakeBack,
     ontakeback,
     onthrowaway,
     onbringback,
@@ -368,6 +371,7 @@
       onmousedown={keepFocus}
       type="button"
       class="read back"
+      disabled={!canTakeBack}
       onclick={() => {
         if (!isRepeated()) ontakeback();
       }}
