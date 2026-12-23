@@ -37,7 +37,7 @@
   const signOut = $derived<SigningOut>({
     swarms: window.isAll ? names : ['platform'],
     isSeveral: swarms.length > 1,
-    stake: () => window.stake ?? 'nothing',
+    stake: () => ({ stake: window.stake ?? 'nothing', files: window.lostFiles ?? [] }),
     out: async (swarm) => {
       if (swarm === 'office') return false;
       swarms = swarms.filter(({ name }) => name !== swarm);
@@ -48,7 +48,8 @@
 
 {#if page.type === 'window'}
   <Frame
-    {board}
+    boards={[board]}
+    at={board}
     view={page.view}
     {go}
     {swarms}
@@ -59,6 +60,8 @@
   >
     {#snippet children(room)}<Window
         {board}
+        boards={[board]}
+        among={[board]}
         {choice}
         view={page.view}
         file={page.file}

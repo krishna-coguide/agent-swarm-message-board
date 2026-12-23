@@ -28,6 +28,8 @@
     /** Where each list was left, by its key. Going back to one finds the same place. */
     places: Record<string, number>;
     place: string;
+    /** What is open beside it. */
+    open?: unknown;
   };
   let {
     name,
@@ -43,6 +45,7 @@
     more = () => {},
     places,
     place,
+    open = null,
   }: Props = $props();
 
   let box = $state<HTMLElement>();
@@ -50,6 +53,16 @@
   export function toTop(): void {
     box?.scrollTo(0, 0);
   }
+
+  // Back opens a post whose row has perhaps gone out of sight. Another list stands where she left it.
+  let before = '';
+  $effect(() => {
+    void open;
+    const isSameList = before === place;
+    before = place;
+    if (!isSameList || window.navigation?.transition?.navigationType !== 'traverse') return;
+    box?.querySelector('a[aria-current]')?.scrollIntoView({ block: 'nearest' });
+  });
 
   /** Only with the rows: the blanks before them are not high enough. */
   const atItsPlace = (key: string): Attachment<HTMLElement> =>
@@ -181,7 +194,8 @@
   }
 
   /* What is new is higher than its line there, and would be cut above. */
-  .rows:has(> :global(.order > .fresh)) {
+  .rows:has(> :global(.order > .fresh)),
+  .rows:has(> :global(.corner)) {
     margin-top: -3px;
     padding-top: 3px;
   }
@@ -194,8 +208,13 @@
     line-height: 16px;
   }
 
-  .rows > :global(h2:first-child) {
+  .rows > :global(:is(h2:first-child, .corner + h2)) {
     padding-top: 2px;
+  }
+
+  /* From the start, or the rows would move when something new stands beside it. */
+  .rows > :global(.corner + :is(h2, .order)) {
+    padding-bottom: 13px;
   }
 
   .rows > :global(p) {
@@ -210,7 +229,7 @@
     margin-top: 8px;
   }
 
-  .rows > :global(a + p) {
+  .rows > :global(:is(a, .lone) + p) {
     margin-top: 10px;
   }
 
@@ -327,7 +346,8 @@
       line-height: 27px;
     }
 
-    .rows:has(> :global(.order > .fresh)) {
+    .rows:has(> :global(.order > .fresh)),
+    .rows:has(> :global(.corner)) {
       margin-top: -7px;
       padding-top: 7px;
     }
@@ -343,6 +363,10 @@
 
     .rows > :global(h2) {
       padding-inline: 18px;
+    }
+
+    .rows > :global(.corner + :is(h2, .order)) {
+      padding-bottom: 5px;
     }
 
     .rows > :global(p) {

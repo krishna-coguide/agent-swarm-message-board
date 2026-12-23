@@ -4,7 +4,7 @@
 import { limits } from '../../../crates/wire/examples.json';
 import type { Seat } from '../first/seat';
 import { holdLines } from '../board/connection';
-import { isMarked, mark, openedLast, remember, swarms } from '../remembered';
+import { isMarked, mark, openedLast, remember, rememberOpen, swarms } from '../remembered';
 import { untilOf } from '../parts/refusal';
 import type { Refusal } from '../wire';
 import {
@@ -15,7 +15,7 @@ import {
   whoIsHere,
   type Reply,
 } from './doors';
-import type { Renewal } from './renewal';
+import type { NoneMade, Renewal } from './renewal';
 import type { Guest, Scene } from './scene';
 import { meaningOf, SAYS, TROUBLES, type Trouble } from './words';
 
@@ -83,8 +83,14 @@ export type Inside = {
   rest: () => void;
   /** With the cookie as it is now. Null once she is let in. */
   open: () => Promise<Turned>;
-  /** The same password again until the server has taken it. */
-  make: () => Promise<Renewal | 'no answer' | 'failed'>;
+  /** For `name`. The same password again until the server has taken it. `refusal`: she is not let in
+   * any more. */
+  make: (name: string) => Promise<Renewal | NoneMade | { refusal: Turned }>;
+  /** She does not want it any more. */
+  drop: () => void;
+  /** Whoever pressed as `name` may come in, but the swarm is closed. True if her own words are about to
+   * stand here in place of the door. */
+  closed: (name: string) => boolean;
 };
 
 /** One person at the door, from the first letter until going in. */
@@ -104,7 +110,7 @@ export class Visit {
   askedToSave = $state(false);
   dark = $state(false);
   /** What became of the press on "Make a new one". */
-  making = $state<'waiting' | 'no answer' | 'failed' | null>(null);
+  making = $state<'waiting' | NoneMade | null>(null);
 
   /** The last name that was not empty: it stays while the wall closes. */
   #called = $state('');
@@ -454,10 +460,12 @@ export class Visit {
     if (step.at !== 'renewed' || this.making === 'waiting') return;
     if (step.stage !== 'unsaved' && !(step.stage === 'replaced' && step.isIn)) return;
     this.making = 'waiting';
-    const made = await this.inside.make();
-    if (this.#gone) return;
+    const made = await this.inside.make(name);
+    if (this.#gone || this.#leaving) return;
     this.making = typeof made === 'string' ? made : null;
-    if (typeof made !== 'string') this.show({ swarm: step.swarm, name, made });
+    if (typeof made === 'string') return;
+    if ('refusal' in made) this.#standOutside(made.refusal);
+    else this.show({ swarm: step.swarm, name, made });
   }
 
   setSaved(isSaved: boolean): void {
@@ -565,6 +573,11 @@ export class Visit {
       this.step = { ...replaced, isIn: true, hasNewer };
       return;
     }
+    this.#standOutside(refusal);
+  }
+
+  /** She was signed in until now. */
+  #standOutside(refusal: Turned): void {
     this.step = { at: 'form', trouble: null };
     this.#meet(refusal, true, false);
   }
@@ -588,6 +601,7 @@ export class Visit {
     const { step, name } = this;
     if (step.at !== 'renewed' || this.isEnding || this.#leaving) return;
     if (step.stage === 'replaced' && !step.isIn) return;
+    this.inside.drop();
     // She says that it is saved, and is not asked again.
     if (step.stage === 'unsaved') mark({ swarm: step.swarm, name }, 'unsaved', false);
     this.#leave(step.swarm);
@@ -627,6 +641,7 @@ export class Visit {
   /** The page is taken away. */
   end(): void {
     this.#gone = true;
+    this.inside.drop();
     this.#letGo();
     this.#cut.abort();
     this.secret = this.credential = this.#sent = this.#password = '';
@@ -746,7 +761,9 @@ export class Visit {
     if (meaning === 'name_taken' || meaning === 'swarm_closed') this.#letGo();
     if (meaning === 'swarm_closed') {
       this.secret = this.credential = this.#password = this.#unconfirmed = '';
-      this.step = { at: 'closed' };
+      this.#renewsIn = null;
+      // It waits for them. That nobody can sign in is no answer to her.
+      if (!this.inside.closed(this.name)) this.step = { at: 'closed' };
       return;
     }
     if (meaning === 'key_changed' && this.as === 'back') {
@@ -777,7 +794,10 @@ export class Visit {
     if (this.#gone) return;
     const kept = this.#keptBy(here, name);
     const isIn = kept === 'yes' || kept === 'old page';
-    if (isIn) remember({ swarm, name });
+    if (isIn) {
+      remember({ swarm, name });
+      rememberOpen(swarm);
+    }
     // With the new key alone nobody has shown a password.
     if (this.as !== 'known by cookie') {
       mark({ swarm, name }, 'untried', false);
@@ -792,11 +812,12 @@ export class Visit {
       this.step = { at: 'form', trouble: NOT_IN[kept] };
       return;
     }
+    // A line that is open could still be that of the name before.
+    if (this.as !== 'new' || kept === 'yes') this.joined(swarm);
     switch (this.as) {
       case 'new': {
         const joined = { at: 'joined', swarm, kept } as const;
         this.step = { ...joined, seated: false };
-        if (kept === 'yes') this.joined(swarm);
         this.#later(460, () => {
           this.step = { ...joined, seated: true };
         });

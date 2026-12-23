@@ -1,6 +1,7 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { SvelteMap } from 'svelte/reactivity';
 import { withoutAvif } from './avif';
 import { Calls } from './calls';
 import { answerChecks } from './checks';
@@ -19,7 +20,7 @@ type Holder = {
   files: readonly DraftFile[];
   /** Null while nothing stands in it. */
   readonly changedAt: number | null;
-  look(): boolean;
+  catchUp(): boolean;
 };
 
 export type UploadState =
@@ -34,6 +35,26 @@ export type UploadState =
   | 'empty'
   /** More than a post can have. It goes up as soon as another one is taken out. */
   | 'too_many';
+
+/** What the files of a text need that has no place yet, or can get another one. */
+export type Moving = {
+  /** Of the text on view. */
+  readonly id: string;
+  /** Of any text of hers. Undefined if it is gone, or if whoever is in now does not find it. */
+  placeOf(id: string): object | null | undefined;
+  /** For a file that is chosen now. Asked once it is read: whether anybody is still in of those who are
+   * now. If nothing else was begun by then, the text begins with it and is theirs alone. */
+  begin(): () => boolean;
+  /** Until no other tab has bytes that are still to go up. */
+  othersDone(): Promise<void>;
+  /** Whether this page has such bytes. */
+  holds(isNeeded: boolean): void;
+  /** The swarms she is signed in to whose servers have the file. */
+  homesOf(file: string | null): readonly string[];
+  /** From there. */
+  fetch(file: string): Promise<Blob | null>;
+  stored(file: string, swarm: string): void;
+};
 
 /** A line of its own, so that no vote waits behind a large file. It is open only while something
  * goes up. */
@@ -51,7 +72,7 @@ export class Uplink {
   private sources: readonly { file: string; source: Blob }[] = [];
 
   constructor(
-    private readonly swarm: string,
+    readonly swarm: string,
     private readonly me: string,
   ) {
     this.lock = `up/${swarm}/${me}`;
@@ -79,6 +100,10 @@ export class Uplink {
     this.sources = this.sources.filter((known) => files.every(({ file }) => file !== known.file));
   }
 
+  forgetBytes(source: Blob): void {
+    this.sources = this.sources.filter((known) => known.source !== source);
+  }
+
   /** For a text on its way whose files the server has let go. False if one of them cannot come, or not
    * before `signal`: then no more of it goes up. */
   async bring(hashes: readonly string[], signal: AbortSignal): Promise<boolean> {
@@ -91,7 +116,7 @@ export class Uplink {
       for (const file of hashes) {
         const sent = { name: '', size: 0, file, kind: null, remarks: [] };
         const upload = new Upload('', null, sent, this.source(file));
-        await upload.begin(this, () => {}, signal);
+        await upload.begin(this, () => {}, undefined, signal);
         if (upload.stage !== 'there' || upload.hash !== file) return false;
       }
       return true;
@@ -223,22 +248,54 @@ export class Upload {
     return this.stage === 'empty' || this.stage === 'too_large';
   }
 
-  async begin(uplink: Uplink, changed: () => void, signal?: AbortSignal): Promise<void> {
+  /** `moving` for a file of a draft, `signal` for one that its text on its way needs once more. */
+  async begin(
+    uplink: Uplink,
+    changed: () => void,
+    moving?: Moving,
+    signal?: AbortSignal,
+  ): Promise<void> {
     this.run += 1;
     const { run } = this;
     const isOver = () => run !== this.run || signal?.aborted === true;
     this.stage = 'waiting';
     // Another tab may have its bytes, and be sending them.
-    if (!this.source) await uplink.othersDone();
-    if (run !== this.run) return;
+    if (!this.source) {
+      await moving?.othersDone();
+      await uplink.othersDone();
+    }
+    if (isOver()) return;
     return uplink.run(async () => {
       if (isOver()) return;
       this.stage = 'sending';
-      const stage = await this.bring(uplink, isOver, changed, signal);
+      let stage = await this.bring(uplink, isOver, changed, signal);
+      if (stage === 'gone' && !this.source && this.hash && moving && !isOver()) {
+        const source = await moving.fetch(this.hash);
+        if (isOver()) return;
+        this.source = source;
+        if (source) stage = await this.bring(uplink, isOver, changed, signal);
+      }
       if (isOver()) return;
       this.stage = stage;
+      if (stage === 'there' && this.hash) moving?.stored(this.hash, uplink.swarm);
       changed();
     });
+  }
+
+  /** Its text has no place. */
+  async wait(moving: Moving): Promise<void> {
+    if (this.source) return;
+    this.run += 1;
+    const { run } = this;
+    await moving.othersDone();
+    if (run === this.run && moving.homesOf(this.hash).length === 0) this.stage = 'gone';
+  }
+
+  /** Its text has another place. */
+  anew(): void {
+    this.run += 1;
+    this.sent = 0;
+    if (!this.isWrong) this.stage = 'new';
   }
 
   stop(): void {
@@ -295,6 +352,10 @@ export class Uploads {
   private wanted = $state.raw<readonly string[]>([]);
   /** The names of those that were taken out. */
   private free: readonly string[] = [];
+  /** The text that these belong to, where another one can come on view. */
+  private of: string | null = null;
+  /** By their text, the files of those that are not on view and whose bytes this page has. */
+  private readonly away = new SvelteMap<string, readonly Upload[]>();
   /** Chosen, and still being read. They have no place in the text yet, and the text waits for them.
    * If it is sent, thrown away or left for good meanwhile they go with it: see `drop`. */
   adding = $state.raw<readonly { upload: { name: string }; state: 'waiting' }[]>([]);
@@ -302,8 +363,10 @@ export class Uploads {
   private before: Promise<unknown> = Promise.resolve();
 
   constructor(
-    private readonly uplink: Uplink,
+    /** Null while the text has no place. */
+    private uplink: Uplink | null,
     private readonly draft: Holder,
+    private readonly moving?: Moving,
   ) {}
 
   /** Whose lines in the text are files. */
@@ -333,7 +396,7 @@ export class Uploads {
 
   /** They wait until another window or agent of hers is closed. */
   get isCrowdedOut(): boolean {
-    return this.uplink.isCrowdedOut;
+    return this.uplink?.isCrowdedOut ?? false;
   }
 
   /** As the others will see them, also what is not there yet. */
@@ -354,6 +417,7 @@ export class Uploads {
    * were chosen for is gone by then. */
   async add(files: readonly File[]): Promise<Upload[]> {
     const read = files.map(({ name }) => ({ upload: { name }, state: 'waiting' as const }));
+    const isHers = this.moving?.begin();
     this.adding = [...this.adding, ...read];
     const { before } = this;
     const sent = Promise.all(files.map(asSent));
@@ -361,9 +425,10 @@ export class Uploads {
     await before;
     const chosen = await sent;
     // Meanwhile she can have gone on in another tab, and the lines go into the text of now.
-    this.draft.look();
-    if (!read.every((file) => this.adding.includes(file))) return [];
+    this.draft.catchUp();
+    const isDropped = !read.every((file) => this.adding.includes(file));
     this.adding = this.adding.filter((file) => !read.includes(file));
+    if (isDropped || isHers?.() === false) return [];
     return chosen.map((file) => {
       const isTaken = (name: string) => this.names.includes(name) && !this.free.includes(name);
       const name = fileNameFor(file.source.name, isTaken, LIMITS.title_max_chars);
@@ -408,15 +473,16 @@ export class Uploads {
   keep(names: readonly string[]): void {
     const { draft } = this;
     // Then `follow` has kept them.
-    if (draft.look()) return;
+    if (draft.catchUp()) return;
     draft.files = draft.files.filter(({ name }) => names.includes(name));
     this.hold(names);
     this.tell();
   }
 
-  /** Another tab has written the text. Nothing is written back, or two tabs that know different things
-   * of one file would correct each other for ever. */
+  /** Another tab has written the text, or another one is on view. Nothing is written back, or two tabs
+   * that know different things of one file would correct each other for ever. */
   follow(): void {
+    this.turn();
     const { body, files } = this.draft;
     // A name can stand for another file by now. Only of one that goes up from here the draft does not
     // know the hash yet.
@@ -457,6 +523,90 @@ export class Uploads {
     this.wanted = this.wanted.map((name) => given.get(name) ?? name);
   }
 
+  /** The text goes to another swarm, or has no place any more. */
+  goTo(uplink: Uplink | null): void {
+    this.turn();
+    this.tidy();
+    if (uplink !== this.uplink) for (const upload of this.had) upload.anew();
+    this.uplink = uplink;
+    this.begin();
+  }
+
+  /** Its text is here now. */
+  takeOver(from: Uploads): void {
+    for (const upload of this.had) upload.stop();
+    this.had = from.had;
+    [from.had, from.wanted] = [[], []];
+    for (const upload of this.had) upload.anew();
+    this.follow();
+  }
+
+  /** Files are known by their names, and two texts can each have an image.png. */
+  private turn(): void {
+    const id = this.moving?.id;
+    if (id === undefined || id === this.of) return;
+    const own = this.list.map(({ upload }) => upload).filter(({ source }) => source !== null);
+    for (const upload of this.had) upload.stop();
+    if (this.of !== null && own.length > 0) this.away.set(this.of, own);
+    this.had = this.away.get(id) ?? [];
+    this.away.delete(id);
+    for (const upload of this.had) upload.anew();
+    this.wanted = this.had.map(({ name }) => name);
+    this.of = id;
+  }
+
+  /** She has emptied the text, and what she writes now is another one. Undo can still bring its lines
+   * back. */
+  stay(): void {
+    this.of = this.moving?.id ?? null;
+  }
+
+  /** Whoever could still undo it has gone. What stands in a text goes with that. */
+  forgetEmptied(): void {
+    if (this.draft.changedAt === null) this.had = [];
+  }
+
+  /** A text that is not on view may have been sent or thrown away in another tab, or its place left, or
+   * somebody else is in by now. */
+  private tidy(): void {
+    for (const [id, uploads] of this.away) {
+      const place = this.moving?.placeOf(id);
+      if (place === undefined) this.away.delete(id);
+      // No server is certain to have them any more.
+      if (place === null) for (const upload of uploads) upload.anew();
+    }
+  }
+
+  /** Of a file in any text of hers, if this page has them. */
+  bytesOf(id: string, name: string): Blob | null {
+    const here = this.list.map(({ upload }) => upload);
+    const uploads = id === this.moving?.id ? here : (this.away.get(id) ?? []);
+    return uploads.find((upload) => upload.name === name)?.source ?? null;
+  }
+
+  /** Reactive. Of the texts that are not on view, but not of these, the files that no server has yet, or
+   * only one that is closed. */
+  awayBut(ids: readonly string[], isClosed: (id: string) => boolean): readonly Upload[] {
+    const others = [...this.away].filter(([id]) => !ids.includes(id));
+    return others.flatMap(([id, uploads]) =>
+      uploads.filter(({ stage }) => stage !== 'there' || isClosed(id)),
+    );
+  }
+
+  /** They cannot be read any more. */
+  forgetBytes(source: Blob): void {
+    for (const upload of [...this.had, ...[...this.away.values()].flat()])
+      if (upload.source === source) upload.source = null;
+    this.hearBytes();
+  }
+
+  /** Reactive. Those that only this page has, and that are not even going up, or are still being read. */
+  get unkept(): 'file' | 'files' | null {
+    const here = this.uplink ? [] : this.list.filter(({ upload }) => upload.source !== null);
+    const length = here.length + this.adding.length;
+    return length > 1 ? 'files' : length ? 'file' : null;
+  }
+
   private find(name: string): Upload | undefined {
     return this.had.find((upload) => upload.name === name);
   }
@@ -464,7 +614,7 @@ export class Uploads {
   private hold(names: readonly string[]): void {
     const back = this.draft.files
       .filter(({ name }) => names.includes(name) && !this.find(name))
-      .map((file) => new Upload(file.name, null, file, this.uplink.source(file.file)));
+      .map((file) => new Upload(file.name, null, file, this.uplink?.source(file.file) ?? null));
     this.had = [...this.had, ...back];
     this.wanted = names;
     this.free = this.free.filter((name) => !names.includes(name));
@@ -474,8 +624,17 @@ export class Uploads {
 
   private begin(): void {
     for (const { upload } of this.list.slice(0, LIMITS.item_max_files)) {
-      if (upload.stage === 'new') void upload.begin(this.uplink, this.changed);
+      if (upload.stage !== 'new') continue;
+      if (this.uplink) void upload.begin(this.uplink, this.changed, this.moving);
+      else if (this.moving) void upload.wait(this.moving);
     }
+    this.hearBytes();
+  }
+
+  private hearBytes(): void {
+    const isToGo = ({ source, stage }: Upload) =>
+      source !== null && (stage === 'new' || stage === 'waiting' || stage === 'sending');
+    this.moving?.holds(this.list.some(({ upload }) => isToGo(upload)));
   }
 
   /** Tells the draft which files stand in the text now. */
@@ -487,7 +646,8 @@ export class Uploads {
 
   /** By itself, and perhaps long after she has gone on in another tab: it adds nothing to the draft. */
   private readonly changed = () => {
-    this.draft.look();
+    this.hearBytes();
+    this.draft.catchUp();
     const now = this.attached;
     this.draft.files = this.draft.files.map(
       (file) => now.find(({ name }) => name === file.name) ?? file,

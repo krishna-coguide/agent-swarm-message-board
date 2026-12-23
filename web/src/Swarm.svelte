@@ -4,9 +4,8 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
   import type { Renewing } from './door/renewal';
-  import { LiveCount } from './board/count.svelte';
   import type { LiveSession } from './board/session.svelte';
-  import { stakeIn } from './board/stake';
+  import type { LiveTogether } from './board/together.svelte';
   import First from './first/First.svelte';
   import { flyInto } from './first/flight';
   import Invite from './first/Invite.svelte';
@@ -17,29 +16,34 @@
   import type { Finding } from './frame/Find.svelte';
   import type { Brought } from './writing/sent';
   import Frame, { type Room } from './frame/Frame.svelte';
+  import { swarmsOf } from './frame/swarm';
   import { followWidth } from './frame/width';
   import { isForInput, isTyping } from './parts/keys';
   import Elsewhere from './parts/Elsewhere.svelte';
-  import Offline from './parts/Offline.svelte';
-  import { forget, swarms } from './remembered';
+  import Offline, { onlyOut } from './parts/Offline.svelte';
+  import { rememberOpen, swarms } from './remembered';
   import {
     addressOf,
     type Go,
     goTo,
     newPostIn,
+    type OpenIn,
     type Page,
     pageAt,
     signInAt,
     topicIn,
     type View,
   } from './router';
-  import { signOutOf, type SigningOut } from './signOut';
-  import { silentBoard } from './silent';
+  import { signingOut, type SigningOut } from './signOut';
+  import { offlineSinceIn, outIn, silentBoard } from './silent';
   import AllTopics from './topics/AllTopics.svelte';
   import Below from './topics/Below.svelte';
   import { Topics } from './topics/made.svelte';
+  import type { Saving } from './unheard/saving.svelte';
   import { Choice, keyOf } from './window/choice.svelte';
+  import { type Common, isNeverCalled } from './window/common.svelte';
   import EmptyTopic from './window/EmptyTopic.svelte';
+  import InboxWindow from './window/InboxWindow.svelte';
   import NeverCalled from './window/NeverCalled.svelte';
   import Nobody from './window/Nobody.svelte';
   import Window from './window/Window.svelte';
@@ -50,32 +54,49 @@
 
   type Props = {
     page: Extract<Page, { type: 'window' | 'new' | 'topics' }>;
+    together: LiveTogether;
     session: LiveSession;
     morning: Morning | null;
     renewing: Renewing;
-    /** Another tab holds a new password. */
-    waitsForTab: boolean;
     /** Where she sat at the door, while the room grows out of that seat. */
     seat: Seat | null;
+    /** What she sees of all her swarms together. */
+    common: () => Common;
+    saving: Saving;
     /** The room has grown, and the door under it can go. */
     uncover: () => void;
   };
-  let { page, session, morning, renewing, waitsForTab, seat, uncover }: Props = $props();
+  let { page, together, session, morning, renewing, seat, common, saving, uncover }: Props =
+    $props();
 
   // One swarm for as long as this stands. Another address makes another one.
   const { swarm } = untrack(() => session);
   // Without a name it will be the door that comes.
-  const expected = untrack(() => swarms().find((remembered) => remembered.swarm === swarm)?.name);
-  const { board, refusal } = $derived(session);
+  const remembers = untrack(() => swarms().find((remembered) => remembered.swarm === swarm)?.name);
+  const { board, refusal, waitsForTab } = $derived(session);
+  // A browser that keeps nothing knows only who was let in on this page.
+  const expected = $derived(remembers ?? session.mine?.me);
   let isSlow = $state(false);
   const shown = $derived(
-    board ??
-      (isSlow && expected && !refusal ? silentBoard(session, expected, () => waitsForTab) : null),
+    board ?? (isSlow && expected && !refusal ? silentBoard(session, expected) : null),
   );
 
   const view = $derived(page.type === 'window' ? page.view : null);
-  const choice = $derived(shown && untrack(() => new Choice(shown, board?.stood)));
-  const topics = $derived(shown && untrack(() => new Topics(shown)));
+  $effect(() => {
+    if (board) rememberOpen(swarm);
+  });
+  const choice = $derived.by(() => {
+    if (!shown) return null;
+    return untrack(() => {
+      const made = new Choice(shown, board?.stood);
+      if (board) {
+        made.pressed = board.stood.pressed;
+        board.stood.pressed = null;
+      }
+      return made;
+    });
+  });
+  const topics = $derived(shown && untrack(() => new Topics(shown, board?.stood)));
   /** A name in the address that nobody has. */
   const nobody = $derived.by(() => {
     if (view?.source.type !== 'author' || view.words) return null;
@@ -84,12 +105,15 @@
   // An address that names something shows it, also on the first morning.
   const isFeed = $derived(view?.source.type === 'swarm' && !view.words && view.item === null);
   const isRoom = $derived(isFeed && morning?.stands === true);
-  /** Nobody has ever called her by name or answered her. */
-  const isNeverCalled = $derived(
-    view?.source.type === 'inbox' &&
-      !view.words &&
-      view.item === null &&
-      shown?.list(view.source, '').rows?.length === 0,
+  const calls = $derived(together.list({ type: 'inbox' }, ''));
+  const isInbox = $derived(view?.source.type === 'inbox' && !view.words);
+  const openInInbox = $derived.by((): OpenIn | null => {
+    if (page.type !== 'window') return null;
+    const { item } = page.view;
+    return page.elsewhere ?? (item === null ? null : { swarm, item });
+  });
+  const isUncalled = $derived(
+    isInbox && !openInInbox && !(page.type === 'window' && page.kept) && isNeverCalled(together),
   );
   /** Not state: only the next address looks at it. */
   let entered: string | null = null;
@@ -119,7 +143,7 @@
     return before === undefined ? { source, words: '', item: null } : before;
   });
   /** In place of the window, without its list and its sheet. */
-  const isBeginning = $derived(isNeverCalled || emptyTopic !== null);
+  const isBeginning = $derived(isUncalled || emptyTopic !== null);
   /** Whether it will be the room or the window. A slow server is waited for in the window. */
   const isUndecided = $derived(isFeed && morning?.stands === null && !isSlow);
 
@@ -140,26 +164,40 @@
 
   const remembered = $derived.by(() => {
     // Whoever is let in is remembered.
-    void board;
+    void together.boards;
     return swarms();
   });
-  let counts = $state.raw<ReadonlyMap<string, LiveCount>>(new Map());
-  $effect(() => {
-    const others = board ? remembered.filter((other) => other.swarm !== swarm) : [];
-    const made = untrack(() => others.map((other) => [other.swarm, new LiveCount(other)] as const));
-    counts = new Map(made);
-    return () => made.forEach(([, count]) => count.close());
-  });
-  const known = $derived(
-    remembered.map(({ swarm: name }) => ({ name, news: counts.get(name)?.news ?? 0 })),
-  );
+  const isSeveral = $derived(remembered.length > 1);
+  /** What one of them has refused is said once she is let in here. */
+  const boards = $derived(isStill && shown ? [shown] : together.boards);
+  const others = $derived(together.boards.filter((other) => other.swarm !== swarm));
+  const newsIn = (name: string) =>
+    others.find((other) => other.swarm === name)?.list({ type: 'swarm' }, '').news ?? 0;
+  const known = $derived(swarmsOf(remembered, together, newsIn));
 
   const go: Go = (next, history) => goTo(addressOf(swarm, next), history);
+  // What she reads beside the Inbox stays beside the feed, in which she searches from there. One of
+  // another swarm cannot.
+  const goFromFrame: Go = (next, history) => {
+    const inbox = isInbox && isSeveral && !next.words ? common().inbox : null;
+    if (inbox?.last?.board !== shown) return go(next, history);
+    if (choice) Object.assign(choice.kept, inbox?.kept);
+    go({ ...next, item: inbox?.last?.item ?? null }, history);
+  };
   /** Whoever presses a row in the side sees what its number counted. Back and Escape leave a list as
    * it was. */
   function enter(address: URL): void {
     const next = pageAt(address);
-    if (choice && next.type === 'window' && next.swarm === swarm) choice.pressed = keyOf(next.view);
+    if (next.type === 'all') common().isPressed = true;
+    if (next.type !== 'window') return;
+    if (next.view.source.type === 'inbox' && isSeveral) {
+      common().inbox.isPressed = true;
+      return;
+    }
+    const pressed = keyOf(next.view);
+    if (choice && next.swarm === swarm) choice.pressed = pressed;
+    const other = others.find((other) => other.swarm === next.swarm);
+    if (other) other.stood.pressed = pressed;
   }
   const openInFeed = (item: number | null) =>
     go({ source: { type: 'swarm' }, words: '', item }, 'push');
@@ -233,25 +271,17 @@
     else openNewPost(null, topicIn(view));
   }
 
-  const signOut = $derived<SigningOut>({
-    swarms: [swarm],
-    isSeveral: remembered.length > 1,
-    stake: () => (shown ? stakeIn({ swarm, name: shown.me }, session.writing) : 'nothing'),
-    out,
+  const signOut = $derived.by((): SigningOut => {
+    const leaving = signingOut(together, [swarm], isSeveral);
+    return {
+      ...leaving,
+      async out(swarm) {
+        const isOut = await leaving.out(swarm);
+        if (isOut) goTo(signInAt(swarm), 'replace');
+        return isOut;
+      },
+    };
   });
-
-  async function out(): Promise<boolean> {
-    // Another tab may have signed in another name by the time of the answer.
-    const name = shown?.me ?? '';
-    const isOut = await signOutOf(swarm);
-    if (isOut) {
-      // First, or something could be written down once more after it was forgotten.
-      session.close();
-      forget({ swarm, name });
-      goTo(signInAt(swarm), 'replace');
-    }
-    return isOut;
-  }
 
   /** Another list, or another page. What is open beside a list is no other place. */
   const place = $derived(page.type === 'window' ? keyOf(page.view) : page.type);
@@ -275,7 +305,9 @@
 
 {#snippet invite()}<Invite {swarm} />{/snippet}
 {#snippet below()}
-  {#if topics}<Below typing={topics.typing} isPhone={width() === 'phone'} />{/if}
+  {#if topics}
+    <Below typing={topics.typing} isPhone={width() === 'phone'} within={isSeveral ? swarm : null} />
+  {/if}
 {/snippet}
 
 <svelte:window onkeydown={press} />
@@ -288,10 +320,11 @@
   {#key shown}
     <div inert={isStill}>
       <Frame
-        board={shown}
+        boards={[shown]}
+        at={shown}
+        calls={calls.news}
         {view}
-        {cameBy}
-        {go}
+        go={goFromFrame}
         onenter={enter}
         swarms={known}
         {signOut}
@@ -308,12 +341,16 @@
             <div class="held"><p><Elsewhere /></p></div>
           {:else if page.type === 'new' && isStill}
             <!-- No field before there is a board: nobody would keep what she types. -->
-            <div class="waiting" role="status" aria-label="Loading"><Offline board={shown} /></div>
+            {const only = $derived(onlyOut(shown, together.boards))}
+            <div class="waiting" role="status" aria-label="Loading">
+              <Offline board={shown} swarm={only} isPlain={only !== null} />
+            </div>
           {:else if page.type === 'new'}
             <!-- Each time anew, also from the finished post. -->
             {#key page}
               <NewPost
                 board={shown}
+                {together}
                 about={page.about}
                 topic={page.topic}
                 opened={page.sent}
@@ -322,11 +359,11 @@
                 onclose={() => wayBack(swarm, null, page.about).go()}
                 onfeed={() => backToFeed(page.about)}
                 onopen={openInFeed}
-                onsit={(name, topics) => room.moving.sit(name, topics)}
+                onsit={(name, topics) => room.moving.sit(shown, name, topics)}
               />
             {/key}
           {:else if page.type === 'topics' && topics}
-            <AllTopics board={shown} {room} {topics} />
+            <AllTopics board={shown} among={together.boards} {room} {topics} swarms={known} />
           {:else if isRoom && morning}
             <First
               board={shown}
@@ -338,29 +375,67 @@
               leave={(post) => (leaving = { post, room })}
               onending={() => void room.moving.prepare()}
               onnewpost={goOnInNewPost}
-              onsit={(name, topics) => room.moving.sit(name, topics)}
+              onsit={(name, topics) => room.moving.sit(shown, name, topics)}
             />
           {:else if nobody !== null && view?.item === null && choice}
-            {#key nobody}<Nobody board={shown} {choice} name={nobody} {go} {room} />{/key}
+            {#key nobody}<Nobody
+                board={shown}
+                {boards}
+                among={together.boards}
+                {choice}
+                name={nobody}
+                {go}
+                {room}
+              />{/key}
           {:else if view?.source.type === 'author' && !view.words && view.item === null && choice}
             {#key view.source.name}
-              <Somebody board={shown} {choice} name={view.source.name} {room} />
+              <Somebody
+                board={shown}
+                among={together.boards}
+                {choice}
+                name={view.source.name}
+                {room}
+              />
             {/key}
-          {:else if isNeverCalled}
-            <NeverCalled board={shown} />
+          {:else if isUncalled}
+            <NeverCalled
+              me={shown.me}
+              list={calls}
+              line={isSeveral
+                ? { offlineSince: offlineSinceIn(together), isOutdated: together.isTooOld }
+                : shown}
+              out={isSeveral ? outIn(together) : []}
+              newPost={newPostIn(swarm, null)}
+            />
+          {:else if isInbox && isSeveral && page.type === 'window'}
+            <!-- That of all of them, also while she is in this one. -->
+            <InboxWindow
+              {together}
+              inbox={common().inbox}
+              within={swarm}
+              {room}
+              open={openInInbox}
+              file={page.file}
+              kept={page.kept ?? null}
+              {saving}
+              signOutFrom={(swarm) => signingOut(together, [swarm], isSeveral)}
+            />
           {:else if emptyTopic}
             {#key emptyTopic}
               <EmptyTopic
                 board={shown}
+                {together}
                 name={emptyTopic}
                 width={room.width}
                 onopen={openInFeed}
-                onsit={(name, topics) => room.moving.sit(name, topics)}
+                onsit={(name, topics) => room.moving.sit(shown, name, topics)}
               />
             {/key}
           {:else if view && choice && !isUndecided}
             <Window
               board={shown}
+              {boards}
+              among={together.boards}
               {choice}
               view={nobody === null ? view : { ...view, source: { type: 'swarm' } }}
               {go}

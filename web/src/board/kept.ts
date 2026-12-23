@@ -2,14 +2,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { SvelteSet } from 'svelte/reactivity';
-import { keyOf, swarms } from '../remembered';
+import { dropPointers, keyOf, swarms } from '../remembered';
 import type { Source } from '../wire';
 import type { DraftFile, Sent } from './board';
 import {
   type Check,
+  isBoolean,
   isCount,
   isFileKind,
   isNames,
+  isObject,
   isRefusal,
   isString,
   listOf,
@@ -19,7 +21,7 @@ import {
   word,
   wordOf,
 } from './checks';
-import type { Letter } from './delivery';
+import { type Letter, LONG_AGO } from './delivery';
 import type { Mark } from './named';
 import type { Remark } from './place';
 
@@ -33,6 +35,8 @@ export type Text = {
   files: readonly DraftFile[];
   to: number | null;
   about: number | null;
+  /** It was begun without a place and has none here either: only she may choose its topic. */
+  awaitsPlace: boolean;
   /** In ms. */
   changedAt: number;
 };
@@ -48,6 +52,7 @@ export const NOTHING: Text = {
   files: [],
   to: null,
   about: null,
+  awaitsPlace: false,
   changedAt: 0,
 };
 export const isEmpty = ({ title, body, topics, new_topics, files }: Text) =>
@@ -57,6 +62,7 @@ const LETTER: Omit<Letter, 'id' | 'call' | 'by' | 'written' | 'at'> = {
   on: null,
   whom: null,
   about: null,
+  from: null,
   after: 0,
   refusal: null,
 };
@@ -96,7 +102,7 @@ const isFiles = listOf(
     remarks: listOf(isRemark),
   }),
 );
-const isText = object<Text>({
+export const isText = object<Text>({
   title: isString,
   body: isString,
   topics: isNames,
@@ -104,6 +110,7 @@ const isText = object<Text>({
   files: isFiles,
   to: orNull(isCount),
   about: orNull(isCount),
+  awaitsPlace: isBoolean,
   changedAt: isCount,
 });
 const isLetter = object<Letter>({
@@ -122,6 +129,7 @@ const isLetter = object<Letter>({
   on: orNull(isMark),
   whom: orNull(isString),
   about: orNull(isCount),
+  from: orNull(isString),
   by: isString,
   written: isCount,
   at: isCount,
@@ -142,6 +150,8 @@ export class Kept {
   private isClosed = false;
   /** The keys of the texts that this browser has no room for. */
   private readonly unkept = new SvelteSet<string>();
+  /** `from` of the letters among them. */
+  private readonly unkeptFrom = new Map<string, string | null>();
 
   constructor(
     private readonly swarm: string,
@@ -157,13 +167,20 @@ export class Kept {
 
   /** Reactive. A text would be lost with the page. */
   get hasUnkept(): boolean {
-    return this.unkept.size > 0;
+    return this.hasUnkeptBut([]);
   }
 
-  /** Also one that this page cannot read. */
-  get hasTexts(): boolean {
+  /** Not counting the letters with these IDs. */
+  hasUnkeptBut(ids: readonly string[]): boolean {
+    return [...this.unkept].some((key) => ids.every((id) => key !== this.key(`sent/${id}`)));
+  }
+
+  /** Also one that this page cannot read, but not the letters with these IDs. */
+  hasTextsBut(ids: readonly string[]): boolean {
     const starts = [this.key('draft/'), this.key('sent/')];
-    return Object.keys(localStorage).some((key) => starts.some((start) => key.startsWith(start)));
+    return Object.keys(localStorage)
+      .filter((key) => starts.some((start) => key.startsWith(start)))
+      .some((key) => ids.every((id) => key !== this.key(`sent/${id}`)));
   }
 
   /** The oldest first. */
@@ -176,13 +193,33 @@ export class Kept {
       .sort((a, b) => a.written - b.written);
   }
 
-  /** Before the text goes out, or a crash in between would lose it. */
-  keepLetter(letter: Letter): void {
-    this.keepText(this.key(`sent/${letter.id}`), letter);
+  /** Refused, and to go back to where they were begun. */
+  returning(): Letter[] {
+    return this.letters().filter(({ from, refusal }) => from !== null && refusal);
   }
 
-  dropLetter({ id }: Letter): void {
+  /** Before the text goes out, or a crash in between would lose it. */
+  keepLetter(letter: Letter): void {
+    const key = this.key(`sent/${letter.id}`);
+    this.keepText(key, letter);
+    if (this.unkept.has(key)) this.unkeptFrom.set(letter.id, letter.from);
+    else this.unkeptFrom.delete(letter.id);
+  }
+
+  /** The swarm has closed, and no board is there that would know it. */
+  closed(): void {
+    for (const letter of this.letters())
+      if (!letter.refusal) this.keepLetter({ ...letter, at: LONG_AGO });
+  }
+
+  /** With the last letter of a New post that was begun while no swarm was open nobody has to know any more
+   * whose that was. */
+  dropLetter({ id, from }: Letter): void {
     this.dropText(this.key(`sent/${id}`));
+    this.unkeptFrom.delete(id);
+    if (from === null) return;
+    const others = [...this.unkeptFrom.values(), ...this.letters().map((letter) => letter.from)];
+    if (!others.includes(from)) dropPointers(from);
   }
 
   /** False once another tab has sent the text, taken it back or thrown it away, or she has signed out
@@ -207,13 +244,27 @@ export class Kept {
     return next;
   }
 
+  /** Those that this page can read. */
+  drafts(): { on: Mark | null; text: Text }[] {
+    const start = this.key('draft/');
+    return Object.keys(localStorage)
+      .filter((key) => key.startsWith(start))
+      .flatMap((key) => {
+        const [item, posted_at] = key.slice(start.length).split('/').map(Number);
+        const on = posted_at === undefined ? null : { item: Number(item), posted_at };
+        const text = this.draft(on);
+        return text ? [{ on, text }] : [];
+      });
+  }
+
   draft(on: Mark | null): Text | null {
     return textIn(localStorage.getItem(this.draftKey(on)));
   }
 
-  /** What another tab has just written of this text, also if it is written over by now. */
+  /** What another tab has just written of this text, also if it is written over by now. Null if the text
+   * is gone since. */
   heard(on: Mark | null, { key, newValue }: StorageEvent): Text | null {
-    return key === this.draftKey(on) ? textIn(newValue) : null;
+    return key === this.draftKey(on) && this.draft(on) ? textIn(newValue) : null;
   }
 
   /** What another tab has made of this text since: nothing if it was sent or thrown away there. Null
@@ -232,6 +283,15 @@ export class Kept {
     else this.dropText(this.draftKey(on));
   }
 
+  /** A New post that was begun without a place comes here. False if this browser has no room for it
+   * twice: then it stays where it is. */
+  takeOver(text: Text): boolean {
+    this.keepDraft(null, text);
+    if (!this.unkept.has(this.draftKey(null))) return true;
+    this.keepDraft(null, null);
+    return false;
+  }
+
   /** A text the server refused is a draft again, before what stands there by now. */
   takeBack(letter: Letter, now: Text | null): Text {
     const { call, on } = letter;
@@ -247,6 +307,7 @@ export class Kept {
       files: [...call.files, ...(now?.files ?? []).filter(isNotIn(call.files))],
       to: isPost || call.to === on?.item ? null : call.to,
       about: letter.about ?? now?.about ?? null,
+      awaitsPlace: false,
       changedAt: laterThan(now?.changedAt ?? 0),
     };
     // In this order: a crash in between leaves the text twice, the other way round nowhere.
@@ -371,7 +432,7 @@ const joined = (one: string[], other: string[] = []) => [...new Set([...one, ...
 
 type Fields = Record<string, unknown>;
 
-const isObject = (value: unknown): value is Fields => typeof value === 'object' && value !== null;
+export const wholeText = (text: Fields): Fields => wholeFiles({ ...NOTHING, ...text });
 
 function wholeFiles(text: Fields): Fields {
   const { files } = text;
@@ -392,13 +453,12 @@ function wholeLetter(letter: Fields): Fields {
   return { ...LETTER, written: letter.at, ...letter, call: wholeFiles(whole) };
 }
 
-const textIn = (kept: string | null) =>
-  parse(kept, isText, (value) => wholeFiles({ ...NOTHING, ...value }));
+const textIn = (kept: string | null) => parse(kept, isText, wholeText);
 
 const read = <T>(key: string, check: Check<T>, whole?: (value: Fields) => Fields) =>
   parse(localStorage.getItem(key), check, whole);
 
-function parse<T>(
+export function parse<T>(
   text: string | null,
   check: Check<T>,
   whole: (value: Fields) => Fields = (value) => value,

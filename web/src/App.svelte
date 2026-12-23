@@ -2,30 +2,61 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
+  import { untrack } from 'svelte';
+  import All from './All.svelte';
   import Entry from './Entry.svelte';
-  import { openedLast } from './remembered';
-  import { followLinks, homeOf, lostIn, type Page, pageAt, wholeOf } from './router';
+  import { apart } from './board/apart.svelte';
+  import { LiveTogether } from './board/together.svelte';
+  import { Common } from './window/common.svelte';
+  import { openedLast, swarms } from './remembered';
+  import { followLinks, lostIn, newPostIn, type Page, pageAt, wayInto, wholeOf } from './router';
+  import { Saving } from './unheard/saving.svelte';
+  import { takeNext } from './writing/returning';
 
-  /** Nobody stays at the server's bare address, or Back would lead there again. */
+  // Not state: only the next address looks at it. Another tab may have opened another one since.
+  let lastHere = openedLast();
+  const mine = () => swarms().map(({ swarm }) => swarm);
+  /** The swarm she was in last on this page, if she has not signed out of it. */
+  const lastOf = () => (lastHere !== null && mine().includes(lastHere) ? lastHere : openedLast());
+
+  /** Nobody stays at an address that leads on, or Back would lead there again. */
   function leadOn(address: URL): URL {
-    const to = address.pathname === '/' ? new URL(homeOf(openedLast()), address) : wholeOf(address);
+    const into = wayInto(address, lastOf(), mine());
+    const to = into === null ? wholeOf(address) : new URL(into, address);
     if (to.href !== location.href) history.replaceState(null, '', to);
     return to;
   }
 
   let url = $state.raw(leadOn(new URL(location.href)));
-  const page = $derived.by((): Place => {
+  const page = $derived.by((): Place | Extract<Page, { type: 'all' | 'newAmong' }> => {
     const page = pageAt(url);
     if (page.type !== 'unknown') return page;
     const swarm = openedLast();
     return swarm ? lostIn(swarm, page.lost) : { type: 'door', swarm: null };
   });
 
+  /** A draft of hers was to come after the last one: its own swarm's New post opens in place of this. */
+  function withNext(address: URL): URL {
+    const page = pageAt(address);
+    // That one she has opened herself.
+    if (page.type !== 'newAmong' || page.sent !== null) return address;
+    const next = takeNext(together);
+    return next === null ? address : new URL(newPostIn(next, null), address);
+  }
+
   $effect(() =>
     followLinks((next) => {
-      url = leadOn(next);
+      url = leadOn(withNext(next));
     }),
   );
+
+  // For as long as the page is open, whichever swarm she looks at.
+  const together = new LiveTogether();
+  const saving = new Saving(together);
+  // Not state: made when she first comes there, and it stays for when she comes back. In a root of its
+  // own, or it would stand still once the page goes in which it was made.
+  let made: Common | undefined;
+  const common = () => (made ??= untrack(() => apart(() => new Common(together))));
 
   type Place = Extract<Page, { swarm: string | null }>;
   // Not state: only the next address looks at it.
@@ -40,12 +71,21 @@
     return to.swarm === from.swarm || (from.swarm === null && to.swarm === found);
   }
 
+  /** She looks at all swarms together, or writes there. */
+  const isAmong = (page: Page): page is Extract<Page, { type: 'all' | 'newAmong' }> =>
+    page.type === 'all' || page.type === 'newAmong';
+
   const visit = $derived.by(() => {
+    if (isAmong(page)) {
+      last = null;
+      return visits;
+    }
     if (!last || !goesOn(last, page)) {
       visits += 1;
       found = null;
     }
     last = page;
+    if (page.type !== 'door') lastHere = page.swarm;
     return visits;
   });
 
@@ -57,6 +97,10 @@
 
 <svelte:window ondragover={keepPage} ondrop={keepPage} />
 
-{#key visit}
-  <Entry {page} onfound={(swarm) => (found = swarm)} />
-{/key}
+{#if isAmong(page)}
+  <All {page} {together} common={common()} {saving} last={lastOf()} />
+{:else}
+  {#key visit}
+    <Entry {page} {together} onfound={(swarm) => (found = swarm)} {common} {saving} />
+  {/key}
+{/if}

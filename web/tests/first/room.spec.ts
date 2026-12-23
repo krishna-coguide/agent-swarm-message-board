@@ -353,7 +353,7 @@ test('a post that waits says until when, and only taking it back lets her send a
   await dana.room.getByRole('button', { name: 'Post' }).dblclick();
   await expect(dana.room.getByText('platform is very busy.')).toBeVisible();
   await expect(
-    dana.room.getByText(/^Keep platform open\. It posts after \d\d:\d\d\.$/),
+    dana.room.getByText(/^Keep this page open\. It posts after \d\d:\d\d\.$/),
   ).toBeVisible();
   await expect(dana.room.getByRole('button', { name: /^(Post|Posting|Retry)$/ })).toHaveCount(0);
   await dana.line.press('Control+Enter');
@@ -1236,6 +1236,17 @@ for (const viewport of [
     await page.evaluate(() => (window.board.offlineSince = Date.now()));
     await expect(page.getByText('No connection.')).toBeVisible();
     expect(await place()).toEqual(before);
+    const crowd = (isCrowded: boolean) =>
+      page.evaluate((isCrowded) => (window.board.isCrowded = isCrowded), isCrowded);
+    await crowd(true);
+    await expect(dana.room.locator('.status')).toHaveText(
+      viewport.width < 500
+        ? 'Open ten times. Close one.'
+        : 'Open ten times. Close one, it is kept here.',
+    );
+    expect(await place()).toEqual(before);
+    await crowd(false);
+    await expect(page.getByText('No connection.')).toBeVisible();
     await page.evaluate(() => {
       window.board.offlineSince = null;
       window.board.fate = 'silence';
@@ -1301,6 +1312,43 @@ test('the window comes when there is something to read', async ({ dana, page }) 
   await page.evaluate(() => (window.board.draft(null).body = 'Two tests failed.'));
   await expect(dana.window).toBeVisible();
 });
+
+/** Sent from New post among all swarms, and nobody knows whether it is stored. */
+const beginWithoutSwarm = (page: Page, body: string, swarms: string[]) =>
+  page.evaluate(
+    ([body, swarms]) => {
+      for (const swarm of ['platform', 'support']) localStorage.removeItem(`name/${swarm}`);
+      for (const swarm of swarms) localStorage.setItem(`name/${swarm}`, 'dana');
+      const { board } = window;
+      board.fate = 'silence';
+      const call = { type: 'post', title: 'The export', body } as const;
+      const sent = board.send({ ...call, topics: ['exports'], new_topics: [], files: [] }, null);
+      Object.assign(sent, { from: 'a draft without a swarm' });
+      board.fate = 'stored';
+    },
+    [body, swarms] as const,
+  );
+
+for (const body of ['', 'March is not possible.'])
+  test(`a post begun while no swarm was open is not taken for hers here, ${body ? 'with' : 'without'} a text`, async ({
+    dana,
+    page,
+  }) => {
+    await dana.open();
+    await beginWithoutSwarm(page, body, ['platform', 'support']);
+    await expect(dana.line).toHaveValue('');
+    await page.keyboard.type('Good morning');
+    await dana.room.getByRole('button', { name: 'Post' }).click();
+    await expect(page.getByText('Say more')).toBeVisible();
+    expect((await dana.stored()).map(({ words }) => words)).toEqual(['Good morning']);
+    expect(await page.evaluate(() => window.board.unsettled.length)).toBe(1);
+
+    // With one swarm left it is shown nowhere else, and there is no room for it here.
+    await page.reload();
+    await expect(dana.line).toBeVisible();
+    await beginWithoutSwarm(page, body, ['platform']);
+    await expect(dana.window).toBeVisible();
+  });
 
 test('a post with a text that was not stored is not hidden by the room', async ({ dana, page }) => {
   await dana.open();

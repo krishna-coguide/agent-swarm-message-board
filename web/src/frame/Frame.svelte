@@ -20,6 +20,9 @@
     /** The side lies over what stands beside it, or on the phone what is hers in its place. */
     isUnfolded: boolean;
     isBehind: boolean;
+    /** This browser remembers more than one swarm, so "Feed" is that of all, and that of one has the
+     * name of its swarm. */
+    isSeveral: boolean;
     /** How much lies under the keyboard of a phone, in px. The frame ends above it. */
     covered: number;
     /** Chosen anew by whoever lets new posts in. */
@@ -30,11 +33,11 @@
 
 <script lang="ts">
   import { onMount, type Snippet, untrack } from 'svelte';
-  import type { Board } from '../board/board';
+  import type { Board, Sent } from '../board/board';
   import { followClock, setNow } from '../parts/clock.svelte';
-  import { isForInput, isTyping } from '../parts/keys';
+  import { isFieldAwaited, isForInput, isTyping } from '../parts/keys';
   import { followOver, layOver, liesOver } from '../parts/over';
-  import { type Go, goTo, type View } from '../router';
+  import { type Go, goTo, returnTo, topicsBefore, type View } from '../router';
   import type { Renewing } from '../door/renewal';
   import type { SigningOut } from '../signOut';
   import Find, { type Finding } from './Find.svelte';
@@ -49,11 +52,16 @@
   import { followWidth } from './width';
 
   type Props = {
-    board: Board;
+    /** Whose topics and people stand in the side. */
+    boards: readonly Board[];
+    /** Of the swarm she is in, or was in last. */
+    at: Board;
+    /** She looks at all swarms together, and is in none of them. */
+    isCommon?: boolean;
+    /** In the Inbox, if it is that of all her swarms. */
+    calls?: number | 'many';
     /** The list whose row is lit in the side. Null if there is none, as beside a new post. */
     view: View | null;
-    /** There the row stays lit that she came by. */
-    cameBy?: View | null;
     go: Go;
     /** A row in the side was pressed, or a sign in the bar of the phone. */
     onenter?: (address: URL) => void;
@@ -61,7 +69,8 @@
     swarms: Swarm[];
     /** Whether it is done. */
     signOut: SigningOut;
-    renewing: Renewing;
+    /** Null where she is in no single swarm. */
+    renewing: Renewing | null;
     /** The door stands before it. It hears no keys then. */
     isBehind?: boolean;
     /** Both only beside the first morning: see Side. */
@@ -77,9 +86,11 @@
     children: Snippet<[Room]>;
   };
   let {
-    board,
+    boards,
+    at,
+    isCommon = false,
+    calls,
     view,
-    cameBy = null,
     go,
     onenter,
     swarms,
@@ -100,10 +111,12 @@
   const width = $derived(currentWidth());
   const currentKeyboard = followKeyboard();
   const keyboard = $derived(width === 'phone' ? currentKeyboard() : null);
-  const moving = $derived(new Moving(board));
+  const moving = new Moving(() => boards);
+  $effect(() => moving.follow());
+  $effect(() => () => moving.close());
   const isFeed = $derived(view?.source.type === 'swarm' && !view.words);
   const isFinding = $derived(Boolean(view?.words));
-  const news = $derived(board.list({ type: 'inbox' }, '').news);
+  const news = $derived(calls ?? at.list({ type: 'inbox' }, '').news);
 
   // The first time it asks by itself.
   let wasFeed = true;
@@ -115,16 +128,17 @@
   // She sits down where she has written something, once it is stored. Beside a new post its page
   // says when.
   const isNewPost = $derived(view === null && !finding);
-  let unsettled: Board['unsettled'] = [];
+  let unsettled: { board: Board; sent: Sent }[] = [];
   $effect(() => {
-    const now = board.unsettled;
-    const left = unsettled.filter((sent) => !now.includes(sent));
+    const now = boards.flatMap((board) => board.unsettled.map((sent) => ({ board, sent })));
+    const left = unsettled.filter(({ sent }) => now.every((other) => other.sent !== sent));
     unsettled = now;
-    for (const { call, on, state } of left) {
+    for (const { board, sent } of left) {
+      const { call, on, state } = sent;
       if (state.type !== 'stored' || (isNewPost && call.type === 'post')) continue;
       const topics =
         call.type === 'post' ? call.topics : on !== null && board.row(on)?.listed.topics;
-      untrack(() => moving.sit(board.me, topics || []));
+      untrack(() => moving.sit(board, board.me, topics || []));
     }
   });
 
@@ -135,7 +149,14 @@
 
   const FEED: View = { source: { type: 'swarm' }, words: '', item: null };
   const isStrip = $derived((width === 'middle' || width === 'narrow') && !invite);
-  const hasList = $derived(view !== null && view.source.type !== 'author' && !isBare);
+  /** Where the field stays while she types. The Inbox of several swarms has none: with her first letter
+   * another window would come, and the next ones would be keys. */
+  const hasList = $derived(
+    view !== null &&
+      !isBare &&
+      view.source.type !== 'author' &&
+      !(view.source.type === 'inbox' && swarms.length > 1),
+  );
   /** The field at the head of the list is open and still empty. With words the address says so. */
   let isEmpty = $state(false);
   let isAsked = $state(false);
@@ -165,16 +186,17 @@
     isEmpty = false;
     // She has been on the same page all the time.
     if (finding) return;
-    if (cameFrom === null) go({ ...FEED, item: view?.item ?? null }, 'push');
+    const topics = cameFrom === null && isCommon ? topicsBefore() : null;
+    if (topics) returnTo(topics);
+    else if (cameFrom === null) go({ ...FEED, item: view?.item ?? null }, 'push');
     else if (cameFrom !== here()) goTo(cameFrom, 'push');
   }
 
   let isUnfolded = $state(false);
   const hers = $derived({
-    me: board.me,
-    isGrey: board.isBadlyRated,
-    swarm: swarms.length > 1 ? board.swarm : null,
-    hasNews: swarms.some(({ name, news }) => name !== board.swarm && news !== 0),
+    me: at.me,
+    isGrey: at.isBadlyRated,
+    hasNews: !isCommon && swarms.some(({ name, news }) => name !== at.swarm && news !== 0),
     open: () => {
       isUnfolded = true;
       layOver('hers');
@@ -191,6 +213,13 @@
 
   /** The keyboard needs the room while somebody types. */
   const hasTabs = $derived(width === 'phone' && !keyboard && (isUnfolded || !finding?.words));
+
+  // She came on typing, out of the field of the page before.
+  onMount(() => {
+    if (!isFinding || !isFieldAwaited()) return;
+    if (isStrip) isAsked = true;
+    else side?.find();
+  });
 
   let side = $state<Side>();
   let keys = $state<Keys>();
@@ -210,6 +239,8 @@
     // The page it leads to is the one that lies under it.
     if (width === 'phone' && isUnfolded && target.closest('a')?.href === location.href) {
       event.preventDefault();
+      // It is "All topics" then, and shows them all.
+      finding?.hear('');
       history.back();
     }
     const row = target.closest<HTMLAnchorElement>('.frame > :not(main) a');
@@ -267,13 +298,16 @@
   style:transform={keyboard && `translateY(${keyboard.top}px)`}
 >
   {#if width === 'phone' && isUnfolded}
-    <Mine {board} {swarms} {signOut} {renewing} />
+    <Mine {boards} {at} {isCommon} {swarms} {signOut} {renewing} />
   {:else if width !== 'phone' || isFinding}
     <Side
       bind:this={side}
-      {board}
+      {boards}
+      {at}
+      {isCommon}
+      {news}
       {moving}
-      view={view ?? cameBy}
+      {view}
       search={hear}
       onask={isStrip ? ask : undefined}
       {width}
@@ -292,6 +326,7 @@
       width,
       isUnfolded,
       isBehind,
+      isSeveral: swarms.length > 1,
       covered: keyboard?.covered ?? 0,
       moving,
       search: {
@@ -316,7 +351,15 @@
       </div>
     {/if}
     {#if hasTabs}
-      <Tabs {board} {view} isTopics={finding !== undefined} {isUnfolded} />
+      <Tabs
+        {at}
+        {isCommon}
+        isSeveral={swarms.length > 1}
+        {news}
+        {view}
+        isTopics={finding !== undefined}
+        {isUnfolded}
+      />
     {/if}
   {/if}
   <Keys
@@ -398,7 +441,9 @@
 
     main {
       flex: 1;
-      margin: 0;
+      /* What it holds can be pressed up to the field, or it would be cut off there. */
+      margin: -12px 0 0;
+      padding-top: 12px;
       border-radius: 0;
       background: none;
       box-shadow: none;

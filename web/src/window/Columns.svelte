@@ -16,7 +16,7 @@
   import Icon from '../parts/Icon.svelte';
   import { keepWriting } from '../parts/double';
   import { isForInput, isInSearch, isTyping } from '../parts/keys';
-  import Offline from '../parts/Offline.svelte';
+  import Offline, { onlyOut } from '../parts/Offline.svelte';
   import Outdated from '../parts/Outdated.svelte';
   import { goBackTo, goTo } from '../router';
   import Nowhere from './Nowhere.svelte';
@@ -32,12 +32,16 @@
     name: string;
     /** `file` is read in the place of the post. */
     open: { board: Board; item: number; file: number | undefined } | null;
+    /** What stands in the place of a post, and turns its own pages. Then nothing is open. */
+    instead?: { view: Snippet; turn: (pages: 1 | -1) => void } | null;
     /** An address that leads nowhere, as it was typed. Then nothing is open. */
     lost?: string;
     /** A name that nobody has. Then nothing is open either. */
     nobody?: string;
     /** The same list without the open post, for the phone, where the post covers it. */
     closed: string;
+    /** That list with the swarm of the open post, to which the number of an item is added. */
+    beside: string;
     /** Where Escape leads. Null where there is nothing behind. */
     back: string | null;
     isSearch: boolean;
@@ -45,6 +49,10 @@
     isUnasked: boolean;
     /** What lies open beside it still counts as unread. */
     isInbox: boolean;
+    /** Rows of several swarms stand together, so the open post says its own where its row is out of sight. */
+    isSeveral?: boolean;
+    /** Her boards in all her swarms. */
+    among: readonly Board[];
     /** Whose page the list is. */
     author: string | null;
     newPost: string;
@@ -60,13 +68,17 @@
     list,
     name,
     open,
+    instead = null,
     lost,
     nobody,
     closed,
+    beside,
     back,
     isSearch,
     isUnasked,
     isInbox,
+    isSeveral = false,
+    among,
     author,
     newPost,
     enter = () => {},
@@ -75,10 +87,15 @@
   }: Props = $props();
   const { width, isUnfolded, isBehind, covered } = $derived(room);
 
+  /** The way back with its arrow, three dots and the gaps, in pixels. */
+  const BACK_PX = 80;
+  let wayWidth = $state(Infinity);
+
+  const board = $derived(open?.board);
   const key = $derived(open && keyOf(open.board.swarm, open.item));
   /** What has come on a post she follows, as it was when she opened it: read, nothing of it is new. */
   const news = $derived.by(() => {
-    void key;
+    void [board, key];
     return untrack(() => open?.board.newsAround(open.item)) ?? [];
   });
   /** Then the post stands there with all of it, and not only the comment that the list shows. */
@@ -92,6 +109,7 @@
   );
   let isTouched = $state(false);
   $effect(() => {
+    void board;
     isTouched = false;
     fresh = null;
     if (start?.key !== key) start = null;
@@ -103,7 +121,7 @@
   // With `j` and `k` the open row is marked well enough without a ring.
   let isStepping = $state(false);
   // Not state: only the next step looks at it.
-  let fresh: number | null = null;
+  let fresh: string | null = null;
   let root = $state<HTMLElement>();
   let post = $state<Post>();
   let page = $state<Opened>();
@@ -111,14 +129,14 @@
   /** The address of an item in this list, or of a file that goes with it. */
   function placeOf(item: number, file?: number): string {
     const query = new URLSearchParams({ item: String(item), ...(file && { file: String(file) }) });
-    return `${closed}${closed.includes('?') ? '&' : '?'}${query}`;
+    return `${beside}${beside.includes('?') ? '&' : '?'}${query}`;
   }
   setPlace(placeOf);
   const opened = $derived(open?.file ? openedAt(open.board, open.item, open.file) : null);
 
   /** It has just come in, and the next `j` leads to it. */
-  export function showFresh(item: number): void {
-    fresh = item;
+  export function showFresh(address: string): void {
+    fresh = address;
   }
 
   /** From the row with the focus, or else from the open one. A member among what was found is only
@@ -129,14 +147,15 @@
     const at = focused < 0 ? rows.findIndex((row) => row.ariaCurrent) : focused;
     let next = rows[at < 0 || isFromField ? 0 : at + by];
     if (by === 1 && !isFromField) {
-      next = rows.find((row) => row.dataset.item === String(fresh)) ?? next;
+      // The number alone could be that of another swarm.
+      next = rows.find((row) => row.getAttribute('href') === fresh) ?? next;
       fresh = null;
     }
     if (!next) return;
     isStepping = true;
     next.focus({ preventScroll: true });
     next.scrollIntoView({ block: 'nearest' });
-    if (next.dataset.item) goTo(next.href, 'replace');
+    if (next.dataset.item || next.dataset.swarm) goTo(next.href, 'replace');
   }
 
   /** One step back. What is being read stays, except on the phone, where it covers the list. */
@@ -144,7 +163,7 @@
     if (document.querySelector(':popover-open')) return;
     if (!opened && !isTyping(event) && post?.lookAway()) return;
     if (open && opened) goBackTo(placeOf(open.item));
-    else if (width === 'phone' && (open || lost)) goBackTo(closed);
+    else if (width === 'phone' && (open || lost || instead)) goBackTo(closed);
     else if (isTyping(event) && !isSearch) (event.target as HTMLElement).blur();
     else if (isSearch || room.search.isAtHead) room.search.leave();
     else if (back !== null) goBackTo(back);
@@ -200,11 +219,11 @@
       case ' ':
         return pressed?.matches('button')
           ? undefined
-          : () => (page ?? post)?.turn(shiftKey ? -1 : 1);
+          : () => (page ?? post ?? instead)?.turn(shiftKey ? -1 : 1);
       case 'PageDown':
-        return () => (page ?? post)?.turn(1);
+        return () => (page ?? post ?? instead)?.turn(1);
       case 'PageUp':
-        return () => (page ?? post)?.turn(-1);
+        return () => (page ?? post ?? instead)?.turn(-1);
       case 'Home':
       case 'End':
         // In the list and in what is opened the browser does it, and with Shift it takes in more words.
@@ -235,7 +254,7 @@
   class={{
     window: true,
     stepping: isStepping,
-    reading: open ?? lost,
+    reading: open ?? lost ?? instead,
     covered: isUnfolded && width !== 'phone',
   }}
   bind:this={root}
@@ -244,11 +263,19 @@
   {@render list(isTouched)}
   <section class="post" aria-label="Open post">
     {#if width === 'phone' && !opened}
-      <div class="way">
+      <div class="way" bind:clientWidth={wayWidth}>
         <button type="button" data-leads onclick={() => goBackTo(closed)}>
           <Icon name="back" size={20} /><b>{name}</b>
         </button>
-        {#if open}<Offline board={open.board} />{/if}
+        {#if open && isSeveral && open.board.offlineSince === null}
+          <span class="swarm"><Icon name="swarm" size={13} />{open.board.swarm}</span>
+        {:else if open}
+          <Offline
+            board={open.board}
+            swarm={onlyOut(open.board, among)}
+            room={wayWidth - BACK_PX}
+          />
+        {/if}
       </div>
       {#if open?.board.isOutdated}
         <p class="outdated"><Outdated unkept={open.board.unkept} isApart /></p>
@@ -261,32 +288,38 @@
     {:else if isGone}
       <Nowhere address={location.host + location.pathname + location.search} post={open?.item} />
     {:else if open && key !== null && item !== null}
-      {#key key}
-        <!-- It stays as it is while a file is read in its place. -->
-        <div class={{ whole: true, under: opened }} inert={opened !== null}>
-          <Post
-            bind:this={post}
-            board={open.board}
-            {item}
-            {news}
-            isWhole={whole.includes(key)}
-            {isUnasked}
-            isInInbox={isInbox}
-            besideAuthor={author}
-            isCovering={width === 'phone'}
-            {covered}
-            onunfold={unfold}
-            ontouch={() => (isTouched = true)}
-            top={start?.key === key ? start.top : 0}
-            onscrolled={(top) => Object.assign(kept, { key, top })}
-          />
-        </div>
+      <!-- Another name can have come in there meanwhile, and what is begun is not his. -->
+      {#key board}
+        {#key key}
+          <!-- It stays as it is while a file is read in its place. -->
+          <div class={{ whole: true, under: opened }} inert={opened !== null}>
+            <Post
+              bind:this={post}
+              board={open.board}
+              {item}
+              {news}
+              isWhole={whole.includes(key)}
+              {isUnasked}
+              isInInbox={isInbox}
+              {isSeveral}
+              besideAuthor={author}
+              isCovering={width === 'phone'}
+              {covered}
+              onunfold={unfold}
+              ontouch={() => (isTouched = true)}
+              top={start?.key === key ? start.top : 0}
+              onscrolled={(top) => Object.assign(kept, { key, top })}
+            />
+          </div>
+        {/key}
       {/key}
       {#if opened}
         {#key `${open.item} ${opened.file.name}`}
           <Opened bind:this={page} board={open.board} {opened} back={placeOf(open.item)} />
         {/key}
       {/if}
+    {:else if instead}
+      {@render instead.view()}
     {/if}
   </section>
 </div>
@@ -356,6 +389,16 @@
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+  }
+
+  .swarm {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    height: 26px;
+    color: var(--text-3);
+    font-size: 13px;
   }
 
   /* The strip at the foot of the list is covered. */

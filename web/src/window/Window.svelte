@@ -8,11 +8,15 @@
   import { addressOf, type Go, newPostIn, topicIn, type View } from '../router';
   import { type Choice, keyOf, rowsOf } from './choice.svelte';
   import Columns from './Columns.svelte';
-  import List, { nameOf } from './List.svelte';
+  import List, { nameIn } from './List.svelte';
 
   // Not spread: then everything that reads the board would run again with each change of the room.
   type Props = {
     board: Board;
+    /** Of all her swarms: what one of them has refused is said wherever she is. */
+    boards: readonly Board[];
+    /** The same, also before this one has let her in: whether only this one can't be reached. */
+    among: readonly Board[];
     choice: Choice;
     view: View;
     go: Go;
@@ -22,7 +26,7 @@
     /** She came for a name that nobody has. */
     nobody?: string;
   };
-  let { board, choice, view, go, room, file, nobody }: Props = $props();
+  let { board, boards, among, choice, view, go, room, file, nobody }: Props = $props();
   const { width, moving } = $derived(room);
   let columns = $state<Columns>();
   let listed = $state<List>();
@@ -80,6 +84,7 @@
     if (open !== null) choice.lastOpen = open;
   });
 
+  const closed = $derived(addressOf(board.swarm, { ...view, item: null }));
   const back = $derived.by((): View | null => {
     if (view.source.type === 'author' && view.item !== null) return { ...view, item: null };
     return view.source.type === 'swarm' ? null : { source: FEED, words: '', item: open };
@@ -92,7 +97,8 @@
     listed?.toTop();
     const newest = rowsOf(list).find(({ listed }) => listed.author !== board.me);
     // After too many the list only begins to load.
-    if (newest && count !== 'many') columns?.showFresh(newest.listed.item);
+    if (newest && count !== 'many')
+      columns?.showFresh(addressOf(board.swarm, { ...view, item: newest.listed.item }));
     if (!isFeed) return;
     void moving.again();
     if (count !== 'many' || width === 'phone') return;
@@ -105,15 +111,17 @@
 <Columns
   bind:this={columns}
   {room}
-  name={nameOf(view)}
+  name={nameIn(board.swarm, view, room.isSeveral)}
   open={open === null ? null : { board, item: open, file }}
   lost={view.lost}
   {nobody}
-  closed={addressOf(board.swarm, { ...view, item: null })}
+  {closed}
+  beside={closed}
   back={back && addressOf(board.swarm, back)}
   isSearch={view.words !== ''}
   isUnasked={view.item === null}
   {isInbox}
+  {among}
   author={view.source.type === 'author' && !view.words ? view.source.name : null}
   enter={() => listed?.enter()}
   newPost={newPostIn(board.swarm, open, topicIn(view))}
@@ -124,12 +132,16 @@
     <List
       bind:this={listed}
       {board}
+      {boards}
+      {among}
       {choice}
       {view}
       {open}
       {isTouched}
       isPhone={width === 'phone'}
+      isNarrow={width === 'narrow'}
       search={room.search}
+      isSeveral={room.isSeveral}
       {letIn}
     />
   {/snippet}

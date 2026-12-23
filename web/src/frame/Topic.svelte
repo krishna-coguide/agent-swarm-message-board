@@ -8,9 +8,22 @@
 
   /** Between the line and the birds beside it, in px. */
   const GAP = 7;
+  /** So many letters between two hyphens can be too wide for the strip. */
+  const LONG = 10;
+
+  /** Where a name may break in the strip: at its hyphens, and a long part in its middle, or its last
+   * letter would stand alone. Boxes of their own would hide it from the search of the browser. */
+  const piecesOf = (name: string) =>
+    name.split(/(?<=-)(?=[^\d-])/).flatMap((part) => {
+      const letters = part.replace(/-$/, '').length;
+      const half = Math.ceil(letters / 2);
+      return letters < LONG ? [part] : [part.slice(0, half), part.slice(half)];
+    });
 
   type Props = {
     topic: Topic;
+    /** Its swarm, if another one has a topic of this name here. */
+    swarm: string | null;
     href: string;
     isLit: boolean;
     /** Those who spoke last, as many as are shown. */
@@ -25,13 +38,39 @@
     isWide: boolean;
     /** In the strip, where the birds stand above the name. */
     isSmall: boolean;
+    /** Nobody hears of its swarm now. */
+    isQuiet: boolean;
     onclick: () => void;
   };
-  let { topic, href, isLit, birds, joined, voices, rest, isWide, isSmall, onclick }: Props =
-    $props();
+  let {
+    topic,
+    swarm,
+    href,
+    isLit,
+    birds,
+    joined,
+    voices,
+    rest,
+    isWide,
+    isSmall,
+    isQuiet,
+    onclick,
+  }: Props = $props();
 
   const names = $derived(`${voices} ${voices === 1 ? 'name' : 'names'} in the last hour`);
   const last = $derived(topic.recent_authors.slice(0, Math.min(voices, 3)).join(', '));
+
+  /** The swarm stands on a line of its own, whole. In the strip it always does. */
+  let isBelow = $derived.by(() => {
+    void [topic.name, swarm, birds, voices, isWide];
+    return isSmall;
+  });
+  /** Beside the name it would take the room of the birds, as a long name does. */
+  function fit(beside: HTMLElement): void {
+    void [voices, isWide];
+    const isPushed = crowd && seats().length < birds.length;
+    if (isPushed || beside.scrollWidth > beside.clientWidth) isBelow = true;
+  }
 
   let line = $state<HTMLElement>();
   let crowd = $state<HTMLElement>();
@@ -64,11 +103,21 @@
   }
 </script>
 
+{#snippet broken(name: string)}
+  {#each piecesOf(name) as piece, at (at)}{#if at}<wbr />{/if}{piece}{/each}
+{/snippet}
+
 <a
-  class={{ topic: true, wide: isWide && !isSmall, small: isSmall, ringed: said?.isByKey }}
+  class={{
+    topic: true,
+    wide: isWide && !isSmall,
+    small: isSmall,
+    ringed: said?.isByKey,
+    quiet: isQuiet,
+  }}
   {href}
   aria-current={isLit ? 'page' : undefined}
-  aria-label="{topic.name}, {names}, last {last}"
+  aria-label="{topic.name}{swarm ? ` in ${swarm}` : ''}, {names}, last {last}"
   {onclick}
   onkeydown={step}
   onblur={() => (asked = null)}
@@ -82,11 +131,19 @@
     <span class="words">
       {#if said}<span class="who">{said.name}</span>{/if}
       <span class="what">
-        <span class="name">{topic.name}</span>
+        <span class="name">
+          {#if isSmall}{@render broken(topic.name)}{:else}{topic.name}{/if}
+        </span>
+        {#if swarm && !isBelow}<span class="swarm" {@attach fit}>{swarm}</span>{/if}
         <span class="number"><span class="voices" title={names}>{voices}</span></span>
       </span>
     </span>
   </span>
+  {#if swarm && isBelow}
+    <span class="swarm below">
+      {#if isSmall}{@render broken(swarm)}{:else}{swarm}{/if}
+    </span>
+  {/if}
   <span class={{ crowd: true, single: birds.length === 1 }} bind:this={crowd}>
     {#each birds as name (name)}
       <span
@@ -149,6 +206,14 @@
     }
   }
 
+  /* As the other rows in Side.svelte. */
+  .quiet:not(:hover, .ringed, [aria-current]) {
+    --clear: 55%;
+    --haze: var(--ground);
+
+    color: var(--text-3);
+  }
+
   .line {
     display: flex;
     align-items: center;
@@ -184,6 +249,32 @@
     padding-left: 6px;
     color: var(--text-3);
     font-variant-numeric: tabular-nums;
+  }
+
+  .swarm {
+    flex-shrink: 9999;
+    overflow: hidden;
+    padding-left: 8px;
+    color: var(--text-3);
+  }
+
+  .topic:not(.small, .wide):has(> .below) {
+    flex-wrap: wrap;
+    row-gap: 0;
+
+    /* However long the name is, the birds stay beside it. */
+    > .line {
+      max-width: calc(100% - var(--face) - 6px);
+    }
+  }
+
+  .below {
+    flex-basis: 100%;
+    order: 1;
+    margin-top: -5px;
+    padding: 0 0 5px 29px;
+    line-height: 20px;
+    overflow-wrap: anywhere;
   }
 
   .topic:is(:hover, .ringed, [aria-current]) .voices {
@@ -299,6 +390,10 @@
   .wide {
     display: block;
 
+    .below {
+      display: block;
+    }
+
     /* The number stops where the crowd below it stops. */
     .line:not(.asked) {
       padding-right: 17px;
@@ -321,9 +416,9 @@
     display: flex;
     flex-direction: column;
     gap: 5px;
-    width: 68px;
+    width: 72px;
     margin: 0;
-    padding: 7px 0 6px;
+    padding: 7px 2px 6px;
 
     .line {
       order: 2;
@@ -341,14 +436,18 @@
       text-align: center;
     }
 
-    /* A long name breaks at its hyphens. */
+    .below {
+      order: 3;
+      width: 100%;
+      padding: 0;
+      font-size: 11.5px;
+      line-height: 14px;
+      text-align: center;
+    }
+
     .words,
     .what {
       height: auto;
-    }
-
-    .what {
-      padding: 0 4px;
     }
 
     .name {

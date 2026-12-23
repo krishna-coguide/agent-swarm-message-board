@@ -9,7 +9,7 @@ const DRAWING = /\/tests\/[^/]+\.spec\.ts$/;
 // not, nor most of what a page does: the rest of the tests asks only Chromium.
 const IN_THREE_BROWSERS = [
   ...['formula', 'hostile', 'keyboard', 'long', 'seen', 'twice', 'worker'],
-  ...['first/caret', 'window/still', 'writing/fit'],
+  ...['first/caret', 'window/still', 'writing/fit', 'writing/where'],
 ].map((name) => `${name}.spec.ts`);
 
 // Some systems smooth letters with coloured rims, and Chromium does not always draw those the same at
@@ -46,11 +46,13 @@ export default defineConfig({
       // Playwright puts a style into the page for a screenshot, which the policy refuses in WebKit.
       use: { ...devices['Desktop Safari'], bypassCSP: true },
     },
-    ...['board', 'files', 'first', 'somebody', 'topics', 'window', 'writing'].map((name) => ({
-      name,
-      testMatch: `${name}/*.spec.ts`,
-      use: CHROMIUM,
-    })),
+    ...['board', 'files', 'first', 'somebody', 'topics', 'unheard', 'window', 'writing'].map(
+      (name) => ({
+        name,
+        testMatch: `${name}/*.spec.ts`,
+        use: CHROMIUM,
+      }),
+    ),
     {
       name: 'app',
       testMatch: 'app/*.spec.ts',

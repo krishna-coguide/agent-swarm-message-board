@@ -2,17 +2,17 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
-  import type { Sent } from '../board/board';
+  import type { Board, Sent } from '../board/board';
   import { clockOf } from '../parts/age';
-  import { waitIn, waitOf } from '../parts/busy';
+  import { isPutOff, waitIn, waitOf } from '../parts/busy';
   import { sleeps } from '../parts/sleeps';
 
   type Props = {
-    swarm: string;
+    board: Board;
     /** Hers in this discussion. */
     sents: readonly Sent[];
   };
-  let { swarm, sents }: Props = $props();
+  let { board, sents }: Props = $props();
 
   const waiting = $derived(
     sents.flatMap(({ state: now, by }) => {
@@ -20,19 +20,28 @@
       return state ? [{ state, by }] : [];
     }),
   );
+  const first = $derived(waiting[0]);
+  /** What stops her now comes before what it waits for. */
+  const why = $derived.by(() => {
+    if (board.isCrowded && sents.some(({ state }) => isPutOff(state)))
+      return `${board.swarm} is open ten times as ${board.me}.`;
+    return first ? waitOf(first.state, { swarm: board.swarm, by: first.by }).join(' ') : null;
+  });
+  const how = $derived.by(() => {
+    if (!first) return 'Close one and I let you in.';
+    if (sleeps.current) {
+      const start = board.isCrowded ? 'Close one and come' : 'Come';
+      return `${start} back after ${clockOf(first.state.until)} to post yours.`;
+    }
+    const start = board.isCrowded ? 'Close one' : 'Keep this page open';
+    return `${start} and yours ${waiting.length > 1 ? 'post by themselves' : 'posts by itself'}.`;
+  });
 </script>
 
-{#if waiting[0]}
-  {const { state, by } = $derived(waiting[0])}
+{#if why}
   <p role="status">
-    <b>{waitOf(state, { swarm, by }).join(' ')}</b>
-    <span>
-      {#if sleeps.current}
-        Come back after {clockOf(state.until)} to post yours.
-      {:else}
-        Keep {swarm} open and yours {waiting.length > 1 ? 'post by themselves' : 'posts by itself'}.
-      {/if}
-    </span>
+    <b>{why}</b>
+    <span>{how}</span>
   </p>
 {/if}
 

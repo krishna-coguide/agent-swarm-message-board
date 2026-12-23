@@ -16,11 +16,10 @@ import type {
 } from '../../src/wire';
 
 const START = 1_797_902_000;
-const PAGE = 50;
 
 type Message = { type: string; id: number; call: AnyCall };
-/** The numbers of its `watch` calls. */
-type Line = { route: WebSocketRoute; swarm?: number; inbox?: number };
+/** Whom it was opened for, and the numbers of its `watch` calls. */
+type Line = { route: WebSocketRoute; name: string; swarm?: number; inbox?: number };
 
 /** What a page of the same browser does that has a new password. Two can do it at once. */
 export async function changePassword(page: Page, swarm: string) {
@@ -42,8 +41,20 @@ export class Server {
   speaking: string[] = [];
   /** Comments in one answer. */
   most = Infinity;
+  /** Rows in one answer. */
+  mostRows = 50;
   /** The posts in the subscription `following`. */
   following: number[] = [];
+  /** The topics in it. */
+  followedTopics: string[] = [];
+  /** In a subscription that she has made in a terminal. */
+  elsewhere: Partial<Follows> | null = null;
+  /** By the number of the post. */
+  readonly ranks = new Map<number, number>();
+  /** Who is found by the beginning of a name. */
+  members: string[] = [];
+  /** A name that nobody has. */
+  nobody: string | null = null;
   /** Of every author. */
   talksWith: TalksWith | null = null;
   /** Instead of `welcome`. */
@@ -74,7 +85,7 @@ export class Server {
   async open(page: Page): Promise<void> {
     await page.routeWebSocket(`**/s/${this.swarm}/socket`, (route) => {
       if (this.away === page) return void route.close();
-      const line: Line = { route };
+      const line: Line = { route, name: '' };
       route.onClose(() => {
         this.lines = this.lines.filter((other) => other !== line);
         void route.close();
@@ -87,13 +98,19 @@ export class Server {
     });
   }
 
-  store(author: string, on: number | null, text: string, topics = ['release']): Item {
+  store(
+    author: string,
+    on: number | null,
+    text: string,
+    topics = ['release'],
+    posted_at = START + this.items.length,
+  ): Item {
     const post = on === null ? undefined : this.items[on - 1];
     const onTitle = post?.kind.type === 'post' ? post.kind.title : '';
     const item: Item = {
       item: this.items.length + 1,
       author,
-      posted_at: START + this.items.length,
+      posted_at,
       kind:
         on === null
           ? { type: 'post', title: text }
@@ -137,6 +154,7 @@ export class Server {
       if ((await this.onHello()) === false) return line.route.close();
       const { refusal, name } = this;
       if (refusal) return this.say(line, { type: 'refused', id: null, refusal });
+      line.name = name;
       this.lines.push(line);
       return this.say(line, { type: 'welcome', swarm: this.swarm, name, takes_files: true });
     }
@@ -145,7 +163,7 @@ export class Server {
     if (!(await this.onCall(call)) || !this.lines.includes(line)) return this.cut();
     this.calls.push(call);
     if (call.type === 'watch') line[call.source.type] = id;
-    const answer = this.answer(call);
+    const answer = this.answer(call, line.name);
     if (!this.onAnswer(call)) return this.cut();
     const isRefusal = 'code' in answer;
     this.say(
@@ -158,19 +176,23 @@ export class Server {
     route.send(JSON.stringify(message));
   }
 
-  private answer(call: AnyCall): object {
+  private answer(call: AnyCall, name: string): object {
     switch (call.type) {
       case 'watch':
         return { type: 'watching' };
       case 'feed': {
-        const { before } = call;
-        const all = this.rowsOf(call.source).filter(({ item }) => item < (before ?? Infinity));
-        const rows = all.slice(-PAGE).reverse();
+        const { before, words, source } = call;
+        if (source.type === 'author' && source.name === this.nobody) return { code: 'not_found' };
+        const sought = words?.toLowerCase().split(/\s+/) ?? [];
+        const all = this.rowsOf(source)
+          .filter(({ item }) => item < (before ?? Infinity))
+          .filter(({ body }) => sought.every((word) => body.toLowerCase().includes(word)));
+        const rows = all.slice(-this.mostRows).reverse();
         return {
           type: 'feed',
           rows: rows.map((item) => this.row(item)),
           next: all.length > rows.length ? (rows.at(-1)?.item ?? null) : null,
-          talks_with: call.source.type === 'author' ? this.talksWith : null,
+          talks_with: source.type === 'author' ? this.talksWith : null,
         };
       }
       case 'read': {
@@ -194,11 +216,20 @@ export class Server {
       case 'post': {
         if (this.takesNothing) return this.takesNothing;
         const topics = [...call.topics, ...call.new_topics];
-        const item = this.store(this.name, null, call.title, topics);
+        // The real one also compares the files, and after ten minutes it is another post.
+        const known = this.items.findLast(
+          ({ author, kind, body, topics: others }) =>
+            author === name &&
+            kind.type === 'post' &&
+            kind.title === call.title &&
+            body === call.body &&
+            others.join() === topics.join(),
+        );
+        const item = known ?? this.store(name, null, call.title, topics);
         item.body = call.body;
         const { item: number, posted_at } = item;
         const names = { new_topics: [], told: [], unknown_mentions: [] };
-        return { type: 'posted', item: number, posted_at, new: true, ...names };
+        return { type: 'posted', item: number, posted_at, new: !known, ...names };
       }
       case 'comment': {
         if (this.takesNothing) return this.takesNothing;
@@ -206,12 +237,9 @@ export class Server {
         if (files.length) return { code: 'files_missing', files };
         const known = this.items.find(
           ({ author, kind, body }) =>
-            author === this.name &&
-            kind.type === 'comment' &&
-            kind.to === call.to &&
-            body === call.body,
+            author === name && kind.type === 'comment' && kind.to === call.to && body === call.body,
         );
-        const { item, posted_at } = known ?? this.store(this.name, call.to, call.body);
+        const { item, posted_at } = known ?? this.store(name, call.to, call.body);
         const rest = { on: call.to, before: null, told: [], unknown_mentions: [] };
         return { type: 'commented', item, posted_at, new: !known, ...rest };
       }
@@ -228,17 +256,26 @@ export class Server {
       case 'take_back':
         return this.deletesNothing ? { code: 'cannot_store' } : { type: 'taken_back', also_in: [] };
       case 'ranked': {
-        const rows = this.rowsOf(call.source).map((item) => ({ row: this.row(item), rank: 0 }));
-        return { type: 'ranked', rows, next: null };
+        const { after } = call;
+        const places = this.rowsOf(call.source)
+          .map(({ item }) => ({ item, rank: this.ranks.get(item) ?? 0 }))
+          .sort((a, b) => b.rank - a.rank || b.item - a.item)
+          .filter(({ item, rank }) => !after || (rank - after.rank || item - after.item) < 0);
+        const page = places.slice(0, this.mostRows);
+        const rows = page.flatMap(({ item, rank }) => {
+          const stored = this.items[item - 1];
+          return stored ? [{ row: this.row(stored), rank }] : [];
+        });
+        return { type: 'ranked', rows, next: places[page.length] ? (page.at(-1) ?? null) : null };
       }
       case 'subscriptions':
         return {
           type: 'subscriptions',
           run: 1,
           newest: this.items.length,
-          subscriptions: this.following.length
-            ? [{ name: 'following', follows: this.follows(), position: 0, unread: 0, held: 0 }]
-            : [],
+          subscriptions: Object.entries(this.subscriptions()).map(([name, follows]) => ({
+            ...{ name, follows, position: 0, unread: 0, held: 0 },
+          })),
         };
       case 'subscribe':
         this.following.push(...call.add.posts);
@@ -259,14 +296,26 @@ export class Server {
         const topics = this.topics();
         return { type: 'topics', topics, total: topics.length };
       }
+      case 'names':
+        return { type: 'names', names: this.members.filter((name) => name.startsWith(call.start)) };
+      case 'swap':
+        return { type: 'swapped' };
       case 'swarm':
         return { type: 'swarm', names: 1, recent_names: [this.name] };
     }
-    throw new Error(call.type);
+  }
+
+  private subscriptions(): Record<string, Follows> {
+    const following = this.follows();
+    return {
+      ...(this.following.length + this.followedTopics.length && { following }),
+      ...(this.elsewhere && { terminal: { ...following, posts: [], ...this.elsewhere } }),
+    };
   }
 
   private follows(): Follows {
-    return { topics: [], authors: [], posts: [...this.following], everything: false };
+    const topics = [...this.followedTopics];
+    return { topics, authors: [], posts: [...this.following], everything: false };
   }
 
   private rowsOf(source: Source | Choices): Item[] {

@@ -22,6 +22,8 @@
     row: Row;
     href: string;
     me: string;
+    /** Said where rows of several swarms stand together. */
+    swarm?: string | null;
     /** What was searched, empty if this is no search. */
     words: string;
     /** What the reader began to write on this post. */
@@ -50,6 +52,7 @@
     row,
     href,
     me,
+    swarm = null,
     words,
     draft,
     isOpen,
@@ -120,6 +123,9 @@
   /** More letters would not fit beside the bird. */
   const MOST_NEEDED = 30;
 
+  /** Among several swarms it never goes, and has a line below if it needs one. */
+  const reason = $derived(swarm ? { 'data-sinks': '' } : { 'data-whole': '' });
+
   const needsText: Attachment = (element) => {
     if (!isFurtherDown) return;
     let leave: (() => void) | undefined;
@@ -153,8 +159,22 @@
   {/each}
 {/snippet}
 
+{#snippet when()}
+  <span class={{ when: true, until: waits }} data-stays>
+    {#if waits}Waits until {waits}{:else}<Age at={listed.posted_at} />{/if}
+  </span>
+{/snippet}
+
+{#snippet place()}
+  {#if swarm}
+    <span class="swarm" data-above="wide">
+      <Icon name="swarm" size={12} /><span class="spoken">in </span>{swarm}
+    </span>
+  {/if}
+{/snippet}
+
 {#snippet most()}
-  {#if wasMost}<span class={{ most: true, past: !isMost }}>Most disagree</span>{/if}
+  {#if wasMost}<span class={{ most: true, past: !isMost }} data-stays>Most disagree</span>{/if}
 {/snippet}
 
 <a
@@ -185,8 +205,20 @@
         {/if}
       </bdi>
     </span>
-    <span class="facts" {@attach whole}>
-      {#if kind.type === 'comment'}
+    <span
+      class={{
+        facts: true,
+        placed: swarm,
+        rated: kind.type === 'post' && !sought && rating?.badly === true,
+      }}
+      {@attach whole}
+    >
+      {#if kind.type === 'comment' && swarm}
+        <b data-breaks>{listed.author}</b>
+        {@render place()}
+        {@render when()}
+        {@render most()}
+      {:else if kind.type === 'comment'}
         <b data-breaks={wasMost ? '' : undefined}>{listed.author}</b>
         <span class="about">
           <Icon name="talk" size={15} />
@@ -209,31 +241,31 @@
             {/if}
           </span>
         {:else}
-          <b data-breaks={rating?.badly || wasMost ? '' : undefined}>{listed.author}</b>
+          <b data-breaks={rating?.badly || wasMost || swarm ? '' : undefined}>{listed.author}</b>
           <span class={{ about: true, counted: hasCounts }}>
             {#if rating?.badly}<Rated {rating} />{/if}
-            {#if lift === 'author'}<span class="topic" data-whole>you follow</span>{/if}
+            {#if lift === 'author'}<span class="topic" {...reason}>you follow</span>{/if}
             {#if typeof lift === 'object' && lift}
-              <span class="topic" data-whole>you follow {lift.topic}</span>
+              <span class="topic" {...reason}>you follow {lift.topic}</span>
             {:else if hasTopic && listed.topics[0]}
               <span class="topic" data-whole>{listed.topics[0]}</span>
             {/if}
           </span>
-          {#if waits}
-            <span class="until">Waits until {waits}</span>
-          {:else}
-            <Age at={listed.posted_at} />
-          {/if}
+          {@render place()}
+          {@render when()}
         {/if}
         {#if hasCounts}
           <span class="counts">
             {@render most()}
-            <span class={{ count: true, mine: listed.votes.mine === side }}>
+            <span
+              class={{ count: true, mine: listed.votes.mine === side }}
+              data-stays={wasMost || !balance ? undefined : ''}
+            >
               {#if balance}
                 <Icon name={side} size={15} /><span class="spoken">{side}</span>{Math.abs(balance)}
               {/if}
             </span>
-            <span class="count">
+            <span class="count" data-stays={wasMost ? undefined : ''}>
               {#if row.comments}
                 <Icon name="talk" size={15} />{row.comments}<span class="spoken">
                   {row.comments === 1 ? 'comment' : 'comments'}
@@ -244,8 +276,14 @@
         {/if}
       {/if}
     </span>
+    {#if kind.type === 'comment' && swarm}
+      <span class="under"><Icon name="talk" size={15} /><bdi>{kind.on_title}</bdi></span>
+    {/if}
     {#if rating?.badly && kind.type === 'post' && sought}
       <span class="facts"><Rated {rating} /></span>
+    {/if}
+    {#if swarm && kind.type === 'post' && sought}
+      <span class="facts placed where" {@attach whole}>{@render place()}</span>
     {/if}
     <Begun {draft} {me} />
   </span>
@@ -355,6 +393,7 @@
   .until {
     color: var(--text-1);
     font-weight: 500;
+    white-space: nowrap;
   }
 
   .you {
@@ -411,7 +450,7 @@
 
   /* Beside the longest names there is room only for the age. The numbers give way, into a line out
    * of sight, and the words last. */
-  .facts:global([data-broken='all']) {
+  .facts:global([data-broken~='all']) {
     > .most,
     > .counts {
       order: 1;
@@ -439,8 +478,194 @@
       flex: none;
     }
 
-    .topic {
+    .topic:not([data-sinks]) {
       display: none;
+    }
+  }
+
+  .swarm {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+  }
+
+  /* With its swarm that is what takes the second line, and the numbers go along. The topic comes back
+   * if there is room for it then. */
+  .placed:global([data-broken]) {
+    --below: calc(20px * (var(--lines, 2) - 1));
+
+    height: calc(18px + var(--below));
+    padding-bottom: var(--below);
+
+    &::after {
+      height: 2px;
+    }
+
+    > .about {
+      display: contents;
+    }
+
+    > .swarm,
+    > .most,
+    > .counts {
+      order: 3;
+    }
+
+    .topic {
+      flex: 1 1 0;
+      max-width: max-content;
+    }
+
+    /* The comments give way first and then the votes, each whole, into a line out of sight. */
+    > .counts {
+      display: flex;
+      flex: 1 1 0;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 0 var(--gap);
+      overflow: hidden;
+      height: 18px;
+
+      &::before {
+        width: 1px;
+        height: 18px;
+        margin-right: calc(-1px - var(--gap));
+        content: '';
+      }
+    }
+  }
+
+  /* Where not even the name and the record of its author stand side by side, that has a line of its
+   * own. */
+  .placed.rated:global([data-broken~='all']) {
+    &::before {
+      order: 2;
+      width: 100%;
+      height: 2px;
+      content: '';
+    }
+
+    > .about > :global(.badly) {
+      flex: none;
+      order: 1;
+    }
+  }
+
+  /* In the narrowest list the longest name stands alone. */
+  .placed:global([data-broken~='name']:not([data-broken~='sunk'])) {
+    > .when {
+      order: 3;
+    }
+
+    &.rated > .when {
+      order: 1;
+    }
+  }
+
+  /* Beside what says why the row is there the age is the first that goes down: behind the swarm, or
+   * alone. */
+  .facts:global([data-broken~='aged']) {
+    > .about {
+      display: contents;
+    }
+
+    > .when {
+      order: 3;
+    }
+
+    .topic {
+      flex: 1 1 0;
+      max-width: max-content;
+    }
+  }
+
+  /* What says why the row is there is never cut. Without room beside the name it stands before the age,
+   * behind the swarm if there is room for both. */
+  .placed:global([data-broken~='sunk']) {
+    [data-sinks] {
+      flex: none;
+      max-width: 100%;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    [data-sinks],
+    > .when,
+    > .most,
+    > .counts {
+      order: 4;
+    }
+  }
+
+  /* Side by side they go one line further. */
+  .placed:global([data-broken~='apart']) > .swarm {
+    flex: 0 0 100%;
+  }
+
+  /* Beside the longest swarm the words and the numbers have a line of their own too. The age comes
+   * along if it found no room either. */
+  .placed:global([data-broken~='low']) {
+    align-items: flex-end;
+
+    > .most,
+    > .counts {
+      margin-top: 2px;
+    }
+
+    > .counts {
+      flex-basis: auto;
+    }
+  }
+
+  /* A swarm that is wider than the whole line breaks, as in the side. */
+  .placed:global([data-broken~='wide']) > .swarm {
+    flex: 0 0 100%;
+    align-items: flex-start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+
+    > :global(svg) {
+      flex: none;
+      margin-top: 3px;
+    }
+  }
+
+  /* What was found has the line above for itself. */
+  .where {
+    margin-top: 2px;
+
+    /* There it begins with the end of an empty first line. */
+    &:global([data-broken]) {
+      margin-top: 0;
+    }
+  }
+
+  /* The post that a comment stands under. */
+  .under {
+    display: flex;
+    gap: 8px;
+    margin-top: 2px;
+    color: var(--text-3);
+    font-size: 13px;
+    line-height: 18px;
+
+    > :global(svg) {
+      flex: none;
+      margin-top: 2px;
+    }
+
+    > bdi {
+      display: -webkit-box;
+      overflow: hidden;
+      min-width: 0;
+      text-align: left;
+      text-wrap: pretty;
+      overflow-wrap: anywhere;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      line-clamp: 2;
     }
   }
 

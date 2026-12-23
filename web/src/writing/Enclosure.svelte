@@ -24,7 +24,10 @@
     file: FileLine;
     upload: Pick<Upload, 'size' | 'sent' | 'source' | 'hash' | 'kind' | 'remarks'>;
     state: UploadState;
-    swarm: string;
+    /** The swarm from which it can be shown. */
+    home: string | null;
+    /** False: the text goes nowhere yet, so the file waits for nothing that would have to be said. */
+    isPlaced: boolean;
     /** Another row stands below it. */
     goesOn: boolean;
     /** It lies in what is selected. */
@@ -41,7 +44,8 @@
     file,
     upload,
     state: status,
-    swarm,
+    home,
+    isPlaced,
     goesOn,
     isMarked,
     isLocked,
@@ -51,7 +55,7 @@
     again,
   }: Props = $props();
 
-  const isOnItsWay = $derived(isOnTheWay(status));
+  const isOnItsWay = $derived(isPlaced && isOnTheWay(status));
   const isIn = $derived(isKept(status));
   const isPicture = $derived(file.words !== null);
   const size = $derived.by(() => {
@@ -172,8 +176,8 @@
       >
         {#if source}
           <canvas {@attach draw(source)}></canvas>
-        {:else if upload.hash}
-          <img src={addressOf(swarm, { file: upload.hash })} alt="" {@attach onGround(name)} />
+        {:else if upload.hash && home !== null}
+          <img src={addressOf(home, { file: upload.hash })} alt="" {@attach onGround(name)} />
         {/if}
         {@render way()}
       </div>

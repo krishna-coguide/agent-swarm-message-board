@@ -1,69 +1,92 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { untrack } from 'svelte';
-import { SvelteMap } from 'svelte/reactivity';
 import type { Board } from '../board/board';
+import { FromEach } from '../board/fromEach.svelte';
 import type { Answers } from '../wire';
-import { liveliest } from './voices';
+import { liveliestOf } from './voices';
+
+type Joined = { readonly board: Board; readonly topic: string; readonly name: string };
 
 /** The topics that move, with the faces in them. Asked for when the feed is opened, when new posts
  * are let in and when the reader comes back to the page, and still in between: nothing may move
  * under the hand of somebody who reads. */
 export class Moving {
-  readonly #board: Board;
-  /** Null at first. */
-  answer = $state.raw<Answers['topics'] | null>(null);
-  readonly topics = $derived(liveliest(this.answer?.topics ?? []));
-  /** Who has spoken in a topic since, by its name. */
-  readonly #joined = new SvelteMap<string, string[]>();
+  readonly #boards: () => readonly Board[];
+  readonly #answers: FromEach<Answers['topics']>;
+  readonly topics = $derived.by(() =>
+    liveliestOf(
+      this.#answers.all.flatMap(({ board, answer }) =>
+        answer.topics.map((topic) => ({ board, topic })),
+      ),
+    ),
+  );
+  /** Who has spoken in a topic since. */
+  #joined = $state.raw<readonly Joined[]>([]);
 
-  /** Not state: it is only looked at when it is to be shown. */
-  #prepared: Answers['topics'] | null = null;
-
-  constructor(board: Board) {
-    this.#board = board;
-    // What the board looks at while it asks must not make this anew.
-    untrack(() => void this.again());
+  constructor(boards: () => readonly Board[]) {
+    this.#boards = boards;
+    this.#answers = new FromEach(
+      boards,
+      async (board) => {
+        const answer = await board.ask({ type: 'topics' });
+        return answer.type === 'topics' ? answer : null;
+      },
+      () => this.topics.length === 0,
+      (changed) => {
+        this.#joined = this.#joined.filter(({ board }) => !changed.includes(board));
+      },
+    );
+    void this.again();
   }
 
-  async again(): Promise<void> {
-    await this.prepare();
-    this.showPrepared();
+  again(): Promise<void> {
+    return this.#answers.again();
   }
 
   /** Asks already now, for a moment at which nobody can wait any more. */
-  async prepare(): Promise<void> {
-    this.#prepared = null;
-    const answer = await this.#board.ask({ type: 'topics' });
-    if (answer.type === 'topics') this.#prepared = answer;
+  prepare(): Promise<void> {
+    return this.#answers.prepare();
   }
 
-  /** If it has not come yet, all stays as it is. */
+  /** What has not come yet stays as it is. */
   showPrepared(): void {
-    if (this.#prepared) this.#take(this.#prepared);
+    this.#answers.showPrepared();
+  }
+
+  /** Called when a swarm has come or gone. */
+  follow(): void {
+    this.#answers.follow();
+  }
+
+  /** The page is left. */
+  close(): void {
+    this.#answers.close();
   }
 
   /** In a new swarm the first topic is seen as soon as it is there. */
   begin(): void {
-    if (this.answer?.total !== 0) return;
-    const { topics: known } = this.#board;
-    if (known && known.total > 0) this.#take(known);
+    for (const board of this.#boards()) {
+      if (this.answerOf(board)?.total !== 0) continue;
+      const { topics: known } = board;
+      if (known && known.total > 0) this.#answers.take([{ board, answer: known }]);
+    }
   }
 
-  #take(answer: Answers['topics']): void {
-    this.answer = answer;
-    this.#prepared = null;
-    this.#joined.clear();
+  /** What stands here comes from it. Null at first. */
+  answerOf(board: Board): Answers['topics'] | null {
+    return this.#answers.of(board);
   }
 
   /** What somebody has just written is seen at once, and nothing else moves for it. */
-  sit(name: string, topics: readonly string[]): void {
-    const news = topics.filter((topic) => !this.joinedIn(topic).includes(name));
-    for (const topic of news) this.#joined.set(topic, [...this.joinedIn(topic), name]);
+  sit(board: Board, name: string, topics: readonly string[]): void {
+    const news = topics.filter((topic) => !this.joinedIn(board, topic).includes(name));
+    this.#joined = [...this.#joined, ...news.map((topic) => ({ board, topic, name }))];
   }
 
-  joinedIn(topic: string): string[] {
-    return this.#joined.get(topic) ?? [];
+  joinedIn(board: Board, topic: string): string[] {
+    return this.#joined
+      .filter((joined) => joined.board === board && joined.topic === topic)
+      .map(({ name }) => name);
   }
 }

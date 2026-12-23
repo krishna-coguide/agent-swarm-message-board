@@ -76,6 +76,7 @@ export class ScriptedBoard implements Board {
   readonly swarm: string;
   readonly me: string;
   offlineSince = $state<number | null>(null);
+  isCrowded = $state(false);
   isOutdated = $state(false);
   isBadlyRated = $state(false);
   unkept = $state<Board['unkept']>(null);
@@ -704,10 +705,15 @@ class ScriptedDraft implements Draft {
   files = $state<Draft['files']>([]);
   to = $state<number | null>(null);
   about = $state<number | null>(null);
+  awaitsPlace = $state(false);
   /** A test sets it to a time before the page was opened. */
   at = $state(Date.now());
 
   look(): boolean {
+    return false;
+  }
+
+  catchUp(): boolean {
     return false;
   }
 
@@ -722,7 +728,9 @@ class ScriptedSent implements Sent {
   readonly id = crypto.randomUUID();
   readonly whom: string | null;
   readonly at = Date.now();
+  readonly written = this.at;
   readonly by: string;
+  readonly from = null;
   readonly uploads: Sent['uploads'];
   state = $state<Sent['state']>({ type: 'sending' });
 

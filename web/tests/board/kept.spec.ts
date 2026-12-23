@@ -4,7 +4,7 @@
 import { expect, test } from '@playwright/test';
 import { isNewer, Kept } from '../../src/board/kept';
 import { stakeIn } from '../../src/board/stake';
-import { forget, remember } from '../../src/remembered';
+import { clearLeft, forget, losesAnywhere, remember, swarms } from '../../src/remembered';
 
 const EMPTY = {
   title: '',
@@ -14,6 +14,7 @@ const EMPTY = {
   files: [],
   to: null,
   about: null,
+  awaitsPlace: false,
   changedAt: 7,
 };
 const REFUSAL = { code: 'cannot_store' } as const;
@@ -68,6 +69,7 @@ test('texts come back as they were, also after another name was signed in here',
     on: { item: 52, posted_at: 1 },
     whom: null,
     about: null,
+    from: null,
     by: 'dana',
     written: 7,
     at: 7,
@@ -167,6 +169,7 @@ test('a refused comment is lost nowhere: not to a new text, a reload or a second
     on,
     whom: null,
     about: null,
+    from: null,
     by: 'dana',
     written: 7,
     at: 7,
@@ -192,6 +195,7 @@ test('a refused text is sent only by the tab that has it, and never nowhere in b
     on: null,
     whom: null,
     about: null,
+    from: null,
     by: 'dana',
     written: 7,
     at: 7,
@@ -223,6 +227,7 @@ test('a refused text for which the browser has no room can still be sent', () =>
     on: null,
     whom: null,
     about: null,
+    from: null,
     by: 'dana',
     written: 7,
     at: 7,
@@ -260,6 +265,7 @@ test('a post the server refuses keeps its title, topics and files, and loses non
       on: null,
       whom: null,
       about: null,
+      from: null,
       by: 'dana',
       written: 7,
       at: 7,
@@ -288,6 +294,74 @@ test('after a power cut a number given out again is newer than the last visit', 
   expect(mark && isNewer({ item: 58, posted_at: 200 }, mark)).toBe(true);
 });
 
+test('a post that belongs to no swarm goes with the last one, and only hers', () => {
+  const [atlas, support] = [
+    { swarm: 'atlas', name: 'dana' },
+    { swarm: 'support', name: 'dana' },
+  ];
+  const begin = (id: string, ...names: string[]) => {
+    for (const who of names) localStorage.setItem(`of/${who}/anywhere/${id}`, '{}');
+    localStorage.setItem(`anywhere/${id}`, JSON.stringify({ text: { ...EMPTY, body: 'begun' } }));
+  };
+  for (const who of [atlas, support]) remember(who);
+  begin('a', 'atlas/dana', 'support/dana');
+  begin('b', 'atlas/moss');
+  begin('d', 'atlas/heron');
+  localStorage.setItem('of/atlas/dana/anywhere/c', '{}');
+  localStorage.setItem('anywhere/c', 'of a page that nobody knows');
+  expect(losesAnywhere([support])).toBe(false);
+  // By the time of the answer somebody else is in.
+  remember({ swarm: 'support', name: 'moss' });
+  forget(support);
+  expect(Object.keys(localStorage).join()).not.toContain('support/dana');
+  expect(localStorage.getItem('anywhere/a')).not.toBeNull();
+  expect(losesAnywhere([atlas])).toBe(true);
+  remember({ swarm: 'atlas', name: 'heron' });
+  forget(atlas);
+  const left = Object.keys(localStorage).filter((key) => key.startsWith('anywhere/'));
+  expect(left).toEqual(['anywhere/b', 'anywhere/d']);
+});
+
+test('no room for another name: she has not signed out, and nothing of hers goes', () => {
+  const dana = { swarm: 'atlas', name: 'dana' };
+  remember(dana);
+  const draft = 'of/atlas/dana/draft/new';
+  localStorage.setItem(draft, 'hers');
+  const { setItem } = localStorage;
+  const prototype = Object.getPrototypeOf(localStorage);
+  prototype.setItem = () => {
+    throw new Error('full');
+  };
+  remember({ swarm: 'atlas', name: 'heron' });
+  expect(swarms()).toEqual([]);
+  clearLeft(dana);
+  expect(localStorage.getItem(draft)).toBe('hers');
+  prototype.setItem = setItem;
+  // She signs out, and another tab writes late, when somebody else is in already.
+  forget(dana);
+  remember({ swarm: 'atlas', name: 'heron' });
+  localStorage.setItem('of/atlas/dana/refused', '1');
+  clearLeft(dana);
+  expect(Object.keys(localStorage)).toEqual(['of/atlas/heron/in', 'name/atlas']);
+});
+
+test('her name stands there without the mark: she is in, and only her signing out takes what is hers', () => {
+  const dana = { swarm: 'atlas', name: 'dana' };
+  const draft = 'of/atlas/dana/draft/new';
+  // A tab from before an update signs her in.
+  localStorage.setItem('name/atlas', 'dana');
+  localStorage.setItem(draft, 'hers');
+  clearLeft(dana);
+  expect(localStorage.getItem(draft)).toBe('hers');
+  forget(dana);
+  expect(Object.keys(localStorage)).toEqual([]);
+  // Somebody else is in, and what a tab has written late of hers is nobody's.
+  remember({ swarm: 'atlas', name: 'heron' });
+  localStorage.setItem(draft, 'late');
+  clearLeft(dana);
+  expect(localStorage.getItem(draft)).toBeNull();
+});
+
 test('signing out says what it would lose, in the browser or only on the page', () => {
   const dana = { swarm: 'atlas', name: 'dana' };
   const kept = new Kept('atlas', 'dana');
@@ -298,6 +372,7 @@ test('signing out says what it would lose, in the browser or only on the page', 
     on: null,
     whom: null,
     about: null,
+    from: null,
     by: 'dana',
     written: 7,
     at: 7,

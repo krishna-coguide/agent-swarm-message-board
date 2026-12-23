@@ -3,44 +3,60 @@
 
 <script lang="ts">
   import type { Board } from '../board/board';
-  import { addressOf, newPostIn, topicIn, topicsOf, type View } from '../router';
+  import type { View } from '../router';
   import type { Source } from '../wire';
   import Icon, { type IconName } from '../parts/Icon.svelte';
+  import { leadsFromAll, leadsIn } from './leads';
 
   type Props = {
-    board: Board;
+    at: Board;
+    isCommon: boolean;
+    /** This browser remembers more than one swarm. */
+    isSeveral: boolean;
+    /** In the Inbox. */
+    news: number | 'many';
     view: View | null;
     /** The page of all topics is open, with its field above the bar. */
     isTopics: boolean;
     /** What is hers lies over the page. */
     isUnfolded: boolean;
   };
-  let { board, view, isTopics, isUnfolded }: Props = $props();
+  let { at, isCommon, isSeveral, news, view, isTopics, isUnfolded }: Props = $props();
 
-  const news = $derived(board.list({ type: 'inbox' }, '').news);
+  const leads = $derived(isCommon ? leadsFromAll(at.swarm) : leadsIn(at.swarm, isSeveral));
+  /** The feed of one of several stands in no sign: the one here is that of all. */
   const isHere = (type: Source['type']) =>
-    !isUnfolded && !view?.words && view?.source.type === type;
+    !(type === 'swarm' && isSeveral && !isCommon) &&
+    !isUnfolded &&
+    !view?.words &&
+    view?.source.type === type;
 </script>
 
-{#snippet tab(source: Source, name: string, icon: IconName, isDotted: boolean)}
+{#snippet tab(
+  type: 'swarm' | 'inbox',
+  href: string,
+  name: string,
+  icon: IconName,
+  isDotted: boolean,
+)}
   <a
     class={{ dotted: isDotted }}
-    href={addressOf(board.swarm, { source, words: '', item: null })}
+    {href}
     aria-label={isDotted ? `${name}, something new` : name}
-    aria-current={isHere(source.type) ? 'page' : undefined}
+    aria-current={isHere(type) ? 'page' : undefined}
   >
     <Icon name={icon} size={23} />
   </a>
 {/snippet}
 
 <nav class={{ edged: !isTopics || isUnfolded }} aria-label="Pages">
-  {@render tab({ type: 'swarm' }, 'Feed', 'feed', false)}
-  {@render tab({ type: 'inbox' }, 'Inbox', 'inbox', news !== 0)}
-  <a href={newPostIn(board.swarm, view?.item ?? null, topicIn(view))} aria-label="New post">
+  {@render tab('swarm', leads.feed, 'Feed', 'feed', false)}
+  {@render tab('inbox', leads.inbox, 'Inbox', 'inbox', news !== 0)}
+  <a href={leads.newPost(view)} aria-label="New post">
     <Icon name="pen" size={23} />
   </a>
   <a
-    href={topicsOf(board.swarm)}
+    href={leads.topics}
     aria-label="Topics"
     aria-current={isTopics && !isUnfolded ? 'page' : undefined}
   >

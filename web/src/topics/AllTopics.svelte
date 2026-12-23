@@ -15,22 +15,33 @@
   import Icon from '../parts/Icon.svelte';
   import { isTyping } from '../parts/keys';
   import NewPostLink from '../parts/NewPostLink.svelte';
+  import type { Swarm } from '../frame/swarm';
   import Elsewhere from '../parts/Elsewhere.svelte';
-  import { isCut } from '../parts/Offline.svelte';
-  import { liesOver } from '../parts/over';
-  import { addressOf, pageAt } from '../router';
+  import { isCut, onlyOut } from '../parts/Offline.svelte';
+  import { isCovered } from '../parts/over';
+  import { addressOf, newPostIn, pageAt } from '../router';
   import OfflineFoot from '../window/OfflineFoot.svelte';
   import Beside from './Beside.svelte';
   import { Going } from './going.svelte';
   import type { Said, Topics } from './made.svelte';
+  import Others from './Others.svelte';
   import Piece from './Piece.svelte';
   import { birdSize, silenceOf } from './places';
   import Register from './Register.svelte';
   import Speaking from './Speaking.svelte';
+  import Swarms from './Swarms.svelte';
   import Title from './Title.svelte';
 
-  type Props = { board: Board; room: Room; topics: Topics };
-  let { board, room, topics }: Props = $props();
+  type Props = {
+    board: Board;
+    /** Of all her swarms. */
+    among: readonly Board[];
+    room: Room;
+    topics: Topics;
+    /** Every swarm she is in, this one among them. */
+    swarms: readonly Swarm[];
+  };
+  let { board, among, room, topics, swarms }: Props = $props();
 
   /** From the top of the list to the end of its first row, in pixels. */
   const FIRST_NAMES = 30;
@@ -41,7 +52,40 @@
   const isQuiet = $derived(
     page?.type === 'quiet' || (page?.type === 'few' && page.talking.length === 0),
   );
+  const total = $derived(page?.answer.total);
   const isTyped = $derived(typing.words.trim() !== '');
+  /** Whose topics these are has to be said then. */
+  const isSeveral = $derived(swarms.length > 1);
+  /** All her other swarms stand in the head. Folded again when the page is made anew. */
+  let isUnfolded = $derived.by(() => {
+    void page;
+    return false;
+  });
+  /** In the strip the field stands in their place. */
+  const hasOthers = $derived(isSeveral && !isPhone && !room.search.isAtHead);
+  /** Their lines stay free meanwhile, and the page does not move. */
+  const heldHeight = $derived(
+    isUnfolded && room.search.isAtHead ? untrack(() => headHeight) : null,
+  );
+  /** The pill with the gap before it, and her bird with that before it. */
+  const FRESH_PX = 104;
+  const birdWidth = $derived(isQuiet ? 0 : 52);
+  let headWidth = $state(0);
+  let nameWidth = $state(0);
+  let nameHeight = $state(0);
+  let nameEnd = $state(0);
+  /** On its last line, behind all that stands there. */
+  const atNameEnd: Attachment<HTMLElement> = (end) => {
+    void [nameWidth, nameHeight, total, isTyped, typing.hits.length];
+    nameEnd = end.offsetLeft;
+  };
+  /** It comes by itself, so it may push nothing down. Without room it lies over the page, and beside a
+   * second line it stands apart from the name, which would break elsewhere for it. */
+  const freshAt = $derived.by(() => {
+    if (!isPhone || !isSeveral) return null;
+    if (headWidth - 36 - nameEnd - birdWidth < FRESH_PX) return 'over';
+    return nameHeight > 30 ? 'second' : null;
+  });
   const going = untrack(
     () =>
       new Going(
@@ -54,17 +98,20 @@
 
   let box = $state<HTMLElement>();
   let height = $state(0);
+  let headHeight = $state(0);
+  /** Of the page below the head, as long as that has one line. More lines in it take no topic away. */
+  const seen = $derived(height + headHeight - 60);
   // As many as leave the first names of the list in sight. Begins anew with each change of what must
   // fit, as a new object even if it was at 4 already.
   let most = $derived.by(() => {
-    void [height, page];
+    void [seen, page];
     return { count: 4 };
   });
   $effect(() => {
     // Asked first, because the list comes with the page.
     if (isPhone || !page?.news.length || most.count === 1) return;
     const list = box?.querySelector<HTMLElement>('.register');
-    if (list && list.offsetTop + FIRST_NAMES > height) most = { count: most.count - 1 };
+    if (list && list.offsetTop + FIRST_NAMES > seen) most = { count: most.count - 1 };
   });
   /** The phone has room for fewer. */
   const last = $derived.by((): Said[] => {
@@ -92,6 +139,8 @@
   });
   /** By the latest answer, and not by the page, which stays as it was made. */
   const silence = $derived(silenceOf(board.topics?.topics ?? [], now()));
+  /** Its line keeps its place once somebody speaks, or the one above would move. */
+  const wasSilent = $derived(silenceOf(page?.answer.topics ?? [], now()) !== null);
 
   const axis = $derived.by(() => {
     if (isQuiet) return isPhone ? 64 : 76;
@@ -121,10 +170,10 @@
   const atItsPlace: Attachment<HTMLElement> = (box) => {
     // Made anew it begins at the top.
     void topics.page;
-    box.scrollTop = untrack(() => topics.place);
+    box.scrollTop = untrack(() => topics.left.place);
     // What is typed moves the page, and Back should not find that.
     const keep = () => {
-      if (!isTyped) topics.place = box.scrollTop;
+      if (!isTyped) topics.left.place = box.scrollTop;
     };
     box.addEventListener('scroll', keep, { passive: true });
     return () => box.removeEventListener('scroll', keep);
@@ -145,13 +194,17 @@
   // The link "All topics" makes the page anew, also from the page itself, and Back does not: only
   // the history knows which it was.
   onMount(() => {
-    const open = () => {
-      if (pageAt(new URL(location.href)).type !== 'topics' || liesOver('hers')) return;
-      topics.open(window.navigation?.currentEntry?.id, room.moving);
+    const open = (isHere: boolean) => {
+      const at = pageAt(new URL(location.href));
+      if (at.type !== 'topics' || at.swarm !== board.swarm) return;
+      // Loaded anew, or come back to, an entry can say so although nothing lies there any more.
+      if (isCovered() && topics.page) return;
+      topics.open(window.navigation?.currentEntry?.id, room.moving, isHere);
     };
-    open();
-    window.navigation?.addEventListener('currententrychange', open);
-    return () => window.navigation?.removeEventListener('currententrychange', open);
+    open(false);
+    const pressed = () => open(true);
+    window.navigation?.addEventListener('currententrychange', pressed);
+    return () => window.navigation?.removeEventListener('currententrychange', pressed);
   });
 
   $effect(() => {
@@ -193,6 +246,14 @@
   </Piece>
 {/snippet}
 
+{#snippet news()}
+  {#if topics.spoken && board.offlineSince === null && !room.search.isAtHead}
+    <button class={['fresh', freshAt]} style:--bird="{birdWidth}px" onclick={again}>
+      <Icon name="send" size={14} />{topics.spoken} spoke
+    </button>
+  {/if}
+{/snippet}
+
 {#snippet blank()}
   <div class="blank">
     <i></i>
@@ -205,8 +266,32 @@
   style:--axis="{axis}px"
   aria-labelledby="topics-name"
 >
-  <header class={{ seek: room.search.isAtHead }}>
-    <h1 id="topics-name" class={{ spoken: room.search.isAtHead }} tabindex="-1">Topics</h1>
+  <header
+    class={{ seek: room.search.isAtHead, several: isSeveral, tall: isUnfolded && !isPhone }}
+    style:min-height={heldHeight && `${heldHeight}px`}
+    bind:offsetHeight={headHeight}
+    bind:clientWidth={headWidth}
+  >
+    <div class="name" bind:offsetWidth={nameWidth} bind:offsetHeight={nameHeight}>
+      <h1 id="topics-name" class={{ spoken: room.search.isAtHead }} tabindex="-1">
+        Topics{isSeveral ? ` in ${board.swarm}` : ''}
+      </h1>
+      {#if (page || hasOthers) && !room.search.isAtHead}
+        <!-- Its place is there before it is known, and gets no wider while she types, or what stands
+             behind it would move. -->
+        <span
+          class="total"
+          style:width={hasOthers ? `${String(total ?? 99).length}ch` : null}
+          style:visibility={page ? null : 'hidden'}
+        >
+          {isTyped && !typing.isUnsure ? `${typing.hits.length} of ${total}` : (total ?? 99)}
+        </span>
+      {/if}
+      {#if isSeveral && isPhone}
+        {#if !isTyped}<Swarms {swarms} at={board.swarm} />{/if}
+        <span {@attach atNameEnd}></span>
+      {/if}
+    </div>
     {#if room.search.isAtHead}
       <Find
         words={typing.words}
@@ -216,21 +301,23 @@
         onfocus={room.search.onfocus}
         onblur={() => typing.words || room.search.leave()}
       />
-      <Beside {typing} total={page?.answer.total ?? 0} />
-    {:else if page}
-      <span class="total">
-        {isTyped && !typing.isUnsure
-          ? `${typing.hits.length} of ${page.answer.total}`
-          : page.answer.total}
-      </span>
+      <Beside {typing} total={total ?? 0} within={isSeveral ? board.swarm : null} />
     {/if}
     <p role="status">{found}</p>
-    {#if topics.spoken && board.offlineSince === null && !room.search.isAtHead}
-      <button class="fresh" onclick={again}>
-        <Icon name="send" size={14} />{topics.spoken} spoke
-      </button>
+    {#if hasOthers}
+      <Others
+        others={swarms.filter(({ name }) => name !== board.swarm)}
+        made={page}
+        isAway={isTyped}
+        {isUnfolded}
+        onunfold={() => (isUnfolded = true)}
+        isOffline={board.offlineSince !== null && !onlyOut(board, among)}
+        {news}
+      />
+    {:else}
+      {@render news()}
     {/if}
-    <NewPostLink swarm={board.swarm} isPale={!page} isSign={room.search.isAtHead} />
+    <NewPostLink href={newPostIn(board.swarm, null)} isPale={!page} isSign={room.search.isAtHead} />
     {#if !isQuiet}<Herself />{/if}
   </header>
   <div
@@ -256,9 +343,9 @@
             />{/if}
           <div>
             <h2>{sentence}</h2>
-            {#if !page.talking.length && silence}
-              <!-- Without a connection nobody knows, and only its place is there. -->
-              <div class="silence" style:visibility={board.offlineSince === null ? null : 'hidden'}>
+            {#if !page.talking.length && (silence || wasSilent)}
+              {const isKnown = $derived(silence !== null && board.offlineSince === null)}
+              <div class="silence" style:visibility={isKnown ? null : 'hidden'}>
                 Nobody has spoken {silence}
               </div>
             {/if}
@@ -309,7 +396,7 @@
       {/if}
     {/if}
   </div>
-  <OfflineFoot {board} />
+  <OfflineFoot {board} {among} />
 </section>
 
 <style>
@@ -360,6 +447,48 @@
 
     :global(search button) {
       right: 5px;
+    }
+  }
+
+  .name {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  /* What is only heard takes no gap. */
+  .seek > .name {
+    display: contents;
+  }
+
+  /* The number stands behind the last line of a name that takes two. */
+  .several:not(.seek) > .name {
+    display: block;
+    flex: 0 1 auto;
+    min-width: 0;
+    line-height: 22px;
+    text-wrap: balance;
+
+    > h1:not(.spoken) {
+      display: inline;
+      overflow-wrap: anywhere;
+    }
+
+    > .total {
+      display: inline-block;
+      margin: 0 0 0 8px;
+    }
+  }
+
+  .tall {
+    align-items: flex-start;
+    height: auto;
+    min-height: 60px;
+    padding-block: 13px;
+
+    > .name {
+      margin-block: 6px;
     }
   }
 
@@ -540,6 +669,32 @@
     header {
       height: 58px;
       padding: 6px 18px 0;
+    }
+
+    /* Only a name that takes two lines makes it higher. */
+    .several {
+      position: relative;
+      z-index: 1;
+      height: auto;
+      min-height: 58px;
+
+      > .name {
+        max-width: calc(100% - 52px);
+      }
+    }
+
+    .second {
+      position: absolute;
+      right: calc(18px + var(--bird));
+      bottom: 2px;
+    }
+
+    .over {
+      position: absolute;
+      top: 100%;
+      right: 18px;
+      background: var(--field);
+      box-shadow: 0 0 0 1px var(--edge-strong);
     }
 
     .silence {

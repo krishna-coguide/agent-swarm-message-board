@@ -15,7 +15,8 @@
   type Props = {
     me: string;
     signOut: SigningOut;
-    renewing: Renewing;
+    /** Null where she is in no single swarm. */
+    renewing: Renewing | null;
     onkeys: () => void;
   };
   let { me, signOut, renewing, onkeys }: Props = $props();
@@ -65,7 +66,7 @@
     <button onclick={showKeys}><Icon name="keyboard" />Keys<kbd>?</kbd></button>
     <!-- Asked anew each time. -->
     {#key closings}
-      {#if signOut.swarms.length === 1 && signOut.swarms[0]}
+      {#if renewing && signOut.swarms[0]}
         <NewPassword {me} swarm={signOut.swarms[0]} isSeveral={signOut.isSeveral} {renewing} />
       {/if}
       <SignOut {me} {signOut} />

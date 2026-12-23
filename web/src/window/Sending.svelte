@@ -7,6 +7,7 @@
   import type { Board, Sent } from '../board/board';
   import { setUnsentOwner } from '../files/shown';
   import Body from '../parts/Body.svelte';
+  import { hasWaited } from '../parts/busy';
   import { notAtOnce } from '../parts/double';
   import Icon from '../parts/Icon.svelte';
   import { reasonOf } from '../parts/refusal';
@@ -30,9 +31,7 @@
 
   setUnsentOwner(() => sent.uploads);
 
-  const isLate = $derived(
-    sent.state.type === 'refused' && sent.state.refusal.code === 'over_limit',
-  );
+  const isLate = $derived(hasWaited(sent.state));
 
   // One line, if there is room for her whole name, what became of it and what can be done. Otherwise
   // what became of it stands below the name. What can be done stays beside the name, or comes last if

@@ -56,6 +56,57 @@ async function losesAnswers(page: Page): Promise<() => void> {
   return () => (isLost = true);
 }
 
+type HeldLine = {
+  letGo: () => void;
+  isOpen: () => boolean;
+  /** How often a new password was sent. */
+  sent: () => number;
+};
+
+/** Holds her line back until it is let go. */
+async function holdsLine(page: Page): Promise<HeldLine> {
+  const { promise: gate, resolve } = Promise.withResolvers<null>();
+  let lines = 0;
+  let isOpen = false;
+  let sent = 0;
+  await page.routeWebSocket('**/s/atlas/socket', async (line) => {
+    lines += 1;
+    const early: (string | Buffer)[] = [];
+    let send: (message: string | Buffer) => void = (message) => early.push(message);
+    line.onMessage((message) => {
+      if (String(message).includes('"swap"')) sent += 1;
+      send(message);
+    });
+    // The first one only asks who is signed in here.
+    if (lines > 1) await gate;
+    const program = line.connectToServer();
+    const isHeld = lines > 1;
+    program.onMessage((message) => {
+      isOpen ||= isHeld && String(message).includes('"welcome"');
+      line.send(message);
+    });
+    send = (message) => program.send(message);
+    early.forEach(send);
+  });
+  return { letGo: () => resolve(null), isOpen: () => isOpen, sent: () => sent };
+}
+
+/** She has not saved her password, is asked about it before her line is open, and asks for a new one at
+ * once: half a second later the button would be off until the line is there. */
+async function pressesEarly(page: Page): Promise<HeldLine> {
+  page.on('dialog', (dialog) => void dialog.accept());
+  await page.clock.install();
+  await server.join(page, 'dana');
+  await expect(heading(page)).toHaveAccessibleName('You are dana. Keep your password.');
+  const line = await holdsLine(page);
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
+  await page.goto(server.door);
+  await expect(heading(page)).toHaveText('Did you save your password?');
+  await press(page, 'Make a new one');
+  await page.clock.resume();
+  return line;
+}
+
 /** In a browser of her own. The door says what it thinks of the password. */
 async function signIn(browser: Browser, password: string): Promise<Page> {
   const page = await (await browser.newContext()).newPage();
@@ -362,6 +413,68 @@ test('loaded anew before the password was saved: she is asked once, also at the 
   await expect(window(page)).toBeVisible();
   await page.goto(server.door);
   await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toBeVisible();
+});
+
+test('pressed before her line is open: it waits for the line, and then she has the new password', async ({
+  page,
+}) => {
+  const line = await pressesEarly(page);
+  await expect(page.getByRole('button', { name: 'Waiting for the connection' })).toBeDisabled();
+  line.letGo();
+  await expect(heading(page)).toHaveAccessibleName('A new password. The old one still works.');
+  expect(line.sent()).toBe(1);
+});
+
+test('her line does not come in time: nothing is sent, also not once it is there', async ({
+  page,
+}) => {
+  const line = await pressesEarly(page);
+  await page.clock.runFor(10_000);
+  await expect(page.getByText('No answer yet. Nothing has changed.')).toBeVisible();
+  line.letGo();
+  await expect.poll(line.isOpen).toBe(true);
+  expect(line.sent()).toBe(0);
+  await press(page, 'Retry');
+  await expect(heading(page)).toHaveAccessibleName('A new password. The old one still works.');
+  expect(line.sent()).toBe(1);
+});
+
+test('she goes in while it waits for her line: nothing is sent', async ({ page }) => {
+  const line = await pressesEarly(page);
+  await press(page, 'It is saved, go in');
+  line.letGo();
+  await expect(window(page)).toBeVisible();
+  expect(line.sent()).toBe(0);
+});
+
+test('her password was ended before her line is open: the door asks for the one that works', async ({
+  page,
+}) => {
+  const line = await pressesEarly(page);
+  server.endPassword('dana');
+  line.letGo();
+  await expect(page.getByLabel('Your password')).toBeFocused();
+  await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('dana');
+  expect(line.sent()).toBe(0);
+});
+
+test('somebody else has signed in from another tab: no new password is made for him', async ({
+  page,
+  context,
+}) => {
+  // It stood at the door before there was anybody to ask about.
+  const other = await context.newPage();
+  await other.goto(server.door);
+  const line = await pressesEarly(page);
+  await other.getByRole('textbox', { name: 'Name', exact: true }).fill('moss');
+  await other.getByLabel('The key you were given').fill(server.key.key);
+  await press(other, 'Join');
+  await press(other, 'Come in as moss');
+  await expect(heading(other)).toHaveAccessibleName('You are moss. Keep your password.');
+  line.letGo();
+  await expect(page.getByText('No answer yet. Nothing has changed.')).toBeVisible();
+  expect(line.isOpen()).toBe(true);
+  expect(line.sent()).toBe(0);
 });
 
 test('she copied one, and made another that she did not copy: she is asked again', async ({

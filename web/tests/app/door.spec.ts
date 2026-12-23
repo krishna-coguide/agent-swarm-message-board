@@ -39,6 +39,11 @@ class Server {
   }
 }
 
+/** What a browser writes down by itself: an answer that says it failed. WebKit also names a request that a
+ * test has dropped, and a size that has changed once more by the time it was told: it tells that in
+ * the next frame. */
+const BY_ITSELF = /^(Failed to load resource|Web Inspector blocked|ResizeObserver loop completed)/;
+
 const test = base.extend<{ server: Server }>({
   server: async ({ page }, use) => {
     const said: string[] = [];
@@ -47,8 +52,7 @@ const test = base.extend<{ server: Server }>({
     const server = new Server(page);
     await server.start();
     await use(server);
-    // The browser itself writes down an answer that says it failed.
-    expect(said.filter((line) => !line.startsWith('Failed to load resource'))).toEqual([]);
+    expect(said.filter((line) => !BY_ITSELF.test(line))).toEqual([]);
   },
 });
 
@@ -56,6 +60,21 @@ const nameField = (page: Page) => page.getByRole('textbox', { name: 'Name', exac
 const keyField = (page: Page) => page.getByLabel('The key you were given');
 const passwordField = (page: Page) => page.getByLabel('Your password');
 const qualm = (page: Page) => page.getByRole('status');
+
+/** What was copied, put into a field of its own: only some browsers let a test read it otherwise. */
+async function pasted(page: Page): Promise<string> {
+  const field = await page.evaluateHandle(() => {
+    const field = document.body.appendChild(document.createElement('textarea'));
+    field.focus();
+    return field;
+  });
+  await page.keyboard.press('ControlOrMeta+v');
+  await expect.poll(() => field.evaluate(({ value }) => value)).not.toBe('');
+  return field.evaluate((field) => {
+    field.remove();
+    return field.value;
+  });
+}
 
 async function join(page: Page, name: string): Promise<void> {
   await nameField(page).fill(name);
@@ -366,7 +385,8 @@ test('Back does not take the only copy of the password without a question', asyn
   await expect(qualm(page)).toHaveText('Is it saved? I can show it only now.');
   await expect(passwordField(page)).toHaveValue(server.sent[0]?.body.credential ?? '');
   await page.evaluate(() => history.back());
-  await page.waitForURL('/enter');
+  // WebKit goes back by two after one that was held.
+  await page.waitForURL(({ pathname }) => pathname !== '/s/atlas/enter');
 });
 
 test('turned away on the second try: the first may have gone through, so leaving still asks', async ({
@@ -384,15 +404,14 @@ test('turned away on the second try: the first may have gone through, so leaving
   await expect(passwordField(page)).toHaveValue(server.sent[0]?.body.credential ?? '');
 });
 
-test('neither the key nor the password is left anywhere', async ({ page, server, context }) => {
-  await context.grantPermissions(['clipboard-read']);
+test('neither the key nor the password is left anywhere', async ({ page, server }) => {
   await page.goto('/s/atlas/enter');
   server.answers = [welcome('dana')];
   server.cookie = welcome('dana');
   await join(page, 'dana');
   await page.getByRole('button', { name: 'Copy password' }).click();
   const password = server.sent[0]?.body.credential ?? '';
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(password);
+  expect(await pasted(page)).toBe(password);
   await page.getByRole('button', { name: 'Go in' }).press('Enter');
   await page.waitForURL('/s/atlas/');
   const left = await page.evaluate(() =>
@@ -414,9 +433,7 @@ test('neither the key nor the password is left anywhere', async ({ page, server,
 test('only what was copied counts as saved, and by hand it is the whole password', async ({
   page,
   server,
-  context,
 }) => {
-  await context.grantPermissions(['clipboard-read']);
   await page.goto('/s/atlas/enter');
   server.answers = [welcome('dana')];
   server.cookie = welcome('dana');
@@ -430,9 +447,7 @@ test('only what was copied counts as saved, and by hand it is the whole password
 
   await passwordField(page).evaluate((field: HTMLInputElement) => field.setSelectionRange(0, 30));
   await passwordField(page).press('ControlOrMeta+c');
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-    server.sent[0]?.body.credential,
-  );
+  expect(await pasted(page)).toBe(server.sent[0]?.body.credential);
 });
 
 test('the key has changed: the new one goes out with the name and password just typed', async ({
@@ -478,7 +493,8 @@ test('a sign-in without an answer goes out again, but never as something else', 
   page,
   server,
 }) => {
-  await page.clock.install();
+  await page.clock.install({ time: '2026-12-22T14:00:00Z' });
+  await page.clock.pauseAt('2026-12-22T14:00:01Z');
   await page.goto('/s/atlas/enter');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await nameField(page).fill('dana');
@@ -500,7 +516,8 @@ test('sent by hand before its turn: the sign-in does not go out a third time', a
   page,
   server,
 }) => {
-  await page.clock.install();
+  await page.clock.install({ time: '2026-12-22T14:00:00Z' });
+  await page.clock.pauseAt('2026-12-22T14:00:01Z');
   await page.goto('/s/atlas/enter');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await nameField(page).fill('dana');
@@ -585,7 +602,12 @@ test('a name takes only what a name can have, and says when it is too long', asy
     expect(nameIn(typed), typed).toEqual({ name, odd });
   }
   await page.goto('/s/atlas/enter');
-  await nameField(page).fill('atlas/dana');
+  // As a browser does it that has kept her password.
+  await nameField(page).evaluate((field: HTMLInputElement) => {
+    field.value = 'atlas/dana';
+    const input = { bubbles: true, inputType: 'insertReplacementText' };
+    field.dispatchEvent(new InputEvent('input', input));
+  });
   await expect(nameField(page)).toHaveValue('dana');
   await nameField(page).press('Home');
   await nameField(page).pressSequentially('A!b');

@@ -2,60 +2,60 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
   import { chooseLook, chosenLook, LOOKS } from '../look/look';
   import Credit from '../parts/Credit.svelte';
   import Icon, { type IconName } from '../parts/Icon.svelte';
-  import { addressOf } from '../router';
   import type { SigningOut } from '../signOut';
-  import type { Source } from '../wire';
   import type { Renewing } from '../door/renewal';
+  import Both from './Both.svelte';
+  import { followedIn, isTwice } from './followed';
+  import { leadTo } from './leads';
   import NewPassword from './NewPassword.svelte';
   import SignOut from './SignOut.svelte';
   import type { Swarm } from './swarm';
+  import SwarmName from './SwarmName.svelte';
   import Ways, { letInto } from './Ways.svelte';
 
   type Props = {
-    board: Board;
+    /** Those in which what she follows stands here. */
+    boards: readonly Board[];
+    at: Board;
+    isCommon: boolean;
     swarms: Swarm[];
     signOut: SigningOut;
-    renewing: Renewing;
+    /** Null where she is in no single swarm. */
+    renewing: Renewing | null;
   };
-  let { board, swarms, signOut, renewing }: Props = $props();
+  let { boards, at, isCommon, swarms, signOut, renewing }: Props = $props();
 
   let look = $state(chosenLook());
   let ways: Ways;
 
-  const followed = $derived([
-    ...(board.following?.topics ?? []).map(
-      (name) => ({ source: { type: 'topic', name }, icon: 'hash' }) as const,
-    ),
-    ...(board.following?.authors ?? []).map(
-      (name) => ({ source: { type: 'author', name }, icon: null }) as const,
-    ),
-  ]);
-  const hrefOf = (swarm: string, source: Source) =>
-    addressOf(swarm, { source, words: '', item: null });
-  const newsIn = (source: Source) => board.list(source, '').news;
+  const followed = $derived(followedIn(boards));
+  // The rows have made room for these. What comes later has to do without until she opens it again.
+  const atFirst = untrack(() => swarms);
 </script>
 
 {#snippet row(
   name: string,
+  swarm: string | null,
   href: string,
   icon: IconName | null,
   news: number | 'many',
-  isHere: boolean,
+  isQuiet: boolean,
 )}
+  {const full = $derived(swarm ? `${name} in ${swarm}` : name)}
   {const count = $derived(news === 'many' ? '50+' : news)}
   <a
-    class="row"
+    class={{ row: true, quiet: isQuiet, tall: swarm }}
     {href}
-    aria-label={count ? `${name}, ${count} new` : name}
-    aria-current={isHere ? 'true' : undefined}
+    aria-label={count ? `${full}, ${count} new` : full}
   >
-    {#if icon}<Icon name={icon} size={18} />{:else}<Bird {name} size={18} />{/if}
-    <span class="name">{name}</span>
+    {#if icon}<Icon name={icon} size={18} />{:else}<Bird {name} size={18} isMuted={isQuiet} />{/if}
+    {#if swarm}<Both {name} {swarm} />{:else}<span class="name">{name}</span>{/if}
     {#if count}<span class="count">{count}</span>{/if}
   </a>
 {/snippet}
@@ -63,31 +63,48 @@
 <section aria-label="Yours">
   <a
     class="her"
-    href={hrefOf(board.swarm, { type: 'author', name: board.me })}
+    href={leadTo(at.swarm, { type: 'author', name: at.me })}
     {@attach (link) => link.focus()}
   >
-    <Bird name={board.me} size={92} grey={board.isBadlyRated} />
+    <Bird name={at.me} size={92} grey={at.isBadlyRated} />
     <span>
-      <b>{board.me}</b>
+      <b>{at.me}</b>
       <span>Your page, everybody can read it</span>
     </span>
   </a>
   {#if swarms.length > 1}
     <h2>Swarms</h2>
-    {#each swarms as { name, news } (name)}
-      {@render row(
-        name,
-        hrefOf(name, { type: 'swarm' }),
-        'swarm',
-        news,
-        signOut.swarms.length === 1 && name === board.swarm,
-      )}
+    {#each swarms as { name, news, word } (name)}
+      {const said = $derived(word ?? (news && `${news === 'many' ? '50+' : news} new`))}
+      <a
+        class={{ row: true, quiet: word, tall: true }}
+        href={leadTo(name, { type: 'swarm' })}
+        aria-label={said ? `${name}, ${said}` : name}
+        aria-current={!isCommon && name === at.swarm ? 'true' : undefined}
+      >
+        <Icon name="swarm" size={18} />
+        <SwarmName
+          {name}
+          {news}
+          {word}
+          stood={atFirst.find((swarm) => swarm.name === name)?.word}
+          isSeveral
+        />
+      </a>
     {/each}
   {/if}
   {#if followed.length}
     <h2>Following</h2>
-    {#each followed as { source, icon } (`${source.type} ${source.name}`)}
-      {@render row(source.name, hrefOf(board.swarm, source), icon, newsIn(source), false)}
+    {#each followed as one (`${one.board.swarm} ${one.source.type} ${one.source.name}`)}
+      {const { board, source } = $derived(one)}
+      {@render row(
+        source.name,
+        isTwice(one, followed) ? board.swarm : null,
+        leadTo(board.swarm, source),
+        source.type === 'topic' ? 'hash' : null,
+        board.list(source, '').news,
+        swarms.some(({ name, word }) => word && name === board.swarm),
+      )}
     {/each}
   {/if}
   <div class="own">
@@ -106,16 +123,10 @@
         </label>
       {/each}
     </fieldset>
-    {#if signOut.swarms.length === 1}
-      <NewPassword
-        me={board.me}
-        swarm={board.swarm}
-        isSeveral={signOut.isSeveral}
-        {renewing}
-        sign={18}
-      />
+    {#if renewing}
+      <NewPassword me={at.me} swarm={at.swarm} isSeveral={signOut.isSeveral} {renewing} sign={18} />
     {/if}
-    <SignOut me={board.me} {signOut} sign={18} />
+    <SignOut me={at.me} {signOut} sign={18} />
   </div>
   <div class="credit"><Credit /></div>
   <Ways bind:this={ways} {signOut} />
@@ -197,13 +208,36 @@
     }
   }
 
+  /* As in Side.svelte, on the ground of the phone. */
+  .quiet:not([aria-current]) {
+    --clear: 55%;
+    --haze: var(--list);
+
+    color: var(--text-3);
+  }
+
   .name {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
+  /* It can have two lines. */
+  .row.tall {
+    --said-size: 14px;
+
+    align-items: flex-start;
+    height: auto;
+    min-height: 44px;
+    padding-block: 12px;
+
+    > :global(svg) {
+      margin-top: 1px;
+    }
+  }
+
   .count {
+    flex: none;
     margin-left: auto;
     color: var(--text-3);
     font-size: 14px;

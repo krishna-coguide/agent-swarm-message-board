@@ -3,7 +3,7 @@
 
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import type { Renewing } from '../door/renewal';
+  import type { NoneMade, Renewing } from '../door/renewal';
   import Icon from '../parts/Icon.svelte';
   import { isMarked } from '../remembered';
   import Question from './Question.svelte';
@@ -19,7 +19,7 @@
   };
   let { me, swarm, isSeveral, renewing, sign = 16 }: Props = $props();
 
-  let stage = $state<'row' | 'asked' | 'waiting' | 'no answer' | 'failed'>('row');
+  let stage = $state<'row' | 'asked' | 'waiting' | NoneMade>('row');
   let hasUntried = $state(false);
   let row = $state<HTMLButtonElement>();
 
@@ -61,10 +61,10 @@
     <p>
       Your password{isSeveral ? ` for ${swarm}` : ''} works until you use the new one.
     </p>
-    {#if stage === 'no answer'}
+    {#if stage === 'no answer' || stage === 'no line'}
       <p class="quiet">
         No answer yet.
-        {hasUntried
+        {hasUntried && stage === 'no answer'
           ? 'If you made one before and never used it, it may have ended.'
           : 'Your password still works.'}
       </p>
@@ -82,7 +82,7 @@
         Not now
       </button>
       <button disabled={stage === 'waiting'} onclick={make} onkeydown={press}>
-        {stage === 'no answer' || stage === 'failed' ? 'Retry' : 'Make a new one'}
+        {stage === 'asked' || stage === 'waiting' ? 'Make a new one' : 'Retry'}
       </button>
     {/snippet}
   </Question>

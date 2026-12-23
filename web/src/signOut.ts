@@ -1,7 +1,9 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import type { Together } from './board/board';
 import type { Stake } from './board/stake';
+import { partsOf } from './files/shown';
 
 const PATIENCE_MS = 10_000;
 
@@ -11,7 +13,7 @@ export type SigningOut = {
   /** This browser remembers more than one, so a swarm is said by its name. */
   isSeveral: boolean;
   /** What it would lose, taken together. */
-  stake: () => Stake;
+  stake: () => ReturnType<Together['stake']>;
   /** False if the server did not say so. Then she is still signed in. */
   out: (swarm: string) => Promise<boolean>;
 };
@@ -23,7 +25,33 @@ export function allOf(count: number): string {
   return count === 2 ? 'both' : `all ${NUMBERS[count - 3] ?? count}`;
 }
 
-export async function signOutOf(swarm: string): Promise<boolean> {
+const CLEARED: Record<Stake, string | null> = {
+  nothing: null,
+  begun: 'Signing out clears what you have not posted.',
+  unconfirmed: 'Signing out clears words that may not have arrived.',
+};
+
+/** What goes with it. Null if nothing would be lost. */
+export const clearedBy = (stake: Stake): string | null => CLEARED[stake];
+
+const NAME_CHARS = 24;
+
+/** What a text that stays would go on without. Null if all its files come along. */
+export function without(files: readonly string[]): string | null {
+  if (files.length === 0) return null;
+  const which = files.length > 2 ? `its ${files.length} files` : files.map(shortened).join(' and ');
+  return `What you are writing stays, without ${which}.`;
+}
+
+/** Its ending says what it is. */
+function shortened(name: string): string {
+  const [stem, ending] = partsOf(name);
+  const letters = [...stem];
+  const room = NAME_CHARS - ending.length;
+  return letters.length > room ? `${letters.slice(0, room - 1).join('')}…${ending}` : stem + ending;
+}
+
+async function signOutOf(swarm: string): Promise<boolean> {
   try {
     const signal = AbortSignal.timeout(PATIENCE_MS);
     return (await fetch(`/s/${swarm}/sign-out`, { method: 'POST', signal })).ok;
@@ -31,3 +59,21 @@ export async function signOutOf(swarm: string): Promise<boolean> {
     return false;
   }
 }
+
+/** Out of these, while she stays where she is. */
+export const signingOut = (
+  together: Pick<Together, 'stake' | 'whoIn' | 'forget'>,
+  leaving: string[],
+  isSeveral: boolean,
+): SigningOut => ({
+  swarms: leaving,
+  isSeveral,
+  stake: () => together.stake(leaving),
+  async out(swarm) {
+    // Another tab may have signed in another name by the time of the answer.
+    const who = together.whoIn(swarm);
+    const isOut = await signOutOf(swarm);
+    if (isOut && who) together.forget(who);
+    return isOut;
+  },
+});

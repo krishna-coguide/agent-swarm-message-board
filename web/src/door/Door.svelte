@@ -15,7 +15,7 @@
   import { isForInput } from '../parts/keys';
   import { NAME_LETTERS, namesOnly } from '../parts/name';
   import { followTypeface, typefaceOrOther } from '../parts/typeface';
-  import Word from '../parts/Word.svelte';
+  import Brand from './Brand.svelte';
   import Room from './Room.svelte';
   import Silhouette from './Silhouette.svelte';
   import { type Inside, type Renewed, together, type Turned, Visit } from './visit.svelte';
@@ -77,7 +77,7 @@
   $effect(() => {
     if (isAway) untrack(() => void end(() => visit.lineEnded()));
   });
-  // Said at once, it would come and go at every loading.
+  // Said at once, it would come and go at every loading. A press before that waits for the line.
   let isLineLate = $state(false);
   $effect(() => {
     if (hasLine) return;
@@ -204,8 +204,7 @@
 
   async function makeAnew() {
     await visit.makeNew();
-    await tick();
-    measure();
+    await afterAnswer('new');
   }
 
   /** The key can have changed meanwhile, and then its field stands there. */
@@ -376,14 +375,14 @@
 {#snippet makeNew(isIn: boolean)}
   <button
     type="button"
-    class={['quiet', { still: isIn && !hasLine && !isLineLate }]}
-    disabled={!isIn || !hasLine || visit.making === 'waiting'}
+    class="quiet"
+    disabled={!isIn || isLineLate || visit.making === 'waiting'}
     onclick={makeAnew}
   >
     {#if isIn && isLineLate}
       Waiting for the connection
     {:else}
-      {visit.making === 'no answer' || visit.making === 'failed' ? 'Retry' : 'Make a new one'}
+      {visit.making === null || visit.making === 'waiting' ? 'Make a new one' : 'Retry'}
     {/if}
   </button>
 {/snippet}
@@ -414,7 +413,14 @@
     }}
     bind:this={win}
   >
-    <div class={['brand', { out: scene.light === 'out' }]}><Word height={18} /></div>
+    <div class={['brand', { out: scene.light === 'out' }]}>
+      <Brand
+        {swarm}
+        isShutOut={step.at === 'form' && visit.as !== 'new' && !visit.isUnsaved}
+        narrow={narrow.current}
+        isDark={scene.light === 'out'}
+      />
+    </div>
     <div class="door">
       {#if step.at === 'closed'}
         {@render sign('The', swarm)}
@@ -457,9 +463,11 @@
             This one has ended.<br />A newer one works.
           </h1>
           <p class="keep" role="alert">
-            {#if visit.making === 'no answer'}
+            {#if visit.making === 'no answer' || visit.making === 'no line'}
               No answer yet.
-              {hasNewer ? 'If you saved the newer one, it may have ended.' : 'Nothing has changed.'}
+              {hasNewer && visit.making === 'no answer'
+                ? 'If you saved the newer one, it may have ended.'
+                : 'Nothing has changed.'}
             {:else if visit.making === 'failed'}
               Something went wrong here. Nothing has changed.
             {:else if isIn}
@@ -481,7 +489,7 @@
           {@render sign('You are in the', renewed.swarm)}
           <h1 tabindex="-1" {@attach takeFocus}>Did you save your password?</h1>
           <p class="keep" role="alert">
-            {#if visit.making === 'no answer'}
+            {#if visit.making === 'no answer' || visit.making === 'no line'}
               No answer yet. Nothing has changed.
             {:else if visit.making === 'failed'}
               Something went wrong here. Nothing has changed.
@@ -1029,7 +1037,7 @@
   }
 
   .main:disabled,
-  .quiet:disabled:not(.still) {
+  .quiet:disabled {
     background: var(--field);
     box-shadow: inset 0 0 0 1px var(--edge);
     color: var(--text-3);

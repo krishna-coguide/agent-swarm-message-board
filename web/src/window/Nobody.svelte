@@ -16,13 +16,16 @@
 
   type Props = {
     board: Board;
+    /** As in Window. */
+    boards: readonly Board[];
+    among: readonly Board[];
     choice: Choice;
     /** Nobody has it. */
     name: string;
     go: Go;
     room: Room;
   };
-  let { board, choice, name, go, room }: Props = $props();
+  let { board, boards, among, choice, name, go, room }: Props = $props();
 
   const FEED: View = { source: { type: 'swarm' }, words: '', item: null };
   const names = $derived(new Names((call, signal) => board.ask(call, signal)));
@@ -30,7 +33,7 @@
   const here = $derived(addressOf(board.swarm, { ...FEED, source: { type: 'author', name } }));
 </script>
 
-{#snippet beside()}<NewPostLink swarm={board.swarm} />{/snippet}
+{#snippet beside()}<NewPostLink href={newPostIn(board.swarm, null)} />{/snippet}
 
 {#snippet page(alike: Alike | null, isKnown: boolean)}
   <Columns
@@ -40,10 +43,12 @@
     open={null}
     nobody={name}
     closed={here}
+    beside={here}
     back={addressOf(board.swarm, FEED)}
     isSearch={false}
     isUnasked={false}
     isInbox={false}
+    {among}
     author={null}
     newPost={newPostIn(board.swarm, null)}
     letIn={() => {}}
@@ -76,6 +81,6 @@
   {#if alike || room.width === 'phone'}
     {@render page(alike, true)}
   {:else}
-    <Window {board} {choice} view={FEED} {go} {room} nobody={name} />
+    <Window {board} {boards} {among} {choice} view={FEED} {go} {room} nobody={name} />
   {/if}
 {/await}

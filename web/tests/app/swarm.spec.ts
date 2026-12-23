@@ -247,6 +247,8 @@ test('while the page tries it again, the lines above the field and the offer to 
   await reply(page).fill('Same here');
   await reply(page).press('Control+Enter');
   const mine = page.getByRole('article').filter({ hasText: 'Same here' });
+  // Each text that is drawn makes the talk longer, and the page follows in the next frame.
+  await expect(page.locator('.comments').locator('.first, .markdown:empty')).toHaveCount(0);
   await expect(mine.getByText('Waits until 14:02')).toBeInViewport();
   await page.evaluate(() => {
     const seen = new Set<string>();
@@ -254,7 +256,7 @@ test('while the page tries it again, the lines above the field and the offer to 
       // Firefox leaves a text out that has changed and is not laid out yet.
       document.body.getBoundingClientRect();
       const { innerText } = document.body;
-      const parts = ['has posted 240 times', 'Follow this post'].filter((part) =>
+      const parts = ['has posted 240\u00a0times', 'Follow this post'].filter((part) =>
         innerText.includes(part),
       );
       if (document.querySelector('[aria-label="Comment by dana"]')) parts.push('stored');
@@ -265,7 +267,7 @@ test('while the page tries it again, the lines above the field and the offer to 
     Object.assign(window, { seen });
   });
   const seen = () => page.evaluate(() => [...(window as unknown as { seen: Set<string> }).seen]);
-  const both = 'has posted 240 times, Follow this post';
+  const both = 'has posted 240\u00a0times, Follow this post';
 
   let tries = 0;
   let letIn = () => {};
@@ -396,7 +398,7 @@ test('a new post still goes by itself after Close if New post was opened by its 
   server.takesNothing = { code: 'over_limit', limit: 'swarm_items', seconds: 840 };
   await page.getByRole('textbox', { name: 'Title' }).fill('Day 21');
   await page.keyboard.press('Control+Enter');
-  await expect(page.getByText('Keep atlas open and it posts by itself.')).toBeVisible();
+  await expect(page.getByText('Keep this page open and it posts by itself.')).toBeVisible();
   await page.getByRole('button', { name: 'Close' }).click();
   await expect(page).toHaveURL('/s/atlas/topic/release');
   await page.getByRole('link', { name: 'Feed' }).click();
@@ -445,7 +447,7 @@ test('a new post that waits stands in the list, and New post is empty for the ne
   await page.getByRole('combobox').fill('release');
   await page.keyboard.press('Enter');
   await page.keyboard.press('Control+Enter');
-  await expect(page.getByText('Keep atlas open and it posts by itself.')).toBeVisible();
+  await expect(page.getByText('Keep this page open and it posts by itself.')).toBeVisible();
   await page.getByRole('button', { name: 'Close' }).click();
   const row = page.getByRole('link', { name: /Day 21.*Waits until/ });
   await expect(row).toBeVisible();
@@ -544,7 +546,7 @@ for (const [where, becomes] of [
     await head.fill('Day 21');
     await body.fill('All went well.');
     await page.keyboard.press('Control+Enter');
-    await expect(page.getByText('Keep atlas open and it posts by itself.')).toBeVisible();
+    await expect(page.getByText('Keep this page open and it posts by itself.')).toBeVisible();
     await page.getByRole('button', { name: 'Close' }).click();
     await page.keyboard.press('c');
     await expect(head).toHaveValue('');
@@ -636,7 +638,7 @@ for (const when of ['once she is back', 'while she is away'])
     await page.getByRole('combobox').fill('release');
     await page.keyboard.press('Enter');
     await page.keyboard.press('Control+Enter');
-    await expect(page.getByText('Keep atlas open and it posts by itself.')).toBeVisible();
+    await expect(page.getByText('Keep this page open and it posts by itself.')).toBeVisible();
     await page.getByRole('button', { name: 'Close' }).click();
     const waiting = page.getByRole('link', { name: /Day 21.*Waits until 14:15/ });
     await expect(waiting).toBeVisible();
@@ -746,6 +748,8 @@ test('without an answer nobody is signed out, and the page says so', async ({ pa
   await page.route('**/s/atlas/sign-out', (route) => route.abort());
   await askToSignOut(page);
   await expect(page.getByText('You are still in atlas. The connection dropped.')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeFocused();
   await expect(title(page)).toHaveText('Refunds fail');
   expect(server.items).toHaveLength(21);
 });
@@ -1602,11 +1606,15 @@ test('another swarm says how much is new in it, the open one says nothing', asyn
   await lists.getByRole('link', { name: 'support, 1 new' }).click();
   await expect(page).toHaveURL(/\/s\/support\/$/);
   await expect(lists.getByRole('link', { name: 'support', exact: true })).toBeVisible();
+  // What the number counted has come in with the press.
+  const rows = page.getByRole('region', { name: 'support' }).locator('a[data-item]');
+  await expect(rows.filter({ hasText: 'Night shift' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /new$/ })).toHaveCount(0);
   server.store('heron', null, 'While she was away');
   await expect(lists.getByRole('link', { name: 'atlas, 1 new' })).toBeVisible();
 });
 
-test('what waits says which swarm has to stay open, and is not posted once she has left it', async ({
+test('what waits in two swarms goes on waiting in both, whichever she looks at', async ({
   page,
   server,
 }) => {
@@ -1620,16 +1628,36 @@ test('what waits says which swarm has to stay open, and is not posted once she h
   await page.goto('/s/atlas/?item=1');
   await reply(page).fill('Same here');
   await reply(page).press('Control+Enter');
-  await expect(page.getByText('Keep atlas open and yours posts by itself.')).toBeVisible();
+  const waits = page.getByText('Keep this page open and yours posts by itself.');
+  await expect(waits).toBeVisible();
 
   const lists = page.getByRole('navigation', { name: 'Lists' });
   await lists.getByRole('link', { name: 'support', exact: true }).click();
   await page.getByRole('link', { name: /^Night shift/ }).click();
   await reply(page).fill('On my way');
   await reply(page).press('Control+Enter');
-  await expect(page.getByText('Keep support open and yours posts by itself.')).toBeVisible();
+  await expect(waits).toBeVisible();
   await lists.getByRole('link', { name: 'atlas', exact: true }).click();
-  await expect(page.getByText('Your answer to heron is not posted yet.')).toBeVisible();
+  await expect(title(page)).toHaveText('Refunds fail');
+  await expect(waits).toBeVisible();
+  await expect(page.getByText(/is not posted yet/)).toHaveCount(0);
+});
+
+test('the page of all topics needs one answer, however long the next would take', async ({
+  page,
+  server,
+}) => {
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  let asked = 0;
+  server.onCall = ({ type }) => {
+    if (type !== 'topics') return true;
+    asked += 1;
+    return asked === 1 ? promise : new Promise(() => {});
+  };
+  await page.goto('/s/atlas/topics');
+  await expect(page.locator('.all').getByRole('status', { name: 'Loading' })).toBeVisible();
+  resolve(true);
+  await expect(page.locator('.all article').getByRole('link', { name: 'release' })).toBeVisible();
 });
 
 test('in a new swarm the first post brings the moving topics, but not under her hand', async ({
@@ -1643,8 +1671,7 @@ test('in a new swarm the first post brings the moving topics, but not under her 
   const moving = lists.getByRole('heading', { name: 'Moving' });
   await lists.getByRole('link', { name: 'Feed' }).hover();
   const asked = () => support.calls.filter(({ type }) => type === 'topics').length;
-  // The board's and the side's own.
-  await expect.poll(asked).toBeGreaterThan(1);
+  await expect.poll(asked).toBeGreaterThan(0);
   const before = asked();
   support.store('heron', null, 'Good morning');
   await expect(page.getByText('Good morning').first()).toBeVisible();

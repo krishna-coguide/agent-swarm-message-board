@@ -3,10 +3,11 @@
 
 import type { Board, List } from '../board/board';
 import { LIMITS } from '../board/contract';
+import { nowhere, type Stood } from '../board/stood';
 import type { Moving } from '../frame/moving.svelte';
 import { namesInPlain } from '../markdown/lex';
-import { keyOf } from '../remembered';
-import { addressOf, goTo } from '../router';
+import { keyOf, swarms } from '../remembered';
+import { addressOf, besideAll, goTo } from '../router';
 import type { Answers, Row, Source, Topic } from '../wire';
 import { isUnread, rowsOf } from '../window/choice.svelte';
 import { isSaidIn, type Plan, planOf, postOf, saidLast, spokenSince } from './places';
@@ -38,21 +39,29 @@ export type Page = Pick<Plan, 'type' | 'news'> & {
   followsNothing: boolean;
 };
 
+/** What she finds again when she comes back. */
+export type Left = {
+  /** In the field. */
+  words: string;
+  /** How far it was scrolled. */
+  place: number;
+  page: Page | null;
+  /** The step in the history of the browser it was made for. */
+  step: string | undefined;
+};
+
 /** The page of all topics. It is made when somebody opens it or asks for what is new, never by
  * itself, and Back finds it as it was left. */
 export class Topics {
-  /** How far it was scrolled. */
-  place = 0;
   /** What stands in the field "Search" meanwhile. */
   readonly typing: Typing;
   /** Null until all of it is there. While it is made anew the one before stays. */
-  page = $state.raw<Page | null>(null);
+  #page = $state.raw<Page | null>(null);
+  readonly left: Left;
   readonly #made = Promise.withResolvers<null>();
   readonly #board: Board;
   /** The latest answer, from which the page is made. */
   #answer = $state.raw<Answers['topics'] | null>(null);
-  /** The step in the history of the browser it was made for. */
-  #madeFor: string | undefined;
 
   readonly #lists = $derived.by((): List[] | null => {
     const { following } = this.#board;
@@ -88,20 +97,30 @@ export class Topics {
     return this.page && now ? spokenSince(this.page.answer.topics, now, this.#board.me) : 0;
   });
 
-  constructor(board: Board) {
+  constructor(board: Board, { topics: left }: Pick<Stood, 'topics'> = nowhere()) {
     this.#board = board;
-    const go = (source: Source, words: string) =>
-      goTo(addressOf(board.swarm, { source, words, item: null }), 'push');
+    this.left = left;
+    this.#page = left.page;
+    this.#answer = left.page?.answer ?? null;
+    if (left.page) this.#made.resolve(null);
+    const hrefOf = (source: Source, words: string) =>
+      addressOf(board.swarm, { source, words, item: null });
     const shown = () =>
       this.page && {
         ...this.page.answer,
         talking: this.page.talking.map(({ topic }) => topic),
         news: this.page.news.map(({ topic }) => topic),
       };
-    this.typing = new Typing(board, shown, this.#made.promise, {
-      open: (name) => go({ type: 'topic', name }, ''),
-      search: (words) => go(SWARM, words),
+    this.typing = new Typing(board, shown, this.#made.promise, left, {
+      open: (name) => goTo(hrefOf({ type: 'topic', name }, ''), 'push'),
+      // What this swarm does not have another one may.
+      search: (words) =>
+        goTo(swarms().length > 1 ? besideAll(words) : hrefOf(SWARM, words), 'push'),
     });
+  }
+
+  get page(): Page | null {
+    return this.#page;
   }
 
   /** How many of them are still new, by the same lists as the numbers in the side. */
@@ -130,17 +149,21 @@ export class Topics {
     return isFirst;
   }
 
-  /** `step` is the same again when somebody comes Back to it. */
-  open(step: string | undefined, moving: Moving): void {
-    if (this.#answer && step !== undefined && step === this.#madeFor) return;
-    this.#madeFor = step;
-    void this.again(moving);
+  /** `step` is the same again when somebody comes Back to it. `isHere`: she has it before her, and presses
+   * "All topics" once more. */
+  open(step: string | undefined, moving: Moving, isHere: boolean): void {
+    if (this.#answer && step !== undefined && step === this.left.step) return;
+    this.left.step = step;
+    const isSought = this.typing.words !== '';
+    if (isSought) this.typing.hear('');
+    // Then she only wants to see them all again, and nothing else may move.
+    if (!isSought || !isHere) void this.again(moving);
   }
 
   /** The side shows the same topics, so both come from one answer. */
   async again(moving: Moving): Promise<void> {
     await moving.again();
-    if (moving.answer) this.#answer = moving.answer;
+    this.#answer = moving.answerOf(this.#board) ?? this.#answer;
   }
 
   /** Asks for the posts, one after the other: which one stands at a topic depends on those above it.
@@ -162,12 +185,13 @@ export class Topics {
           ? await this.#lastOfAll(answer.topics, talking, standing, signal)
           : await this.#postsAt(lately, standing, signal);
       if (isMixed) last = last.toSorted((a, b) => this.#rankOf(a) - this.#rankOf(b));
-      this.place = 0;
-      this.page = {
+      this.left.place = 0;
+      this.#page = {
         ...{ answer, type, news, followsNothing },
         talking: talking.filter(speaks),
         last: last.filter(speaks),
       };
+      this.left.page = this.#page;
       this.#made.resolve(null);
     } catch (reason) {
       // She has left the page, or it is made anew already.

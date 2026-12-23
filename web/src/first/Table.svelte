@@ -122,14 +122,15 @@
   /** Why it waits or has waited, in two lines. */
   const wait = $derived.by((): [string, string] | null => {
     if (!sent) return null;
-    const whose = { swarm: board.swarm, by: sent.by, isShort: isPhone && !isPost };
+    const isShort = isPhone && !isPost;
+    const whose = { swarm: board.swarm, by: sent.by, isShort, isInRoom: true };
     if (refusal?.code === 'over_limit') return ['Not posted yet.', lateOf(refusal.limit, whose)];
     if (sent.state.type !== 'queued') return null;
     const [why] = waitOf(sent.state, whose);
     const until = clockOf(sent.state.until);
     return sleeps.current
       ? [why, `Come back after ${until} to post it.`]
-      : [why, `Keep ${board.swarm} open. It posts after ${until}.`];
+      : [why, `Keep this page open. It posts after ${until}.`];
   });
   const isEmpty = $derived(line === '');
   /** So high is the place under her words, also when nothing is said there any more: what she has in
@@ -741,6 +742,8 @@
               This server takes no files.
             {:else if problem}
               {problem}
+            {:else if isOffline && board.isCrowded}
+              <b>Open ten times.</b> Close one{isNarrow ? '.' : ', it is kept here.'}
             {:else if isOffline}
               <b>No connection.</b>
               <span>{isNarrow ? 'It' : 'Go on writing, it'} is kept here.</span>

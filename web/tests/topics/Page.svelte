@@ -24,10 +24,11 @@
   const go: Go = (view, history) => goTo(addressOf(board.swarm, view), history);
 </script>
 
-{#snippet below()}<Below {typing} isPhone={innerWidth < 761} />{/snippet}
+{#snippet below()}<Below {typing} isPhone={innerWidth < 761} within={null} />{/snippet}
 
 <Frame
-  {board}
+  boards={[board]}
+  at={board}
   view={page.type === 'window' ? page.view : null}
   {go}
   swarms={[
@@ -36,7 +37,12 @@
     { name: 'office', news: 1 },
   ]}
   renewing={{ ask: async () => 'no answer', drop: () => {} }}
-  signOut={{ swarms: ['platform'], isSeveral: true, stake: () => 'nothing', out: async () => true }}
+  signOut={{
+    swarms: ['platform'],
+    isSeveral: true,
+    stake: () => ({ stake: 'nothing', files: [] }),
+    out: async () => true,
+  }}
   finding={page.type === 'topics'
     ? {
         words: typing.words,
@@ -48,9 +54,9 @@
 >
   {#snippet children(room)}
     {#if page.type === 'topics'}
-      <AllTopics {board} {room} {topics} />
+      <AllTopics {board} among={[board]} {room} {topics} swarms={[]} />
     {:else if page.type === 'window'}
-      <Window {board} {choice} view={page.view} {go} {room} />
+      <Window {board} boards={[board]} among={[board]} {choice} view={page.view} {go} {room} />
     {/if}
   {/snippet}
 </Frame>

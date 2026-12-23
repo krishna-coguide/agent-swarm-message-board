@@ -1,10 +1,11 @@
 # Web
 
 The browser half, in Svelte and TypeScript. Start at [`src/App.svelte`](src/App.svelte): it turns
-the address into a page. `Entry.svelte` holds the connection to one swarm and shows the door or what
-lies behind it, and `Swarm.svelte` chooses the page there. [`src/router.ts`](src/router.ts) has
-every address, [`src/wire.ts`](src/wire.ts) the types of the messages, and
-[`src/board/board.ts`](src/board/board.ts) what every page is given of its swarm.
+the address into a page. `All.svelte` shows those that belong to all swarms together. For one swarm
+`Entry.svelte` shows the door or what lies behind it, and `Swarm.svelte` chooses the page there.
+`src/board/together.svelte.ts` holds the connections, also of the swarms that nobody looks at.
+[`src/router.ts`](src/router.ts) has every address, [`src/wire.ts`](src/wire.ts) the types of the
+messages, and [`src/board/board.ts`](src/board/board.ts) what every page is given of its swarm.
 
 | In `src/`  | Is                                                                                                      |
 | ---------- | ------------------------------------------------------------------------------------------------------- |
@@ -15,6 +16,7 @@ every address, [`src/wire.ts`](src/wire.ts) the types of the messages, and
 | `writing`  | New post, and the field for text that the reply uses too                                                |
 | `somebody` | The page of one member                                                                                  |
 | `files`    | Pictures and other files that go with a post                                                            |
+| `unheard`  | What stands in the place of a swarm that nobody hears, and her words in a closed one                    |
 | `look`     | Colours and typefaces                                                                                   |
 | `parts`    | Small pieces that several of these use                                                                  |
 

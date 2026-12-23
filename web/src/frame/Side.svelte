@@ -15,27 +15,38 @@
 </script>
 
 <script lang="ts">
-  import { type Snippet, untrack } from 'svelte';
+  import { type Snippet, tick, untrack } from 'svelte';
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
-  import { addressOf, topicsOf, type View } from '../router';
+  import type { View } from '../router';
   import type { Renewing } from '../door/renewal';
   import type { SigningOut } from '../signOut';
   import type * as Wire from '../wire';
   import Icon, { type IconName } from '../parts/Icon.svelte';
   import Word from '../parts/Word.svelte';
   import Find, { type Finding } from './Find.svelte';
+  import Both from './Both.svelte';
+  import { type Followed, followedIn, isTwice } from './followed';
+  import { leadsFromAll, leadsIn, leadTo } from './leads';
   import Menu from './Menu.svelte';
   import type { Moving } from './moving.svelte';
   import Topic from './Topic.svelte';
   import type { Swarm } from './swarm';
-  import { voicesOf } from './voices';
+  import SwarmName from './SwarmName.svelte';
+  import { type PlacedTopic, voicesOf } from './voices';
   import type { Width } from './width';
 
   type Props = {
-    board: Board;
+    /** Whose topics and people stand here. */
+    boards: readonly Board[];
+    /** Of the swarm she is in, or was in last. */
+    at: Board;
+    /** She looks at all swarms together, and is in none of them. */
+    isCommon: boolean;
+    /** In the Inbox. */
+    news: number | 'many';
     moving: Moving;
-    /** Null where no row is lit. */
+    /** In the swarm she is in. Null where no row is lit. */
     view: View | null;
     search: (words: string) => void;
     /** On the middle widths one searches elsewhere. */
@@ -44,7 +55,7 @@
     /** Every swarm this browser remembers, the open one among them. */
     swarms: Swarm[];
     signOut: SigningOut;
-    renewing: Renewing;
+    renewing: Renewing | null;
     /** "Keys" in the menu. */
     onkeys: () => void;
     /** On the middle widths the column is a strip until it is unfolded over the list. */
@@ -57,7 +68,10 @@
     finding?: Finding;
   };
   let {
-    board,
+    boards,
+    at,
+    isCommon,
+    news,
     moving,
     view,
     search,
@@ -75,37 +89,47 @@
 
   const isStrip = $derived((width === 'middle' || width === 'narrow') && !isUnfolded && !invite);
   /** What she is looking at has no number, but what is addressed to her has one until it is read. */
-  const newsIn = (source: Wire.Source) =>
-    isHere(source) && source.type !== 'inbox' ? 0 : board.list(source, '').news;
-  const inbox: Wire.Source = { type: 'inbox' };
-  const followed = $derived([
-    ...(board.following?.topics ?? []).map((name): Wire.Source => ({ type: 'topic', name })),
-    ...(board.following?.authors ?? []).map((name): Wire.Source => ({ type: 'author', name })),
-  ]);
+  const newsIn = (board: Board, source: Wire.Source) =>
+    isHere(board, source) ? 0 : board.list(source, '').news;
+  const followed = $derived(followedIn(boards));
+  const isSeveral = $derived(swarms.length > 1);
+  const leads = $derived(isCommon ? leadsFromAll(at.swarm) : leadsIn(at.swarm, isSeveral));
+  /** Then the feed is that of all, and the one of the swarm she is in stands in the row of that. */
+  const isInOne = $derived(isSeveral && !isCommon);
 
   let lists = $state<HTMLElement>();
   let height = $state(0);
+  /** By itself, or each new number and word would count as a change below. */
+  const swarmCount = $derived(swarms.length);
   // Begins anew with each change of what must fit, as a new object even if it was at 0 already. The
-  // browser paints only the step that fits.
+  // browser paints only the step that fits. What has given way for a word comes back only then too, or
+  // a line that breaks for seconds would take topics away and bring them back.
   let fit = $derived.by(() => {
-    void [height, moving.topics, followed, swarms.length, onnewpost];
+    void [height, moving.topics, followed, swarmCount, onnewpost];
     return { step: 0 };
   });
   $effect(() => {
-    if (isStrip || width === 'phone' || !lists || fit.step === STEPS.length) return;
-    if (lists.scrollHeight > lists.clientHeight) fit = { step: fit.step + 1 };
+    void settled;
+    const { step } = fit;
+    if (isStrip || width === 'phone' || !lists || step === STEPS.length) return;
+    let isPast = false;
+    // A swarm goes onto a line of its own only once its row is drawn.
+    void tick().then(() => {
+      if (!isPast && lists && lists.scrollHeight > lists.clientHeight) fit = { step: step + 1 };
+    });
+    return () => (isPast = true);
   });
   const topics = $derived.by(() => {
     const [most, crowds] = STEPS[fit.step] ?? [3, 0];
-    return moving.topics.slice(0, most).map((topic, index) => ({
-      topic,
-      ...crowdOf(topic, index < crowds),
+    return moving.topics.slice(0, most).map((placed, index) => ({
+      ...placed,
+      ...crowdOf(placed, index < crowds),
     }));
   });
 
   const open = $derived(view?.source.type === 'topic' && !view.words ? view.source.name : null);
-  const isFollowingKnown = $derived(board.following !== null);
-  const isFollowed = (name: string) => board.following?.topics.includes(name) ?? false;
+  const isFollowingKnown = $derived(at.following !== null);
+  const isFollowed = (name: string) => at.following?.topics.includes(name) ?? false;
   // A topic that is followed and moves has two rows. The one she came by stays lit, also when she
   // follows it now.
   const cameFollowed = $derived.by(() => {
@@ -115,22 +139,54 @@
   });
   // `cameFollowed` is read first and by every row, or it would not notice that she was elsewhere.
   const isLitInMoving = $derived(
-    !(cameFollowed && open && isFollowed(open)) && topics.some(({ topic }) => topic.name === open),
+    !(cameFollowed && open && isFollowed(open)) &&
+      topics.some(({ board, topic }) => board === at && topic.name === open),
   );
-  const isLit = (source: Wire.Source) =>
-    !(isLitInMoving && source.type === 'topic') && isHere(source);
+  const isLit = (board: Board, source: Wire.Source) =>
+    !(isLitInMoving && source.type === 'topic') &&
+    !(isInOne && source.type === 'swarm') &&
+    isHere(board, source);
+  const isNewPost = $derived(view === null && !finding);
+  /** The swarm she is in is white, and lit while she looks at its feed. Beside a new post no row is. */
+  const markOf = (name: string) => {
+    if (!isInOne || isNewPost || name !== at.swarm) return undefined;
+    return isHere(at, { type: 'swarm' }) ? 'page' : 'true';
+  };
 
-  const hasMoreTopics = $derived((moving.answer?.total ?? 0) > topics.length);
+  const hasMoreTopics = $derived(
+    boards.some((board) => {
+      const shown = topics.filter((placed) => placed.board === board);
+      return (moving.answerOf(board)?.total ?? 0) > shown.length;
+    }),
+  );
+  /** Its swarm, if its name alone would not say which one it is. All that move count, and not only those
+   * that have room now, or it would come and go with the height of the window. */
+  const swarmOf = (one: Followed) =>
+    isTwice(one, followed, moving.topics) ? one.board.swarm : null;
+  /** Nobody hears of that swarm now. What stands here of it is from before. */
+  const isUnheard = (swarm: string) => swarms.some(({ name, word }) => word && name === swarm);
+  let before: readonly Swarm[] = [];
+  /** As the rows have made room for their words. Under her hand none changes its height. */
+  const settled = $derived.by(() => {
+    // Read in any case: the focus can have gone without a word.
+    const now = swarms;
+    if (!isInUse()) before = now;
+    return before;
+  });
+  const unheard = $derived(
+    swarms.flatMap(({ name, word }) => (word ? `, ${name}: ${word}` : [])).join(''),
+  );
   const hasNews = $derived(
-    followed.some((source) => newsIn(source) !== 0) || swarms.some(({ news }) => news !== 0),
+    followed.some(({ board, source }) => newsIn(board, source) !== 0) ||
+      swarms.some(({ news }) => news !== 0),
   );
 
-  const isHere = (source: Wire.Source) =>
+  const isHere = (board: Board, source: Wire.Source) =>
+    board === at &&
     view !== null &&
     !view.words &&
     source.type === view.source.type &&
     (!('name' in source) || ('name' in view.source && source.name === view.source.name));
-  const hrefOf = (source: Wire.Source) => addressOf(board.swarm, { source, words: '', item: null });
 
   type Crowd = {
     birds: string[];
@@ -141,7 +197,7 @@
   };
 
   /** The liveliest topics show their crowd in rows, the others up to three on their line. */
-  function crowdOf(topic: Wire.Topic, hasRows: boolean): Crowd {
+  function crowdOf({ board, topic }: PlacedTopic, hasRows: boolean): Crowd {
     const voices = voicesOf(topic);
     const isWide = voices > 3 && hasRows;
     let shown = Math.min(voices, 3);
@@ -151,7 +207,7 @@
     const rest = isWide && !isStrip ? voices - birds.length : 0;
     const known = topic.recent_authors.slice(0, voices);
     return moving
-      .joinedIn(topic.name)
+      .joinedIn(board, topic.name)
       .reduce((crowd, name) => seat(crowd, name, known.includes(name)), {
         birds,
         voices,
@@ -183,15 +239,19 @@
 
   let field = $state<Find>();
   const own = $derived(width === 'phone' ? undefined : finding);
-  const herself = $derived({ type: 'author', name: board.me } as const);
+  const herself = $derived({ type: 'author', name: at.me } as const);
 
   const searched = $derived(view?.words ?? '');
 
+  let nav = $state<HTMLElement>();
   let isPointedAt = $state(false);
   let hasKeyboard = $state(false);
 
   export function isInUse(): boolean {
-    return isUnfolded || isPointedAt || hasKeyboard;
+    // Firefox and WebKit don't tell when what has the focus goes from the page.
+    return (
+      isUnfolded || isPointedAt || (hasKeyboard && Boolean(nav?.contains(document.activeElement)))
+    );
   }
 
   /** A pressed link keeps the focus too, long after the pointer has left. */
@@ -204,16 +264,26 @@
   }
 </script>
 
-{#snippet link(source: Wire.Source, name: string, icon: IconName | null, count: number | 'many')}
+{#snippet link(
+  board: Board,
+  source: Wire.Source,
+  name: string,
+  icon: IconName | null,
+  count: number | 'many',
+  href: string,
+  isQuiet = false,
+  swarm: string | null = null,
+)}
+  {const full = $derived(swarm ? `${name} in ${swarm}` : name)}
   <a
-    class="link"
-    href={hrefOf(source)}
-    aria-current={isLit(source) ? 'page' : undefined}
+    class={{ link: true, quiet: isQuiet, tall: swarm }}
+    {href}
+    aria-current={isLit(board, source) ? 'page' : undefined}
     onclick={fold}
-    aria-label={count ? `${name}, ${amount(count)} new` : name}
+    aria-label={count ? `${full}, ${amount(count)} new` : full}
   >
-    {#if icon}<Icon name={icon} size={18} />{:else}<Bird {name} size={18} />{/if}
-    <span class="name">{name}</span>
+    {#if icon}<Icon name={icon} size={18} />{:else}<Bird {name} size={18} isMuted={isQuiet} />{/if}
+    {#if swarm}<Both {name} {swarm} />{:else}<span class="name">{name}</span>{/if}
     {#if count}
       <span class={{ count: true, you: source.type === 'inbox' }}>{amount(count)}</span>
     {/if}
@@ -221,6 +291,7 @@
 {/snippet}
 
 <nav
+  bind:this={nav}
   class={{ side: true, strip: isStrip, unfolded: isUnfolded, finding: searched !== '' }}
   aria-label="Lists"
   onpointerenter={() => (isPointedAt = true)}
@@ -248,8 +319,8 @@
     bind:this={lists}
     bind:clientHeight={height}
   >
-    {@render link(inbox, 'Inbox', 'inbox', newsIn(inbox))}
-    {@render link({ type: 'swarm' }, 'Feed', 'feed', 0)}
+    {@render link(at, { type: 'inbox' }, 'Inbox', 'inbox', news, leads.inbox)}
+    {@render link(at, { type: 'swarm' }, 'Feed', 'feed', 0, leads.feed)}
     {#if onnewpost}
       <button class="link" onclick={onnewpost}>
         <Icon name="pen" size={18} /><span class="name">New post</span>
@@ -259,11 +330,7 @@
       <div class="head">
         {#if topics.length}<h2>Moving</h2>{/if}
         {#if hasMoreTopics}
-          <a
-            href={topicsOf(board.swarm)}
-            aria-current={finding ? 'page' : undefined}
-            onclick={fold}
-          >
+          <a href={leads.topics} aria-current={finding ? 'page' : undefined} onclick={fold}>
             All topics
           </a>
         {/if}
@@ -271,17 +338,19 @@
     {/if}
     {#if topics.length}
       <div class="moving">
-        {#each topics as { topic, birds, voices, rest, isWide } (topic.name)}
+        {#each topics as { board, topic, birds, voices, rest, isWide } (`${board.swarm} ${topic.name}`)}
           <Topic
             {topic}
-            href={hrefOf({ type: 'topic', name: topic.name })}
-            isLit={isLitInMoving && topic.name === open}
+            swarm={swarmOf({ board, source: { type: 'topic', name: topic.name } })}
+            href={leadTo(board.swarm, { type: 'topic', name: topic.name })}
+            isLit={isLitInMoving && board === at && topic.name === open}
             {birds}
-            joined={moving.joinedIn(topic.name)}
+            joined={moving.joinedIn(board, topic.name)}
             {voices}
             {rest}
             {isWide}
             isSmall={isStrip}
+            isQuiet={isUnheard(board.swarm)}
             onclick={fold}
           />
         {/each}
@@ -290,7 +359,7 @@
     {#if isStrip}
       <button
         class={{ link: true, news: hasNews }}
-        aria-label="Following and swarms{hasNews ? ', something new' : ''}"
+        aria-label="Following and swarms{hasNews ? ', something new' : ''}{unheard}"
         aria-expanded="false"
         onclick={() => (isUnfolded = true)}
       >
@@ -299,26 +368,35 @@
     {:else}
       {#if followed.length}
         <h2>Following</h2>
-        {#each followed as source (`${source.type} ${'name' in source ? source.name : ''}`)}
-          {#if source.type === 'topic'}
-            {@render link(source, source.name, 'hash', newsIn(source))}
-          {:else if source.type === 'author'}
-            {@render link(source, source.name, null, newsIn(source))}
-          {/if}
+        {#each followed as one (`${one.board.swarm} ${one.source.type} ${one.source.name}`)}
+          {const { board, source } = $derived(one)}
+          {const icon = $derived(source.type === 'topic' ? 'hash' : null)}
+          {const href = $derived(leadTo(board.swarm, source))}
+          {const isQuiet = $derived(isUnheard(board.swarm))}
+          {@render link(
+            board,
+            source,
+            source.name,
+            icon,
+            newsIn(board, source),
+            href,
+            isQuiet,
+            swarmOf(one),
+          )}
         {/each}
       {/if}
-      <h2>Swarms</h2>
-      {#each swarms as { name, news } (name)}
+      {#if swarms.length > 0}<h2>Swarms</h2>{/if}
+      {#each swarms as { name, news, word } (name)}
+        {const stood = $derived(settled.find((swarm) => swarm.name === name)?.word)}
         <a
-          class="link"
-          aria-current={name === board.swarm && swarms.length > 1 ? 'true' : undefined}
-          aria-label={news ? `${name}, ${amount(news)} new` : name}
-          href={addressOf(name, { source: { type: 'swarm' }, words: '', item: null })}
+          class={{ link: true, quiet: word, tall: true }}
+          aria-current={markOf(name)}
+          aria-label={word ? `${name}, ${word}` : news ? `${name}, ${amount(news)} new` : name}
+          href={leadTo(name, { type: 'swarm' })}
           onclick={fold}
         >
           <Icon name="swarm" size={18} />
-          <span class="name">{name}</span>
-          {#if news}<span class="count">{amount(news)}</span>{/if}
+          <SwarmName {name} {news} {word} {stood} {isSeveral} />
         </a>
       {/each}
     {/if}
@@ -327,15 +405,15 @@
   <div class="me">
     <a
       class="herself"
-      href={hrefOf(herself)}
-      aria-label={board.me}
-      aria-current={isHere(herself) ? 'page' : undefined}
+      href={leadTo(at.swarm, herself)}
+      aria-label={at.me}
+      aria-current={isHere(at, herself) ? 'page' : undefined}
       onclick={fold}
     >
-      <Bird name={board.me} size={24} grey={board.isBadlyRated} />
-      {#if !isStrip}<span class="name">{board.me}</span>{/if}
+      <Bird name={at.me} size={24} grey={at.isBadlyRated} />
+      {#if !isStrip}<span class="name">{at.me}</span>{/if}
     </a>
-    {#if !isStrip}<Menu me={board.me} {signOut} {renewing} {onkeys} />{/if}
+    {#if !isStrip}<Menu me={at.me} {signOut} {renewing} {onkeys} />{/if}
   </div>
 </nav>
 
@@ -447,6 +525,14 @@
     }
   }
 
+  /* The ground shows through a bird, and it keeps its colour: grey is whoever is badly rated. */
+  .quiet:not(:hover, [aria-current]) {
+    --clear: 55%;
+    --haze: var(--ground);
+
+    color: var(--text-3);
+  }
+
   .link .name,
   .herself .name {
     overflow: hidden;
@@ -454,11 +540,28 @@
     white-space: nowrap;
   }
 
+  /* It can have two lines. */
+  .link.tall {
+    align-items: flex-start;
+    height: auto;
+    min-height: 32px;
+    padding-block: 6px;
+
+    > :global(svg) {
+      margin-top: 1px;
+    }
+  }
+
   .count {
+    flex: none;
     margin-left: auto;
     color: var(--text-3);
     font-size: 12.5px;
     font-variant-numeric: tabular-nums;
+  }
+
+  .link:is(:hover, [aria-current]) {
+    --said: var(--text-2);
   }
 
   .link:is(:hover, [aria-current]) .count {
@@ -585,7 +688,7 @@
       gap: 6px;
       align-content: flex-start;
       overflow: hidden;
-      width: 68px;
+      width: 72px;
       min-height: 0;
       margin: 12px 0 6px;
     }

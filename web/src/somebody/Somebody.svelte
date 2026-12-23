@@ -20,12 +20,14 @@
 
   type Props = {
     board: Board;
+    /** Of all her swarms. */
+    among: readonly Board[];
     choice: Choice;
     /** Another name is another page: made anew with `{#key}`. */
     name: string;
     room: Room;
   };
-  let { board, choice, name, room }: Props = $props();
+  let { board, among, choice, name, room }: Props = $props();
 
   const source = $derived({ type: 'author', name } as const);
   const list = $derived(board.list(source, ''));
@@ -40,7 +42,7 @@
   const way = untrack(() => wayBack(board.swarm, name));
 
   let round = $state(0);
-  const isKnown = $derived(isLoaded && room.moving.answer !== null);
+  const isKnown = $derived(isLoaded && room.moving.answerOf(board) !== null);
   // Taken when both are there and when new ones are let in. Until then nobody comes or goes.
   const around = $derived.by(() => {
     // After more than 200 new ones the list comes a moment later.
@@ -54,7 +56,7 @@
   function gather(): Around {
     return {
       talksWith: list.talksWith ?? NOBODY,
-      speaking: speakingWith(name, rows, room.moving.answer?.topics ?? []),
+      speaking: speakingWith(name, rows, room.moving.answerOf(board)?.topics ?? []),
       rating: rows[0]?.listed.rating ?? null,
     };
   }
@@ -232,7 +234,7 @@
       </section>
     {/if}
   </div>
-  <OfflineFoot {board} />
+  <OfflineFoot {board} {among} />
 </div>
 
 <style>

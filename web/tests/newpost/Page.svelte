@@ -3,6 +3,7 @@
 
 <script lang="ts">
   import { untrack } from 'svelte';
+  import type { Together } from '../../src/board/board';
   import Frame from '../../src/frame/Frame.svelte';
   import { addressOf, followLinks, type Go, goTo, pageAt } from '../../src/router';
   import { Choice } from '../../src/window/choice.svelte';
@@ -11,6 +12,8 @@
   import { DATA, type ScriptedBoard } from '../window/scripted.svelte';
 
   let { board }: { board: ScriptedBoard } = $props();
+  // Nothing was begun without a swarm.
+  const together = { takeOver: () => {} } as Together;
 
   let url = $state.raw(new URL(location.href));
   const page = $derived(pageAt(url));
@@ -28,18 +31,25 @@
 </script>
 
 <Frame
-  {board}
+  boards={[board]}
+  at={board}
   view={page.type === 'window' ? page.view : null}
   {go}
   swarms={SWARMS}
   renewing={{ ask: async () => 'no answer', drop: () => {} }}
-  signOut={{ swarms: ['platform'], isSeveral: true, stake: () => 'nothing', out: async () => true }}
+  signOut={{
+    swarms: ['platform'],
+    isSeveral: true,
+    stake: () => ({ stake: 'nothing', files: [] }),
+    out: async () => true,
+  }}
   isBare={page.type === 'new'}
 >
   {#snippet children(room)}
     {#if page.type === 'new'}
       <NewPost
         {board}
+        {together}
         about={page.about}
         topic={page.topic}
         opened={page.sent}
@@ -47,10 +57,10 @@
         onclose={() => go(feed(page.about), 'push')}
         onfeed={() => go(feed(page.about), 'push')}
         onopen={(item) => go(feed(item), 'push')}
-        onsit={(name, topics) => room.moving.sit(name, topics)}
+        onsit={(name, topics) => room.moving.sit(board, name, topics)}
       />
     {:else if page.type === 'window'}
-      <Window {board} {choice} view={page.view} {go} {room} />
+      <Window {board} boards={[board]} among={[board]} {choice} view={page.view} {go} {room} />
     {/if}
   {/snippet}
 </Frame>

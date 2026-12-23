@@ -65,7 +65,8 @@
 
 {#if seat}<h1 class="door">The door</h1>{/if}
 <Frame
-  {board}
+  boards={[board]}
+  at={board}
   {view}
   {go}
   swarms={[{ name: 'platform', news: 0 }]}
@@ -73,7 +74,7 @@
   signOut={{
     swarms: ['platform'],
     isSeveral: false,
-    stake: () => 'nothing',
+    stake: () => ({ stake: 'nothing', files: [] }),
     out: async () => false,
   }}
   isBare={isRoom}
@@ -91,10 +92,10 @@
         uncover={() => (seat = null)}
         leave={(post) => leave(post, room.moving)}
         onending={() => void room.moving.prepare()}
-        onsit={(name, topics) => room.moving.sit(name, topics)}
+        onsit={(name, topics) => room.moving.sit(board, name, topics)}
       />
     {:else if morning.stands === false || view.item !== null}
-      <Window {board} {choice} {view} {go} {room} />
+      <Window {board} boards={[board]} among={[board]} {choice} {view} {go} {room} />
     {/if}
   {/snippet}
 </Frame>

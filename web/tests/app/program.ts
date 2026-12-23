@@ -86,6 +86,12 @@ key_sha256 = "${this.key.hash}"
     await this.start();
   }
 
+  /** As whoever runs the server does it for somebody who has lost hers. */
+  endPassword(name: string): void {
+    const file = pathOf(this.folder, 'qualm.toml');
+    execFileSync(PROGRAM, ['credential', file, this.swarm, name], { stdio: 'pipe' });
+  }
+
   get origin(): string {
     return `http://localhost:${this.address.split(':')[1]}`;
   }

@@ -8,6 +8,7 @@ import { ListKeeper, type Rows } from '../../src/board/list';
 import type { Named } from '../../src/board/named';
 import { type Discussion, isHole, type Room, shownIn, ThreadKeeper } from '../../src/board/thread';
 import type { Item, Row } from '../../src/wire';
+import { everyPromise, randomFrom } from './random';
 
 // A server, a line and a page in small. Whatever happens in between, at the end the page has what
 // the server has, and on the way nothing moves that somebody may be reading.
@@ -365,11 +366,6 @@ class History {
   }
 }
 
-/** What follows from an answer has happened. A timer would do, and take a minute in all. */
-async function everyPromise(): Promise<void> {
-  for (let turn = 0; turn < 20; turn += 1) await null;
-}
-
 const rowOf = (item: Item): Row => ({
   listed: { ...item, opening: '', body: null, files: 0 },
   on_author: null,
@@ -378,17 +374,6 @@ const rowOf = (item: Item): Row => ({
   last_item: 0,
   last: 0,
 });
-
-/** The same numbers for the same seed (mulberry32). */
-function randomFrom(seed: number): () => number {
-  let state = seed;
-  return () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
-    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4_294_967_296;
-  };
-}
 
 test('through any history the page ends up with what the server has', async () => {
   for (let seed = 1; seed <= HISTORIES; seed += 1) {
