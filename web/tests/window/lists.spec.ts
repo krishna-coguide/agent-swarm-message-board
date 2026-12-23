@@ -4,6 +4,7 @@
 import type { Locator } from '@playwright/test';
 import { ageOf } from '../../src/parts/age';
 import { firstIn, fromFirstFound, piecesOf } from '../../src/window/found';
+import { later } from '../press';
 import { expect, numberOf, test } from './dana';
 
 const CHECKOUT = numberOf('Checkout failed');
@@ -461,6 +462,7 @@ test('what is found while she answers leaves her the post', async ({ dana, page 
 });
 
 test('she sits down where she has written, once it is stored', async ({ dana, page }) => {
+  await page.clock.install();
   await page.setViewportSize({ width: 1440, height: 900 });
   await dana.open(`?item=${CHECKOUT}`);
   const [payments, incidents] = [dana.link(/^payments/), dana.link(/^incidents/)];
@@ -475,6 +477,7 @@ test('she sits down where she has written, once it is stored', async ({ dana, pa
   await expect(payments.locator('.voices')).toHaveText('17');
 
   await page.evaluate(() => (window.board.fate = 'stored'));
+  await later(page);
   await retry.click();
   await expect(payments.locator('.voices')).toHaveText('18');
   await expect(payments.locator('.seat')).toHaveCount(11);

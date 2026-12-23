@@ -777,6 +777,8 @@ test('what is new waits below hers and the offer to follow, moves neither, and c
   await expect(dana.post.getByRole('article').last()).toHaveAccessibleName(/not posted yet/);
 
   // With nothing of hers there what is new comes at the end of the talk again, above the offer.
+  // The comments take no press right after she has sent, and Playwright would scroll to try again.
+  await expect(dana.post.locator('.comments')).toHaveCSS('pointer-events', 'auto');
   await hers.getByRole('button', { name: 'Take back' }).click();
   await expect(hers).toHaveCount(0);
   await arrive(page, 'Yes.\n\n'.repeat(50));

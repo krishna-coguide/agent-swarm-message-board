@@ -271,7 +271,10 @@ test('a post without an answer is locked, and Retry sends the same once more', a
   await expect(poster.text).toHaveValue(' It stays  as it is. ');
   await expect(poster.text).not.toBeEditable();
   await expect(poster.title).not.toBeEditable();
+  await poster.meets('stored');
+  await later(poster.page);
   await poster.button('Retry').click();
+  await expect(poster.page.getByText('Posted.')).toBeVisible();
   // The board repeats it. A second `send` would be a second post.
   expect(await poster.sent()).toEqual([
     {
