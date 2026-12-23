@@ -110,12 +110,12 @@ test('of another swarm one topic fits best, also if one here has the same name',
     topicIn('refund-calls', 90, 'support'),
     topicIn('returns', 2, 'office'),
   ];
-  expect(elsewhere('re', topics)).toEqual(place('topic', 'refund-calls', 'support'));
-  expect(elsewhere('returns', topics)).toEqual(place('topic', 'returns', 'office'));
-  expect(elsewhere('xq', topics)).toBe(null);
+  expect(elsewhere('re', topics)[0]).toEqual(place('topic', 'refund-calls', 'support'));
+  expect(elsewhere('returns', topics)[0]).toEqual(place('topic', 'returns', 'office'));
+  expect(elsewhere('xq', topics)).toEqual([]);
   // Or it would stand before a member whose name begins so.
-  expect(elsewhere('he', topics)).toBe(null);
-  expect(elsewhere('unds', [topicIn('refunds', 3, 'office')])).toBe(null);
+  expect(elsewhere('he', topics)).toEqual([]);
+  expect(elsewhere('unds', [topicIn('refunds', 3, 'office')])).toEqual([]);
 });
 
 test('below the places stand the members, whoever found no room above first', () => {

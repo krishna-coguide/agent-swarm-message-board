@@ -24,39 +24,43 @@ async function search(page: Page, words: string, address = '') {
 }
 const heard = (page: Page, keys: number) =>
   expect(page.locator('body')).toHaveAttribute('data-heard', String(keys));
-/** From the next moment on. */
-const keepBusy = (page: Page) =>
-  page.evaluate(() => {
-    setTimeout(() => {
-      const end = performance.now() + 500;
-      while (performance.now() < end);
-    });
-  });
+test('a second Enter is not for what the first has brought', async ({ page }) => {
+  await search(page, 'checkout failed');
+  await expect(title(page)).not.toHaveText(/^Checkout failed/);
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await heard(page, 2);
+  await expect(title(page)).toHaveText(/^Checkout failed/);
+  await expect(isFolded(page)).toBeVisible();
+  // Once she has seen it, Enter is for it.
+  await expect(async () => {
+    await page.keyboard.press('Enter');
+    await expect(isFolded(page)).toHaveCount(0, { timeout: 100 });
+  }).toPass();
+});
 
-for (const isBusy of [false, true])
-  test(`a second Enter is not for what the first has brought${isBusy ? ', on a busy page' : ''}`, async ({
-    page,
-    browserName,
-  }) => {
-    test.skip(
-      isBusy && browserName === 'firefox',
-      'Playwright gives it no time of the press there.',
-    );
-    await search(page, 'checkout failed');
-    await expect(title(page)).not.toHaveText(/^Checkout failed/);
-    if (isBusy) await keepBusy(page);
+test('nor one that a busy page hears much later', async ({ page }) => {
+  await search(page, 'checkout failed');
+  // It says when it was made, as a pressed one says when it was pressed.
+  const early = await page.evaluateHandle(
+    () => new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+  );
+  await page.keyboard.press('Enter');
+  await expect(title(page)).toHaveText(/^Checkout failed/);
+  await expect(isFolded(page)).toBeVisible();
+  // The half second begins with the first frame, and under load that comes long after the post.
+  const seen = await page.evaluate(
+    () => new Promise<number>((done) => requestAnimationFrame(() => done(performance.now()))),
+  );
+  await page.waitForFunction((seen) => performance.now() > seen + 600, seen);
+  await early.evaluate((early) => document.body.dispatchEvent(early));
+  await heard(page, 2);
+  await expect(isFolded(page)).toBeVisible();
+  await expect(async () => {
     await page.keyboard.press('Enter');
-    if (isBusy) await keepBusy(page);
-    await page.keyboard.press('Enter');
-    await heard(page, 2);
-    await expect(title(page)).toHaveText(/^Checkout failed/);
-    await expect(isFolded(page)).toBeVisible();
-    // Once she has seen it, Enter is for it.
-    await expect(async () => {
-      await page.keyboard.press('Enter');
-      await expect(isFolded(page)).toHaveCount(0, { timeout: 100 });
-    }).toPass();
-  });
+    await expect(isFolded(page)).toHaveCount(0, { timeout: 100 });
+  }).toPass();
+});
 
 test('what lay open before unfolds by the second Enter', async ({ page }) => {
   await search(page, 'checkout failed', `?item=${CHECKOUT}`);

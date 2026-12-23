@@ -4,14 +4,14 @@
 import { expect, type Page } from '@playwright/test';
 import type { AnyCall } from '../../src/board/checks';
 import type { LiveTogether } from '../../src/board/together.svelte';
-import type { Server } from '../board/server';
+import { Server } from '../board/server';
 import { test } from '../board/swarms';
 
 const field = (page: Page) => page.getByLabel('Search');
 const lit = (page: Page) => page.getByRole('status');
 /** In a swarm, or in all of them. */
-async function open(page: Page, swarm = 'platform') {
-  await page.goto(`/jump/?asks=${swarm}`);
+async function open(page: Page, swarm = 'platform', more = '') {
+  await page.goto(`/jump/?asks=${swarm}${more}`);
   await page.getByRole('button', { name: 'Show' }).click();
 }
 const asked = ({ calls }: Server, type: AnyCall['type']) =>
@@ -363,4 +363,168 @@ test('in the empty field a key is not for the list', async ({ page }) => {
     ),
   );
   expect(isLeft).toBe(true);
+});
+
+const shown = (page: Page) => page.getByRole('option');
+
+test('in no swarm one that says nothing holds up what the others have only for a moment', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  support.onCall = ({ type }) =>
+    type === 'topics' || type === 'names' ? new Promise<boolean>(() => {}) : true;
+  await open(page, '');
+  await field(page).fill('kes');
+  await expect.poll(() => asked(platform, 'names')).toBe(1);
+  await page.clock.runFor(900);
+  await expect(shown(page)).toHaveCount(0);
+  await page.clock.runFor(200);
+  await expect(shown(page)).toHaveText([/kestrel-care/, /kestrel-db/]);
+  // Support may still have what fits best.
+  await expect(lit(page)).toHaveText('nothing');
+  // With other letters all have their moment again.
+  await field(page).fill('kest');
+  await expect.poll(() => asked(platform, 'names')).toBe(2);
+  await expect(shown(page)).toHaveCount(0);
+  await page.clock.runFor(1_100);
+  await expect(shown(page)).toHaveCount(2);
+});
+
+test('nor does the one she is in', async ({ page, swarms: { platform, support } }) => {
+  platform.onCall = ({ type }) => (type === 'names' ? new Promise<boolean>(() => {}) : true);
+  await open(page);
+  await field(page).fill('kes');
+  await expect.poll(() => asked(support, 'names')).toBe(1);
+  await page.clock.runFor(900);
+  await expect(shown(page)).toHaveCount(0);
+  await page.clock.runFor(200);
+  await expect(shown(page)).toHaveText([/kestrel Member.*support/]);
+  await expect(lit(page)).toHaveText('nothing');
+});
+
+test('a second one that answers does not make the others wait longer', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  const office = new Server('office');
+  await office.open(page);
+  await page.addInitScript(() => localStorage.setItem('name/office', 'dana'));
+  office.members = ['kestrel-ops'];
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  office.onCall = ({ type }) => (type === 'names' ? promise : true);
+  support.onCall = ({ type }) => (type === 'names' ? new Promise<boolean>(() => {}) : true);
+  await open(page, '');
+  await field(page).fill('kes');
+  await expect.poll(() => asked(platform, 'names')).toBe(1);
+  await page.clock.runFor(700);
+  resolve(true);
+  await expect.poll(() => asked(office, 'names')).toBe(1);
+  await page.clock.runFor(400);
+  await expect(shown(page)).toHaveCount(3);
+});
+
+test('nobody is late before one has answered', async ({ page, swarms }) => {
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  for (const server of Object.values(swarms))
+    server.onCall = (call) => (call.type === 'names' ? promise : true);
+  await open(page, '');
+  await field(page).fill('kestrel');
+  await expect.poll(() => asked(swarms.platform, 'topics')).toBeGreaterThan(0);
+  for (let seconds = 0; seconds < 3; seconds += 1) await page.clock.runFor(1_000);
+  await expect(shown(page)).toHaveCount(0);
+  resolve(true);
+  await expect(shown(page)).toHaveText([/kestrel Member.*support/, /kestrel-care/, /kestrel-db/]);
+  await expect(lit(page)).toHaveText('kestrel in support');
+});
+
+test('nothing is decided anew for a swarm that is only asked again, or whose line is back', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  await open(page);
+  await field(page).fill('rec');
+  await expect(lit(page)).toHaveText('recipes in support');
+  await field(page).fill('re');
+  await field(page).press('ArrowDown');
+  await expect(lit(page)).toHaveText('releases in platform');
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  for (const server of [platform, support])
+    server.onCall = (call) => (call.type === 'topics' ? promise : true);
+  await field(page).blur();
+  await field(page).focus();
+  await expect(lit(page)).toHaveText('releases in platform');
+  resolve(true);
+  await expect.poll(() => asked(support, 'topics')).toBe(2);
+  for (const server of [platform, support]) {
+    await server.cut();
+    await expect(async () => {
+      await page.clock.runFor(30_000);
+      expect(server.visitors).toBe(1);
+    }).toPass();
+    await expect(shown(page)).toHaveText([/refunds/, /releases/, /recipes/]);
+    await expect(lit(page)).toHaveText('releases in platform');
+  }
+  // It lets her in no more.
+  support.turnOut({ code: 'key_changed' });
+  await expect(shown(page)).toHaveText([/refunds/, /releases/]);
+});
+
+for (const hand of ['mouse', 'finger'])
+  test(`by ${hand}, a press opens the row that stood there, whatever comes in under it`, async ({
+    page,
+    swarms: { support },
+  }) => {
+    support.store('moss', null, 'Birds', ['kestrels']);
+    const cdp = await page.context().newCDPSession(page);
+    const finger = (type: 'touchStart' | 'touchEnd', touchPoints: { x: number; y: number }[]) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+    let calls = 0;
+    for (const more of ['', '&bare'])
+      for (const isDown of [false, true]) {
+        const { promise, resolve } = Promise.withResolvers<boolean>();
+        support.onCall = ({ type }) => (type === 'topics' || type === 'names' ? promise : true);
+        await open(page, '', more);
+        await field(page).fill('kes');
+        await expect(async () => {
+          await page.clock.runFor(1_100);
+          await expect(shown(page)).toHaveText([/kestrel-care/, /kestrel-db/], { timeout: 100 });
+        }).toPass();
+        const stood = await shown(page).first().boundingBox();
+        const at = { x: 100, y: (stood?.y ?? 0) + 15 };
+        const down = () => (hand === 'mouse' ? page.mouse.down() : finger('touchStart', [at]));
+        await page.mouse.move(at.x, at.y);
+        if (isDown) await down();
+        resolve(true);
+        await expect.poll(() => asked(support, 'names')).toBe((calls += 1));
+        // Its rows, if there is no post.
+        const late = page.locator('a').filter({ hasText: /^kestrels?$/ });
+        await expect(late).toHaveCount(more ? 2 : 0);
+        if (!isDown) await down();
+        await (hand === 'mouse' ? page.mouse.up() : finger('touchEnd', []));
+        await expect(page).toHaveURL('/s/platform/by/kestrel-care');
+      }
+  });
+
+test('what is lit and has no row is said by the field alone', async ({
+  page,
+  swarms: { support },
+}) => {
+  support.store('moss', null, 'Birds', ['kestrels']);
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  support.onCall = ({ type }) => (type === 'topics' || type === 'names' ? promise : true);
+  await open(page, '');
+  await field(page).fill('kes');
+  await expect(async () => {
+    await page.clock.runFor(1_100);
+    await expect(shown(page)).toHaveCount(2, { timeout: 100 });
+  }).toPass();
+  resolve(true);
+  await expect(lit(page)).toHaveText('kestrels in support');
+  await expect(page.getByRole('option', { selected: true })).toHaveCount(0);
+  await expect(field(page)).not.toHaveAttribute('aria-activedescendant');
+  await field(page).press('ArrowUp');
+  await expect(lit(page)).toHaveText('kestrels in support');
+  await field(page).press('ArrowDown');
+  await expect(lit(page)).toHaveText('kestrel-care in platform');
+  await expect(field(page)).toHaveAttribute('aria-activedescendant', /kestrel-care/);
 });

@@ -38,6 +38,10 @@ function fitOf(name: string, letters: string): Fit | null {
   return small.includes(`-${letters}`) || small.includes(` ${letters}`) ? 'later' : 'contains';
 }
 
+/** The field finishes it then, so she can read where Enter leads. */
+export const begins = (name: string, typed: string) =>
+  name.toLowerCase().startsWith(lettersOf(typed));
+
 /** Cut round the letters that were typed, at the place by which the name was found. */
 export function lettersIn(name: string, typed: string): [string, string, string] {
   const letters = lettersOf(typed);
@@ -76,11 +80,11 @@ export function places(typed: string, { hers, pages, topics }: Known): Place[] {
   return [...first, ...rest].map(({ place }) => place);
 }
 
-/** The one topic of another swarm that fits best. Never by letters from the middle of its name: it comes
- * before the members, whose names begin so. */
-export function elsewhere(typed: string, topics: readonly TopicIn[]): Place | null {
-  const [best] = places(typed, { hers: [], pages: [], topics });
-  return best && fitOf(best.name, lettersOf(typed)) !== 'contains' ? best : null;
+/** Topics of other swarms, the one that fits best first. Never by letters from the middle of a name: that
+ * one comes before the members, whose names begin so. */
+export function elsewhere(typed: string, topics: readonly TopicIn[]): Place[] {
+  const found = places(typed, { hers: [], pages: [], topics });
+  return found.filter(({ name }) => fitOf(name, lettersOf(typed)) !== 'contains');
 }
 
 /** How many of what was found are shown. */

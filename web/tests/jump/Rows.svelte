@@ -32,6 +32,7 @@
       swarms,
       below: () => ({ typed, found: [] }),
       stood: null,
+      isDue: false,
       cut: IN_WINDOW,
     });
     return before;
