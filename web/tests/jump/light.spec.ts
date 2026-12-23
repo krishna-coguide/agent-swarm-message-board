@@ -13,6 +13,7 @@ import {
   type Light,
   litIn,
   type Now,
+  othersIn,
 } from '../../src/jump/light';
 import { IN_TOPICS, IN_WINDOW, type Place } from '../../src/jump/places';
 
@@ -54,6 +55,7 @@ const begun = (typed: string, stood: Goal | null): Omit<Now, 'swarms'> => ({
   pages: [place('inbox', 'Inbox'), ME],
   below: () => null,
   stood: stood && { typed, found: stood },
+  isDue: false,
   cut: IN_WINDOW,
 });
 
@@ -419,6 +421,10 @@ test('one letter searches no posts as long as it leads anywhere', () => {
   expect(asks('k', ['kestrel-care'])).not.toContain(true);
   // Known with the fourth answer. Nobody may say before that there is nothing.
   expect(asks('x')).toEqual([null, null, null, null, true, true]);
+  const steps = (typed: string) => Object.values(answersTo({ typed }));
+  const [r, x] = ['r', 'x'].map((typed) => run(typed, steps(typed)).map(({ below }) => below));
+  expect(r?.at(-1)).toBe('unasked');
+  expect(x).toEqual([null, null, null, null, null, POSTS]);
   for (const typed of ['re', '4', '\u4e2d']) expect(asks(typed), typed).not.toContain(false);
   expect(asks(' ')).not.toContain(true);
 });
@@ -440,6 +446,7 @@ test('what is shown stands from the letter on, and what comes late takes no plac
     ['an older one below five', [six, older], 'roa rob roc rod roe ro'],
     ['an older one alone', [known(), older], 'ro'],
     ['both late', [known('roa'), older, support], 'roa ro road'],
+    ['both at once', [known('roa'), { ...support, ...older }], 'roa road ro'],
   ];
   for (const [says, steps, shown] of table) expect(names(ends('ro', steps)), says).toBe(shown);
 
@@ -544,4 +551,71 @@ test('once posts stand below nothing comes in above them, but for what the lette
   expect(light && litIn(light)).toEqual(place('topic', 'kestrels', 'support'));
   expect(names(light?.shown)).toEqual(['kestrels']);
   expect(names(light?.called)).toEqual([]);
+});
+
+test('a swarm that never answers holds up the rows no longer than a moment, but the light', () => {
+  const names = (rows: readonly Place[] | null | undefined) => rows?.map(({ name }) => name);
+  const all: Swarms = { ...SWARMS, support: { ...SWARMS.support, isOpen: true } };
+  const { known, older, names: called, below } = answersTo({ typed: 're', names: ['reed-9'] });
+  const due: Step = { isDue: true };
+  const at = (...steps: Step[]) => run('re', [known, older, called, ...steps], null, all).at(-1);
+  expect(at()).toMatchObject({ shown: [], called: null });
+  const light = at(due, enter());
+  expect(names(light?.shown)).toEqual(['releases', 'refunds']);
+  expect(names(light?.called)).toEqual(['reed-9']);
+  expect(light).toMatchObject({ first: null, isWaiting: true });
+
+  // It comes after all, and what stands keeps its row.
+  const says = (...topics: string[]): Step => ({
+    support: {
+      topics: topics.map((name) => ({ name, posts: 9, swarm: 'support' })),
+      hasAllTopics: true,
+      names: { typed: 're', found: ['rex'] },
+    },
+  });
+  const late = says('returns', 'replies', 'regions', 'refs');
+  const more = at(due, late);
+  expect(names(more?.shown)).toEqual(['releases', 'refunds', 'refs', 'regions', 'replies']);
+  expect(names(more?.called)).toEqual(['reed-9', 'rex']);
+  expect(more).toMatchObject({ first: RELEASES });
+  const full = at(due, below, enter(), late);
+  expect(names(full?.shown)).toEqual(['releases', 'refunds']);
+  expect(names(full?.called)).toEqual(['reed-9']);
+  expect(full?.goes?.to).toEqual(RELEASES);
+  // Nobody has said anything.
+  expect(run('re', [due], null, all).at(-1)).toMatchObject({ shown: [], called: null });
+  // Nothing of platform fits, and the letters lead to what comes late.
+  const { known: kes, names: nobody } = answersTo({ typed: 'kes' });
+  const kestrels: Step = {
+    support: { ...says('kestrels').support, names: { typed: 'kes', found: [] } },
+  };
+  const none = answersTo({ typed: 'kes' });
+  const best = run('kes', [kes, nobody, due, none.below, none.older, kestrels], null, all).at(-1);
+  expect(names(best?.shown)).toEqual(['kestrels']);
+  expect(best?.first).toEqual(place('topic', 'kestrels', 'support'));
+});
+
+test('what has no row is not lost', () => {
+  const others = (typed: string, ...steps: Step[]) => {
+    let now: Now = { ...begun(typed, null), swarms: Object.values(SWARMS) };
+    const light = run(typed, steps).at(-1);
+    for (const { platform, support } of steps) {
+      const said: Record<string, Partial<Heard> | undefined> = { platform, support };
+      now = { ...now, swarms: now.swarms.map((heard) => ({ ...heard, ...said[heard.swarm] })) };
+    }
+    return light && othersIn(light, now).map(({ name, swarm }) => `${name} in ${swarm}`);
+  };
+  const topics = ['roa', 'rob', 'roc', 'rod', 'roe', 'x-rof'].map((name) => topicIn(name));
+  const names = { typed: 'ro', found: ['robin', 'roger', 'rolf', 'rosa'] };
+  const platform: Step = { platform: { topics, hasAllTopics: true, names } };
+  const found = ['road', 'road-2', 'x-road'].map((name) => topicIn(name, 'support'));
+  const support: Step = { support: { topics: found, names: { typed: 'ro', found: ['roy'] } } };
+  expect(others('ro', support, platform)).toEqual([
+    'roe in platform',
+    'x-rof in platform',
+    'road-2 in support',
+    'x-road in support',
+    'rosa in platform',
+    'roy in support',
+  ]);
 });

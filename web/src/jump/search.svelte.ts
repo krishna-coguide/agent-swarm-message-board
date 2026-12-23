@@ -5,7 +5,7 @@ import { untrack } from 'svelte';
 import { createSubscriber } from 'svelte/reactivity';
 import { apart } from '../board/apart.svelte';
 import type { Board, Together } from '../board/board';
-import { FromEach } from '../board/fromEach.svelte';
+import { FromEach, PATIENCE_MS } from '../board/fromEach.svelte';
 import { type Followed, followedIn } from '../frame/followed';
 import { leadsFromAll, leadsIn, leadTo } from '../frame/leads';
 import { swarms } from '../remembered';
@@ -23,6 +23,8 @@ import {
   type Light,
   litIn,
   type Now,
+  othersIn,
+  rowsOf,
 } from './light';
 import { idOf } from './option';
 import { type Cut, lettersOf, type Place } from './places';
@@ -31,8 +33,9 @@ import { type Cut, lettersOf, type Place } from './places';
 type Found = {
   readonly id: string;
   readonly places: readonly Place[];
-  /** Null until they have come for these letters, and so is what stands below. */
+  /** Null until they have come for these letters. */
   readonly members: readonly Place[] | null;
+  /** Null until it has come, or is known to be asked for. `unasked`: these letters look for no posts. */
   readonly below: Light['below'];
   /** All of them. */
   readonly rows: readonly Goal[];
@@ -98,6 +101,8 @@ export class Jump {
   #before: Light | null = null;
   /** The others have been asked for their topics, and what they said holds until they say it anew. */
   #isAsked = false;
+  /** The names that whoever is silent has let the others wait for long enough. */
+  #due = $state.raw<unknown>(null);
   /** Another one each time somebody looks again after nobody did. */
   #round = $state(0);
 
@@ -175,6 +180,10 @@ export class Jump {
     });
   });
 
+  /** On a slow line all of them take long, and none is late before one has answered. */
+  readonly #hasBegun = $derived.by(() =>
+    this.#open.some((board) => this.#names.of(board) !== null),
+  );
   readonly #light = $derived.by(() => {
     void this.#round;
     const { address, below, together, words } = this.#around;
@@ -196,6 +205,7 @@ export class Jump {
         return found && { typed, found };
       },
       stood: together.lit[step()] ?? null,
+      isDue: this.#due === this.#names,
       cut: this.#around.list?.cut ?? NO_CUT,
     });
     return this.#before;
@@ -204,8 +214,11 @@ export class Jump {
   readonly #found = $derived.by(() => {
     const light = this.#light;
     const { shown: places, called: members, below } = light;
-    return { places, members, below, rows: [...places, ...(members ?? []), ...(below ?? [])] };
+    return { places, members, below, rows: [...places, ...(members ?? []), ...rowsOf(below)] };
   });
+  readonly #others = $derived.by(() =>
+    othersIn(this.#light, { typed: this.#around.words(), swarms: this.#swarms }),
+  );
 
   readonly #attend = createSubscriber(() => {
     const stop = $effect.root(() => {
@@ -224,6 +237,13 @@ export class Jump {
         });
         $effect(() => asking().follow());
       }
+      // For the rows alone: the light and an Enter go on waiting for whoever is silent.
+      $effect(() => {
+        const names = this.#names;
+        if (!this.#hasBegun) return;
+        const clock = setTimeout(() => (this.#due = names), PATIENCE_MS);
+        return () => clearTimeout(clock);
+      });
       $effect(() => {
         const goes = this.#goes;
         if (goes) untrack(() => this.#go(goes.to));
@@ -248,6 +268,12 @@ export class Jump {
     if (!list) return null;
     this.#attend();
     return { id: list.id, ...this.#found };
+  }
+
+  /** What was found and has no row in the list, topics before members. No Enter leads there. */
+  get others(): readonly Place[] {
+    this.#attend();
+    return this.#others;
   }
 
   /** Where Enter leads. Only while the caret is in the field: elsewhere it is for something else. */

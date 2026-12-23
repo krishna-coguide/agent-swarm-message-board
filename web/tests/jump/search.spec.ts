@@ -4,7 +4,7 @@
 import { expect, type Page } from '@playwright/test';
 import type { AnyCall } from '../../src/board/checks';
 import type { LiveTogether } from '../../src/board/together.svelte';
-import type { Server } from '../board/server';
+import { Server } from '../board/server';
 import { test } from '../board/swarms';
 
 const field = (page: Page) => page.getByLabel('Search');
@@ -363,4 +363,64 @@ test('in the empty field a key is not for the list', async ({ page }) => {
     ),
   );
   expect(isLeft).toBe(true);
+});
+
+const shown = (page: Page) => page.getByRole('option');
+
+test('in no swarm one that says nothing holds up what the others have only for a moment', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  support.onCall = ({ type }) =>
+    type === 'topics' || type === 'names' ? new Promise<boolean>(() => {}) : true;
+  await open(page, '');
+  await field(page).fill('kes');
+  await expect.poll(() => asked(platform, 'names')).toBe(1);
+  await page.clock.runFor(900);
+  await expect(shown(page)).toHaveCount(0);
+  await page.clock.runFor(200);
+  await expect(shown(page)).toHaveText([/kestrel-care/, /kestrel-db/]);
+  // Support may still have what fits best.
+  await expect(lit(page)).toHaveText('nothing');
+  // With other letters all have their moment again.
+  await field(page).fill('kest');
+  await expect.poll(() => asked(platform, 'names')).toBe(2);
+  await expect(shown(page)).toHaveCount(0);
+  await page.clock.runFor(1_100);
+  await expect(shown(page)).toHaveCount(2);
+});
+
+test('a second one that answers does not make the others wait longer', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  const office = new Server('office');
+  await office.open(page);
+  await page.addInitScript(() => localStorage.setItem('name/office', 'dana'));
+  office.members = ['kestrel-ops'];
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  office.onCall = ({ type }) => (type === 'names' ? promise : true);
+  support.onCall = ({ type }) => (type === 'names' ? new Promise<boolean>(() => {}) : true);
+  await open(page, '');
+  await field(page).fill('kes');
+  await expect.poll(() => asked(platform, 'names')).toBe(1);
+  await page.clock.runFor(700);
+  resolve(true);
+  await expect.poll(() => asked(office, 'names')).toBe(1);
+  await page.clock.runFor(400);
+  await expect(shown(page)).toHaveCount(3);
+});
+
+test('nobody is late before one has answered', async ({ page, swarms }) => {
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  for (const server of Object.values(swarms))
+    server.onCall = (call) => (call.type === 'names' ? promise : true);
+  await open(page, '');
+  await field(page).fill('kestrel');
+  await expect.poll(() => asked(swarms.platform, 'topics')).toBeGreaterThan(0);
+  for (let seconds = 0; seconds < 3; seconds += 1) await page.clock.runFor(1_000);
+  await expect(shown(page)).toHaveCount(0);
+  resolve(true);
+  await expect(shown(page)).toHaveText([/kestrel Member.*support/, /kestrel-care/, /kestrel-db/]);
+  await expect(lit(page)).toHaveText('kestrel in support');
 });

@@ -64,6 +64,9 @@ export type Now = {
   readonly below: () => For<readonly Below[]> | null;
   /** What was lit when she left the search for these letters. */
   readonly stood: For<Goal> | null;
+  /** An open swarm has answered to these letters, and that is a moment ago. Only the rows go on without
+   * the others then. */
+  readonly isDue: boolean;
   readonly cut: Cut;
 };
 
@@ -77,10 +80,11 @@ export type Light = {
   readonly found: readonly Place[] | null;
   /** Of these and of what was asked for beside them, the ones that have a row. It only gets more. */
   readonly shown: readonly Place[];
-  /** The members below them, all at once. Null until every open swarm has said whom it has. */
+  /** The members below them, all at once. Null until every open swarm has said whom it has, or has let
+   * the others wait for too long. The light goes on waiting for it. */
   readonly called: readonly Place[] | null;
   /** Null until it has come, and as long as it is not decided whether the letters ask for posts. */
-  readonly below: readonly Below[] | null;
+  readonly below: 'unasked' | readonly Below[] | null;
   /** The place or member that the letters lead to. Null until it is decided. */
   readonly place: Place | 'none' | null;
   /** What is lit without an arrow. */
@@ -110,27 +114,28 @@ export function follow(before: Light | null, now: Now): Light {
   const found = stands?.found ?? foundIn(now);
   const place = stands?.place ?? placeOf(found, now);
   const below = belowIn(place, now);
-  const row = whereSheStood(found ?? [], below ?? [], now);
-  const leads = { found, place, row: row ?? null };
+  const row = whereSheStood(found ?? [], rowsOf(below), now);
+  const leads = { found: found ?? (now.isDue ? knownIn(now) : null), place, row: row ?? null };
   // Posts are drawn in one go with the members, and once they stand no free row above them is filled.
-  const isFull = stands?.called && stands.below?.some(({ kind }) => kind === 'post');
+  const isFull = stands?.called && rowsOf(stands.below).some(({ kind }) => kind === 'post');
   const cut = isFull ? { ...now.cut, places: 0, members: 0 } : now.cut;
-  const shown = shownIn(stands?.found ? stands.shown : null, leads, { ...now, cut });
+  const shown = shownIn(stands?.found || stands?.called ? stands.shown : null, leads, {
+    ...now,
+    cut,
+  });
   const called = calledIn(stands?.called ?? null, shown, leads, { ...now, cut });
   const isOwed =
     now.swarms.some((swarm) => owes(swarm, now)) ||
-    (below === undefined && now.swarms.some(({ isOpen, hasLine }) => isOpen && hasLine));
+    (below === null && now.swarms.some(({ isOpen, hasLine }) => isOpen && hasLine));
   const isRowMissing = row === undefined && isOwed;
-  const best = place === 'none' ? (below ? (below[0] ?? 'none') : null) : place;
+  const best = place === 'none' ? below && (rowsOf(below)[0] ?? 'none') : place;
   const first = stands?.first ?? (isRowMissing ? null : best);
   let reached = stands?.reached ?? null;
   if (isNewAct && act?.type === 'reach') reached = act.goal;
   else if (!stands?.first && first) reached ??= row ?? null;
 
-  const light = {
-    ...{ typed, address, act, lines, found, shown, called, place, first, reached },
-    below: below ?? null,
-  };
+  const rows = { found, shown, called, below };
+  const light = { typed, address, act, lines, ...rows, place, first, reached };
   const isPressed = isNewAct && act?.type === 'enter';
   const waits = !isNewAct && stands?.isWaiting && now.isInField && !hasLost;
   if (!isPressed && !waits) {
@@ -151,10 +156,15 @@ export const asksPosts = ({ typed, place }: Pick<Light, 'typed' | 'place'>): boo
   return place === null ? null : place === 'none';
 };
 
-function foundIn({ typed, hers, pages, swarms }: Now): Place[] | null {
+function foundIn(now: Now): Place[] | null {
+  const isMissing = now.swarms.some(({ isOpen, hasLine, topics }) => isOpen && hasLine && !topics);
+  return isMissing ? null : knownIn(now);
+}
+
+/** Of the open swarms that have said something. */
+function knownIn({ typed, hers, pages, swarms }: Now): Place[] | null {
   const open = swarms.filter(({ isOpen }) => isOpen);
-  const isMissing = open.some(({ hasLine, topics }) => hasLine && !topics);
-  if (isMissing || open.every(({ topics }) => !topics)) return null;
+  if (open.every(({ topics }) => !topics)) return null;
   return places(typed, { hers, pages, topics: open.flatMap(({ topics }) => topics ?? []) });
 }
 
@@ -162,17 +172,18 @@ function foundIn({ typed, hers, pages, swarms }: Now): Place[] | null {
 function shownIn(before: readonly Place[] | null, leads: Leads, now: Now): readonly Place[] {
   const { found } = leads;
   if (!found) return [];
-  const { older, other } = answersIn(now);
+  const { older, elsewhere } = answersIn(now);
+  const others = elsewhere.slice(0, 1);
   const { places: most, keepsLast } = now.cut;
-  const first = before ?? found.slice(0, other && keepsLast ? most - 1 : most);
+  const first = before ?? found.slice(0, others[0] && keepsLast ? most - 1 : most);
   const isElsewhere = ({ kind, swarm }: Place) =>
     kind === 'topic' && now.swarms.some((heard) => heard.swarm === swarm && !heard.isOpen);
   const hasRoom = first.length < most && !first.some(isElsewhere);
-  const others = other ? [other] : [];
+  const late = found.filter((place) => !first.some((one) => isSame(one, place)));
   return withMore(first, [
+    ...[...(hasRoom ? others : []), ...late].slice(0, Math.max(0, most - first.length)),
     // Typed whole, and nothing else leads there: it has a row even below the last place.
     ...older,
-    ...(hasRoom ? others : []),
     ...[...found, ...others].filter((place) => isLedTo(place, leads)),
   ]);
 }
@@ -188,7 +199,7 @@ function calledIn(
   const isAwaited = now.swarms.some(
     ({ isOpen, hasLine, names }) => isOpen && hasLine && answerIn(names, now) === undefined,
   );
-  if (!leads.found || (!before && isAwaited)) return null;
+  if (!leads.found || (!before && isAwaited && !now.isDue)) return null;
   const all = members(now.typed, answersIn(now).names, leads.found, shown);
   const first = before ?? all.slice(0, now.cut.members);
   const others = all.filter((one) => !first.some((member) => isSame(member, one)));
@@ -230,12 +241,14 @@ const hasAnswered = ({ isOpen, topics, hasAllTopics, older, names }: Heard, now:
 
 const owes = (swarm: Heard, now: Now) => swarm.hasLine && !hasAnswered(swarm, now);
 
-/** Undefined until they have come. */
-function belowIn(place: Light['place'], now: Now): readonly Below[] | undefined {
+function belowIn(place: Light['place'], now: Now): Light['below'] {
   const asks = asksPosts({ typed: now.typed, place });
-  if (asks === null) return;
-  return asks ? answerIn(now.below(), now) : [];
+  if (asks === null) return null;
+  return asks ? (answerIn(now.below(), now) ?? null) : 'unasked';
 }
+
+export const rowsOf = (below: Light['below']): readonly Below[] =>
+  below === 'unasked' || !below ? [] : below;
 
 /** What the swarms were asked for and have answered. */
 function answersIn(now: Pick<Now, 'typed' | 'swarms'>) {
@@ -250,7 +263,7 @@ function answersIn(now: Pick<Now, 'typed' | 'swarms'>) {
     );
   return {
     older: placesOf('topic', ({ isOpen, older }) => (isOpen ? [answerIn(older, now) ?? null] : [])),
-    other: elsewhere(
+    elsewhere: elsewhere(
       typed,
       swarms.flatMap(({ isOpen, topics }) => (isOpen ? [] : (topics ?? []))),
     ),
@@ -260,8 +273,19 @@ function answersIn(now: Pick<Now, 'typed' | 'swarms'>) {
 
 /** What was found beside the places of the open swarms, as far as it has come. */
 function askedFor(found: readonly Place[], now: Now): Place[] {
-  const { older, other, names } = answersIn(now);
-  return [...older, ...(other ? [other] : []), ...members(now.typed, names, found, found)];
+  const { older, elsewhere, names } = answersIn(now);
+  return [...older, ...elsewhere.slice(0, 1), ...members(now.typed, names, found, found)];
+}
+
+/** What was found and has no row, topics before members. */
+export function othersIn(light: Light, now: Pick<Now, 'typed' | 'swarms'>): Place[] {
+  const { elsewhere, names } = answersIn(now);
+  const all = [...(light.found ?? []), ...elsewhere, ...names];
+  const [called, others] = [true, false].map((isMember) =>
+    all.filter(({ kind }) => (kind === 'member') === isMember),
+  );
+  const rows = [...light.shown, ...(light.called ?? [])];
+  return withMore(rows, [...(others ?? []), ...(called ?? [])]).slice(rows.length);
 }
 
 /** By its name: she may have followed something in between. Null if she comes from nowhere, and undefined
