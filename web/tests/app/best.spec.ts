@@ -536,6 +536,26 @@ for (const at of ['/', '/s/support/'])
     expect(await seen.evaluate((seen) => seen.size)).toBe(1);
   });
 
+test('a post of hers waits and support is out of reach: both words stand between that and the long list, also when the other is pressed', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  support.onHello = () => false;
+  platform.takesNothing = { code: 'over_limit', limit: 'items', seconds: 60 };
+  await page.goto('/s/platform/new?topic=talk');
+  await page.getByRole('textbox', { name: 'Title' }).fill('It waits');
+  await page.getByRole('button', { name: 'Post to platform' }).click();
+  await expect(page.getByText(/^dana has posted 240\s/)).toBeVisible();
+  await page.evaluate(() => void navigation.navigate('/'));
+  const inOrder = box(page).locator('h2, [role=group], .row');
+  const above = ['From each swarm', /support can't be reached/, /Newest\s+Best/, /It waits/];
+  await expect(inOrder).toHaveText([...above, /Refunds/, /Lock/, /Night/]);
+  await readBest(page);
+  await expect(inOrder).toHaveText([...above, /Lock/, /Refunds/, /Night/]);
+  await word(page, 'Newest').click();
+  await expect(inOrder).toHaveText([...above, /Refunds/, /Lock/, /Night/]);
+});
+
 for (const at of ['/', '/s/support/'])
   test(`${at}: too many are new, and one is hers from a terminal: let in, it stands where the server puts it`, async ({
     page,
