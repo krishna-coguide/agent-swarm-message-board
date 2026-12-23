@@ -14,6 +14,7 @@
   import Bird from '../bird/Bird.svelte';
   import { LIMITS } from '../board/contract';
   import BackLine from '../parts/BackLine.svelte';
+  import { notAtOnce } from '../parts/double';
   import Icon from '../parts/Icon.svelte';
   import { hyphensIn } from '../parts/name';
   import NewPostLink from '../parts/NewPostLink.svelte';
@@ -101,8 +102,10 @@
   let heading: HTMLElement;
   let isPressed = false;
   const keptFocus: Attachment<HTMLElement> = (button) => {
-    if (untrack(() => takesFocus) && document.activeElement === document.body)
-      button.focus({ preventScroll: true });
+    if (!untrack(() => takesFocus) || document.activeElement !== document.body) return;
+    button.focus({ preventScroll: true });
+    // The key that has closed the sentence may still be down, or come twice.
+    return notAtOnce(button);
   };
   /** The button goes once the feed is back, and the focus would go with it. */
   const keepsFocus: Attachment = () => {

@@ -3,6 +3,7 @@
 
 import { expect, type Page } from '@playwright/test';
 import type { Server } from '../board/server';
+import { laterOpen } from '../press';
 import { about, hearFeeds, MORNING, place, rows, sentence, test } from './morning';
 
 const field = (page: Page) => page.getByRole('combobox', { name: 'What you want to hear about' });
@@ -234,6 +235,40 @@ test('the line drops under her hand: Keep rests with the focus on it, and wakes 
   expect(sent(server)).toEqual([]);
   await page.keyboard.press('Enter');
   await expect(sentence(page)).toHaveAccessibleName('Tell me about releases.');
+});
+
+test('Enter held down on Keep keeps it once, and does not open the sentence again', async ({
+  page,
+  server,
+}) => {
+  await page.clock.install();
+  await open(page, server);
+  await place(page).locator('[data-word]', { hasText: 'kestrel' }).hover();
+  await button(page, 'Take kestrel out').click();
+  await button(page, 'Keep').focus();
+  await laterOpen(page);
+  await page.keyboard.down('Enter');
+  await expect(sentence(page)).toBeFocused();
+  await laterOpen(page);
+  for (let at = 0; at < 3; at += 1) await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await expect(sentence(page)).toBeFocused();
+  await expect(field(page)).toHaveCount(0);
+  expect(sent(server)).toEqual(['unsubscribe']);
+});
+
+test('Enter twice on the way out leaves the sentence closed, and opens it later', async ({
+  page,
+  server,
+}) => {
+  await page.clock.install();
+  await open(page, server);
+  await button(page, 'morning').focus();
+  for (let at = 0; at < 2; at += 1) await page.keyboard.press('Enter');
+  await expect(sentence(page)).toBeFocused();
+  await laterOpen(page);
+  await page.keyboard.press('Enter');
+  await expect(field(page)).toBeFocused();
 });
 
 /** Whether the page asks before it is closed. */
