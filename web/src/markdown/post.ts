@@ -20,11 +20,12 @@ import {
 import { type FormulaToken, withFormulas } from './dollars';
 import { readFormula } from './formula';
 import {
+  apart,
   BLANK,
   hiddenIn,
   inPairs,
+  isPlain,
   isRightToLeft,
-  mayTurn,
   unturned,
   unturnedIn,
   withoutHidden,
@@ -216,7 +217,8 @@ export class Post {
       (found, sign?: string) => sign ?? decode(found),
     );
     const sentence = withoutGaps(written).trim();
-    return this.text((sentence === name ? '' : sentence) + this.readTitle(token)).text.trim();
+    const all = this.text((sentence === name ? '' : sentence) + this.readTitle(token)).text;
+    return apart([all.trim()]).join('');
   }
 
   private readTitle({ title, raw }: Tokens.Link | Tokens.Image): string {
@@ -372,8 +374,8 @@ export class Post {
       const url = webAddress(token);
       if (!url) return [];
       // As it was written, marks and all: what stands there is also what is read aloud.
-      const description = this.text(withoutGaps(decode(token.text)).trim() || NO_DESCRIPTION).text;
-      return [{ description, ...this.readPlace(token, url) }];
+      const { text } = this.text(withoutGaps(decode(token.text)).trim() || NO_DESCRIPTION);
+      return [{ description: apart([text]).join(''), ...this.readPlace(token, url) }];
     });
   }
 
@@ -552,6 +554,10 @@ function settled(paragraph: Inline[], keepsLines = false): Inline[] {
   }
   const isNeeded = textsIn(paragraph).some(({ text }) => isRightToLeft(text));
   settle(paragraph, keepsLines, isNeeded);
+  const texts = textsIn(paragraph, true, true);
+  // Code in it stands by itself, but not for a sign that goes on in it.
+  const drawn = apart(texts.map((written) => written.drawn ?? written.text));
+  for (const [at, written] of texts.entries()) setDrawn(written, drawn[at] ?? '');
   return withTurning(paragraph);
 }
 
@@ -611,7 +617,7 @@ function settleLines(
   isNeeded?: boolean,
 ): void {
   const texts = parts.filter((part) => 'text' in part);
-  if (!texts.some(({ text }) => mayTurn(text))) return;
+  if (isPlain(texts.map(({ text }) => text).join(''))) return;
   const lines: { of: Written; text: string }[][] = [[]];
   for (const part of parts) {
     if (!('text' in part)) {
@@ -641,11 +647,12 @@ function setDrawn(written: Written, drawn: string): void {
 const textsInCode = (parts: CodePart[]): Written[] =>
   parts.flatMap((part) => (part.kind === 'text' ? [part] : textsInCode(part.children)));
 
-const textsIn = (nodes: Inline[], withLinks = true): Written[] =>
+const textsIn = (nodes: Inline[], withLinks = true, withCode = false): Written[] =>
   nodes.flatMap((node) => {
     if (node.kind === 'text' || node.kind === 'unbroken') return [node];
+    if (withCode && node.kind === 'code') return [node];
     if (!withLinks && isLink(node)) return [];
-    return 'children' in node ? textsIn(node.children, withLinks) : [];
+    return 'children' in node ? textsIn(node.children, withLinks, withCode) : [];
   });
 
 /** Puts what can turn into a place of its own. If that is too much for one, the next begins on a new

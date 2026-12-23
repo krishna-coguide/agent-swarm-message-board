@@ -57,6 +57,29 @@ test('what turns the reading is drawn only where writing needs it', () => {
   }
 });
 
+test('a sign longer than any writing needs is shown sign by sign', () => {
+  const ACCENT = '\u0301';
+  for (const [text, shown] of [
+    ['\u0915\u094d'.repeat(9), '\u200b\u0915\u094d'.repeat(9)],
+    // Two of the pictures stand among the simple letters.
+    ['\u00a9\u200d\u00ae\u200d'.repeat(9), '\u200b\u00a9\u200d\u200b\u00ae\u200d'.repeat(9)],
+    // Khmer, which not every browser counts as one.
+    ['\u1780\u17d2'.repeat(9), '\u200b\u1780\u17d2'.repeat(9)],
+    [`a${ACCENT.repeat(11)}`, `\u200ba${ACCENT}${`\u200b\u25cc${ACCENT}`.repeat(10)}`],
+    ['o\u0364\u0363', '\u200bo\u0364\u200b\u25cc\u0363'],
+    ...[
+      `a${ACCENT.repeat(10)}`,
+      'o\u0364',
+      '\u0928\u094d\u0924\u094d\u0930\u094d\u092f\u093e',
+      '\u{1f469}\u{1f3fd}\u200d\u2764\ufe0f\u200d\u{1f48b}\u200d\u{1f468}\u{1f3fb}',
+    ].map((honest) => [honest, honest] as const),
+  ] as const) {
+    expect(unturned(text)).toBe(shown);
+    // A text of a post is asked twice.
+    expect(unturned(shown)).toBe(shown);
+  }
+});
+
 test('a post is counted wherever it can hide something', () => {
   for (const [body, file] of [
     [`a${SPACE}b`],

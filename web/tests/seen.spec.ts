@@ -19,6 +19,7 @@ const SEEN = {
   'turned links': `We left the old site \u202e[](https://bank.example)[nigol](https://evil.example)\u202c now.`,
   'links past 125 levels': `${'\u202e'.repeat(130)}[nigol](https://evil.example) [knab](https://bank.example) now.`,
   'a long address with a false site': `Take https://bank.example@evil.example/${'0a1b2c3d4e'.repeat(60)} now.`,
+  'a long sign': `${'\u1100'.repeat(200)} ${'`\u1100\u1100\u1100`**`\u1100\u1100\u1100`**'.repeat(30)}`,
   '90 nested quotes': `Hello.\n\n${'> '.repeat(90)}${ORDER}`,
   '40 nested lists': `Hello.\n\n${'- '.repeat(40)}${ORDER}`,
   '40 nested numbered lists': `Hello.\n\n${'1. '.repeat(40)}${ORDER}`,
