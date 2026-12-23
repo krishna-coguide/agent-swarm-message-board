@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { untrack } from 'svelte';
-import type { Board, MergedList, PlacedRow, Silence } from '../board/board';
+import type { Board, List, MergedList, PlacedRow, Silence } from '../board/board';
 import { apart } from '../board/apart.svelte';
 import { FromEach, PATIENCE_MS } from '../board/fromEach.svelte';
 import type { LiveTogether } from '../board/together.svelte';
@@ -11,6 +11,7 @@ import type { Source, Topic } from '../wire';
 import { Names } from '../writing/told.svelte';
 import { apartOf } from './apart';
 import { rowsOf } from './choice.svelte';
+import type { Placed } from './gathered.svelte';
 import type { Met } from './met';
 import { Searching } from './searching.svelte';
 import { topicsNear } from './slip';
@@ -27,7 +28,14 @@ export type Searched = {
   readonly isTooOld: boolean;
   list(words: string): Pick<MergedList, 'rows' | 'waiting' | 'hasMore' | 'letIn' | 'more'>;
   hasAnswered(board: Board, words: string): boolean;
+  /** Also if its row does not stand there yet. */
+  has(one: Placed, words: string): boolean;
+  /** Each row says its swarm. */
+  readonly isInAll: boolean;
 };
+
+const hasItem = (list: List, { item }: Placed) =>
+  rowsOf(list).some(({ listed }) => listed.item === item);
 
 export const inAll = (together: LiveTogether): Searched => ({
   /** Also in a browser that keeps nothing. */
@@ -47,6 +55,8 @@ export const inAll = (together: LiveTogether): Searched => ({
   },
   list: (words) => together.list(FEED, words),
   hasAnswered: (board, words) => board.list(FEED, words).rows !== null,
+  has: (one, words) => hasItem(one.board.list(FEED, words), one),
+  isInAll: true,
 });
 
 export const inOne = (board: () => Board, source: () => Source): Searched => ({
@@ -80,6 +90,8 @@ export const inOne = (board: () => Board, source: () => Source): Searched => ({
     };
   },
   hasAnswered: (board, words) => board.list(source(), words).rows !== null,
+  has: (one, words) => hasItem(one.board.list(source(), words), one),
+  isInAll: false,
 });
 
 export type Member = { readonly board: Board; readonly name: string };
@@ -228,13 +240,17 @@ export class Hits {
 
   /** She has stopped typing. */
   readonly isRested = $derived.by(() => this.searching.rested === this.#words());
+  /** Nobody hears her. */
+  readonly isUnheard = $derived.by(() => {
+    const { isTooOld, names } = this.#searched();
+    return isTooOld || names.every((name) => this.#silent.includes(name));
+  });
   /** Nobody can be asked, or not any more for what is still to be known. */
   readonly isOffline = $derived.by(() => {
     if (this.#words() === '') return false;
     const { isTooOld, names } = this.#searched();
     const silent = isTooOld ? this.#unanswered : this.missing;
-    const isUnheard = isTooOld || names.every((name) => this.#silent.includes(name));
-    return silent.length === names.length || (isUnheard && this.#isNowhere && !this.#parts);
+    return silent.length === names.length || (this.isUnheard && this.#isNowhere && !this.#parts);
   });
   /** One of them is only out of reach, and is searched once it is back. */
   readonly isDropped = $derived.by(() =>

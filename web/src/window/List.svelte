@@ -48,7 +48,7 @@
   import type { Board, PlacedRow } from '../board/board';
   import { addressOf, newPostIn, topicIn } from '../router';
   import type { Row as RowOf } from '../wire';
-  import { bestKeyOf, type Choice, isUnread, keyOf, rowsOf } from './choice.svelte';
+  import { bestKeyOf, type Choice, isUnread, keyOf, placeIn, rowsOf } from './choice.svelte';
   import { hyphensIn } from '../parts/name';
   import BackLine from '../parts/BackLine.svelte';
   import NewPostLink from '../parts/NewPostLink.svelte';
@@ -64,8 +64,8 @@
   import { fullOf } from './full';
   import FullNote from './FullNote.svelte';
   import Found from './Found.svelte';
-  import { litAmong, postOf } from './gathered.svelte';
-  import { Hits, inOne } from './hits.svelte';
+  import { litAmong, type Placed, postOf } from './gathered.svelte';
+  import { Hits, type Searched } from './hits.svelte';
   import Late from './Late.svelte';
   import Fresh from './Fresh.svelte';
   import Orders from './Orders.svelte';
@@ -75,7 +75,7 @@
   import SearchAll from './SearchAll.svelte';
   import SearchHead from './SearchHead.svelte';
   import Shelf from './Shelf.svelte';
-  import { Texts } from './texts.svelte';
+  import { Texts, textsIn } from './texts.svelte';
 
   type Props = {
     board: Board;
@@ -84,7 +84,10 @@
     choice: Choice;
     view: View;
     /** What is really open. Without an item in the address it is the first of the list. */
-    open: number | null;
+    open: Placed | null;
+    searched: Searched;
+    /** Where the row of something that was found leads. */
+    hrefOf: (swarm: string, item: number) => string;
     /** The reply to it is being written: there the text stands in its field. */
     isTouched: boolean;
     isPhone: boolean;
@@ -100,7 +103,9 @@
     boards,
     choice,
     view,
-    open,
+    open: placedOpen,
+    searched,
+    hrefOf,
     isTouched,
     isPhone,
     isNarrow = false,
@@ -110,6 +115,7 @@
   }: Props = $props();
 
   const list = $derived(board.list(view.source, view.words));
+  const open = $derived(placedOpen?.board === board ? placedOpen.item : null);
   const isInbox = $derived(view.source.type === 'inbox' && !view.words);
   const isFeed = $derived(view.source.type === 'swarm' && !view.words);
   const key = $derived(keyOf(view));
@@ -224,12 +230,8 @@
 
   const known = (items: number[]) => items.map((item) => board.row(item)).filter((row) => !!row);
 
-  const here = inOne(
-    () => board,
-    () => view.source,
-  );
   const found = new Hits(
-    () => here,
+    () => searched,
     () => view.words,
     () => choice.round,
     () => choice.met,
@@ -276,8 +278,7 @@
     }));
   }
 
-  const placedOpen = $derived(open === null ? null : { board, item: open });
-  const openPost = $derived(postOf(placedOpen)?.item ?? null);
+  const openPost = $derived(open === null ? null : (postOf({ board, item: open })?.item ?? null));
   const litHit = $derived(
     litAmong(
       (found.groups ?? []).flatMap(({ rows }) => rows),
@@ -285,6 +286,8 @@
     ),
   );
   const isShown = $derived((view.words ? found.groups : groups) !== null);
+  const hitList = $derived(view.words ? searched.list(view.words) : null);
+  const textsOf = $derived(textsIn(searched.boards));
   /** One row at most: that of the comment, or else that of its post. */
   const lit = $derived.by(() => {
     const items = groups?.flatMap(({ rows }) => rows.map(({ listed }) => listed.item)) ?? [];
@@ -317,13 +320,16 @@
   /** Null when nothing older comes. */
   const end = $derived.by(() => {
     if (isBest) return best?.next ?? null;
-    return isShown && list.hasMore && !(isFeed && choice.isGathering) ? list.rows?.length : null;
+    if (hitList) return isShown && hitList.hasMore ? (hitList.rows?.length ?? null) : null;
+    return groups && list.hasMore && !(isFeed && choice.isGathering) ? list.rows?.length : null;
   });
 </script>
 
 {#snippet fresh()}
-  {#if isShown && list.waiting && board.offlineSince === null}
-    <Fresh waiting={list.waiting} {letIn} isShort={isFreshShort} />
+  {const waiting = $derived((hitList ?? list).waiting)}
+  {const isUnheard = $derived(hitList ? found.isUnheard : board.offlineSince !== null)}
+  {#if isShown && waiting && !isUnheard}
+    <Fresh {waiting} {letIn} isShort={isFreshShort} />
   {/if}
 {/snippet}
 
@@ -359,12 +365,13 @@
   {#if full}
     <p class={{ why: true, broken: isBroken, sign: isSign }} role="status"><FullNote {full} /></p>
   {/if}
-  {#if view.words && isSeveral}
+  {#if view.words && isSeveral && !searched.isInAll}
     <SearchAll
       swarm={board.swarm}
       words={view.words}
       open={isPhone ? null : open}
       isClose={found.apart !== null || found.isOffline}
+      onclick={search.goOn}
     />
   {/if}
 {/snippet}
@@ -391,10 +398,10 @@
   isSearch={view.words !== ''}
   isAlone={found.apart !== null || found.isOffline}
   places={choice.places}
-  place={isBest ? bestKeyOf(view) : key}
-  {open}
+  place={isBest ? bestKeyOf(view) : placeIn(view, searched)}
+  open={placedOpen}
   {end}
-  more={() => void (isBest ? best?.more() : list.more())}
+  more={() => void (isBest ? best : (hitList ?? list))?.more()}
   children={isShown || found.isOffline || board.waitsForTab ? rows : null}
   foot={late}
 />
@@ -406,15 +413,15 @@
 {#snippet hits(rows: readonly PlacedRow[], words: string)}
   <PlacedRows
     {rows}
-    hrefOf={(swarm, item) => addressOf(swarm, { ...view, item })}
+    {hrefOf}
     {words}
     open={placedOpen}
     lit={litHit}
     {isTouched}
     round={choice.round}
-    isPlaced={false}
+    isPlaced={searched.isInAll}
     hasTopic={view.source.type !== 'topic'}
-    textsOf={() => texts}
+    {textsOf}
   />
 {/snippet}
 
@@ -447,7 +454,13 @@
   {#if board.waitsForTab}
     <p><Elsewhere /></p>
   {:else if view.words}
-    <Found {found} words={view.words} isAtHead={search.isAtHead} isPlaced={false} rows={hits} />
+    <Found
+      {found}
+      words={view.words}
+      isAtHead={search.isAtHead}
+      isPlaced={searched.isInAll}
+      rows={hits}
+    />
   {:else if groups}
     {#if isFeed}{@render corner()}{:else}{@render orders()}{/if}
     {#each groups as { name, rows } (name)}

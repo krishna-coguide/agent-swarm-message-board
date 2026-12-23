@@ -33,6 +33,7 @@
     type OpenIn,
     type Page,
     pageAt,
+    searchIn,
     signInAt,
     topicIn,
     type View,
@@ -225,7 +226,12 @@
   const go: Go = (next, history) => goTo(addressOf(swarm, next), history);
   // What she reads beside the Inbox stays beside the feed, in which she searches from there. One of
   // another swarm cannot.
+  const isInAll = $derived(page.type === 'window' && page.isInAll === true);
   const goFromFrame: Go = (next, history) => {
+    // Her letters look through all swarms, and she stays in this one. What an address began in it alone goes
+    // on so until the field is empty.
+    if (next.words && isSeveral && (isInAll || !view?.words))
+      return goTo(searchIn(swarm, next.words), history);
     const inbox = isInbox && isSeveral && !next.words ? common().inbox : null;
     if (inbox?.last?.board !== shown) return go(next, history);
     if (choice) Object.assign(choice.kept, inbox?.kept);
@@ -486,6 +492,8 @@
               {go}
               {room}
               file={page.type === 'window' ? page.file : undefined}
+              together={isInAll ? together : null}
+              elsewhere={isInAll && page.type === 'window' ? page.elsewhere : null}
             />
           {/if}
         {/snippet}

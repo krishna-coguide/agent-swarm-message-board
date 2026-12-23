@@ -12,10 +12,11 @@
   import { KeptWords } from '../unheard/kept.svelte';
   import type { Saving } from '../unheard/saving.svelte';
   import AllList from './AllList.svelte';
-  import { rowsOf } from './choice.svelte';
+  import { besideSearch } from './besideSearch';
   import Columns from './Columns.svelte';
   import type { Common } from './common.svelte';
   import type { Placed } from './gathered.svelte';
+  import { inAll } from './hits.svelte';
 
   type Props = {
     together: LiveTogether;
@@ -68,33 +69,7 @@
     return row ? { board: row.board, item: row.row.listed.item } : null;
   });
   const isHere = (one: Placed) => together.boards.some((board) => board === one.board);
-  /** Whether a search has found something, and what is open is or is not among it. */
-  const isKnown = $derived.by(() => {
-    const { rows } = together.list(FEED, words);
-    const { last } = common;
-    const hasAnswered = (board: Board) => board.list(FEED, words).rows !== null;
-    if (last) return rows !== null && isHere(last) && hasAnswered(last.board);
-    const isOwed = (board: Board) => board.offlineSince === null && !hasAnswered(board);
-    return Boolean(rows?.length) || !together.boards.some(isOwed);
-  });
-  // As beside the search of one swarm: what was being read stays, or what was opened in it as long as it
-  // is found. If nothing was, its first one opens, or that of the feed beside an empty list.
-  const besideSearch = $derived.by((): Placed | null => {
-    const { last } = common;
-    const inFeed = first;
-    // What is open stays until it is known, and also while she answers: her next letters would vote on
-    // another post.
-    if (!isKnown || (last && document.activeElement?.closest('.post form'))) return last;
-    return untrack(() => {
-      if (last) {
-        const rows = rowsOf(last.board.list(FEED, words));
-        const isFound = rows.some(({ listed }) => listed.item === last.item);
-        return isFound ? last : (common.beforeSearch ?? last);
-      }
-      const [found] = together.list(FEED, words).rows ?? [];
-      return found ? { board: found.board, item: found.row.listed.item } : inFeed;
-    });
-  });
+  const searched = $derived(inAll(together));
   const keptWords = new KeptWords(
     untrack(() => together),
     () => kept,
@@ -109,7 +84,10 @@
       return board ? { board, item: asked.item } : null;
     }
     if (width === 'phone') return null;
-    const left = words ? besideSearch : (common.last ?? first);
+    const { last, beforeSearch: before } = common;
+    const left = words
+      ? besideSearch(searched, words, { last, before, inFeed: first })
+      : (last ?? first);
     return left && isHere(left) ? left : null;
   });
   $effect(() => {

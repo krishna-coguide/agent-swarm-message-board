@@ -13,6 +13,8 @@
     /** The cursor is to go into the field, until it is there. */
     isAsked: boolean;
     onfocus: () => void;
+    /** The cursor goes back into the field, whose words stay. */
+    goOn: () => void;
     /** Where the letters lead. */
     jump?: Jump;
   };
@@ -224,9 +226,13 @@
   // She came on typing, out of the field of the page before.
   onMount(() => {
     if (!isFinding || !isFieldAwaited()) return;
+    goOn();
+  });
+
+  function goOn(): void {
     if (isStrip) isAsked = true;
     else side?.find();
-  });
+  }
 
   let side = $state<Side>();
   let keys = $state<Keys>();
@@ -342,6 +348,7 @@
         leave,
         isAsked,
         onfocus: () => (isAsked = false),
+        goOn,
         jump,
         isAtHead: isStrip && (isEmpty || isFinding || Boolean(finding?.words)),
       },

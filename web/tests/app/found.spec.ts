@@ -543,6 +543,113 @@ for (const width of [1024, 1440])
     await expect(rows(page)).toHaveText(/Promises/);
   });
 
+for (const width of [1440, 820])
+  test(`${width} wide, the field in platform searches all swarms, and she stays in it`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    store(platform, 'Refunds fail', 1);
+    store(platform, 'Night shift', 2);
+    store(support, 'Promises', 3);
+    // Both have a second one.
+    store(support, 'Refunds take nine days', 4);
+    await page.setViewportSize({ width, height: 700 });
+    await page.goto('/s/platform/');
+    await expect(title(page)).toHaveText('Night shift');
+    const reply = page.getByRole('textbox', { name: /^Reply/ });
+    await reply.fill('Same here');
+    const titles = await titlesFromNow(page);
+    if (width === 820) await page.getByRole('button', { name: 'Search' }).click();
+    else await field(page).focus();
+    await page.keyboard.type('refunds');
+    await expect(page).toHaveURL('/s/platform/search?words=refunds');
+    await expect(rows(page)).toHaveText([/nine days[^]*support/, /Refunds fail[^]*platform/]);
+    await expect(field(page)).toBeFocused();
+    await expect(page.getByRole('textbox', { name: 'Reply to heron', exact: true })).toHaveValue(
+      'Same here',
+    );
+    expect(await titles()).toEqual(['Night shift']);
+
+    await rows(page).first().click();
+    await expect(page).toHaveURL('/s/platform/search?words=refunds&in=support&item=2');
+    await expect(title(page)).toHaveText('Refunds take nine days');
+    await expect(page.getByRole('textbox', { name: 'Reply to heron in support' })).toHaveValue('');
+    await expect(rows(page).first()).toHaveAttribute('aria-current', 'true');
+    // It stays as long as it is found, and then what she read before is back.
+    await field(page).focus();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' nine');
+    await expect(rows(page)).toHaveCount(1);
+    await expect(title(page)).toHaveText('Refunds take nine days');
+    await page.keyboard.type(' x');
+    await expect(title(page)).toHaveText('Night shift');
+    await expect(reply).toHaveValue('Same here');
+    await page.keyboard.press('Escape');
+    await expect(page).toHaveURL('/s/platform/');
+    await expect(rows(page)).toHaveCount(2);
+    await expect(title(page)).toHaveText('Night shift');
+    await page.goBack();
+    await expect(page).toHaveURL('/s/platform/search?words=refunds+nine+x');
+  });
+
+test('in the search of all from one swarm, n lets in what has come in another', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  store(platform, 'Refunds fail', 1);
+  store(support, 'Refunds take nine days', 2);
+  await page.goto('/s/platform/search?words=refunds&item=1');
+  await expect(rows(page)).toHaveCount(2);
+  store(support, 'Refunds, once more', 3);
+  await expect(page.getByRole('button', { name: '1 new' })).toBeVisible();
+  await expect(rows(page)).toHaveCount(2);
+  await page.keyboard.press('n');
+  await expect(rows(page)).toHaveCount(3);
+  await page.keyboard.press('j');
+  await expect(page).toHaveURL('/s/platform/search?words=refunds&in=support&item=2');
+  await expect(title(page)).toHaveText('Refunds, once more');
+});
+
+for (const words of ['refunds', 'promises'])
+  test(`where nothing lies open, ${words} opens the first that is found, and not that of the feed`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    store(platform, 'Refunds fail', 1);
+    store(support, 'Promises', 2, 'moss');
+    store(platform, 'Night shift', 3);
+    await page.goto('/s/platform/by/heron');
+    await expect(page.getByText('Night shift').first()).toBeVisible();
+    const seen = await titlesFromNow(page);
+    await field(page).fill(words);
+    await expect(rows(page)).toHaveCount(1);
+    await expect(title(page)).toHaveText(words === 'refunds' ? 'Refunds fail' : 'Promises');
+    expect(await seen()).not.toContain('Night shift');
+  });
+
+for (const address of ['/', '/s/platform/search'])
+  test(`at ${address}, n makes anew what is said of a swarm that nobody heard`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    store(platform, 'Refunds fail', 1);
+    await page.goto(`${address}?words=refunds`);
+    await expect(rows(page)).toHaveCount(1);
+    support.onHello = () => false;
+    await support.cut();
+    await page.reload();
+    await expect(said(page)).toHaveText("support wasn't searched");
+    support.onHello = () => true;
+    await expect(async () => {
+      await waitOnce(page);
+      await expect(said(page)).not.toContainText('support', { timeout: 100 });
+    }).toPass();
+    // The line keeps its place under her hand until then.
+    const before = await top(page);
+    await page.keyboard.press('n');
+    await expect.poll(() => top(page)).toBeLessThan(before ?? 0);
+  });
+
 const several = (page: Page) => page.getByRole('link', { name: 'Search all swarms' });
 const inOne = (page: Page) => page.getByText('Only in platform', { exact: true });
 for (const width of [1440, 820, 390])
@@ -556,26 +663,26 @@ for (const width of [1440, 820, 390])
     await page.goto('/s/platform/');
     await expect(rows(page)).toHaveCount(1);
     await expect(several(page)).toHaveCount(0);
-    if (width === 390) await page.goto('/s/platform/?words=ref');
-    else {
-      if (width === 820) await page.keyboard.press('/');
-      else await field(page).focus();
-      await page.keyboard.type('r');
-      await expect(several(page)).toBeVisible();
-      const before = await several(page).boundingBox();
-      await page.keyboard.type('ef');
-      await expect(rows(page)).toHaveCount(1);
-      expect(await several(page).boundingBox()).toEqual(before);
-      await page.keyboard.type('x');
-      await expect(rows(page)).toHaveCount(0);
-      expect(await several(page).boundingBox()).toEqual(before);
-      await page.keyboard.press('Backspace');
-    }
+    // An address from before, in which only this one is searched. So it goes on while she types there.
+    await page.goto('/s/platform/?words=r');
+    await field(page).focus();
+    await page.keyboard.press('End');
+    await expect(several(page)).toBeVisible();
+    const before = await several(page).boundingBox();
+    await page.keyboard.type('ef');
+    await expect(rows(page)).toHaveCount(1);
+    expect(await several(page).boundingBox()).toEqual(before);
+    await page.keyboard.type('x');
+    await expect(rows(page)).toHaveCount(0);
+    // On the phone the head comes with the sentence that it is nowhere.
+    if (width !== 390) expect(await several(page).boundingBox()).toEqual(before);
+    await page.keyboard.press('Backspace');
+    await expect(page).toHaveURL('/s/platform/?words=ref');
     await expect(rows(page)).toHaveCount(1);
     await expect(inOne(page)).toBeVisible();
     await several(page).click();
     // What she reads goes along. On the phone it would lie over the list.
-    await expect(page).toHaveURL(width === 390 ? '/?words=ref' : '/?words=ref&in=platform&item=1');
+    await expect(page).toHaveURL(`/s/platform/search?words=ref${width === 390 ? '' : '&item=1'}`);
     await expect(rows(page)).toHaveCount(2);
     await expect(several(page)).toHaveCount(0);
     await expect(field(page)).toBeFocused();
@@ -590,9 +697,12 @@ for (const width of [1440, 820, 390])
 test('with one swarm nothing leads to others', async ({ page, swarms: { platform } }) => {
   store(platform, 'Refunds fail', 1);
   await page.addInitScript(() => localStorage.removeItem('name/support'));
-  await page.goto('/s/platform/?words=refunds');
+  await page.goto('/s/platform/search?words=refunds');
+  await expect(page).toHaveURL('/s/platform/?words=refunds');
   await expect(rows(page)).toHaveCount(1);
   await expect(several(page)).toHaveCount(0);
+  await field(page).fill('refund');
+  await expect(page).toHaveURL('/s/platform/?words=refund');
 });
 
 test('all swarms searched in another tab: this one goes on hearing single keys', async ({
@@ -604,7 +714,7 @@ test('all swarms searched in another tab: this one goes on hearing single keys',
   await expect(rows(page)).toHaveCount(1);
   const opened = page.context().waitForEvent('page');
   await several(page).click({ modifiers: ['ControlOrMeta'] });
-  await expect(await opened).toHaveURL('/?words=refunds&in=platform&item=1');
+  await expect(await opened).toHaveURL('/s/platform/search?words=refunds&item=1');
   await page.keyboard.type('?');
   await expect(page.getByText('These keys')).toBeVisible();
 });
@@ -631,7 +741,7 @@ for (const [what, width, words, isCut, isFound] of [
     const reply = page.getByRole('textbox', { name: /^Reply/ });
     await reply.fill('Same here');
     await several(page).click();
-    await expect(page).toHaveURL(`/?words=${words}&in=platform&item=1`);
+    await expect(page).toHaveURL(`/s/platform/search?words=${words}&item=1`);
     await expect(title(page)).toHaveText('Third refunds');
     await expect(reply).toHaveValue('Same here');
     await expect(field(page)).toBeFocused();

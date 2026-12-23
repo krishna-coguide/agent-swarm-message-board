@@ -2,8 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
-  import { awaitField } from '../parts/keys';
-  import { besideAll } from '../router';
+  import { searchIn } from '../router';
 
   type Props = {
     /** The only one that is searched here. */
@@ -13,21 +12,21 @@
     open: number | null;
     /** A sentence follows, and no row. */
     isClose: boolean;
+    /** She goes on typing in the field. */
+    onclick: () => void;
   };
-  let { swarm, words, open, isClose }: Props = $props();
+  let { swarm, words, open, isClose, onclick }: Props = $props();
 
-  /** She goes on typing there. With one of these keys it opens elsewhere, and she stays here. */
-  function goOn({ ctrlKey, metaKey, shiftKey, altKey }: MouseEvent): void {
-    if (!(ctrlKey || metaKey || shiftKey || altKey)) awaitField();
+  /** With one of these keys it opens elsewhere, and she stays here. */
+  function press({ ctrlKey, metaKey, shiftKey, altKey }: MouseEvent): void {
+    if (!(ctrlKey || metaKey || shiftKey || altKey)) onclick();
   }
 </script>
 
 <!-- The same whatever is found, so it stands still while she types. -->
 <p class={{ close: isClose }}>
   <span>Only in {swarm}</span>
-  <a href={besideAll(words, open === null ? null : swarm, open)} onclick={goOn}>
-    Search all swarms
-  </a>
+  <a href={searchIn(swarm, words, swarm, open)} onclick={press}>Search all swarms</a>
 </p>
 
 <style>

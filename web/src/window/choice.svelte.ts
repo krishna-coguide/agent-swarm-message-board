@@ -7,6 +7,8 @@ import { nowhere, type Stood } from '../board/stood';
 import type { View } from '../router';
 import type { Answers, Row, Source } from '../wire';
 import { Best } from './best.svelte';
+import type { Placed } from './gathered.svelte';
+import type { Searched } from './hits.svelte';
 import { Met } from './met';
 
 const FEED: Source = { type: 'swarm' };
@@ -20,6 +22,10 @@ export const bestKeyOf = ({ source }: View) => `best ${source.type}`;
 
 export const keyOf = ({ source, words }: View) => JSON.stringify([source, words]);
 
+/** Where `places` has that of a list. What one swarm has is another list than what all have. */
+export const placeIn = (view: View, { isInAll }: Pick<Searched, 'isInAll'>) =>
+  isInAll ? `all ${keyOf(view)}` : keyOf(view);
+
 /** What stands first in the feed. Chosen when the page opens and when new posts are let in, never by
  * itself: nothing may move under the hand of somebody who reads. One for each board, so it is still
  * there when somebody comes back from another page. */
@@ -29,6 +35,8 @@ export class Choice {
   /** What was open when a search began. What is opened in a search does not outlast it. */
   #before: { item: number | null } | null = null;
   met = new Met();
+  /** What was open last in a search through all swarms. `lastOpen` is a number of this one alone. */
+  placed = $state.raw<Placed | null>(null);
   /** The list whose row in the side was pressed, until it has let in what waits. */
   pressed = $state.raw<string | null>(null);
   /** Changes each time something is let in. */
@@ -87,20 +95,21 @@ export class Choice {
       this.lastOpen = this.#before.item;
       this.#before = null;
       this.met = new Met();
+      this.placed = null;
     }
   }
 
   /** What waits in a list comes in, and the list is at its top again. Says how much that was. */
-  letIn(view: View): number | 'many' {
+  letIn(view: View, searched: Searched): number | 'many' {
     const { source, words } = view;
-    const list = this.#board.list(source, words);
+    const list = searched.list(words);
     const { waiting } = list;
-    const newest = rowsOf(list)[0]?.listed.item ?? 0;
+    const newest = rowsOf(this.#board.list(source, words))[0]?.listed.item ?? 0;
     list.letIn();
-    // Only something of her own, or nothing.
-    if (waiting === 0) return 0;
+    // Only something of her own, or nothing. What is said of a search is made anew all the same.
+    if (waiting === 0 && !words) return 0;
     this.round += 1;
-    this.places[keyOf(view)] = 0;
+    this.places[placeIn(view, searched)] = 0;
     if (source.type === 'swarm' && !words) {
       const inbox = this.#board.list(INBOX, '');
       if (inbox.waiting) inbox.letIn();
