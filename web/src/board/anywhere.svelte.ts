@@ -33,9 +33,24 @@ export class Anywhere implements Shelf, Moving {
   /** Those that this browser has no room for. */
   private readonly unkept = new SvelteMap<string, Found>();
   private letGo: (() => void) | null = null;
+  /** Who was in when something was written here last, or emptied. Undo can still bring that back. */
+  private wrote: Found['names'] = [];
 
-  /** Whether the one with this ID was sent, and may still come back. */
-  constructor(private readonly isOnItsWay: (id: string) => boolean) {}
+  constructor(
+    /** Whether the one with this ID was sent, and may still come back. */
+    private readonly isOnItsWay: (id: string) => boolean,
+    /** Nobody of them is in any more. */
+    private readonly left: () => void,
+  ) {}
+
+  /** Before anything is written, and whenever somebody may have come in or signed out. What is kept has
+   * names of its own. This is about what only the page still has. */
+  seeWhoIsLeft(): void {
+    if (this.wrote.length === 0) this.wrote = swarms();
+    if (this.wrote.length === 0 || this.wrote.some(isIn)) return;
+    this.wrote = swarms();
+    this.left();
+  }
 
   /** Reactive. */
   get hasUnkept(): boolean {
@@ -83,11 +98,13 @@ export class Anywhere implements Shelf, Moving {
 
   keep(text: Text | null): void {
     if (!text) {
+      this.wrote = this.names;
       this.drop(this.id);
       this.goTo(null);
       return;
     }
     this.names = (this.names.length > 0 ? this.names : swarms()).filter(isIn);
+    this.wrote = this.names;
     const { id, names, place, homes } = this;
     // Another tab has signed out everywhere, and this one is about to hear of it.
     if (names.length > 0) this.write({ id, names, place, homes, text });
@@ -356,6 +373,7 @@ export class LivePlaceless extends LiveDraft implements Placeless {
   }
 
   protected override write(change: Partial<Text>): void {
+    this.anywhere.seeWhoIsLeft();
     // The field hands over all that stands in it, and that must not become a text of whoever is in now.
     const isLeft = this.anywhere.isLeft;
     this.catchUp();

@@ -553,6 +553,11 @@ export class Uploads {
     this.of = this.moving?.id ?? null;
   }
 
+  /** Whoever could still undo it has gone. What stands in a text goes with that. */
+  forgetEmptied(): void {
+    if (this.draft.changedAt === null) this.had = [];
+  }
+
   /** A text that is not on view may have been sent or thrown away in another tab, or its place left, or
    * somebody else is in by now. */
   private tidy(): void {

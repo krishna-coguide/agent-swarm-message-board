@@ -1486,6 +1486,98 @@ test.describe('its files', () => {
       expect([...support.files]).toEqual([HASH]);
     });
 
+  test.describe('for undo it stays after she has emptied the text', () => {
+    const empty = async (page: Page) => {
+      await write(page, { title: 'Hours' });
+      await add(page);
+      await page.evaluate(() => {
+        const { draft, uploads } = window.together;
+        draft.body = '';
+        uploads.keep([]);
+        draft.title = '';
+      });
+    };
+    /** With each letter the field does this. */
+    const pasteLine = (page: Page) =>
+      page.evaluate(() => {
+        const { draft, uploads } = window.together;
+        draft.body = '[hours.txt](<hours.txt>)';
+        uploads.keep(uploads.names);
+        return uploads.list.length;
+      });
+    const letIn = async (page: Page, swarms: Swarms, name: string) => {
+      for (const server of Object.values(swarms)) server.name = name;
+      await page.evaluate((name) => {
+        for (const swarm of ['platform', 'support']) {
+          localStorage.setItem(`name/${swarm}`, name);
+          window.together.letIn(swarm);
+        }
+      }, name);
+      await expect(page.getByText(`In: ${name} in platform, ${name} in support`)).toBeVisible();
+    };
+
+    for (const name of ['moss', 'dana'])
+      test(`she signs out everywhere, and ${name} comes in: it is gone`, async ({
+        page,
+        swarms,
+      }) => {
+        await empty(page);
+        for (const swarm of ['platform', 'support']) await signOut(page, swarm);
+        await letIn(page, swarms, name);
+        expect(await pasteLine(page)).toBe(0);
+      });
+
+    test('moss comes in over her: it is gone', async ({ page, swarms }) => {
+      await empty(page);
+      await letIn(page, swarms, 'moss');
+      expect(await pasteLine(page)).toBe(0);
+    });
+
+    test('moss is in, and this tab has not heard of it: he does not get it', async ({ page }) => {
+      await empty(page);
+      await page.evaluate(() => {
+        for (const swarm of ['platform', 'support']) localStorage.setItem(`name/${swarm}`, 'moss');
+      });
+      expect(await pasteLine(page)).toBe(0);
+    });
+
+    test('she goes on in a swarm that she has come into since: what she adds there stays', async ({
+      page,
+    }) => {
+      await signOut(page, 'support');
+      await empty(page);
+      await page.evaluate(() => {
+        localStorage.setItem('name/support', 'dana');
+        window.together.letIn('support');
+      });
+      await expect(page.getByText('dana in support')).toBeVisible();
+      await write(page, { title: 'More hours' });
+      await add(page);
+      await signOut(page, 'platform');
+      expect((await shown(page)).title).toBe('More hours');
+      expect(await states(page)).toBe('waiting');
+    });
+
+    test('moss was in, and she is again before this tab hears of it: nothing goes', async ({
+      page,
+    }) => {
+      await empty(page);
+      for (const name of ['moss', 'dana'])
+        await page.evaluate((name) => {
+          for (const swarm of ['platform', 'support']) localStorage.setItem(`name/${swarm}`, name);
+        }, name);
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      expect(await pasteLine(page)).toBe(1);
+    });
+
+    test('she signs out of one: undo still brings it back', async ({ page }) => {
+      await empty(page);
+      await signOut(page, 'platform');
+      expect(await pasteLine(page)).toBe(1);
+      expect(await states(page)).toBe('waiting');
+    });
+  });
+
   test.describe('one that support did not take comes back in front of it', () => {
     const NEAR = { name: 'releases', posts: 3, last: 1 };
     const hashOf = (text: string) => createHash('sha256').update(text).digest('hex');
