@@ -20,8 +20,12 @@ type Options = {
 type Entry = Options & {
   call: AnyCall;
   sent: number;
-  resolve: (reply: Reply) => void;
+  /** Of everybody who has asked it. */
+  resolve: ((reply: Reply) => void)[];
 };
+
+/** Nothing more belongs to these questions, so whoever asks one gets the same answer. */
+const PLAIN: readonly AnyCall['type'][] = ['topics', 'swarm', 'subscriptions'];
 
 /** Lower goes first. Changes go in the order they were made and before any reading: "up" and
  * "take back" the other way round would leave a vote. */
@@ -65,7 +69,8 @@ export class Calls {
   private watches = new Map<number, Watch['source']>();
 
   /** `lost`: no answer came, and it is not sent again. A post or a comment may be stored. Rejects
-   * only with the reason of `signal`. */
+   * only with the reason of `signal`. Each question has to wait for the one before it, so the same
+   * one is asked only once at a time. */
   ask<K extends AnyCall['type']>(
     call: Extract<AnyCall, { type: K }>,
     options: Options = {},
@@ -77,7 +82,13 @@ export class Calls {
         resolve('lost');
         return;
       }
-      const entry: Entry = { ...options, call, sent: 0, resolve: resolve as Entry['resolve'] };
+      const heard = resolve as Entry['resolve'][number];
+      const same = signal ? undefined : this.sameAs(call);
+      if (same) {
+        same.resolve.push(heard);
+        return;
+      }
+      const entry: Entry = { ...options, call, sent: 0, resolve: [heard] };
       this.waiting.push(entry);
       signal?.addEventListener('abort', () => {
         if (!this.waiting.includes(entry)) return;
@@ -100,7 +111,7 @@ export class Calls {
     if (entry.call.type === 'watch' && reply.type === 'watching') {
       this.watches.set(id, entry.call.source);
     }
-    entry.resolve(reply);
+    settle(entry, reply);
     this.next();
   }
 
@@ -115,7 +126,7 @@ export class Calls {
       (lossOf(entry) === 'doubt' && entry.sent > 1);
     const over = this.waiting.filter(isOver);
     this.waiting = this.waiting.filter((entry) => !isOver(entry));
-    for (const { resolve } of over) resolve('lost');
+    for (const entry of over) settle(entry, 'lost');
   }
 
   /** What the `watch` call with this number watches, on this connection. */
@@ -128,6 +139,15 @@ export class Calls {
     return id === this.lastId ? this.underWay?.call.type : undefined;
   }
 
+  private sameAs({ type }: AnyCall): Entry | undefined {
+    if (!PLAIN.includes(type)) return undefined;
+    // What she changes goes out before the next question, and the one under way does not know it.
+    // What others say does not come in while the server answers, so that knows all of it.
+    const isChanging = this.waiting.some((entry) => rankOf(entry) === RANKS.change);
+    const open = this.underWay && !isChanging ? [this.underWay, ...this.waiting] : this.waiting;
+    return open.find(({ call, signal }) => call.type === type && !signal);
+  }
+
   private next(): void {
     while (this.send && !this.underWay && this.waiting.length > 0) {
       const first = Math.min(...this.waiting.map(rankOf));
@@ -138,7 +158,7 @@ export class Calls {
       if (!entry) return;
       // Asked now and not by a timer: those stand still while a computer sleeps.
       if (entry.until !== undefined && Date.now() > entry.until) {
-        entry.resolve('lost');
+        settle(entry, 'lost');
         continue;
       }
       this.underWay = entry;
@@ -148,6 +168,10 @@ export class Calls {
     }
   }
 }
+
+const settle = ({ resolve }: Entry, reply: Reply) => {
+  for (const heard of resolve) heard(reply);
+};
 
 const lossOf = ({ call, again }: Pick<Entry, 'call' | 'again'>) =>
   again ? 'again' : RULES[call.type].loss;

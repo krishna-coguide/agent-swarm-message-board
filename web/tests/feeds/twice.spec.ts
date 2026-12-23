@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, type Page, test } from '@playwright/test';
-import { laterOpen } from '../press';
+import { atOnce, later, laterOpen } from '../press';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const pressed = (page: Page) => page.evaluate(() => window.opened.pressed.map(({ type }) => type));
@@ -106,6 +106,63 @@ test.describe('with a finger', () => {
     await page.touchscreen.tap(x, y);
     await page.touchscreen.tap(x, y);
     await expect(page.locator('.small')).toContainText('feed-3 ends.');
+    expect(await pressed(page)).toEqual([]);
+  });
+
+  test('two taps on the end of a word only mark it, though its cross comes there', async ({
+    page,
+  }) => {
+    await page.goto('/naming/?case=morning');
+    await laterOpen(page);
+    const word = page.locator('[data-word]', { hasText: 'refunds' });
+    const box = await word.boundingBox();
+    if (!box) throw new Error('no word');
+    const tap = () => page.touchscreen.tap(box.x + box.width - 8, box.y + box.height / 2);
+    await atOnce(page);
+    await tap();
+    await tap();
+    await expect(button(page, 'Take refunds out')).toBeVisible();
+    await laterOpen(page);
+    await tap();
+    await expect(word).toHaveCount(0);
+  });
+
+  test('what the keyboard has had said ends by the first of two taps, and only once', async ({
+    page,
+  }) => {
+    await page.goto('/naming/?case=morning');
+    await page.getByLabel('What you want to hear about').focus();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('.small')).toContainText('morning ends.');
+    await laterOpen(page);
+    const box = await button(page, 'End this feed').boundingBox();
+    if (!box) throw new Error('no button');
+    const tap = () => page.touchscreen.tap(box.x + box.width - 14, box.y + box.height / 2);
+    await atOnce(page);
+    await tap();
+    await expect(button(page, 'Bring it back')).toBeVisible();
+    await tap();
+    await expect(page.locator('.small')).toContainText('morning has ended.');
+    expect(await pressed(page)).toEqual(['end']);
+  });
+
+  test('it stays asked by two taps where the shorter word has no room any more, until a later one', async ({
+    page,
+  }) => {
+    await page.goto('/naming/?case=morning');
+    await laterOpen(page);
+    const box = await button(page, 'End this feed').boundingBox();
+    if (!box) throw new Error('no button');
+    const tap = () => page.touchscreen.tap(box.x + 12, box.y + box.height / 2);
+    await atOnce(page);
+    await tap();
+    await expect(button(page, 'End it')).toBeVisible();
+    await tap();
+    await expect(page.locator('.small')).toContainText('morning ends.');
+    await expect(button(page, 'End it')).toBeVisible();
+    await later(page);
+    await tap();
+    await expect(button(page, 'End this feed')).toBeVisible();
     expect(await pressed(page)).toEqual([]);
   });
 });

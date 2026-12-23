@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
-  import type { Board, PlacedRow } from '../board/board';
+  import type { Board, MergedBest, PlacedRow } from '../board/board';
   import { begunIn } from '../parts/said';
   import { isUnread as isUnreadIn } from './choice.svelte';
   import { isSame, type Placed, placedOf, postOf } from './gathered.svelte';
@@ -23,6 +23,8 @@
     isLead?: boolean;
     textsOf: (board: Board) => Texts | undefined;
     isUnread?: (one: PlacedRow) => boolean;
+    /** Why it stands higher than its votes and its age say. */
+    liftOf?: (one: PlacedRow) => ReturnType<MergedBest['reasonFor']>;
   };
   let {
     rows,
@@ -35,6 +37,7 @@
     isLead = false,
     textsOf,
     isUnread = ({ board, row }) => isUnreadIn(board, row),
+    liftOf = () => null,
   }: Props = $props();
 
   const openPost = $derived(postOf(open));
@@ -60,6 +63,7 @@
     {isLead}
     isAgreed={false}
     hasTopic
+    lift={liftOf(one)}
     texts={textsOf(board)?.of(item)}
     onneed={() => textsOf(board)?.want(item) ?? (() => {})}
   />

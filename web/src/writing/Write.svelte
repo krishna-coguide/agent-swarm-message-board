@@ -89,7 +89,10 @@
   const place = $derived(standing?.board.swarm ?? desk.placeless?.place ?? null);
   /** Nobody hears of that swarm now. */
   const silent = $derived(desk.together?.silent.find(({ swarm }) => swarm === place));
-  const word = $derived(silent ? wordFor(silent.silence) : null);
+  const word = $derived.by(() => {
+    if (silent) return wordFor(silent.silence);
+    return board?.isCrowded ? 'too many open' : null;
+  });
   const shut = $derived(word === 'no connection' ? null : word);
   const me = $derived(board?.me ?? desk.placeless?.me ?? desk.me);
   /** The empty topic in which this stands. */
@@ -115,7 +118,8 @@
     if (topic === null || chosen.includes(topic) || chosen.length >= LIMITS.post_max_topics)
       return null;
     if (draft.awaitsPlace) return null;
-    return draft.title || draft.body ? here : topic;
+    // A file that is still being read is hers too, though nothing says so in the text yet.
+    return isBegun(draft) || desk.uploads.isAdding ? here : topic;
   }
 
   const isLocked = $derived(sent !== undefined && sent.state.type !== 'refused');
@@ -271,7 +275,7 @@
       isFileRefused,
       unfinished: (topicRow ?? whereRow)?.unfinished() ?? null,
       topics: chosen.length,
-      isPlaceOpen: desk.together !== null && place === null,
+      where: desk.together !== null && place === null ? (whereRow?.missing() ?? 'topic') : null,
       told: who.told.filter(isOther),
       nobody: who.nobody,
       missed: who.missed.filter(isOther),
@@ -518,6 +522,7 @@
     const place = desk.placeless?.place;
     const { topics } = text;
     const after = desk.placeless && nextIn;
+    desk.uploads.drop();
     change(NOTHING);
     isBehind = false;
     comesNext(after);
@@ -693,7 +698,7 @@
       <Foot
         {foot}
         reason={reason ?? null}
-        isOdd={topicRow?.hasOdd() ?? false}
+        isOdd={(topicRow ?? whereRow)?.hasOdd() ?? false}
         {offer}
         topics={isPhone ? topicRow?.offers() : null}
         places={isPhone ? whereRow?.offers() : null}

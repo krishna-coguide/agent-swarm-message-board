@@ -82,12 +82,18 @@ addEventListener(
   true,
 );
 
+const comesSecond = ({ at, x, y }: Press): boolean =>
+  at - last.at < DOUBLE_MS && Math.hypot(x - last.x, y - last.y) < ELSEWHERE_PX;
+
+/** The press under way is the second of a double one, whatever lies there by now. For whoever listens to
+ * `pointerdown`: nothing holds that, and on empty ground an iPhone sends no click. */
+export const isSecondPress = (): boolean => down !== null && comesSecond(down);
+
 /** A second press within half a second near the first does nothing on something that was not there at the
  * first. On nothing it changed nothing, and from a way to the next one it goes on. */
 function isStray(press: Press, target: Element | null): boolean {
   const on = pressable(target);
-  const isSecond =
-    press.at - last.at < DOUBLE_MS && Math.hypot(press.x - last.x, press.y - last.y) < ELSEWHERE_PX;
+  const isSecond = comesSecond(press);
   isAgain = isSecond && isSame(last.on, on);
   if (wasClosed(target, press.at)) return true;
   if (!isSecond || isAgain || target?.closest('input, textarea, select, label')) return false;
@@ -125,12 +131,12 @@ function holdStray(event: MouseEvent): void {
 addEventListener('mousedown', holdStray, true);
 addEventListener('click', holdStray, true);
 
-/** For what one press does, or only gets ready to. The browser's own count leaves out a finger in Firefox
- * and in Safari. */
+/** For what one press does, or only gets ready to, and for a switch, where the second would take back what
+ * the first has just done. The browser's own count leaves out a finger in Firefox and in Safari. */
 export const isRepeated = () => isAgain;
 
-/** On the button that sends: a double click is one press too, and as `onmousedown` it does not take the
- * caret out of the field again. */
+/** On the button that sends, or opens a menu: a double click is one press too, and as `onmousedown` it does
+ * not take the caret out of the field again. */
 export function onlyFirst(event: MouseEvent): void {
   if (isRepeated()) event.preventDefault();
 }

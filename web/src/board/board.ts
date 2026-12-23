@@ -81,9 +81,9 @@ export type Together = {
    * New post, once that is empty. Until then `draft` holds it. */
   takeOver(): void;
   /** What signing out of these swarms would lose. `stake` counts no feeds: `hasFeed` is one that she has
-   * begun, and of those in `changed` only the change goes. `draft` goes only with the last. If its words
-   * stay, `files` names those that would not: no server of the others has them, nor this page. Asked at
-   * the press and not kept, because another tab may have written since. */
+   * begun, and of those in `changed` only the change goes. `draft` goes once nobody is left who was in when
+   * she began it. If its words stay, `files` names those that would not: no server of the others has
+   * them, nor this page. Asked at the press and not kept, because another tab may have written since. */
   stake(leaving: readonly string[]): {
     stake: Stake;
     hasFeed: boolean;
@@ -91,8 +91,8 @@ export type Together = {
     files: readonly string[];
   };
   /** What signing out there would clear of her words, the latest first, also while nobody is let in: what
-   * is not posted, and with the last swarm each New post that was begun without one. Without a text that
-   * this page cannot read, which `stake` counts. */
+   * is not posted, and each New post that was begun without a swarm if nobody else is left who was in
+   * then. Without a text that this page cannot read, which `stake` counts. */
   wordsIn(swarm: string): readonly Words[];
   /** The `source` of a file could not be read: it was changed or moved on the disk. From then on it is
    * null, and closing the page loses nothing by it. */
@@ -157,6 +157,10 @@ export type MergedBest = {
   more(): void;
   /** Makes it anew, when new posts are let in. What stands there stays until then. */
   again(): void;
+  /** What stands there: another one once it has been made anew. */
+  readonly order: object | null;
+  /** What stands there is not yet the one that was asked for last. */
+  readonly isComing: boolean;
   /** Why a post stands higher than its votes and its age say: a topic she follows, or its author. */
   reasonFor(placed: PlacedRow): { topic: string } | 'author' | null;
 };

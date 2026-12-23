@@ -63,7 +63,6 @@ export class LiveBoard implements Board {
   readonly presses: Presses;
   stood = nowhere();
 
-  private readonly asking = { topics: false, swarm: false, subscriptions: false };
   private askedAt = 0;
   private clock: ReturnType<typeof setInterval> | undefined;
   /** With several swarms in one page only those are asked by the clock that somebody looks at. */
@@ -149,7 +148,7 @@ export class LiveBoard implements Board {
       this.look();
       // A terminal may have made or ended one, and nothing tells of it.
       const isSeen = document.visibilityState === 'visible' && this.offlineSince === null;
-      if (isSeen) void this.learn('subscriptions');
+      if (isSeen) void this.ask({ type: 'subscriptions' });
     };
     document.addEventListener('visibilitychange', seen, { signal });
   }
@@ -373,7 +372,8 @@ export class LiveBoard implements Board {
   /** Not counting the texts with these IDs. */
   unkeptBut(ids: readonly string[]): Unkept {
     if (this.kept.hasUnkeptBut(ids)) return 'words';
-    const { goingUp } = this.uplink;
+    const beingRead = this.files.entries().flatMap(([, { adding }]) => adding);
+    const goingUp = this.uplink.goingUp + beingRead.length;
     return goingUp > 1 ? 'files' : goingUp ? 'file' : null;
   }
 
@@ -399,7 +399,7 @@ export class LiveBoard implements Board {
     for (const sent of this.sents) sent.connected();
     for (const live of this.shared.live()) live.connected();
     this.takings.connected();
-    void this.learn('subscriptions');
+    void this.ask({ type: 'subscriptions' });
     this.askedAt = 0;
     this.clock ??= setInterval(() => this.askAgain(), ASK_EARLY_EVERY_MS);
     if (this.isAttended) this.askAnew();
@@ -407,7 +407,7 @@ export class LiveBoard implements Board {
 
   heard(message: Heard): boolean {
     // The very first one: somebody is waiting for exactly that.
-    if (message.type === 'new' && this.lastTopics?.total === 0) void this.learn('topics');
+    if (message.type === 'new' && this.lastTopics?.total === 0) void this.ask({ type: 'topics' });
     return this.shared.heard(message);
   }
 
@@ -457,6 +457,8 @@ export class LiveBoard implements Board {
     this.closed.abort();
     clearInterval(this.clock);
     this.clock = undefined;
+    // A file that is read to its end would open the line once more.
+    for (const [, uploads] of this.files.entries()) uploads.drop();
     this.uplink.close();
     this.kept.close();
   }
@@ -508,15 +510,8 @@ export class LiveBoard implements Board {
     if (this.shared.lists.has(list)) list.connected();
   }
 
-  private async learn(type: 'topics' | 'swarm' | 'subscriptions'): Promise<void> {
-    if (this.asking[type]) return;
-    this.asking[type] = true;
-    await this.ask({ type });
-    this.asking[type] = false;
-  }
-
   private askAnew(): void {
-    void this.learn('swarm');
+    void this.ask({ type: 'swarm' });
     this.askAgain();
   }
 
@@ -526,15 +521,15 @@ export class LiveBoard implements Board {
     const { rows, waiting, hasMore } = this.list(SWARM, '');
     const isEarly =
       Array.isArray(rows) && !hasMore && waiting !== 'many' && rows.length + waiting < EARLY_POSTS;
-    if (isEarly) void this.learn('swarm');
+    if (isEarly) void this.ask({ type: 'swarm' });
     if (!isEarly && Date.now() - this.askedAt < ASK_EVERY_MS) return;
     this.askedAt = Date.now();
-    void this.learn('topics');
+    void this.ask({ type: 'topics' });
   }
 
   private arrived(answer: Mark, on: number | null, hasRow: boolean, then: () => void): void {
     this.shared.wrote(answer);
-    void this.learn('topics');
+    void this.ask({ type: 'topics' });
     const shown = this.threads
       .entries()
       .map(([, thread]) => thread)

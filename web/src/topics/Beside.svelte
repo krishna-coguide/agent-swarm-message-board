@@ -3,10 +3,17 @@
 
 <script lang="ts">
   import { whole } from '../window/whole';
+  import None from './None.svelte';
   import type { Typing } from './typing.svelte';
 
   /** What stands beside the field at the head of the page. */
-  let { typing, total }: { typing: Typing; total: number } = $props();
+  type Props = {
+    typing: Typing;
+    total: number;
+    /** The swarm whose topics these are, if she is in several. */
+    within: string | null;
+  };
+  let { typing, total, within }: Props = $props();
 
   const words = $derived(typing.words.trim());
   const count = $derived(words ? `${typing.hits.length} of ${total}` : `${total} topics`);
@@ -17,11 +24,15 @@
 
 <!-- Measured anew with each change. -->
 {#key [words, count, typing.away?.says, typing.canSearch, typing.beside]}
-  <div class="beside" {@attach whole}>
+  <div class={{ beside: true, several: within }} {@attach whole}>
     {#if words && !typing.hits.length}
       {const visibility = $derived(typing.isUnsure ? 'hidden' : null)}
-      <span data-whole style:visibility>No topic is called <b>{words}</b></span>
-      <span class="that" style:visibility>No topic is called that</span>
+      {#if within}
+        <div class="within" style:visibility><None {words} {within} isAtHead /></div>
+      {:else}
+        <span data-whole style:visibility>No topic is called <b>{words}</b></span>
+        <span class="that" style:visibility>No topic is called that</span>
+      {/if}
     {:else}
       <span class="count">{count}</span>
     {/if}
@@ -87,8 +98,20 @@
     }
   }
 
-  span {
+  span,
+  .within {
     padding: 0 8px 0 4px;
+  }
+
+  .beside > .within {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  /* It keeps its place, however long the sentence before it is. */
+  .several > .posts {
+    order: 1;
+    margin-left: auto;
   }
 
   b {

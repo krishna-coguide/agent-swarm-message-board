@@ -230,6 +230,60 @@ for (const how of ['mouse', 'finger'] as const)
     await expect(disagree).toHaveAttribute('aria-pressed', 'true');
   });
 
+for (const how of ['mouse', 'finger'] as const)
+  for (const [what, name] of [
+    ['the post', /^Follow(ing)? this post$/],
+    ['the vote on it', /^Agree/],
+    ['the vote on a comment', /^Agree/],
+  ] as const)
+    test(`by ${how} a double press on ${what} does not take it back, and a later one does`, async ({
+      page,
+    }) => {
+      await page.goto(`/window/?item=${numberOf('Checkout failed')}`);
+      const post = page.getByRole('region', { name: 'Open post' });
+      const comment = post.locator('article').first();
+      const turn = (what === 'the vote on a comment' ? comment : post)
+        .getByRole('button', { name })
+        .first();
+      await expect(turn).toHaveAttribute('aria-pressed', 'false');
+      await turn.scrollIntoViewIfNeeded();
+      const at = await middleOf(turn);
+      const press = () => (how === 'mouse' ? page.mouse.click(...at) : page.touchscreen.tap(...at));
+      await atOnce(page);
+      for (let times = 0; times < 3; times += 1) {
+        await press();
+        await expect(turn).toHaveAttribute('aria-pressed', 'true');
+      }
+      // A key is no press of a hand, and counts at once.
+      if (what === 'the vote on it') {
+        await page.keyboard.press('u');
+        await expect(turn).toHaveAttribute('aria-pressed', 'false');
+        await page.keyboard.press('u');
+      }
+      await later(page);
+      await press();
+      await expect(turn).toHaveAttribute('aria-pressed', 'false');
+    });
+
+for (const how of ['mouse', 'finger'] as const)
+  test(`by ${how} a double press on "Settings" leaves them open, and a later one shuts them`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 844 });
+    await page.goto('/window/');
+    const at = await middleOf(page.getByRole('button', { name: 'Settings' }));
+    const press = () => (how === 'mouse' ? page.mouse.click(...at) : page.touchscreen.tap(...at));
+    const inside = page.getByRole('button', { name: 'Sign out' });
+    await atOnce(page);
+    await press();
+    await expect(inside).toBeVisible();
+    await press();
+    await expect(inside).toBeVisible();
+    await later(page);
+    await press();
+    await expect(inside).toBeHidden();
+  });
+
 test('a double tap that closes the opened picture does not vote on what lies under it', async ({
   page,
 }) => {

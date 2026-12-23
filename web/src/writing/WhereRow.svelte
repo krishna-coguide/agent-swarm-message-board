@@ -5,7 +5,7 @@
   import type { Attachment } from 'svelte/attachments';
   import Icon from '../parts/Icon.svelte';
   import { intoWords, keepFocus } from '../parts/intoWords';
-  import { type Group, type Place, rowOf } from './places';
+  import type { Group, Place } from './places';
 
   type Props = {
     groups: readonly Group[];
@@ -13,20 +13,15 @@
     take: (place: Place) => void;
     /** Back into the line. */
     focus: () => void;
+    /** They have no room, so one fewer. */
+    shorten: () => void;
   };
-  let { groups, taken, take, focus }: Props = $props();
+  let { groups, taken, take, focus, shorten }: Props = $props();
 
   let width = $state(0);
-  /** So many have room. Counted down from all of them whenever these or the width change. */
-  let most = $derived.by(() => {
-    void width;
-    return groups.reduce((sum, { topics }) => sum + Math.max(1, topics.length), 0);
-  });
-  const shown = $derived(rowOf(groups, most));
-
   const fit: Attachment<HTMLElement> = (row) => {
-    void [shown, width];
-    if (row.scrollWidth > row.clientWidth && most > 1) most -= 1;
+    void [groups, width];
+    if (row.scrollWidth > row.clientWidth) shorten();
   };
 </script>
 
@@ -38,7 +33,7 @@
   {@attach keepFocus}
   {@attach intoWords(() => focus())}
 >
-  {#each shown as { swarm, word, topics } (swarm)}
+  {#each groups as { swarm, word, topics } (swarm)}
     {#if word}
       <p>{swarm}<span>{word}</span></p>
     {/if}
@@ -63,7 +58,8 @@
     gap: 4px;
     min-height: 44px;
     margin: 8px -2px 0 -13px;
-    overflow: hidden;
+    overflow: auto hidden;
+    scrollbar-width: none;
   }
 
   button,

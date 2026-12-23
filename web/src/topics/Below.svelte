@@ -3,14 +3,17 @@
 
 <script lang="ts">
   import { whole } from '../window/whole';
+  import None from './None.svelte';
   import type { Typing } from './typing.svelte';
 
   /** What stands at the field while somebody types: under it, on the phone above it. */
   type Props = {
     typing: Typing;
     isPhone: boolean;
+    /** The swarm whose topics these are, if she is in several. */
+    within: string | null;
   };
-  let { typing, isPhone }: Props = $props();
+  let { typing, isPhone, within }: Props = $props();
 
   const words = $derived(typing.words.trim());
   const isNone = $derived(typing.hits.length === 0);
@@ -22,7 +25,7 @@
 <!-- Until that is known only its place is there. -->
 {#snippet none()}
   <span class="none" style:visibility={typing.isUnsure ? 'hidden' : null}>
-    No topic is called <b>{words}</b>
+    {#if within}<None {words} {within} />{:else}No topic is called <b>{words}</b>{/if}
   </span>
 {/snippet}
 

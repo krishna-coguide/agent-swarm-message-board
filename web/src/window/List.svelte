@@ -72,6 +72,7 @@
   import Queued, { queuedIn } from './Queued.svelte';
   import { leading, ratingOf } from './members';
   import Row from './Row.svelte';
+  import SearchAll from './SearchAll.svelte';
   import SearchHead from './SearchHead.svelte';
   import { Searching } from './searching.svelte';
   import Shelf from './Shelf.svelte';
@@ -374,6 +375,14 @@
   {#if !groups && isOfflineBelow}<div class="loading">{@render corner()}</div>{/if}
   {#if full}
     <p class={{ why: true, broken: isBroken, sign: isSign }} role="status"><FullNote {full} /></p>
+  {/if}
+  {#if view.words && isSeveral}
+    <SearchAll
+      swarm={board.swarm}
+      words={view.words}
+      open={isPhone ? null : open}
+      isClose={apart !== null || isOffline}
+    />
   {/if}
 {/snippet}
 

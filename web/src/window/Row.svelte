@@ -140,6 +140,9 @@
   /** More letters would not fit beside the bird. */
   const MOST_NEEDED = 30;
 
+  /** Among several swarms it never goes, and has a line below if it needs one. */
+  const reason = $derived(swarm ? { 'data-sinks': '' } : { 'data-whole': '' });
+
   const needsText: Attachment = (element) => {
     if (!isFurtherDown) return;
     let leave: (() => void) | undefined;
@@ -284,9 +287,9 @@
             {:else if isRecordShown}
               <Rated {rating} />
             {/if}
-            {#if lift === 'author'}<span class="topic" data-whole>you follow</span>{/if}
+            {#if lift === 'author'}<span class="topic" {...reason}>you follow</span>{/if}
             {#if typeof lift === 'object' && lift}
-              <span class="topic" data-whole>you follow {lift.topic}</span>
+              <span class="topic" {...reason}>you follow {lift.topic}</span>
             {:else if hasTopic && topic}
               <span
                 class={{ topic: true, strong: brought?.topic }}
@@ -306,7 +309,7 @@
             {@render most()}
             <span
               class={{ count: true, mine: listed.votes.mine === side }}
-              data-stays={wasMost || isUnderRecord ? undefined : ''}
+              data-stays={wasMost || isUnderRecord || !balance ? undefined : ''}
             >
               {#if balance}
                 <Icon name={side} size={15} /><span class="spoken">{side}</span>{Math.abs(balance)}
@@ -710,6 +713,23 @@
 
     &.rated > .when {
       order: 1;
+    }
+  }
+
+  /* Beside what says why the row is there the age is the first that goes down: behind the swarm, or
+   * alone. */
+  .facts:global([data-broken~='aged']) {
+    > .about {
+      display: contents;
+    }
+
+    > .when {
+      order: 3;
+    }
+
+    .topic {
+      flex: 1 1 0;
+      max-width: max-content;
     }
   }
 

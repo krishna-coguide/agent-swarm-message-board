@@ -76,8 +76,9 @@
   let last = $state.raw(
     untrack(() => {
       if (!where.board) {
-        // Another one that she has begun comes now, not under her hands.
-        where.together.draft.look();
+        // Another one that she has begun comes now, not under her hands, nor under a file that is still
+        // being read for this one.
+        if (!where.together.uploads.isAdding) where.together.draft.look();
         return ownAmong(where.together.boards, opened);
       }
       const own = ownIn(where.board, opened);

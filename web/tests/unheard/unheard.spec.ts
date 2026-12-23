@@ -34,10 +34,11 @@ const reply = (page: Page, body: string) =>
     if (board) board.draft(1).body = body;
   }, body);
 /** From the disk, as she chooses it. */
-async function addFile(page: Page, path: string, body: string): Promise<void> {
+async function addFile(page: Page, path: string | string[], body: string): Promise<void> {
   const input = await page.evaluateHandle(() => {
     const input = document.createElement('input');
     input.type = 'file';
+    input.multiple = true;
     return input;
   });
   await input.asElement()?.setInputFiles(path);
@@ -272,6 +273,28 @@ test('a file of a post without a swarm that only this one has: the question in t
   await expect(feed(page)).toContainText('What you are writing stays, without october.png.');
 });
 
+test('a double press saves a file once, and the next file may follow at once', async ({
+  page,
+  swarms: { support },
+}) => {
+  const folder = mkdtempSync(join(tmpdir(), 'qualm-'));
+  await open(page);
+  const paths = ['march.txt', 'april.txt'].map((name) => join(folder, name));
+  for (const path of paths) writeFileSync(path, path);
+  await addFile(page, paths, '[march.txt](<march.txt>)\n\n[april.txt](<april.txt>)');
+  support.turnOut(CLOSED);
+  await row(page).click();
+  const save = (name: string) => room(page).getByRole('button', { name: `Save ${name}` });
+  await expect(save('april.txt')).toBeVisible();
+  const saved: string[] = [];
+  page.on('download', (file) => saved.push(file.suggestedFilename()));
+  // No time passes between these three.
+  await save('march.txt').dblclick();
+  await save('april.txt').click();
+  await expect.poll(() => saved).toContain('april.txt');
+  expect(saved).toEqual(['march.txt', 'april.txt']);
+});
+
 for (const isSent of [false, true])
   test(`a file of ${isSent ? 'a refused post' : 'a draft'} is saved as it is; once it was changed on the disk that is said, and closing asks no more`, async ({
     page,
@@ -301,8 +324,9 @@ for (const isSent of [false, true])
     if (browserName === 'firefox') return;
     writeFileSync(path, `${BYTES}<p>More`);
     // WebKit knows it by the whole second in which it was written.
-    const later = new Date(Date.now() + 5_000);
-    utimesSync(path, later, later);
+    const changed = new Date(Date.now() + 5_000);
+    utimesSync(path, changed, changed);
+    await later(page);
     await save.click();
     const says = room(page).getByText('october.html was changed or moved on your computer.');
     await expect(says).toBeVisible();

@@ -704,7 +704,8 @@ test('signing out says when it would clear something begun, and only then', asyn
   await settings.click();
 
   await reply(page).fill('Since noon, and');
-  await settings.click();
+  // Only a test is back here within half a second, and that would be a double press.
+  await settings.press('Enter');
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(cleared).toBeVisible();
   expect(server.items).toHaveLength(21);
@@ -1553,6 +1554,23 @@ test('what waits in two swarms goes on waiting in both, whichever she looks at',
   await expect(page.getByText(/is not posted yet/)).toHaveCount(0);
 });
 
+test('the page of all topics needs one answer, however long the next would take', async ({
+  page,
+  server,
+}) => {
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  let asked = 0;
+  server.onCall = ({ type }) => {
+    if (type !== 'topics') return true;
+    asked += 1;
+    return asked === 1 ? promise : new Promise(() => {});
+  };
+  await page.goto('/s/atlas/topics');
+  await expect(page.locator('.all').getByRole('status', { name: 'Loading' })).toBeVisible();
+  resolve(true);
+  await expect(page.locator('.all article').getByRole('link', { name: 'release' })).toBeVisible();
+});
+
 test('in a new swarm the first post brings the moving topics, but not under her hand', async ({
   page,
 }) => {
@@ -1564,8 +1582,7 @@ test('in a new swarm the first post brings the moving topics, but not under her 
   const moving = lists.getByRole('heading', { name: 'Moving' });
   await lists.getByRole('link', { name: 'Feed' }).hover();
   const asked = () => support.calls.filter(({ type }) => type === 'topics').length;
-  // The board's and the side's own.
-  await expect.poll(asked).toBeGreaterThan(1);
+  await expect.poll(asked).toBeGreaterThan(0);
   const before = asked();
   support.store('heron', null, 'Good morning');
   await expect(page.getByText('Good morning').first()).toBeVisible();
