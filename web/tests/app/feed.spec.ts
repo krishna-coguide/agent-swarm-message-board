@@ -268,6 +268,17 @@ test('changed while she was in another tab: it is there when she comes back', as
   await expect(sentence(page)).toHaveAccessibleName(/kestrel/);
 });
 
+test('what waits goes on waiting when she comes back to the tab', async ({ page, server }) => {
+  await page.goto(MORNING);
+  await expect(rows(page)).toHaveText([/New release/]);
+  server.store('heron', null, 'Newest release', ['releases']);
+  const news = place(page).getByRole('button', { name: '1 new', exact: true });
+  await expect(news).toBeVisible();
+  await hearFeeds(page, server);
+  await expect(news).toBeVisible();
+  await expect(rows(page)).toHaveText([/New release/]);
+});
+
 test('ended in a terminal while she reads: the rows stay, and nothing opens', async ({
   page,
   server,
@@ -512,6 +523,14 @@ test.describe('on the phone', () => {
     server,
   }) => {
     await changeBehindPost(page, server);
+    await page.goto(MORNING);
+    await expect(rows(page)).toHaveText([/Behind the post/]);
+    await expect(place(page).getByText(/everything new since/)).toBeVisible();
+  });
+
+  test('it is new also if she was in another tab before that', async ({ page, server }) => {
+    await changeBehindPost(page, server);
+    await hearFeeds(page, server);
     await page.goto(MORNING);
     await expect(rows(page)).toHaveText([/Behind the post/]);
     await expect(place(page).getByText(/everything new since/)).toBeVisible();
