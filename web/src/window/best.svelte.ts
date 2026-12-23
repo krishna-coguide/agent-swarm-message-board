@@ -3,6 +3,7 @@
 
 import { untrack } from 'svelte';
 import type { Board, List } from '../board/board';
+import { liftOf } from '../board/ranked';
 import type { Choices, Follows, Place, Row, Source } from '../wire';
 
 /** The posts of the feed or of a topic, the best first, in the order of the server. Asked for when
@@ -18,6 +19,8 @@ export class Best<From extends Source = Source> {
   #ranked = $state.raw<number[] | null>(null);
   /** What she follows in any subscription, also one made in a terminal: the server lifts it. */
   #follows = $state.raw<Follows[]>([]);
+  /** The newest number that the list by time had when this order was asked for. */
+  #since = $state.raw(Infinity);
   /** Where the next page begins. */
   next = $state.raw<Place | null>(null);
 
@@ -36,14 +39,25 @@ export class Best<From extends Source = Source> {
     if (!this.#ranked || !rows || rows === 'gone') return null;
     // A post that still waits behind "3 new" does not come in here by another way.
     const newest = rows[0]?.listed.item ?? 0;
-    return this.#ranked.filter((item) => item <= newest);
+    const own = rows.filter((row) => this.#isOwn(row)).map(({ listed }) => listed.item);
+    return [...own, ...this.#ranked.filter((item) => item <= newest && !own.includes(item))];
+  }
+
+  /** What she has posted since stands on top until the order is made anew. */
+  #isOwn({ listed: { author, item } }: Row): boolean {
+    return author === this.#board.me && item > this.#since;
+  }
+
+  get #newest(): number | null {
+    const { rows, waiting } = this.#list();
+    if (!rows || rows === 'gone' || waiting === 'many') return null;
+    return rows[0]?.listed.item ?? 0;
   }
 
   /** Why a post stands higher than its votes and its age say: a topic she follows, or its author. */
-  reasonFor({ listed: { author, topics } }: Row): { topic: string } | 'author' | null {
-    const topic = topics.find((name) => this.#follows.some((held) => held.topics.includes(name)));
-    if (topic) return { topic };
-    return this.#follows.some(({ authors }) => authors.includes(author)) ? 'author' : null;
+  reasonFor(row: Row): { topic: string } | 'author' | null {
+    // Of her own on top she knows why.
+    return this.#isOwn(row) ? null : liftOf(this.#follows, row);
   }
 
   /** One of her feeds may hold something else by now than its list. */
@@ -54,10 +68,13 @@ export class Best<From extends Source = Source> {
 
   async again(): Promise<void> {
     if (this.source.type === 'swarm') void this.#learn();
+    const newest = this.#newest;
     const answer = await this.#board.ask({ type: 'ranked', source: this.#question, after: null });
     this.isRefused = answer.type !== 'ranked';
     if (answer.type !== 'ranked') return;
     this.#ranked = answer.rows.map(({ row }) => row.listed.item);
+    // The first one is asked for before that list is there.
+    this.#since = newest ?? this.#newest ?? Infinity;
     this.next = answer.next;
   }
 

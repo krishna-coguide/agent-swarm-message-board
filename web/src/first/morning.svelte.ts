@@ -299,7 +299,7 @@ export class Morning {
 
   /** Files are still being read for the line, which has no word of them yet. */
   #isAdding(on: number | null): boolean {
-    return on !== null && this.#board.uploads(on).adding.length > 0;
+    return on !== null && this.#board.uploads(on).isAdding;
   }
 
   get #fits(): boolean | null {

@@ -14,7 +14,7 @@ const WRITTEN: Facts = {
   isFileRefused: false,
   unfinished: null,
   topics: 1,
-  isPlaceOpen: false,
+  where: null,
   told: ['sales-lead'],
   nobody: [],
   missed: [],
@@ -30,6 +30,7 @@ test('the foot says one thing at a time, and first what stops her', () => {
     [{ isThrownAway: true }, 'thrown away'],
     [{ shut: 'new key' }, 'shut'],
     [{ isOffline: true }, 'offline'],
+    [{ where: 'unreached' }, 'unreached'],
     [{ problem: 'Too long.' }, 'problem'],
     [{ unfinished: 'rel' }, 'unfinished'],
     [{ isFileRefused: true }, 'no files'],
@@ -81,6 +82,20 @@ test('what became of a post is never said better than it is known', () => {
     topic: 'exports',
     near: NEAR,
   });
+});
+
+test('without a place it says what is missing, and posts nothing', () => {
+  for (const [where, says] of [
+    [null, { says: 'no topic', ask: 'Add a topic' }],
+    ['topic', { says: 'no topic', ask: 'Where? Add a topic' }],
+    ['swarm', { says: 'no topic', ask: 'Where? Choose a swarm' }],
+    ['unreached', { says: 'unreached' }],
+    ['offline', { says: 'offline' }],
+  ] as const) {
+    const foot = footOf({ ...WRITTEN, topics: 0, where });
+    expect(foot).toEqual(says);
+    expect(canPost(foot)).toBe(false);
+  }
 });
 
 test('nobody is claimed to be told', () => {

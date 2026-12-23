@@ -17,7 +17,7 @@ export function knownIn({
     const silence = silent.find((one) => one.swarm === swarm)?.silence;
     const word = silence ? wordFor(silence) : null;
     const board = boards.find((one) => one.swarm === swarm);
-    // Out of reach, and nothing of it is here: nothing there counts.
+    // Out of reach, and nothing of it is here: nothing there can be lit.
     const isOut = word !== null;
     const nothing = { near: [], topics: [], isWhole: isOut, wroteAt: 0, isLoaded: isOut };
     return { swarm, word, ...(board ? topicsOf(board) : nothing) };

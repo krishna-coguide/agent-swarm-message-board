@@ -358,7 +358,9 @@
 
 {#snippet invite()}<Invite {swarm} />{/snippet}
 {#snippet below()}
-  {#if topics}<Below typing={topics.typing} isPhone={width() === 'phone'} />{/if}
+  {#if topics}
+    <Below typing={topics.typing} isPhone={width() === 'phone'} within={isSeveral ? swarm : null} />
+  {/if}
 {/snippet}
 
 <svelte:window onkeydown={press} />
@@ -412,7 +414,7 @@
               />
             {/key}
           {:else if page.type === 'topics' && topics}
-            <AllTopics board={shown} {room} {topics} />
+            <AllTopics board={shown} {room} {topics} swarms={known} />
           {:else if isRoom && morning}
             <First
               board={shown}

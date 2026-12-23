@@ -6,7 +6,7 @@ import type { SentUploads, UploadState } from '../board/uploads.svelte';
 import { sizeOf } from '../files/shown';
 
 type Listed = { upload: { name: string }; state: UploadState };
-type Swarm = { swarm: string; me: string; offlineSince: number | null };
+type Swarm = { swarm: string; me: string; offlineSince: number | null; isCrowded: boolean };
 
 /** Why a text with these files cannot go yet, or null. First what she has to do something about: a
  * file on its way needs only time. Without a swarm none is on its way. */
@@ -30,11 +30,12 @@ export function filesProblem(
   const coming = list.filter(({ state }) => state === 'waiting' || state === 'sending');
   const [first] = coming;
   if (!first || !to) return null;
-  const { swarm, me, offlineSince } = to;
+  const { swarm, me, offlineSince, isCrowded } = to;
   const isOne = coming.length === 1;
+  // Its own line, or hers.
+  if (isCrowded || (isCrowdedOut && offlineSince === null))
+    return `${swarm} is open ten times as ${me}. ${isOne ? 'The file goes on' : 'The files go on'} as soon as one is closed.`;
   if (offlineSince !== null)
     return `No connection. ${isOne ? 'The file goes on by itself.' : 'The files go on by themselves.'}`;
-  if (isCrowdedOut)
-    return `${swarm} is open ten times as ${me}. ${isOne ? 'The file goes on' : 'The files go on'} as soon as one is closed.`;
   return isOne ? `${first.upload.name} is on its way.` : `${coming.length} files are on their way.`;
 }

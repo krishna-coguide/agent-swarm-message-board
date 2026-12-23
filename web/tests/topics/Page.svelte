@@ -24,7 +24,7 @@
   const go: Go = (view, history) => goTo(addressOf(board.swarm, view), history);
 </script>
 
-{#snippet below()}<Below {typing} isPhone={innerWidth < 761} />{/snippet}
+{#snippet below()}<Below {typing} isPhone={innerWidth < 761} within={null} />{/snippet}
 
 <Frame
   boards={[board]}
@@ -54,7 +54,7 @@
 >
   {#snippet children(room)}
     {#if page.type === 'topics'}
-      <AllTopics {board} {room} {topics} />
+      <AllTopics {board} {room} {topics} swarms={[]} />
     {:else if page.type === 'window'}
       <Window {board} {choice} view={page.view} {go} {room} />
     {/if}

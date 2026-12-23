@@ -120,6 +120,199 @@ test('a new topic: first she takes the offers away, then she says in which swarm
   expect(await place(page)).toEqual(['support', 'pay']);
 });
 
+test('a new topic, and one after the other is out of reach: each says why, and nothing claims to know', async ({
+  page,
+  swarms,
+}) => {
+  fill(swarms);
+  const { platform, support } = swarms;
+  support.refusal = { code: 'key_changed' };
+  await open(page);
+  // One of support, but who knows that now?
+  await page.keyboard.type('promises');
+  const rows = list(page).locator('p, button');
+  await expect(rows).toHaveText([/^platform\s*$/, 'promises', /^support\s*new key$/]);
+  const sentence = page.getByText('Nobody has spoken here yet');
+  await expect(sentence).toHaveCount(0);
+  await expect(page.locator('footer')).toContainText('Where? Choose a swarm');
+
+  platform.refusal = { code: 'swarm_closed' };
+  await platform.cut();
+  await waitOnce(page);
+  await expect(rows).toHaveText([/^platform\s*closed$/, /^support\s*new key$/]);
+  await expect(page.locator('footer')).toContainText('None of your swarms can be reached.');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Control+Enter');
+  await expect(line(page)).toHaveValue('promises');
+  expect(await place(page)).toEqual([null]);
+  await expect(button(page, 'Post')).toBeDisabled();
+});
+
+for (const width of [1440, 390])
+  test(`a letter that no topic can have falls out with a word, ${width} wide, but not over what stops her`, async ({
+    page,
+    swarms,
+  }) => {
+    fill(swarms);
+    await page.setViewportSize({ width, height: 800 });
+    await open(page);
+    const says = page.locator('footer p').first();
+    const words = 'a to z, 0 to 9 and -, nothing else.';
+    await page.keyboard.type('\u00fc');
+    await expect(says).toHaveText(words);
+    await page.keyboard.type('gr');
+    await expect(says).toHaveText('Where? Choose a swarm');
+    await page.keyboard.type('\u00fc');
+    await expect(says).toHaveText(words);
+    await expect(line(page)).toHaveValue('gr');
+    await text(page).focus();
+    await expect(says).toHaveText('Where? Choose a swarm');
+    await line(page).focus();
+    for (const server of Object.values(swarms)) server.turnOut({ code: 'key_changed' });
+    await expect(says).toHaveText('None of your swarms can be reached.');
+    await page.keyboard.type('\u00fc');
+    await expect(line(page)).toHaveValue('gr');
+    await expect(says).toHaveText('None of your swarms can be reached.');
+  });
+
+test('none can take it from the start: the foot says so, and typing changes nothing in it', async ({
+  page,
+  swarms,
+}) => {
+  fill(swarms);
+  swarms.platform.refusal = { code: 'swarm_closed' };
+  swarms.support.refusal = { code: 'key_changed' };
+  await open(page);
+  const foot = page.locator('footer');
+  const says = foot.locator('p');
+  const both = ['None of your swarms can be reached.', 'Go on writing, it is kept here.'];
+  await expect(says).toHaveText(both);
+  const before = await foot.boundingBox();
+  await page.keyboard.type('promises');
+  await expect(list(page).getByText('closed')).toBeVisible();
+  await expect(says).toHaveText(both);
+  expect(await foot.boundingBox()).toEqual(before);
+  swarms.support.refusal = null;
+  await page.evaluate(() => void window.together.letIn('support'));
+  await expect(says).toHaveText(['Where? Choose a swarm', /^\s*Only you see this so far\./]);
+});
+
+test('both lines drop and are back, one after the other: foot and list say so at once', async ({
+  page,
+  swarms,
+}) => {
+  fill(swarms);
+  await open(page);
+  await page.keyboard.type('zebra');
+  const sentence = page.getByText('Nobody has spoken here yet');
+  await expect(sentence).toBeVisible();
+  for (const server of Object.values(swarms)) await server.cut();
+  const foot = page.locator('footer');
+  await expect(foot).toContainText('No connection. Go on writing, it is kept here.');
+  await expect(sentence).toHaveCount(0);
+  await expect(list(page).getByRole('button')).toHaveCount(0);
+  swarms.support.onHello = () => false;
+  await waitOnce(page);
+  await expect(foot).toContainText('Where? Choose a swarm');
+  await expect(button(page, 'zebra in platform')).toBeVisible();
+  await expect(list(page).getByText('no connection')).toHaveCount(1);
+  await expect(sentence).toHaveCount(0);
+  swarms.support.onHello = () => true;
+  await expect(async () => {
+    await waitOnce(page);
+    await expect(button(page, 'zebra in support')).toBeVisible({ timeout: 100 });
+  }).toPass();
+  await expect(sentence).toBeVisible();
+});
+
+const refused = { code: 'key_changed' } as const;
+async function letIn(page: Page, server: Server, swarm: string): Promise<void> {
+  server.refusal = null;
+  const isIn = (name: string) => {
+    const board = window.together.boards.find(({ swarm }) => swarm === name);
+    return Boolean(board?.topics && board.following);
+  };
+  await page.evaluate((name) => void window.together.letIn(name), swarm);
+  await expect.poll(() => page.evaluate(isIn, swarm)).toBe(true);
+}
+const placesOf = (page: Page, swarm: string) =>
+  list(page)
+    .getByRole('button', { name: `in ${swarm}` })
+    .evaluateAll((all) =>
+      all.map((one) => {
+        const { x, y, width } = one.getBoundingClientRect();
+        return [one.textContent.trim(), x, y, width];
+      }),
+    );
+
+test('one that is back stands there at once if it moves nothing, else with her next letter', async ({
+  page,
+  swarms,
+}) => {
+  fill(swarms);
+  const { platform, support } = swarms;
+  platform.refusal = refused;
+  support.refusal = refused;
+  await open(page);
+  await page.keyboard.type('zebra');
+  await expect(list(page).getByText('new key')).toHaveCount(2);
+
+  await letIn(page, support, 'support');
+  await expect(button(page, 'zebra in support')).toBeVisible();
+  await expect(list(page).getByText('new key')).toHaveCount(1);
+  await expect(lit(page)).toHaveCount(0);
+  const before = await placesOf(page, 'support');
+
+  await letIn(page, platform, 'platform');
+  await expect(list(page).getByText('new key')).toHaveCount(1);
+  expect(await placesOf(page, 'support')).toEqual(before);
+  await page.keyboard.type('s');
+  await expect(button(page, 'zebras in platform')).toBeVisible();
+  await expect(list(page).getByText('new key')).toHaveCount(0);
+});
+
+test('one is back and has her word whole: Enter still takes the topic it lit before', async ({
+  page,
+  swarms,
+}) => {
+  const { platform, support } = swarms;
+  platform.store('heron', null, 'Late', ['refunds-late']);
+  support.store('moss', null, 'Refunds', ['refunds']);
+  support.refusal = refused;
+  await open(page);
+  await page.keyboard.type('refunds');
+  await expect(lit(page)).toHaveAccessibleName('refunds-late in platform');
+  await letIn(page, support, 'support');
+  await page.keyboard.press('Enter');
+  expect(await place(page)).toEqual(['platform', 'refunds-late']);
+});
+
+for (const [what, width, height, typed, others, atOnce] of [
+  ['a list with too little room', 1280, 400, '', 3, 3],
+  ['a row where nothing has to go', 360, 640, '', 2, 1],
+  ['a row where one of the others would go', 460, 640, '', 3, 0],
+  ['a row, and she has typed a new word', 360, 640, 'zebra', 1, 1],
+] as const)
+  test(`the last one is back in ${what}: none of the others goes or moves`, async ({
+    page,
+    swarms,
+  }) => {
+    fill(swarms);
+    swarms.support.refusal = refused;
+    await page.setViewportSize({ width, height });
+    await open(page);
+    await page.keyboard.type(typed);
+    await expect(list(page).getByText('new key')).toBeVisible();
+    await expect(list(page).getByRole('button')).toHaveCount(others);
+    const before = await placesOf(page, 'platform');
+    await letIn(page, swarms.support, 'support');
+    await expect(list(page).getByText('new key')).toHaveCount(atOnce ? 0 : 1);
+    await expect(list(page).getByRole('button', { name: 'in support' })).toHaveCount(atOnce);
+    expect(await placesOf(page, 'platform')).toEqual(before);
+    await page.keyboard.type('s');
+    await expect(list(page).getByText('new key')).toHaveCount(0);
+  });
+
 test('the list ends above the edge of the window', async ({ page, swarms }) => {
   fill(swarms);
   const HEIGHT = 400;

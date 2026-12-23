@@ -45,6 +45,10 @@ export function waitOf({ limit, until, isAgain }: Queued, whose: Whose): [string
 export const hasWaited = (state: Sent['state']): boolean =>
   state.type === 'refused' && state.refusal.code === 'over_limit';
 
+/** Above the field two lines say why it is not there yet. */
+export const isPutOff = (state: Sent['state']): boolean =>
+  waitIn(state) !== null || hasWaited(state);
+
 /** Why a text is not posted yet, once it no longer waits. */
 export const lateOf = (limit: Limit, whose: Whose): string =>
   limit === 'items'

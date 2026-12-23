@@ -5,7 +5,7 @@ import { untrack } from 'svelte';
 import { createSubscriber, SvelteMap } from 'svelte/reactivity';
 import type { Follows, Place, Source } from '../wire';
 import type { LiveBoard } from './board.svelte';
-import type { MergedBest, PlacedRow } from './board';
+import type { MergedBest, MergedList, PlacedRow } from './board';
 import { Presence } from './presence.svelte';
 import { liftOf, type RankedList, RankedMerger, type RankedPart, type RankedPost } from './ranked';
 import type { LiveSession } from './session.svelte';
@@ -20,6 +20,8 @@ class Ranking {
   follows = $state.raw<readonly Follows[]>([]);
   /** She was sent away, and the board has let go of its posts. */
   isAway = false;
+  /** The newest number that its list by time had when this order was asked for. */
+  since = $state.raw<number | null>(null);
   private pages = 0;
   private isAsking = false;
 
@@ -94,21 +96,28 @@ export class LiveBest implements MergedBest {
       return {
         swarm,
         loaded: ranking?.loaded ?? null,
-        isLetIn: this.letIn(swarm),
+        isLetIn: this.feed().isLetIn(swarm),
         next: ranking?.next ?? null,
         isAwaited: this.presence.isAwaited(session),
         more: () => void ranking?.more(),
       };
     }),
   );
-  private readonly shownRows = $derived.by(
-    (): readonly PlacedRow[] | null =>
-      this.shown?.list.shown?.flatMap(({ swarm, item }) => {
-        const board = this.presence.inside.find((session) => session.swarm === swarm)?.board;
-        const row = board?.row(item);
-        return board && row ? [{ board, row }] : [];
-      }) ?? null,
+  /** What she has posted since stands on top until the order is made anew. */
+  private readonly own = $derived.by(() =>
+    (this.feed().rows ?? []).filter(({ board, row: { listed } }) => {
+      const since = this.shown?.rankings.get(board.swarm)?.since ?? Infinity;
+      return listed.author === board.me && listed.item > since;
+    }),
   );
+  private readonly shownRows = $derived.by((): readonly PlacedRow[] | null => {
+    const ranked = this.shown?.list.shown?.flatMap(({ swarm, item }) => {
+      const board = this.presence.inside.find((session) => session.swarm === swarm)?.board;
+      const row = board?.row(item);
+      return board && row ? [{ board, row }] : [];
+    });
+    return ranked ? [...this.own, ...ranked.filter((placed) => !this.isOwn(placed))] : null;
+  });
   private readonly follow = createSubscriber(() =>
     $effect.root(() => {
       this.isLookedAt = true;
@@ -122,8 +131,8 @@ export class LiveBest implements MergedBest {
 
   constructor(
     private readonly known: () => readonly LiveSession[],
-    /** What waits in the list by time does not come in here by another way. */
-    private readonly letIn: (swarm: string) => RankedPart['isLetIn'],
+    /** The list by time. What waits there does not come in here by another way. */
+    private readonly feed: () => Pick<MergedList, 'rows' | 'isLetIn'>,
   ) {
     this.presence = new Presence(known);
   }
@@ -138,7 +147,21 @@ export class LiveBest implements MergedBest {
     return this.shown?.list.hasMore ?? false;
   }
 
-  reasonFor({ board, row }: PlacedRow): { topic: string } | 'author' | null {
+  /** Another one each time the order on view is. Null before the first. */
+  get order(): object | null {
+    this.follow();
+    return this.shown;
+  }
+
+  get isComing(): boolean {
+    this.follow();
+    return this.shown !== this.making;
+  }
+
+  reasonFor(placed: PlacedRow): { topic: string } | 'author' | null {
+    // She knows why.
+    if (this.isOwn(placed)) return null;
+    const { board, row } = placed;
     return liftOf(this.shown?.rankings.get(board.swarm)?.follows ?? [], row);
   }
 
@@ -149,6 +172,10 @@ export class LiveBest implements MergedBest {
   more(): void {
     this.making.merger.more();
     this.presence.waitFor(this.making.merger.awaited());
+  }
+
+  private isOwn({ board, row }: PlacedRow): boolean {
+    return this.own.some((own) => own.board === board && own.row.listed.item === row.listed.item);
   }
 
   private changed(parts: readonly RankedPart[]): void {
@@ -171,6 +198,10 @@ export class LiveBest implements MergedBest {
         if (ranking.isAway && board) void ranking.refill();
         ranking.isAway = isAway;
       }
+      // At once, or as soon as that list is there, from its top.
+      const list = board?.list(FEED, '');
+      const made = rankings.get(swarm);
+      if (made && list?.loaded && list.waiting !== 'many') made.since ??= list.loaded[0]?.item ?? 0;
     }
   }
 }

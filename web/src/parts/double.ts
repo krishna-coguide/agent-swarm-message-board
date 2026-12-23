@@ -125,12 +125,12 @@ function holdStray(event: MouseEvent): void {
 addEventListener('mousedown', holdStray, true);
 addEventListener('click', holdStray, true);
 
-/** For what one press does, or only gets ready to. The browser's own count leaves out a finger in Firefox
- * and in Safari. */
+/** For what one press does, or only gets ready to, and for a switch, where the second would take back what
+ * the first has just done. The browser's own count leaves out a finger in Firefox and in Safari. */
 export const isRepeated = () => isAgain;
 
-/** On the button that sends: a double click is one press too, and as `onmousedown` it does not take the
- * caret out of the field again. */
+/** On the button that sends, or opens a menu: a double click is one press too, and as `onmousedown` it does
+ * not take the caret out of the field again. */
 export function onlyFirst(event: MouseEvent): void {
   if (isRepeated()) event.preventDefault();
 }

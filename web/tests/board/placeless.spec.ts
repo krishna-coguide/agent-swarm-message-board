@@ -1259,6 +1259,89 @@ test.describe('only one swarm is left', () => {
   });
 });
 
+test.describe('a photo that is still being read', () => {
+  /** She has chosen it, and the page is not done with it before `read`. */
+  const choosePhoto = async (page: Page) => {
+    const gate = await page.evaluateHandle(async () => {
+      const canvas = new OffscreenCanvas(1, 1);
+      canvas.getContext('2d');
+      const photo = new File([await canvas.convertToBlob()], 'photo.png', { type: 'image/png' });
+      const look = window.createImageBitmap;
+      const { promise, resolve } = Promise.withResolvers<null>();
+      window.createImageBitmap = async (file: ImageBitmapSource) => {
+        await promise;
+        return look(file);
+      };
+      const { uploads } = window.together;
+      const done = uploads.add([photo]).then((added) => uploads.append(added));
+      return { resolve, done };
+    });
+    return () =>
+      gate.evaluate(async ({ resolve, done }) => {
+        resolve(null);
+        await done;
+      });
+  };
+  /** This tab has heard of nothing when it goes on. */
+  const signIn = (page: Page, names: Record<string, string>) =>
+    page.evaluate((names) => {
+      for (const key of Object.keys(localStorage)) if (key !== 'last') localStorage.removeItem(key);
+      for (const [swarm, name] of Object.entries(names))
+        localStorage.setItem(`name/${swarm}`, name);
+    }, names);
+  const LINE = '![](<photo.png>)';
+
+  test('moss is in where she was, and this tab has not heard of it: he gets nothing of it', async ({
+    page,
+  }) => {
+    await open(page);
+    const read = await choosePhoto(page);
+    await signIn(page, { platform: 'moss', support: 'moss' });
+    await read();
+    expect(await shown(page)).toEqual(EMPTY);
+    expect(await left(page, 'photo.png')).toEqual([]);
+    expect(await lies(page)).toEqual([]);
+  });
+
+  test('moss is in at support by then: it is hers alone, and goes with her', async ({ page }) => {
+    await open(page);
+    const read = await choosePhoto(page);
+    await signIn(page, { platform: 'dana', support: 'moss' });
+    await read();
+    expect((await shown(page)).body).toBe(LINE);
+    expect(await left(page, 'of/support/moss/anywhere')).toEqual([]);
+    expect(await left(page, 'of/platform/dana/anywhere')).toHaveLength(1);
+    await signOut(page, 'platform');
+    expect(await shown(page)).toEqual(EMPTY);
+    expect(await left(page, 'photo.png')).toEqual([]);
+  });
+
+  test('only one swarm is left: its New post takes it over once it is read', async ({ page }) => {
+    await open(page);
+    await write(page, RELEASE_WORDS);
+    const read = await choosePhoto(page);
+    await signOut(page, 'support');
+    await page.evaluate(() => window.together.takeOver());
+    await read();
+    const body = `It is out.\n\n${LINE}`;
+    expect((await shown(page)).body).toBe(body);
+    await page.evaluate(() => window.together.takeOver());
+    expect((await own(page, 'platform')).body).toBe(body);
+    expect(await lies(page)).toEqual([]);
+  });
+
+  test('signing out of the last swarm would lose it', async ({ page }) => {
+    await open(page);
+    const read = await choosePhoto(page);
+    expect(await stakeOf(page, 'support')).toBe('nothing');
+    await signOut(page, 'support');
+    expect(await stakeOf(page, 'platform')).toBe('begun');
+    await signOut(page, 'platform');
+    await read();
+    expect(await left(page, 'photo.png')).toEqual([]);
+  });
+});
+
 test.describe('its files', () => {
   const HOURS = 'Opening hours\n';
   const HASH = createHash('sha256').update(HOURS).digest('hex');
@@ -1619,7 +1702,7 @@ test.describe('its files', () => {
   });
 
   for (const isHeard of [true, false])
-    test(`a file is still being read, and another tab throws the text away, ${isHeard ? 'heard' : 'not heard'} of: it goes into none that lies there`, async ({
+    test(`a file is still being read, and another tab throws the text away, ${isHeard ? 'heard' : 'not heard'} of: it goes too, and into none that lies there`, async ({
       page,
       swarms,
     }) => {
@@ -1631,7 +1714,7 @@ test.describe('its files', () => {
       const other = await another(page, swarms);
       expect((await shown(other)).title).toBe('Release');
       const chosen = await page.evaluateHandle((isHeard) => {
-        const { draft, uploads } = window.together;
+        const { uploads } = window.together;
         const { slice } = Blob.prototype;
         const read = Promise.withResolvers<null>();
         if (!isHeard) window.addEventListener('storage', (e) => e.stopImmediatePropagation(), true);
@@ -1640,25 +1723,22 @@ test.describe('its files', () => {
           some.arrayBuffer = () => read.promise.then(() => new ArrayBuffer());
           return some;
         };
-        const done = uploads.add([new File(['b'], 'b.txt')]).then(() => {
-          draft.body += '[b.txt](<b.txt>)';
-          uploads.keep(['b.txt']);
-        });
+        const done = uploads.add([new File(['b'], 'b.txt')]).then((added) => uploads.append(added));
         return { read, done };
       }, isHeard);
       await write(other, { title: '', body: '' });
-      if (isHeard) await expect.poll(() => shown(page)).toEqual(EMPTY);
+      if (isHeard) await expect.poll(async () => (await shown(page)).title).toBe('');
       await chosen.evaluate(({ read, done }) => {
         read.resolve(null);
         return done;
       });
-      expect((await shown(page)).body).toBe('[b.txt](<b.txt>)');
+      expect((await shown(page)).body).not.toContain('b.txt');
       const bodies = await page.evaluate(() =>
         Object.keys(localStorage)
           .filter((key) => key.startsWith('anywhere/'))
           .map((key) => JSON.parse(localStorage.getItem(key) ?? '').text.body),
       );
-      expect(bodies.sort()).toEqual(['Another one', '[b.txt](<b.txt>)']);
+      expect(bodies).toEqual(['Another one']);
     });
 
   test('one is gone, another is still to go up: both are said', async ({ page }) => {

@@ -325,17 +325,15 @@ acceptable and lag handled. A channel send is not durable delivery.
     only for a `MouseEvent`, as `web/src/door/Door.svelte::onlyNew` does: its answer stays
     from the last press by hand. A button that sends its form has `onlyFirst` on `click`,
     and on `mousedown` too if the caret should stay in the field
-    (`web/src/window/Reply.svelte`).
+    (`web/src/window/Reply.svelte`). So has one with `popovertarget`, or a double press
+    opens the menu and shuts it again (`web/src/frame/Menu.svelte`).
 
   Check: read each hit of `DOUBLE_MS` and `detail` outside `double.ts`; one that only
   tells the keyboard from a hand is fine, or also stops a double click slower than that, as
   `web/src/feeds/Spot.svelte::press`. At a phone's width, by finger, in WebKit and Firefox:
   one tap on the button and one 4 px beside it must act as before; then two taps 180 ms
   apart. Tests: `web/tests/twice.spec.ts`. Before you press twice at one place in a test,
-  read `later` and `laterOpen` in `web/tests/press.ts`. Still to be mended: the switches in
-  `web/src/window/Follow.svelte`, `web/src/parts/Votes.svelte` and
-  `web/src/window/Comment.svelte`. Whoever mends one takes it off this list in the same
-  commit.
+  read `later` and `laterOpen` in `web/tests/press.ts`.
 - What the browser keeps for a name stands under `web/src/remembered.ts::keyOf`, because
   signing out clears by that beginning. Only that file keeps anything about a name
   elsewhere, and clears it itself. Before you write words that somebody has begun,

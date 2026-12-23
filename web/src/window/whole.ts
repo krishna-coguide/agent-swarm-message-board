@@ -58,7 +58,7 @@ function isLow(line: Element): boolean {
   const above = line.querySelector('[data-above]')?.getBoundingClientRect();
   if (!above || !line.hasAttribute('data-broken')) return false;
   return [...line.querySelectorAll('[data-stays]')].some(
-    (part) => part.textContent?.trim() && part.getBoundingClientRect().top >= above.bottom,
+    (part) => part.getBoundingClientRect().top >= above.bottom,
   );
 }
 
@@ -91,8 +91,13 @@ function measure(lines: Element[]): void {
   for (const line of lines) line.removeAttribute('data-broken');
   fit(lines);
   breakLines(lines, ['', 'all', 'all name']);
+  // First only the age goes down, beside what stands there.
+  const tight = lines.filter(isTopicCut);
+  for (const line of tight) line.setAttribute('data-broken', 'aged');
+  fit(tight);
+  // Beside a long record it goes to the next line by itself, and is whole there while the name is cut.
+  const sunk = tight.filter((line) => isTopicCut(line) || isNameCut(line));
   // Without it and the age there can be room for more beside the name, so all of it is asked anew.
-  const sunk = lines.filter(isTopicCut);
   for (const line of sunk) line.setAttribute('data-broken', 'sunk');
   fit(sunk);
   breakLines(sunk, ['sunk all', 'sunk all name']);
@@ -135,9 +140,9 @@ function lineAround(node: Node | null): Element | undefined {
  * keeps its size. It gets `all` if the name is cut even so, and then keeps only its age beside it, and
  * `name` as well if even that is too much. It gets `wide` if a `data-above` that says so is wider than
  * the line, and `low` if a part with `data-stays` has no room beside the one with `data-above`. It gets
- * `sunk` if a part with `data-sinks` is cut beside the name: that goes down then, and the age with it, and
- * `apart` if the two would not stand side by side there. All of that is decided when the line is made and
- * at a new width. */
+ * `aged` if a part with `data-sinks` is cut beside the name and the age: then the age goes down. If it is
+ * cut even so it gets `sunk`, and that part goes down with the age, and `apart` if the two would not stand
+ * side by side there. All of that is decided when the line is made and at a new width. */
 export const whole: Attachment = (line) => {
   watched.add(line);
   byWidth.observe(line);

@@ -750,6 +750,30 @@ test('who has answered can be pressed on the phone, and "Let others in" after th
   await expect(dana.room.getByRole('region', { name: 'Let others in' })).toBeVisible();
 });
 
+test('whom she answers stands on the phone in the place of "Let others in"', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  // With a file on the table no line stands above, and both have the same place.
+  const file = { ...answer(2, 'dana', '[a.log](a.log)'), files: [there('a.log', 'other')] };
+  await dana.open({ items: [post(1, 'moss', 'Hello'), file] });
+  const open = dana.room.getByRole('button', { name: 'Let others in' });
+  await expect(open).toBeVisible();
+  await dana.line.fill('And');
+  await expect(dana.room.getByText('Reply to moss')).toBeVisible();
+  await expect(open).toBeHidden();
+  await dana.line.fill('');
+  await expect(open).toBeVisible();
+
+  // Below a line it has a row of its own.
+  await dana.arrive(answer(3, 'dana', 'Morning.'));
+  await expect(dana.room.getByText('Morning.')).toBeVisible();
+  await dana.line.fill('And');
+  await expect(dana.room.getByText('Reply to moss')).toBeVisible();
+  await expect(open).toBeVisible();
+});
+
 test('what lets others in stays open on the phone when somebody answers', async ({
   dana,
   page,
@@ -959,6 +983,12 @@ for (const [count, where] of [
       await expect(dana.room.getByText('1 more')).toBeVisible();
       await page.keyboard.type(' And more.');
       await expect(words).toHaveValue('Mine too. And more.');
+      // It is drawn already, or its frame would be empty once it is in front.
+      const waiting = dana.room.locator('figure[aria-label="next.png"] canvas');
+      await expect(waiting).toBeHidden();
+      await expect
+        .poll(() => waiting.evaluate((canvas: HTMLCanvasElement) => canvas.width))
+        .toBe(320);
       await dana.room.getByRole('button', { name: 'Take out mine.png' }).click();
       const next = dana.room.getByRole('textbox', { name: 'What next.png shows' });
       await expect(next).toHaveValue('Mine too. And more.');
@@ -974,6 +1004,36 @@ for (const [count, where] of [
     await expect(dana.line).toHaveValue(/^Mine too/);
   });
 }
+
+test('a picture that is still being read answers whom it was pasted for, whoever speaks meanwhile', async ({
+  dana,
+  page,
+}) => {
+  await dana.takeFiles();
+  await page.clock.install();
+  await dana.open({ items: [post(1, 'heron', 'Good morning'), answer(2, 'moss', 'What is red?')] });
+  const gate = await page.evaluateHandle(() => {
+    const [look, { promise, resolve }] = [window.createImageBitmap, Promise.withResolvers<null>()];
+    window.createImageBitmap = async (file: ImageBitmapSource) => {
+      await promise;
+      return look(file);
+    };
+    return { read: () => resolve(null) };
+  });
+  await dana.line.focus();
+  await dana.paste('build.png');
+  await expect(dana.room.getByText('build.png is on its way.')).toBeVisible();
+  await dana.arrive(answer(3, 'pip', 'Good morning, all'));
+  await page.clock.runFor(10_000);
+  await expect(dana.room.getByText('Good morning, all')).toBeVisible();
+  await gate.evaluate(({ read }) => read());
+  const reply = dana.room.getByRole('button', { name: 'Reply', exact: true });
+  await expect(reply).toBeEnabled();
+  await reply.click();
+  await expect
+    .poll(async () => (await dana.stored()).at(-1))
+    .toMatchObject({ author: 'dana', to: 2 });
+});
 
 test('a second file dropped in front of the first leaves her line as it is', async ({
   dana,
@@ -1164,6 +1224,17 @@ for (const viewport of [
     await page.evaluate(() => (window.board.offlineSince = Date.now()));
     await expect(page.getByText('No connection.')).toBeVisible();
     expect(await place()).toEqual(before);
+    const crowd = (isCrowded: boolean) =>
+      page.evaluate((isCrowded) => (window.board.isCrowded = isCrowded), isCrowded);
+    await crowd(true);
+    await expect(dana.room.locator('.status')).toHaveText(
+      viewport.width < 500
+        ? 'Open ten times. Close one.'
+        : 'Open ten times. Close one, it is kept here.',
+    );
+    expect(await place()).toEqual(before);
+    await crowd(false);
+    await expect(page.getByText('No connection.')).toBeVisible();
     await page.evaluate(() => {
       window.board.offlineSince = null;
       window.board.fate = 'silence';

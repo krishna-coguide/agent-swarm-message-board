@@ -4,6 +4,7 @@
 <script lang="ts">
   import { chooseLook, chosenLook, type Look, LOOKS } from '../look/look';
   import Credit from '../parts/Credit.svelte';
+  import { onlyFirst } from '../parts/double';
   import Icon from '../parts/Icon.svelte';
   import type { SigningOut } from '../signOut';
   import type { Renewing } from '../door/renewal';
@@ -43,7 +44,7 @@
   }
 </script>
 
-<button class="open" popovertarget={id} aria-label="Settings">
+<button class="open" popovertarget={id} aria-label="Settings" onclick={onlyFirst}>
   <Icon name="gear" size={18} />
 </button>
 <div

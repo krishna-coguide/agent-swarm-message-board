@@ -143,6 +143,42 @@ test('a post does not go out after its time, however long the computer slept', a
   expect(line.sent).toEqual([vote('up')]);
 });
 
+test('whoever asks the same question while it is open gets that answer', async () => {
+  const line = new Line();
+  line.connect();
+  const answers = [line.calls.ask(topics), line.calls.ask(topics)];
+  line.calls.disconnected();
+  answers.push(line.calls.ask(topics));
+  line.connect();
+  line.answerAll();
+  expect(await Promise.all(answers)).toEqual([REFUSED, REFUSED, REFUSED]);
+  expect(line.sent).toEqual([topics, topics]);
+});
+
+test('whoever asks after a change gets an answer that knows of it', () => {
+  const line = new Line();
+  line.connect();
+  void line.calls.ask(topics);
+  void line.calls.ask(vote('up'));
+  void line.calls.ask(topics);
+  void line.calls.ask(topics);
+  line.answerAll();
+  expect(line.sent).toEqual([topics, vote('up'), topics]);
+});
+
+test('a question that can be taken back is asked for itself', async () => {
+  const line = new Line();
+  const leaving = new AbortController();
+  const left = line.calls.ask(topics, { signal: leaving.signal });
+  const stays = line.calls.ask(topics);
+  leaving.abort(new Error('gone'));
+  line.connect();
+  line.answerAll();
+  await expect(left).rejects.toThrow('gone');
+  expect(await stays).toEqual(REFUSED);
+  expect(line.sent).toEqual([topics]);
+});
+
 test('an answer from an old connection settles nothing', () => {
   const line = new Line();
   line.connect();
