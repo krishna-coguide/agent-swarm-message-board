@@ -58,6 +58,8 @@ export class Server {
   readonly ranks = new Map<number, number>();
   /** Who is found by the beginning of a name. */
   members: string[] = [];
+  /** A name that nobody has. */
+  nobody: string | null = null;
   /** Of every author. */
   talksWith: TalksWith | null = null;
   /** Instead of `welcome`. */
@@ -187,6 +189,7 @@ export class Server {
         return { type: 'watching' };
       case 'feed': {
         const { before, source, words } = call;
+        if (source.type === 'author' && source.name === this.nobody) return { code: 'not_found' };
         if (this.givesNoRows) return this.givesNoRows;
         if (source.type === 'subscription' && !this.subscriptions()[source.name])
           return { code: 'subscription_gone', name: source.name };

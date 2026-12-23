@@ -43,6 +43,40 @@ test('on the phone Back takes away what lies on top, and the page under it stays
   await expect(hers).toHaveCount(0);
 });
 
+// In all three browsers: Firefox leaves what it can see a part of where it is.
+test('without a connection no row that Tab reaches stays behind the line, and a press moves none', async ({
+  dana,
+  page,
+  browserName,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 400 });
+  await dana.open();
+  await page.evaluate(() => (window.board.offlineSince = Date.now()));
+  const line = dana.list.getByText(/^No connection since/).locator('..');
+  const top = (await line.boundingBox())?.y ?? 0;
+  const rows = dana.list.locator('a[data-item]');
+  const lowest = (row: Locator) =>
+    row.evaluate((element) => element.getBoundingClientRect().bottom);
+
+  // By hand: the row under the line shows above it, and stays there.
+  const bottoms = await Promise.all((await rows.all()).map(lowest));
+  const half = bottoms.findIndex((bottom) => bottom > top + 4);
+  const { x = 0, y = 0 } = (await rows.nth(half).boundingBox()) ?? {};
+  expect(y).toBeLessThan(top);
+  await page.mouse.click(x + 40, Math.min(y + 10, top - 2));
+  await expect(rows.nth(half)).toHaveAttribute('aria-current');
+  expect(await lowest(rows.nth(half))).toBe(bottoms[half]);
+
+  await rows.first().focus();
+  // Safari goes to links only with this key.
+  const tab = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
+  for (let step = 1; step <= 12; step += 1) {
+    await page.keyboard.press(tab);
+    await expect.poll(() => lowest(dana.list.locator(':focus'))).toBeLessThanOrEqual(top);
+  }
+  await expect(rows.first()).not.toBeInViewport();
+});
+
 // In all three browsers: what holds the page still differs in them.
 test('new posts wait until they are let in, and what is being read does not move', async ({
   dana,

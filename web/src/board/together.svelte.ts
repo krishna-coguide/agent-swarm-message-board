@@ -15,6 +15,7 @@ import {
 } from '../remembered';
 import { Anywhere, LivePlaceless } from './anywhere.svelte';
 import { apart } from './apart.svelte';
+import { isIn } from './begun';
 import { LiveBest } from './best.svelte';
 import type { MergedBest, MergedList, PlacedRow, Together, Unkept, Words } from './board';
 import type { LiveBoard } from './board.svelte';
@@ -42,7 +43,12 @@ export class LiveTogether implements Together {
     this.known.some(({ mine }) => mine?.unsettled.some(({ from }) => from === id)),
   );
   readonly draft: LivePlaceless = apart(
-    () => new LivePlaceless(this.anywhere, () => this.uploads.follow()),
+    () =>
+      new LivePlaceless(
+        this.anywhere,
+        () => this.uploads.follow(),
+        () => this.uploads.stay(),
+      ),
   );
   readonly uploads: Uploads = apart(() => new Uploads(null, this.draft, this.anywhere));
   private readonly closed = new AbortController();
@@ -84,18 +90,25 @@ export class LiveTogether implements Together {
     this.uploads.follow();
     this.stopFollowing = this.followSwarms();
     // Before `look`, which hears of the same.
-    this.stopListening = onRemembered((swarm, isIn, name) => {
-      if (swarm !== null && isIn) {
+    this.stopListening = onRemembered((swarm, hasCome, name) => {
+      if (swarm !== null && hasCome) {
         // One that is open stays hers under her hands, whoever has signed in.
         if (swarm !== this.door && !this.sessions.get(swarm)?.board) this.session(swarm);
       } else
         for (const gone of swarm === null ? [...this.sessions.keys()] : [swarm]) {
+          const session = this.sessions.get(gone);
+          const me = session?.mine?.me;
+          if (session && me !== undefined && isIn({ swarm: gone, name: me })) {
+            // This tab hears of it late, and she is in again: all of hers stays. Only the cookie is
+            // another one.
+            if (gone !== this.door) void session.connect();
+            continue;
+          }
           // The other tab has seen to what is kept, but some may stand only on this page.
-          const me = this.sessions.get(gone)?.mine?.me;
           if (me !== undefined) this.giveBack({ swarm: gone, name: me });
           this.end(gone);
         }
-      if (swarm === null || isIn || name === null) return;
+      if (swarm === null || hasCome || name === null) return;
       const left = { swarm, name };
       if (hasLeft(left)) this.anywhere.leave(left);
       clearLeft(left);
@@ -216,7 +229,8 @@ export class LiveTogether implements Together {
     const isLast = swarms().every((one) => who.some((other) => isSame(one, other)));
     if (this.anywhere.loses(who) || (isLast && this.uploads.isAdding)) stakes.push('begun');
     const stake = (['unconfirmed', 'begun'] as const).find((one) => stakes.includes(one));
-    const files = this.anywhere.onlyIn(leaving, this.uploads.bare, staying);
+    const has = (id: string, name: string) => this.uploads.bytesOf(id, name) !== null;
+    const files = this.anywhere.onlyIn(leaving, has, staying);
     // A closed swarm takes none any more.
     const open = leaving.filter((swarm) => !this.isClosed(swarm));
     const hasFeed = open.some((swarm) => this.hasFeedIn(swarm));
@@ -252,15 +266,9 @@ export class LiveTogether implements Together {
   private begunAnywhere(who: Remembered): Timed[] {
     // What is kept is not reactive, and whatever is written here changes this one too.
     void this.draft.written;
-    const { list } = this.uploads;
-    return this.anywhere.goingWith(who).map((found) => {
-      // Of another one this page has no bytes.
-      const files = found.id === this.draft.id ? list : [];
-      return wordsAnywhere(
-        found,
-        ({ name }) => files.find(({ upload }) => upload.name === name)?.upload.source ?? null,
-      );
-    });
+    return this.anywhere
+      .goingWith(who)
+      .map((found) => wordsAnywhere(found, ({ name }) => this.uploads.bytesOf(found.id, name)));
   }
 
   isPostToCome(id: string | null): boolean {
@@ -325,12 +333,15 @@ export class LiveTogether implements Together {
   private get unkeptAnywhere(): Unkept {
     // `unkeptOf` has counted it with the words of the swarm that it goes with.
     const closed = this.known.filter(({ swarm }) => this.isClosed(swarm));
-    const going = closed.flatMap(({ swarm }) => this.whoIn(swarm) ?? []);
-    if (going.some((who) => this.anywhere.goingWith(who).some(({ id }) => id === this.draft.id)))
-      return null;
+    const going = closed
+      .flatMap(({ swarm }) => this.whoIn(swarm) ?? [])
+      .flatMap((who) => this.anywhere.goingWith(who).map(({ id }) => id));
+    const isClosed = (id: string) => this.isClosed(this.anywhere.placeOf(id)?.swarm ?? null);
+    const away = inFiles(this.uploads.awayBut(going, isClosed));
+    if (going.includes(this.draft.id)) return away;
     const { place } = this.draft;
-    if (place === null || !this.isClosed(place)) return this.uploads.unkept;
-    return inFiles(this.uploads.list.map(({ upload }) => upload));
+    if (place === null || !this.isClosed(place)) return unkeptIn([this.uploads.unkept, away]);
+    return unkeptIn([inFiles(this.uploads.list.map(({ upload }) => upload)), away]);
   }
 
   /** A closed swarm gives no file back, so also one that it has got is only on this page. What was still
@@ -340,8 +351,8 @@ export class LiveTogether implements Together {
     return inFiles(this.wordsIn(swarm).flatMap(({ files }) => files));
   }
 
-  private isClosed(swarm: string): boolean {
-    const refusal = this.sessions.get(swarm)?.refusal;
+  private isClosed(swarm: string | null): boolean {
+    const refusal = swarm === null ? null : this.sessions.get(swarm)?.refusal;
     return typeof refusal === 'object' && refusal?.code === 'swarm_closed';
   }
 
@@ -432,6 +443,9 @@ class LiveMergedList implements MergedList {
     (): readonly PlacedRow[] | null =>
       this.merged.shown?.flatMap((placed) => this.rowOf(placed)) ?? null,
   );
+  private readonly broughtRows = $derived.by((): readonly PlacedRow[] =>
+    this.merger.brought().flatMap((placed) => this.rowOf(placed)),
+  );
   private readonly follow = createSubscriber(() =>
     $effect.root(() => {
       this.isLookedAt = true;
@@ -459,6 +473,11 @@ class LiveMergedList implements MergedList {
   get rows(): readonly PlacedRow[] | null {
     this.follow();
     return this.shownRows;
+  }
+
+  get brought(): readonly PlacedRow[] {
+    this.follow();
+    return this.broughtRows;
   }
 
   get waiting(): number | 'many' {

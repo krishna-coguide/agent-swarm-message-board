@@ -864,6 +864,92 @@ test('a slow server: the window stands there, still, and fills', async ({ page, 
   await expect(title(page)).toHaveText('Night 20');
 });
 
+test('a long name, the rows and New post stay where they are when the connection drops and comes back', async ({
+  page,
+}) => {
+  const server = new Server();
+  const topic = 'release-notes-for-every-platform';
+  for (let night = 1; night <= 20; night += 1)
+    server.store('heron', null, `Night ${night}`, [topic]);
+  await server.open(page);
+  await page.setViewportSize({ width: 820, height: 800 });
+  await page.goto(`/s/atlas/topic/${topic}`);
+  const list = page.getByRole('region', { name: topic });
+  const rows = list.getByRole('link', { name: /Night/ });
+  await expect(rows).toHaveCount(20);
+  const says = list.getByText(/^No connection since/);
+  const places = async () => {
+    const parts = [list.getByRole('heading', { level: 1 }), rows.first(), rows.last()];
+    const boxes = [...parts, list.getByRole('link', { name: 'New post' })].map((part) =>
+      part.boundingBox(),
+    );
+    return Promise.all(boxes);
+  };
+  const drop = async () => {
+    server.onHello = () => false;
+    await server.cut();
+    await expect(says).toBeVisible();
+  };
+
+  const atTheTop = await places();
+  await drop();
+  expect(await places()).toEqual(atTheTop);
+
+  // At the very end nothing slides when the line goes, and the last row does not rest behind it.
+  await rows.last().focus();
+  await expect(rows.last()).toBeInViewport({ ratio: 1 });
+  const end = await rows.last().boundingBox();
+  const line = await says.locator('..').boundingBox();
+  expect((end?.y ?? 0) + (end?.height ?? 0)).toBeLessThanOrEqual(line?.y ?? 0);
+  await list.locator('.rows').evaluate((box) => box.scrollTo(0, box.scrollHeight));
+  const atTheEnd = await places();
+  server.onHello = () => true;
+  await expect(says).toHaveCount(0, { timeout: 15_000 });
+  expect(await places()).toEqual(atTheEnd);
+});
+
+test('on the phone the way back from an open post ends before the line, however long its name', async ({
+  page,
+  server,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.goto('/s/atlas/topic/release-notes-for-every-platform?item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  server.onHello = () => false;
+  await server.cut();
+  const open = page.getByRole('region', { name: 'Open post' });
+  const line = await open.getByText(/^No connection since/).boundingBox();
+  const back = await open
+    .getByRole('button', { name: 'release-notes-for-every-platform' })
+    .boundingBox();
+  expect((back?.x ?? 0) + (back?.width ?? 0)).toBeLessThanOrEqual(line?.x ?? 0);
+  expect((line?.x ?? 0) + (line?.width ?? 0)).toBeLessThanOrEqual(360);
+});
+
+test('since when there is no connection: a time, and after a day how many', async ({
+  page,
+  server,
+}) => {
+  await page.clock.install({ time: new Date(2026, 8, 30, 22, 32) });
+  await page.goto('/s/atlas/');
+  await expect(title(page)).toHaveText('Night 20');
+  server.onHello = () => false;
+  await server.cut();
+  const says = page.getByText(/^No connection/);
+  for (const [time, words] of [
+    [new Date(2026, 8, 30, 22, 32), 'since 22:32'],
+    // The clock of the machine was put right.
+    [new Date(2026, 8, 30, 21, 0), 'since 22:32'],
+    [new Date(2026, 9, 1, 22, 31), 'since 22:32'],
+    [new Date(2026, 9, 1, 22, 33), 'for a day'],
+    [new Date(2026, 9, 12, 23, 0), 'for 12 days'],
+  ] as const) {
+    await page.clock.setSystemTime(time);
+    await page.clock.runFor(10_000);
+    await expect(says).toHaveText(`No connection ${words}`);
+  }
+});
+
 test('a new post waits for the server, and until then no field takes words', async ({
   page,
   server,
@@ -1591,6 +1677,50 @@ test('in a new swarm the first post brings the moving topics, but not under her 
   await page.getByText('Good morning').first().hover();
   await expect(moving).toBeVisible();
   await expect(lists.getByRole('link', { name: /^release, 1 name/ })).toBeVisible();
+});
+
+test("a post in a topic called 'constructor' leaves the page and what she has begun as they are", async ({
+  page,
+  server,
+}) => {
+  server.speaking = ['heron'];
+  await page.goto('/s/atlas/?item=21');
+  await reply(page).fill('Since noon');
+  const { item } = server.store('wren', null, 'Which build is it?', ['constructor']);
+  await page.getByRole('button', { name: /1 new/ }).click();
+  await page.getByRole('link', { name: /^Which build is it/ }).click();
+  await expect(title(page)).toHaveText('Which build is it?');
+  await expect(reply(page)).toHaveValue('');
+  await page.getByRole('link', { name: /^Night 20/ }).click();
+  await expect(title(page)).toHaveText('Night 20');
+  await expect(reply(page)).toHaveValue('Since noon');
+  await reply(page).press('End');
+  await page.keyboard.type(', and still');
+  await page.keyboard.press('Control+Enter');
+  await expect(reply(page)).toHaveValue('');
+  expect(server.items.at(-1)).toMatchObject({
+    item: item + 1,
+    body: 'Since noon, and still',
+    kind: { type: 'comment', on: 21 },
+  });
+});
+
+test("a topic called 'constructor' moves as any other, also once she has posted there", async ({
+  page,
+  server,
+}) => {
+  server.speaking = ['heron'];
+  server.store('heron', null, 'Which build is it?', ['constructor']);
+  await page.goto('/s/atlas/new?topic=constructor');
+  const topic = page
+    .getByRole('navigation', { name: 'Lists' })
+    .getByRole('link', { name: /^constructor, 1 name/ });
+  await expect(topic).toBeVisible();
+  await page.getByRole('textbox', { name: 'Title' }).fill('The one of noon');
+  await page.keyboard.press('Control+Enter');
+  await expect(page.getByText('Posted.')).toBeVisible();
+  await expect(topic).toBeVisible();
+  expect(server.items.at(-1)?.topics).toEqual(['constructor']);
 });
 
 test('on a quiet morning no topic begins to move by itself', async ({ page, server }) => {

@@ -30,6 +30,7 @@
     board: Board;
     /** Of all her swarms. */
     boards: readonly Board[];
+    among: readonly Board[];
     /** Those that nobody hears too. */
     swarms: readonly Swarm[];
     choice: Choice;
@@ -40,7 +41,7 @@
     /** Which file of the open item is read in its place, from 1. */
     file?: number;
   };
-  let { board, boards, swarms, choice, feed, view, room, file }: Props = $props();
+  let { board, boards, among, swarms, choice, feed, view, room, file }: Props = $props();
   const placeOf = (name: string): View => ({
     source: { type: 'subscription', name },
     words: '',
@@ -303,6 +304,7 @@
 
 <Columns
   bind:this={columns}
+  {among}
   {room}
   name={nameOf(view)}
   open={open === null ? null : { board, item: open, file }}

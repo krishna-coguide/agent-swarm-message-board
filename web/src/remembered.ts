@@ -109,9 +109,11 @@ export function dropPointers(id: string): void {
   }
 }
 
-/** She has signed out herself, and has not been in since, whoever stands there now. */
+/** She has signed out herself, and has not been in since, whoever stands there now. While her own name does
+ * she has not: a tab from before an update writes it without the mark, and there may be no room for that. */
 export const hasLeft = ({ swarm, name }: Remembered): boolean =>
-  localStorage.getItem(keyOf(swarm, name, IN)) === null;
+  localStorage.getItem(keyOf(swarm, name, IN)) === null &&
+  localStorage.getItem(nameKey(swarm)) !== name;
 
 /** In every tab that hears of her signing out: something can have been written in that same moment, and of
  * two tabs that leave the last two swarms each still sees the pointer of the other. A tab that has slept

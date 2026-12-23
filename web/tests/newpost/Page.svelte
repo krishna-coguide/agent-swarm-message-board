@@ -60,7 +60,7 @@
         onsit={(name, topics) => room.moving.sit(board, name, topics)}
       />
     {:else if page.type === 'window'}
-      <Window {board} {choice} view={page.view} {go} {room} />
+      <Window {board} boards={[board]} among={[board]} {choice} view={page.view} {go} {room} />
     {/if}
   {/snippet}
 </Frame>

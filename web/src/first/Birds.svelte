@@ -268,8 +268,9 @@
     return looksOf(names, places, seen, speakers.at(-2));
   });
 
-  /** What was heard of each before anybody moved: whoever comes up speaks once he is there. */
-  const heard: Record<string, number> = {};
+  /** What was heard of each before anybody moved: whoever comes up speaks once he is there. Without a
+   * prototype, or somebody called 'constructor' would stand in it from the start. */
+  const heard: Record<string, number> = Object.create(null);
   function syllablesOnce(name: string): number {
     const isMoving = stage.current !== stage.target && name !== writer;
     return (heard[name] = (isMoving ? heard[name] : undefined) ?? syllablesOf(name));

@@ -242,6 +242,7 @@ class History {
     this.expectWhole();
     this.expectStill(before, chance < 0.4);
     this.expectStored();
+    this.expectBrought();
     if (this.list.waiting.some(({ post }) => this.seen.has(post))) throw new Error('seen, and new');
     const isShown = (post: Post) => this.shown.some((placed) => placed.post === post);
     const inside = this.swarms.filter(({ isOut }) => !isOut);
@@ -299,6 +300,16 @@ class History {
     const loaded = this.swarms.flatMap(({ isOut, loaded }) => (isOut ? [] : (loaded ?? [])));
     const isShown = (post: Post) => shown.some((placed) => placed.post === post);
     if (!loaded.filter(isHers).every(isShown)) throw new Error('her own does not stand there');
+  }
+
+  private expectBrought(): void {
+    const waiting = new Set(this.list.waiting.map(({ post }) => post));
+    const brought = new Set(this.merger.brought().map(({ post }) => post));
+    const inside = this.swarms.filter(({ isOut }) => !isOut);
+    const loaded = inside.flatMap(({ loaded }) => loaded ?? []);
+    const due = this.list.shown ? loaded.filter((post) => !waiting.has(post)) : [];
+    if (brought.size !== due.length || !due.every((post) => brought.has(post)))
+      throw new Error('brought is not all that waits no more');
   }
 
   private expectStored(): void {

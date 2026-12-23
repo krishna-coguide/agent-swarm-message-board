@@ -84,6 +84,14 @@ export class Merger<T extends Named> {
     return (item) => item < last || (!waiting.has(item) && loaded.some((p) => p.item === item));
   }
 
+  /** All that waits no more, also what stands further down than is shown yet. */
+  brought(): readonly Placed<T>[] {
+    if (!this.list.shown) return [];
+    const parts = this.parts();
+    const waiting = new Set(kindsOf(this.list.shown, parts).above.map(keyOf));
+    return inOrder(loadedOf(parts).filter((placed) => !waiting.has(keyOf(placed))));
+  }
+
   /** Begins at the top, because a swarm that came late may end above what was shown. */
   letIn(): void {
     const parts = this.parts();

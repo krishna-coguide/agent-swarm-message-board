@@ -3,6 +3,7 @@
 
 <script lang="ts">
   import { type Snippet, tick, untrack } from 'svelte';
+  import { SvelteMap } from 'svelte/reactivity';
   import type { Swarm } from '../frame/swarm';
   import Icon from '../parts/Icon.svelte';
   import { topicsOf } from '../router';
@@ -17,7 +18,7 @@
     /** All of them stand there, on as many lines as it takes. */
     isUnfolded: boolean;
     onunfold: () => void;
-    /** Behind them it is said that nothing can be reached. No name says it once more. */
+    /** At the foot of the page it is said that nothing can be reached. No name says it once more. */
     isOffline: boolean;
     /** Comes and goes by itself, behind them. */
     news: Snippet;
@@ -32,19 +33,19 @@
   let shownWidth = $state(0);
   let moreWidth = $state(0);
   /** By name, because one can go or come while the page is open. */
-  const widths = $state<Record<string, number>>({});
+  const widths = new SvelteMap<string, number>();
 
   /** Why nobody hears of them, as it was when the row was made. Under her eyes no word comes or goes: it
    * would take a name along. */
-  const words = $derived.by((): Readonly<Record<string, Swarm['word'] | null>> => {
+  const words = $derived.by((): ReadonlyMap<string, Swarm['word'] | null> => {
     void [made, roomWidth];
     const said = (word: Swarm['word']) => (isOffline && word === 'no connection' ? null : word);
-    return untrack(() => Object.fromEntries(others.map(({ name, word }) => [name, said(word)])));
+    return untrack(() => new Map(others.map(({ name, word }) => [name, said(word)])));
   });
   /** The widest of what comes by itself always counts, for the same reason. */
   const free = $derived(roomWidth - newsWidth - 2 * GAP_PX);
   const upTo = (count: number) =>
-    others.slice(0, count).reduce((sum, { name }) => sum + (widths[name] ?? 0), 0);
+    others.slice(0, count).reduce((sum, { name }) => sum + (widths.get(name) ?? 0), 0);
   const fits = $derived.by(() => {
     if (upTo(others.length) <= free) return others.length;
     const all = others.map((_, at) => at);
@@ -80,10 +81,14 @@
 >
   <div class="ruler" aria-hidden="true">
     {#each others as { name } (name)}
-      <span class="one" bind:offsetWidth={widths[name]}>{@render said(name, words[name])}</span>
+      <span class="one" bind:offsetWidth={null, (width) => widths.set(name, width ?? 0)}>
+        {@render said(name, words.get(name))}
+      </span>
     {/each}
     <span class="one" bind:offsetWidth={moreWidth}>{others.length} more</span>
-    <span class="longest" bind:offsetWidth={newsWidth}>No connection since 30 September 20:00</span>
+    <span class="longest" bind:offsetWidth={newsWidth}>
+      <Icon name="send" size={14} />100 spoke
+    </span>
   </div>
   <nav
     class={{ unfolded: isUnfolded }}
@@ -94,14 +99,14 @@
   >
     {#each shown as { name, word } (name)}
       {#if word}
-        <span class="one unheard" title={words[name] ? undefined : word}>
-          {@render said(name, words[name])}{#if !words[name]}<span class="spoken">
+        <span class="one unheard" title={words.get(name) ? undefined : word}>
+          {@render said(name, words.get(name))}{#if !words.get(name)}<span class="spoken">
               , {word}
             </span>{/if}
         </span>
       {:else}
         <a class="one" href={topicsOf(name)} aria-label="Topics in {name}">
-          {@render said(name, words[name])}
+          {@render said(name, words.get(name))}
         </a>
       {/if}
     {/each}
@@ -140,10 +145,12 @@
 
   /* As the pill that says it. */
   .longest {
-    padding: 0 10px;
+    display: flex;
+    gap: 4px;
+    padding: 0 10px 0 7px;
     font-size: 13px;
     font-variant-numeric: tabular-nums;
-    font-weight: 500;
+    font-weight: 550;
   }
 
   nav {

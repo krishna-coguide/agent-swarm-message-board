@@ -345,6 +345,23 @@ test('no room for another name: she has not signed out, and nothing of hers goes
   expect(Object.keys(localStorage)).toEqual(['of/atlas/heron/in', 'name/atlas']);
 });
 
+test('her name stands there without the mark: she is in, and only her signing out takes what is hers', () => {
+  const dana = { swarm: 'atlas', name: 'dana' };
+  const draft = 'of/atlas/dana/draft/new';
+  // A tab from before an update signs her in.
+  localStorage.setItem('name/atlas', 'dana');
+  localStorage.setItem(draft, 'hers');
+  clearLeft(dana);
+  expect(localStorage.getItem(draft)).toBe('hers');
+  forget(dana);
+  expect(Object.keys(localStorage)).toEqual([]);
+  // Somebody else is in, and what a tab has written late of hers is nobody's.
+  remember({ swarm: 'atlas', name: 'heron' });
+  localStorage.setItem(draft, 'late');
+  clearLeft(dana);
+  expect(localStorage.getItem(draft)).toBeNull();
+});
+
 test('signing out says what it would lose, in the browser or only on the page', () => {
   const dana = { swarm: 'atlas', name: 'dana' };
   const kept = new Kept('atlas', 'dana');

@@ -1,6 +1,7 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { SvelteMap } from 'svelte/reactivity';
 import { withoutAvif } from './avif';
 import { Calls } from './calls';
 import { answerChecks } from './checks';
@@ -37,6 +38,10 @@ export type UploadState =
 
 /** What the files of a text need that has no place yet, or can get another one. */
 export type Moving = {
+  /** Of the text on view. */
+  readonly id: string;
+  /** Of any text of hers. Undefined if it is gone, or if whoever is in now does not find it. */
+  placeOf(id: string): object | null | undefined;
   /** For a file that is chosen now. Asked once it is read: whether anybody is still in of those who are
    * now. If nothing else was begun by then, the text begins with it and is theirs alone. */
   begin(): () => boolean;
@@ -347,6 +352,10 @@ export class Uploads {
   private wanted = $state.raw<readonly string[]>([]);
   /** The names of those that were taken out. */
   private free: readonly string[] = [];
+  /** The text that these belong to, where another one can come on view. */
+  private of: string | null = null;
+  /** By their text, the files of those that are not on view and whose bytes this page has. */
+  private readonly away = new SvelteMap<string, readonly Upload[]>();
   /** Chosen, and still being read. They have no place in the text yet, and the text waits for them.
    * If it is sent, thrown away or left for good meanwhile they go with it: see `drop`. */
   adding = $state.raw<readonly { upload: { name: string }; state: 'waiting' }[]>([]);
@@ -462,9 +471,10 @@ export class Uploads {
     this.tell();
   }
 
-  /** Another tab has written the text. Nothing is written back, or two tabs that know different things
-   * of one file would correct each other for ever. */
+  /** Another tab has written the text, or another one is on view. Nothing is written back, or two tabs
+   * that know different things of one file would correct each other for ever. */
   follow(): void {
+    this.turn();
     const { body, files } = this.draft;
     // A name can stand for another file by now. Only of one that goes up from here the draft does not
     // know the hash yet.
@@ -507,6 +517,8 @@ export class Uploads {
 
   /** The text goes to another swarm, or has no place any more. */
   goTo(uplink: Uplink | null): void {
+    this.turn();
+    this.tidy();
     if (uplink !== this.uplink) for (const upload of this.had) upload.anew();
     this.uplink = uplink;
     this.begin();
@@ -521,14 +533,57 @@ export class Uploads {
     this.follow();
   }
 
-  /** The names of those whose bytes this page does not have. */
-  get bare(): readonly string[] {
-    return this.list.filter(({ upload }) => !upload.source).map(({ upload: { name } }) => name);
+  /** Files are known by their names, and two texts can each have an image.png. */
+  private turn(): void {
+    const id = this.moving?.id;
+    if (id === undefined || id === this.of) return;
+    const own = this.list.map(({ upload }) => upload).filter(({ source }) => source !== null);
+    for (const upload of this.had) upload.stop();
+    if (this.of !== null && own.length > 0) this.away.set(this.of, own);
+    this.had = this.away.get(id) ?? [];
+    this.away.delete(id);
+    for (const upload of this.had) upload.anew();
+    this.wanted = this.had.map(({ name }) => name);
+    this.of = id;
+  }
+
+  /** She has emptied the text, and what she writes now is another one. Undo can still bring its lines
+   * back. */
+  stay(): void {
+    this.of = this.moving?.id ?? null;
+  }
+
+  /** A text that is not on view may have been sent or thrown away in another tab, or its place left, or
+   * somebody else is in by now. */
+  private tidy(): void {
+    for (const [id, uploads] of this.away) {
+      const place = this.moving?.placeOf(id);
+      if (place === undefined) this.away.delete(id);
+      // No server is certain to have them any more.
+      if (place === null) for (const upload of uploads) upload.anew();
+    }
+  }
+
+  /** Of a file in any text of hers, if this page has them. */
+  bytesOf(id: string, name: string): Blob | null {
+    const here = this.list.map(({ upload }) => upload);
+    const uploads = id === this.moving?.id ? here : (this.away.get(id) ?? []);
+    return uploads.find((upload) => upload.name === name)?.source ?? null;
+  }
+
+  /** Reactive. Of the texts that are not on view, but not of these, the files that no server has yet, or
+   * only one that is closed. */
+  awayBut(ids: readonly string[], isClosed: (id: string) => boolean): readonly Upload[] {
+    const others = [...this.away].filter(([id]) => !ids.includes(id));
+    return others.flatMap(([id, uploads]) =>
+      uploads.filter(({ stage }) => stage !== 'there' || isClosed(id)),
+    );
   }
 
   /** They cannot be read any more. */
   forgetBytes(source: Blob): void {
-    for (const upload of this.had) if (upload.source === source) upload.source = null;
+    for (const upload of [...this.had, ...[...this.away.values()].flat()])
+      if (upload.source === source) upload.source = null;
     this.hearBytes();
   }
 

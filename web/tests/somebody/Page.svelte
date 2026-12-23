@@ -51,13 +51,21 @@
   >
     {#snippet children(room)}
       {#if nobody !== null}
-        {#key nobody}<Nobody {board} {choice} name={nobody} {go} {room} />{/key}
+        {#key nobody}<Nobody
+            {board}
+            boards={[board]}
+            among={[board]}
+            {choice}
+            name={nobody}
+            {go}
+            {room}
+          />{/key}
       {:else if view.source.type === 'author' && !view.words && view.item === null}
         {#key view.source.name}
-          <Somebody {board} {choice} name={view.source.name} {room} />
+          <Somebody {board} among={[board]} {choice} name={view.source.name} {room} />
         {/key}
       {:else}
-        <Window {board} {choice} {view} {go} {room} />
+        <Window {board} boards={[board]} among={[board]} {choice} {view} {go} {room} />
       {/if}
     {/snippet}
   </Frame>

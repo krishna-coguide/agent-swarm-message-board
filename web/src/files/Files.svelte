@@ -52,7 +52,8 @@
     if (next) open(next);
   }
 
-  const motions: Record<string, Motion> = {};
+  // Without a prototype, or a file called 'constructor' would stand in it from the start.
+  const motions: Record<string, Motion> = Object.create(null);
   function motionOf({ file, address }: Shown): Motion | null {
     if (file.kind.type !== 'picture') return null;
     // Whatever runs needs its address.

@@ -203,6 +203,44 @@ test('signed out of one swarm, the other keeps its line', async ({
   expect(keys.filter((key) => key.includes('platform'))).toEqual([]);
 });
 
+test('signed out and in again in another tab before this one hears of it: she stays where she is, and can answer', async ({
+  page,
+  swarms: { platform },
+}) => {
+  await page.goto('/s/platform/?item=2');
+  await expect(title(page)).toHaveText('Two in platform');
+  const other = await page.context().newPage();
+  await other.route('**/other', (route) => route.fulfill({ contentType: 'text/html', body: '' }));
+  await other.goto('/other');
+  await page.route('**/stopped', async (route) => {
+    await other.evaluate(() => {
+      for (const key of Object.keys(localStorage))
+        if (key.startsWith('of/platform/')) localStorage.removeItem(key);
+      localStorage.removeItem('name/platform');
+      localStorage.setItem('of/platform/dana/in', '');
+      localStorage.setItem('name/platform', 'dana');
+    });
+    await route.fulfill();
+  });
+  const heard = await page.evaluateHandle(() => {
+    const heard: (string | null)[] = [];
+    window.addEventListener('storage', ({ key, newValue }) => {
+      if (key === 'name/platform') heard.push(newValue);
+    });
+    const request = new XMLHttpRequest();
+    request.open('GET', '/stopped', false);
+    request.send();
+    return heard;
+  });
+  await expect.poll(() => heard.jsonValue()).toEqual([null, 'dana']);
+  await expect(title(page)).toHaveText('Two in platform');
+  await expect(page).toHaveURL('/s/platform/?item=2');
+  await page.getByRole('textbox', { name: /^Reply/ }).fill('Same here');
+  await page.getByRole('button', { name: 'Reply', exact: true }).click();
+  await expect.poll(() => platform.calls.some(({ type }) => type === 'comment')).toBe(true);
+  expect(platform.visitors).toBe(1);
+});
+
 test('no answer to a new password in one swarm: the other never hears of it', async ({
   page,
   swarms,
@@ -398,3 +436,27 @@ test('an answer that waits goes out while she is in another swarm, and the page 
   await expect(page.getByRole('article', { name: 'Comment by dana' })).toHaveText(/It waits/);
   expect(comments(support)).toBe(2);
 });
+
+// One more letter in the name, or one less, and it would be the same before and after.
+for (const [width, swarm] of [
+  [820, 'documentation'],
+  [1024, 'performance'],
+] as const)
+  test(`at ${width} no row in the feed of ${swarm} moves because more are new than can be counted`, async ({
+    page,
+  }) => {
+    const server = new Server(swarm);
+    server.mostRows = 2;
+    for (const title of ['One', 'Two']) server.store('heron', null, title);
+    await server.open(page);
+    await page.addInitScript((swarm) => localStorage.setItem(`name/${swarm}`, 'dana'), swarm);
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`/s/${swarm}/`);
+    const first = page.locator('section.list .rows a').first();
+    await expect(first).toBeVisible();
+    const before = await first.boundingBox();
+    await server.cut();
+    for (let nth = 0; nth < 10; nth += 1) server.store('heron', null, `Later ${nth}`);
+    await expect(page.getByRole('button', { name: '200+ new' })).toBeVisible();
+    expect(await first.boundingBox()).toEqual(before);
+  });

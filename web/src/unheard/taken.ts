@@ -8,7 +8,7 @@ type File = Words['files'][number];
 type Written<F> = { readonly body: string; readonly files: readonly F[] };
 
 /** Her text, and between its lines the files with what she wrote to a picture. */
-export type Part<F = File> = string | { file: F; words: string };
+type Part<F = File> = string | { file: F; words: string };
 
 export function piecesOf<F extends { name: string }>({ body, files }: Written<F>): Part<F>[] {
   const { texts, files: lines } = splitPieces(

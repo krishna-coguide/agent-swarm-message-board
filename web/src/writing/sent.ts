@@ -20,7 +20,7 @@ export const placeOf = (swarm: string, sent: Pick<Sent, 'id' | 'from'>): string 
 
 /** What New post shows before any draft: the one she has opened, or what is not stored for certain.
  * One that goes out by itself leaves the sheet empty for the next. */
-export const firstIn = ({ unsettled }: Pick<Board, 'unsettled'>, id: string | null) =>
+const firstIn = ({ unsettled }: Pick<Board, 'unsettled'>, id: string | null) =>
   unsettled
     .filter(isPost)
     .find((sent) => (id ? sent.id === id : !isElsewhere(sent) && !waitIn(sent.state)));
