@@ -75,17 +75,39 @@ test('while not all topics are there nothing is lit', () => {
   expect(said(typing('prom', [SUPPORT, dropped]))).toEqual(['support: promises']);
 });
 
-test('a new topic is offered in each swarm that lets her in, and she says which', () => {
+test('a new topic is offered in each swarm that lets her in, the others say why not', () => {
   const refused: Known = { ...swarm('support', []), word: 'closed' };
-  const places = typing('zebra', [PLATFORM, refused, OFFICE]);
-  expect(said(places)).toEqual(['platform: zebra', 'office: zebra']);
-  expect(places.isNew).toBe(true);
+  expect(said(typing('zebra', [PLATFORM, refused, OFFICE]))).toEqual([
+    'platform: zebra',
+    'support: (closed)',
+    'office: zebra',
+  ]);
+  // One of them has it, and yet nothing can go there.
+  const dropped: Known = { ...PLATFORM, word: 'no connection' };
+  expect(said(typing('releases', [dropped, refused]))).toEqual([
+    'platform: (no connection)',
+    'support: (closed)',
+  ]);
   // It begins like others, so she has to say that she means no longer one.
   expect(said(typing('rel'))).toEqual(['platform: releases*']);
   const exact = typing('rel', ALL, true);
   expect(said(exact)).toEqual(['platform: rel', 'support: rel', 'office: rel']);
   expect(exact.isNew).toBe(true);
   expect(typing('payments', ALL, true).isNew).toBe(false);
+});
+
+test('a topic is new only if each of her swarms has said that it is not there', () => {
+  const nothing = swarm('support', []);
+  for (const [what, support, isNew] of [
+    ['it answers', SUPPORT, true],
+    ['it answers and has none at all', nothing, true],
+    ['it answers and has this one', swarm('support', ['zebra']), false],
+    ['too many open, and it has sent nothing', { ...nothing, word: 'too many open' }, false],
+    ['closed', { ...nothing, word: 'closed' }, false],
+    // The topic may have come since.
+    ['its line has dropped', { ...SUPPORT, word: 'no connection' }, false],
+  ] as const)
+    expect(typing('zebra', [PLATFORM, support], true).isNew, what).toBe(isNew);
 });
 
 test('of more than five swarms those stand there that she wrote in last, in the order of the side', () => {

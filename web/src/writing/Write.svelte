@@ -270,7 +270,7 @@
       isFileRefused,
       unfinished: (topicRow ?? whereRow)?.unfinished() ?? null,
       topics: chosen.length,
-      isPlaceOpen: desk.together !== null && place === null,
+      where: desk.together !== null && place === null ? (whereRow?.missing() ?? 'topic') : null,
       told: who.told.filter(isOther),
       nobody: who.nobody,
       missed: who.missed.filter(isOther),

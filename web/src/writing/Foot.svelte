@@ -222,6 +222,8 @@
         <!-- Nothing is known that could be said. -->
       {:else if foot.says === 'offline'}
         <b>No connection.</b> Go on writing, it is kept here.
+      {:else if foot.says === 'unreached'}
+        <b class="whole">None of your swarms can be reached.</b> Go on writing, it is kept here.
       {:else if foot.says === 'shut'}
         {#if foot.was}
           <!-- To a closed swarm it never goes any more. -->
@@ -437,7 +439,7 @@
     font-weight: 600;
   }
 
-  /* It breaks before the name, and in it only if that alone is longer than a line. */
+  /* It breaks before or behind this, and in it only if that alone is longer than a line. */
   .whole {
     display: inline-block;
     max-width: 100%;

@@ -35,6 +35,8 @@ export type Foot =
   /** The same, and nothing is known of it yet. */
   | { says: 'waits' }
   | { says: 'offline' }
+  /** She has typed a topic, and none of her swarms can take it. */
+  | { says: 'unreached' }
   | { says: 'problem'; problem: string }
   /** The server takes none. Her words can go without them. */
   | { says: 'no files'; canPost: boolean }
@@ -45,6 +47,10 @@ export type Foot =
   /** Null: nobody is named, and the page cannot know who is meant. */
   | { says: 'may miss'; name: string | null }
   | { says: 'told'; names: string[] };
+
+/** What is missing there: a topic, or for the one she has typed a swarm. `offline`: there is no connection
+ * to any of them. */
+export type Where = 'topic' | 'swarm' | 'unreached' | 'offline';
 
 export type Facts = {
   /** What became of the post, once it was sent. */
@@ -59,8 +65,8 @@ export type Facts = {
   isFileRefused: boolean;
   unfinished: string | null;
   topics: number;
-  /** The topic also says in which swarm. */
-  isPlaceOpen: boolean;
+  /** The topic also says in which swarm, and that is still open. */
+  where: Where | null;
   /** As in `Told`. */
   told: string[];
   nobody: string[];
@@ -104,13 +110,17 @@ export function footOf(facts: Facts): Foot {
         : { says: 'refused', refusal, isOffline };
     }
   }
-  const ask = facts.isPlaceOpen ? 'Where? Add a topic' : 'Add a topic';
+  const { where } = facts;
+  const ask = where
+    ? `Where? ${where === 'swarm' ? 'Choose a swarm' : 'Add a topic'}`
+    : 'Add a topic';
   if (facts.isLeft)
     return { says: 'left', missing: facts.problem ?? (facts.topics > 0 ? null : ask) };
   if (facts.isThrownAway) return { says: 'thrown away', isFileRefused: facts.isFileRefused };
   if (facts.shut === 'unknown') return { says: 'waits' };
   if (shut) return { says: 'shut', why: shut, was: null };
-  if (facts.isOffline) return { says: 'offline' };
+  if (facts.isOffline || where === 'offline') return { says: 'offline' };
+  if (where === 'unreached') return { says: 'unreached' };
   if (facts.problem) return { says: 'problem', problem: facts.problem };
   if (facts.unfinished) return { says: 'unfinished', topic: facts.unfinished };
   if (facts.isFileRefused) return { says: 'no files', canPost: facts.topics > 0 };

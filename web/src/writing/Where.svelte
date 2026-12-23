@@ -12,6 +12,7 @@
   import { intoWords, keepFocus } from '../parts/intoWords';
   import { namesOnly } from '../parts/name';
   import AddFile from './AddFile.svelte';
+  import type { Where } from './foot';
   import { knownIn } from './known';
   import { type Place, type Places, placesFor } from './places';
   import type WhereRow from './WhereRow.svelte';
@@ -68,17 +69,17 @@
     return () => clearTimeout(late);
   });
 
-  let stood: typeof now | null = null;
-  /** Once all is there it stays as it is while the list is open: a press must not meet another topic. Only
-   * where she is let in no more, or again, that is seen at once. */
+  let stood: { typed: string; known: typeof now } | null = null;
+  /** Once all is there it stays as it is until her next letter: a press must not meet another topic. Only
+   * where she is let in no more, that is seen at once. */
   const known = $derived.by(() => {
-    if (isHere && isLoaded) stood ??= now;
-    return (
-      stood?.flatMap((one) => {
-        const next = now.find(({ swarm }) => swarm === one.swarm);
-        return next?.word === one.word ? one : (next ?? []);
-      }) ?? now
-    );
+    if (isHere && isLoaded && stood?.typed !== typed) stood = { typed, known: now };
+    if (!stood) return now;
+    stood.known = stood.known.flatMap((one) => {
+      const next = now.find(({ swarm }) => swarm === one.swarm);
+      return next?.word || !next ? (next ?? []) : one;
+    });
+    return stood.known;
   });
   const places = $derived(
     isLoaded || isLate ? placesFor(known, typed, isExact, less) : NOTHING_YET,
@@ -106,6 +107,13 @@
   /** What stands above the keyboard of a phone. Null while she chooses nothing. */
   export function offers(): ComponentProps<typeof WhereRow> | null {
     return isHere ? { groups: places.groups, taken, take, focus } : null;
+  }
+
+  /** Said at once, also while the list still stands as it was. */
+  export function missing(): Where {
+    if (!typed) return 'topic';
+    if (now.some(({ word }) => !word)) return 'swarm';
+    return now.every(({ word }) => word === 'no connection') ? 'offline' : 'unreached';
   }
 
   /** True if a word stands here that is no topic yet. It is not left out in silence. */
