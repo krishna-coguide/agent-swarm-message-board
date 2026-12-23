@@ -10,7 +10,7 @@ const DRAWING = /\/tests\/[^/]+\.spec\.ts$/;
 const IN_THREE_BROWSERS = [
   ...['formula', 'hostile', 'keyboard', 'long', 'seen', 'twice', 'worker'],
   ...['choosing/still', 'feeds/naming', 'feeds/offered', 'feeds/twice'],
-  ...['first/caret', 'jump/finished', 'window/still', 'writing/fit'],
+  ...['first/caret', 'jump/finished', 'window/second', 'window/still', 'writing/fit'],
 ].map((name) => `${name}.spec.ts`);
 
 // Some systems smooth letters with coloured rims, and Chromium does not always draw those the same at

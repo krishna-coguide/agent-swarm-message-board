@@ -163,3 +163,77 @@ test('what she typed there goes once platform lets her in no more', async ({ pag
   await expect(box(page).getByRole('link', { name: 'topic-89' }).last()).toBeAttached();
   await expect(field(page)).toHaveValue('');
 });
+
+/** Long enough that the end of it is folded away. */
+function long({ platform }: { platform: Server }): void {
+  const post = platform.store('heron', null, 'Nine days', ['refunds'], T);
+  const parts = ['What failed', 'What we do', 'What is left'];
+  post.body = parts
+    .map((name) => `## ${name}\n\n${'Nine days are too long. '.repeat(20)}`)
+    .join('\n\n');
+}
+
+const post = (page: Page) => page.getByRole('region', { name: 'Open post' });
+const rest = (page: Page) => post(page).getByRole('button', { name: 'Read the rest' });
+
+test('a second Enter unfolds neither a post on its way nor one that has just come', async ({
+  page,
+  swarms: { platform },
+}) => {
+  long({ platform });
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  platform.onCall = (call) => (call.type === 'read' ? promise : true);
+  await page.goto('/s/platform/topics');
+  await expect(total(page)).toHaveText('1');
+  await field(page).fill('refunds');
+  await field(page).press('Enter');
+  await expect(post(page).getByRole('heading', { level: 1 })).toHaveText('Nine days');
+  await page.keyboard.press('Enter');
+  resolve(true);
+  await expect(rest(page)).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(rest(page)).toBeVisible();
+  await page.clock.runFor(600);
+  await page.keyboard.press('Enter');
+  await expect(rest(page)).toHaveCount(0);
+});
+
+test('nor one that she has read before and comes back to from all topics', async ({
+  page,
+  swarms: { platform },
+}) => {
+  long({ platform });
+  await page.goto('/s/platform/topic/refunds');
+  await expect(rest(page)).toBeVisible();
+  await lists(page).getByRole('link', { name: 'All topics' }).click();
+  await expect(total(page)).toHaveText('1');
+  await expect(post(page)).toHaveCount(0);
+  await field(page).fill('refunds');
+  await field(page).press('Enter');
+  await expect(rest(page)).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(rest(page)).toBeVisible();
+  await page.clock.runFor(600);
+  await page.keyboard.press('Enter');
+  await expect(rest(page)).toHaveCount(0);
+});
+
+test('the same post in the next window unfolds by Enter there too', async ({
+  page,
+  swarms: { platform },
+}) => {
+  long({ platform });
+  const [everywhere, inside] = ['/?in=platform&item=1', '/s/platform/?item=1'];
+  await page.goto(everywhere);
+  await expect(rest(page)).toBeVisible();
+  for (const [href, heading] of [
+    [inside, 'platform'],
+    [everywhere, 'Feed'],
+  ] as const) {
+    await page.evaluate((href) => void navigation.navigate(href), href);
+    await expect(list(page).getByRole('heading', { level: 1 })).toContainText(heading);
+    await expect(rest(page)).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(rest(page)).toHaveCount(0);
+  }
+});

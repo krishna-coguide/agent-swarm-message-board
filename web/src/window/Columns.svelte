@@ -18,6 +18,7 @@
   import { isForInput, isInSearch, isTyping } from '../parts/keys';
   import Offline from '../parts/Offline.svelte';
   import Outdated from '../parts/Outdated.svelte';
+  import { isForPost, stands } from '../jump/keys';
   import { goBackTo, goTo } from '../router';
   import Nowhere from './Nowhere.svelte';
   import Post from './Post.svelte';
@@ -100,6 +101,10 @@
   const isGone = $derived(
     open !== null && item !== null && open.board.thread(item).post === 'gone',
   );
+  const standing = $derived(open && item !== null && open.board.thread(item).post ? key : null);
+  $effect(() => {
+    if (standing !== null) return stands(standing);
+  });
   let isTouched = $state(false);
   $effect(() => {
     void board;
@@ -201,9 +206,10 @@
   }
 
   /** What is read in the place of the post turns its pages, and the keys of the post rest. */
-  function actionOf({ key, shiftKey, repeat, target }: KeyboardEvent): (() => void) | undefined {
+  function actionOf(event: KeyboardEvent): (() => void) | undefined {
+    const { shiftKey, repeat, target } = event;
     const pressed = target instanceof Element ? target.closest('button, a') : null;
-    switch (key) {
+    switch (event.key) {
       case 'j':
       case 'ArrowDown':
         return () => step(1);
@@ -219,8 +225,11 @@
       case 'PageUp':
         return () => (page ?? post ?? instead)?.turn(-1);
       case 'Enter':
-        if (opened) return;
-        return !pressed || pressed.ariaCurrent === 'true' ? () => post?.unfold() : undefined;
+        if (opened || (pressed && pressed.ariaCurrent !== 'true')) return;
+        // Also one that does nothing, or the browser would follow the link of the open row.
+        return () => {
+          if (key !== null && isForPost(event, key)) post?.unfold();
+        };
       case 'u':
         return repeat || opened ? undefined : () => post?.press('up');
       case 'd':

@@ -5,7 +5,7 @@ import type { Attachment } from 'svelte/attachments';
 import { on } from 'svelte/events';
 
 /** Two presses closer together are one. */
-const DOUBLE_MS = 500;
+export const DOUBLE_MS = 500;
 
 const closedUntil = new WeakMap<Element, number>();
 /** For what comes where she may just have pressed: the pointer goes through it at first. */
