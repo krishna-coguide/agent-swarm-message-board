@@ -25,3 +25,9 @@ export async function laterOpen(page: Page): Promise<void> {
     for (const closing of all) closing.finish();
   });
 }
+
+/** Loads the page anew, by its address. After `reload()` it holds for half a second what it has only just
+ * drawn, against a second press on "Reload", and a test presses sooner than that. */
+export async function loadAnew(page: Page): Promise<void> {
+  await page.goto(page.url());
+}

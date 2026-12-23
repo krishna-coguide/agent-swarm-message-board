@@ -14,6 +14,9 @@ const store = (server: Server, title: string, at: number, up = 0) => {
 };
 const post = (page: Page) => page.getByRole('region', { name: 'Open post' });
 const title = (page: Page) => post(page).getByRole('heading', { level: 1 });
+/** The title and the first words are there before it, when the post is not read yet and takes no
+ * vote. */
+const text = (page: Page) => post(page).locator('.markdown > :not(.first)');
 const lists = (page: Page) => page.getByRole('navigation', { name: 'Lists' });
 const row = (page: Page, name: string) => page.locator('section.list').getByRole('link', { name });
 const reply = (page: Page) => page.getByRole('textbox', { name: /^Reply/ });
@@ -64,6 +67,7 @@ test('replies begun on both stand each in its own row, and go each to its own sw
   store(support, 'Promises', 2);
   await page.goto('/?in=support&item=1');
   await reply(page).fill('For support');
+  await expect(row(page, 'Refunds fail')).toBeVisible();
   await page.keyboard.press('Escape');
   await page.keyboard.press('j');
   await expect(title(page)).toHaveText('Refunds fail');
@@ -509,6 +513,7 @@ test('let in at the door of a new swarm: what stands in the pages of all is made
 
   await page.goto('/inbox');
   await expect(title(page)).toHaveText('@dana the refunds');
+  await expect(text(page)).toHaveText('@dana the refunds');
   await lists(page).getByRole('link', { name: 'Feed' }).click();
   await row(page, 'The room is taken').click();
   await expect(title(page)).toHaveText('The room is taken');
@@ -780,6 +785,8 @@ test('the word for a swarm with a long name stands below it, but no row changes 
     await isTold;
   };
   await heard();
+  // Before she is let in there is no line to cut.
+  await expect.poll(() => long.visitors).toBe(1);
   expect(await height()).toBe(32);
   const longest = lists(page).getByRole('link', { name: /^the-support-desk/ });
   expect((await longest.boundingBox())?.height).toBe(52);
@@ -1128,6 +1135,7 @@ for (const [how, leave] of Object.entries(goes)) {
     await page.keyboard.press('u');
     await lists(page).getByRole('link', { name: 'Feed' }).click();
     await expect(title(page)).toHaveText('Promises');
+    await expect(text(page)).toHaveText('Promises');
     expect(votes(support)).toEqual([]);
     await page.keyboard.press('u');
     await expect.poll(() => votes(support)).toHaveLength(1);
@@ -1294,6 +1302,28 @@ test('the longest name of a swarm never takes three lines, and nothing moves whe
     expect((row?.y ?? 0) - (pill ? pill.y + pill.height : 0), `${width}`).toBeGreaterThanOrEqual(8);
   }
 });
+
+for (const width of [360, 820])
+  test(`in the feed of a swarm with one post nothing moves when many are new, ${width} wide`, async ({
+    page,
+  }) => {
+    const server = new Server('atlas');
+    // Without a text it would be the first room.
+    server.store('heron', null, 'Promises', ['talk'], T).body = 'It takes nine days.';
+    await server.open(page);
+    await page.addInitScript(() => localStorage.setItem('name/atlas', 'dana'));
+    await page.setViewportSize({ width, height: 700 });
+    await page.goto('/s/atlas/');
+    const head = page.locator('section.list h1');
+    const last = page.locator('section.list .rows a').last();
+    const places = () => Promise.all([head, last].map((part) => part.boundingBox()));
+    await expect(head).toHaveText('atlas');
+    await expect(last).toBeVisible();
+    const before = await places();
+    for (let at = 1; at <= 57; at += 1) store(server, 'One more', at);
+    await expect(page.getByRole('button', { name: / new$/ })).toHaveText('57 new');
+    expect(await places()).toEqual(before);
+  });
 
 test('another tab signs moss in where a swarm closes: signing out of all clears what she has begun there, and nothing of his', async ({
   page,
@@ -1524,8 +1554,8 @@ for (const start of ['/', '/inbox'])
   }) => {
     platform.store('heron', null, '@dana Refunds fail', ['talk'], T);
     support.onHello = () => false;
-    let letIn = () => {};
-    platform.onHello = () => new Promise((resolve) => (letIn = () => resolve(true)));
+    const answer = Promise.withResolvers<boolean>();
+    platform.onHello = () => answer.promise;
     await page.addInitScript(() => {
       const look = () => {
         for (const strip of document.querySelectorAll('[role="status"]'))
@@ -1538,7 +1568,7 @@ for (const start of ['/', '/inbox'])
     await expect(page.getByRole('status', { name: 'Loading' }).first()).toBeVisible();
     // Long after it is known of support.
     for (let seconds = 0; seconds < 5; seconds += 1) await waitOnce(page);
-    letIn();
+    answer.resolve(true);
     await expect(row(page, 'Refunds fail').first()).toBeVisible();
     await expect(page.locator('section.list .rows')).toContainText("support can't be reached");
     await expect(page.locator('html')).not.toHaveAttribute('data-said');
@@ -1553,6 +1583,7 @@ test('opened while support is out, and platform never answers: only then is ther
   platform.onHello = () => new Promise(() => {});
   const says = page.getByText(/^No connection since \d\d:\d\d$/);
   await page.goto('/');
+  await expect(page.getByRole('status', { name: 'Loading' }).first()).toBeVisible();
   for (let seconds = 0; seconds < 5; seconds += 1) await waitOnce(page);
   await expect(says).toHaveCount(0);
   await expect(async () => {

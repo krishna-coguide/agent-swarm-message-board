@@ -137,7 +137,6 @@
 
   function press(event: KeyboardEvent): void {
     if (event.key !== 'Escape' || event.defaultPrevented || isTyping(event)) return;
-    if (document.querySelector(':popover-open')) return;
     event.preventDefault();
     onfeed();
   }

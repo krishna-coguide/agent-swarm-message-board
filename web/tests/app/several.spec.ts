@@ -3,6 +3,7 @@
 
 import { expect, type Page, test as base } from '@playwright/test';
 import { changePassword, NOW, Server } from '../board/server';
+import { waitOnce } from '../board/swarms';
 
 type Swarms = { platform: Server; support: Server };
 
@@ -396,7 +397,7 @@ async function leaveItToWait(page: Page, support: Server): Promise<void> {
   expect(await asksToStay()).toBe(true);
   support.takesNothing = null;
   await expect(async () => {
-    await page.clock.runFor(5_000);
+    await waitOnce(page);
     expect(support.items.filter(({ author }) => author === 'dana')).toHaveLength(1);
   }).toPass({ intervals: [20] });
   await expect.poll(asksToStay).toBe(false);

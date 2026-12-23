@@ -12,10 +12,12 @@
     asker: string | undefined;
     /** The steps whose line runs past it, as in a comment. */
     lines: number[];
+    /** Loads what comes next, and she reads on from here. */
+    onfurther: () => void;
     /** Loads the newest and goes there. */
     onnewest: () => void;
   };
-  let { gap, where, asker, lines, onnewest }: Props = $props();
+  let { gap, where, asker, lines, onfurther, onnewest }: Props = $props();
 
   // One press brings so many at most.
   const NEAREST = 20;
@@ -32,7 +34,7 @@
   {#if words}
     <span class="reading" role="status">{words}</span>
   {:else}
-    <button type="button" onclick={() => (where === 'earlier' ? gap.readLast() : gap.readFirst())}>
+    <button type="button" onclick={() => (where === 'earlier' ? gap.readLast() : onfurther())}>
       <span class={{ turned: where === 'earlier' }}><Icon name="unfold" size={15} /></span>
       {gap.count}
       {where}

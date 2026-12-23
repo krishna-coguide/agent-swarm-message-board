@@ -52,6 +52,7 @@ export const silentBoard = (
   made: () => {},
   unsettled: [],
   unkept: null,
+  unkeptByUpdate: null,
   list: () => LIST,
   thread: () => THREAD,
   row: () => undefined,

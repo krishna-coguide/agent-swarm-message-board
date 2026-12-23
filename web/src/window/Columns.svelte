@@ -101,14 +101,11 @@
     return untrack(() => open?.board.newsAround(open.item)) ?? [];
   });
   /** Then the post stands there with all of it, and not only the comment that the list shows. */
-  const item = $derived.by(() => {
-    if (!open) return null;
-    const kind = news.length ? open.board.row(open.item)?.listed.kind : undefined;
-    return kind?.type === 'comment' ? kind.on : open.item;
-  });
-  const isGone = $derived(
-    open !== null && item !== null && open.board.thread(item).post === 'gone',
-  );
+  function itemOf({ board, item }: { board: Board; item: number }, news: readonly number[]) {
+    const kind = news.length ? board.row(item)?.listed.kind : undefined;
+    return kind?.type === 'comment' ? kind.on : item;
+  }
+  const isGone = $derived(open?.board.thread(itemOf(open, news)).post === 'gone');
   let isTouched = $state(false);
   $effect(() => {
     void board;
@@ -281,7 +278,7 @@
         {/if}
       </div>
       {#if open?.board.isOutdated}
-        <p class="outdated"><Outdated unkept={open.board.unkept} isApart /></p>
+        <p class="outdated"><Outdated unkept={open.board.unkeptByUpdate} isApart /></p>
       {/if}
     {/if}
     {#if nobody}
@@ -290,17 +287,20 @@
       <Nowhere address={lost} />
     {:else if isGone}
       <Nowhere address={location.host + location.pathname + location.search} post={open?.item} />
-    {:else if open && key !== null && item !== null}
+    {:else if open && key !== null}
       <!-- Another name can have come in there meanwhile, and what is begun is not his. -->
       {#key board}
         {#key key}
+          <!-- Taken once. After an error elsewhere on the page the post before can stay in sight, and
+            then no reply and no vote may follow the address to another one. -->
+          {const drawn = untrack(() => ({ board: open.board, item: open.item, news }))}
           <!-- It stays as it is while a file is read in its place. -->
           <div class={{ whole: true, under: opened }} inert={opened !== null}>
             <Post
               bind:this={post}
-              board={open.board}
-              {item}
-              {news}
+              board={drawn.board}
+              item={itemOf(drawn, drawn.news)}
+              news={drawn.news}
               isWhole={whole.includes(key)}
               {isUnasked}
               isInInbox={isInbox}

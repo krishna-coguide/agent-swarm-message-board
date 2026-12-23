@@ -3,6 +3,7 @@
 
 import { expect, test as base, type Page, webkit } from '@playwright/test';
 import { nameIn } from '../../src/parts/name';
+import { loadAnew } from '../press';
 
 const KEY = `qualm_key_${'9c'.repeat(32)}`;
 type Answer = { status?: number; json?: object };
@@ -158,7 +159,7 @@ test('another program on this host has set a cookie of its own: nobody goes in a
   // The same when the server refuses both, and at signing in.
   await page.evaluate(() => (document.cookie = 'qualm=foreign; path=/'));
   page.once('dialog', (dialog) => void dialog.accept());
-  await page.reload();
+  await loadAnew(page);
   server.cookie = refused({ code: 'bad_credential' });
   page.removeAllListeners('request');
   await page.getByRole('button', { name: 'Sign in' }).click();
@@ -353,7 +354,7 @@ test('a double click or a held key does not answer whether the password is saved
 
   server.cookie = welcome('dana');
   const goIn = page.getByRole('button', { name: 'Go in' });
-  await page.reload();
+  await loadAnew(page);
   await join(page, 'dana');
   await goIn.dblclick();
   await expect(qualm(page)).toHaveText(asked);

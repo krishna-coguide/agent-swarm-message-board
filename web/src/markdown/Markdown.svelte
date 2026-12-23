@@ -4,7 +4,7 @@
 <script lang="ts">
   import { getAbortSignal, type Snippet } from 'svelte';
   import type { File } from '../wire';
-  import { setAround } from './around';
+  import { getLetIn, setAround } from './around';
   import Attached from './Attached.svelte';
   import Blocks from './Blocks.svelte';
   import { countIn, countInTree } from './hidden';
@@ -41,6 +41,8 @@
     waiting,
   }: Props = $props();
 
+  const letIn = getLetIn();
+
   // Derived strings stop here if they are equal. So a parent that hands over new objects with
   // the same body and the same names does not make the post be read and drawn again.
   const text = $derived(body);
@@ -66,8 +68,14 @@
       if (blocks && isUnsettled) unsettled.set(key, blocks);
       return blocks;
     });
+    // `{#await}` draws at once when it is told: whoever stands around it sees the page before and after.
+    // Not once the text has gone: by then whoever stood there may have gone as well.
+    const drawn = {
+      then: (draw: (blocks?: Block[]) => void) =>
+        blocks.then((read) => (left.aborted ? draw(read) : letIn(() => draw(read)))),
+    };
     // Asked now: it goes before the waiting begins.
-    return { blocks, before: unsettled.get(key) };
+    return { drawn, blocks, before: unsettled.get(key) };
   });
   setAround({
     get swarm() {
@@ -101,7 +109,7 @@
 
 <Safe data-opened={isOpened || null}>
   <!-- Not the source while it is read: many long ones at once freeze the page. -->
-  {#await reading.blocks}
+  {#await reading.drawn}
     {#if reading.before}
       {@render tree(reading.before)}
     {:else}

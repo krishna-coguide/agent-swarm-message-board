@@ -1025,6 +1025,68 @@ test('below the head the rows keep 8 free wherever what is new has its place the
   }
 });
 
+test('how many are new moves nothing in the head of a topic, and its word goes once', async ({
+  dana,
+  page,
+}) => {
+  await dana.open();
+  const head = dana.list.locator('header');
+  const order = dana.list.getByRole('group', { name: 'Order' });
+  const cases = [
+    { width: 820, topic: 'annotations', shown: 1 },
+    { width: 360, topic: 'customer-support', shown: 1 },
+    { width: 1440, topic: 'customer-support', shown: 3 },
+  ];
+  for (const { width, topic, shown } of cases) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.evaluate(
+      async ([topic, shown]) => {
+        const { items, data } = window.board;
+        const posts = items.filter(({ kind }) => kind.type === 'post');
+        const there = posts.filter(({ item }) => item < 5000 && !data.waiting.includes(item));
+        for (const post of posts)
+          post.topics = there.slice(0, shown).includes(post) ? [topic] : ['other'];
+        await navigation.navigate(`/s/platform/topic/${topic}`).finished;
+      },
+      [topic, shown] as const,
+    );
+    const heading = head.getByRole('heading', { name: topic });
+    const pill = (shown > 1 ? order : head).getByRole('button', { name: / new$/ });
+    const parts = [
+      heading,
+      head.getByRole('button', { name: `Follow ${topic}` }),
+      dana.list.locator('a.row').first(),
+      ...(width > 760 ? [head.getByRole('link', { name: 'New post' })] : []),
+    ];
+    const look = () => Promise.all(parts.map((part) => part.boundingBox()));
+    await expect(heading).toBeVisible();
+    await expect(pill).toHaveCount(0);
+    const before = await look();
+    const words: boolean[] = [];
+    let has = 0;
+    for (const count of [7, 57, 157, 201]) {
+      await page.evaluate(
+        ([topic, more]) => {
+          const post = window.board.items.find(({ kind }) => kind.type === 'post');
+          if (!post) throw new Error('There is none.');
+          for (let at = 0; at < more; at += 1) {
+            const item = Math.max(5000, window.board.newest + 1);
+            window.board.arrive({ ...post, item, author: 'pip', topics: [topic] });
+          }
+        },
+        [topic, count - has] as const,
+      );
+      has = count;
+      await expect(pill).toHaveAccessibleName(count > 200 ? '200+ new' : `${count} new`);
+      expect(await look(), `${topic}, ${count}`).toEqual(before);
+      words.push((await pill.innerText()).includes('new'));
+    }
+    expect(words, topic).toEqual(words.toSorted((a, b) => Number(b) - Number(a)));
+    // Beside Newest and Best a number without it looks like votes.
+    expect(words.at(-1), topic).toBe(shown > 1);
+  }
+});
+
 test('in the small line of a row the topic goes as a whole before the author is cut', async ({
   dana,
   page,

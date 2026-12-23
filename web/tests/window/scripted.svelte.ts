@@ -80,6 +80,7 @@ export class ScriptedBoard implements Board {
   isOutdated = $state(false);
   isBadlyRated = $state(false);
   unkept = $state<Board['unkept']>(null);
+  readonly unkeptByUpdate = null;
   takesFiles = $state(true);
   topics = $state<Answers['topics'] | null>(null);
   busy = $state<Answers['swarm'] | null>(null);

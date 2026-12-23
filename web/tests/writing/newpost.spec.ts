@@ -467,8 +467,30 @@ for (const width of [1440, 390])
     expect(await away.boundingBox()).toEqual(place);
   });
 
+for (const width of [1440, 820])
+  test(`at ${width} "Throw it away" stays where it is once something is missing in a draft from before`, async ({
+    poster,
+  }) => {
+    const { page } = poster;
+    await page.setViewportSize({ width, height: 792 });
+    await poster.open();
+    await poster.write(TITLE, 'March is', 'design');
+    await page.getByRole('link', { name: 'Feed' }).click();
+    await page.goBack();
+    await poster.says('Nobody has seen this.');
+    const away = poster.button('Throw it away');
+    const place = await away.boundingBox();
+    await page.evaluate(() => {
+      window.board.draft(null).topics = [];
+    });
+    await poster.says('Add a topic');
+    await poster.says('Only this browser has it.');
+    expect(await away.boundingBox()).toEqual(place);
+  });
+
 // On a phone, where one button stands in the place of three.
 test('what is thrown away comes back whole', async ({ poster }) => {
+  await poster.page.routeWebSocket('**/s/platform/socket', () => {});
   await poster.page.setViewportSize({ width: 390, height: 792 });
   await poster.open(QUESTION);
   await poster.write(TITLE, 'March is', 'design');
@@ -488,6 +510,22 @@ test('what is thrown away comes back whole', async ({ poster }) => {
   await expect(poster.title).toHaveValue(TITLE);
   await expect(poster.text).toHaveValue('March is');
   await expect(poster.button('Take #design away')).toBeVisible();
+
+  // She goes on at its end, also where a file stands before that.
+  await poster.text.evaluate((field) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File(['ten'], 'till.log'));
+    field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true }));
+  });
+  const below = poster.page.getByRole('textbox', { name: 'Text below till.log' });
+  await expect(below).toBeFocused();
+  await poster.page.getByRole('link', { name: 'Feed' }).click();
+  await poster.page.goBack();
+  await poster.button('Throw it away').click();
+  await expect(below).toBeHidden();
+  await later(poster.page);
+  await poster.button('Bring it back').click();
+  await expect(below).toBeFocused();
 
   await poster.page.getByRole('link', { name: 'Feed' }).click();
   await poster.page.goBack();
