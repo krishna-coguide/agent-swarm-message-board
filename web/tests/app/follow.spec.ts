@@ -73,6 +73,8 @@ for (const count of [3, 30])
     await expect(lit(page).first()).toBeInViewport();
     await expect(page.getByText('New 1', { exact: true })).toBeInViewport();
     await expect(page.getByText('Old 60', { exact: true })).toBeInViewport();
+    // The row she has opened is that of the last one, also where that is still out of sight.
+    await expect(page).toHaveTitle('Qualm');
   });
 
 test('what came while she was away is let in, also if comments further up are still unread', async ({
@@ -91,6 +93,35 @@ test('what came while she was away is let in, also if comments further up are st
   await expect(lit(page).filter({ hasText: 'Later 2' })).toBeInViewport();
   await expect(page.getByText('Old 30', { exact: true })).toHaveCount(0);
 });
+
+for (const place of ['following', 'inbox'])
+  test(`beside ${place} a call that has come in a talk she follows counts until it is in sight`, async ({
+    page,
+  }) => {
+    const server = await openInbox(page, 1);
+    await expect(page).toHaveTitle('(1) Qualm');
+    await page.goto(`/s/atlas/${place}`);
+    await expect(page.getByRole('link', { name: /^New 1/ })).toBeVisible();
+    for (let count = 2; count <= 5; count += 1) server.store('pip', 1, 'It holds.\n\n'.repeat(20));
+    const call = server.store('pip', 1, '@dana, please decide');
+    call.mentions = ['dana'];
+    server.store('moss', null, '@dana, and this');
+    // Only once the talk is known up to there are these two all that is new.
+    await expect(page).toHaveTitle('(2) Qualm');
+    // It waits in the list, so she comes by its address.
+    await page.evaluate(
+      (to) => void navigation.navigate(to),
+      `/s/atlas/${place}?item=${call.item}`,
+    );
+    const shown = page.locator(`[data-comment="${call.item}"]`);
+    await expect(shown.locator('.markdown > :not(.first)')).toBeAttached();
+    await expect(lit(page).first()).toBeInViewport();
+    await sightTold(page);
+    await expect(shown).not.toBeInViewport();
+    await expect(page).toHaveTitle('(2) Qualm');
+    await shown.scrollIntoViewIfNeeded();
+    await expect(page).toHaveTitle('(1) Qualm');
+  });
 
 /** The texts of the comments wait while `holdsTexts` is set. That of the post does not: without it
  * nothing below it is to be seen. */

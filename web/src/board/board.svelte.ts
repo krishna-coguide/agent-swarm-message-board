@@ -15,7 +15,7 @@ import { Kept, type Opened } from './kept';
 import { LiveList } from './list.svelte';
 import type { Mark } from './named';
 import { Queue, type Waits } from './queue';
-import { keyOf, Registry, Shared } from './shared';
+import { Registry, Shared } from './shared';
 import { nowhere } from './stood';
 import { LiveThread } from './thread.svelte';
 import { Takings } from './takings.svelte';
@@ -220,11 +220,9 @@ export class LiveBoard implements Board {
     this.marksChanged();
   }
 
-  holdRead({ item, posted_at }: Mark): () => void {
+  readOnceActive({ item, posted_at }: Mark): () => void {
     const mark = { item, posted_at };
     if (this.kept.isRead(mark)) return () => {};
-    const name = keyOf(mark);
-    this.shared.held.add(name);
     const kept = new AbortController();
     const keep = (): void => {
       if (document.visibilityState === 'hidden' || !navigator.userActivation.hasBeenActive) return;
@@ -238,7 +236,6 @@ export class LiveBoard implements Board {
     return () => {
       if (!kept.signal.aborted) keep();
       kept.abort();
-      this.shared.held.delete(name);
     };
   }
 
@@ -252,7 +249,9 @@ export class LiveBoard implements Board {
     signal?: AbortSignal,
   ): Promise<Answers[K] | Refused> {
     const asked: Call = call;
-    const count = asked.type === 'vote' ? this.items.get(asked.item)?.votes(asked.vote) : undefined;
+    const voted = asked.type === 'vote' ? this.items.get(asked.item) : undefined;
+    if (voted) this.markRead(voted);
+    const count = asked.type === 'vote' ? voted?.votes(asked.vote) : undefined;
     const answer = await this.calls.ask(call, { signal, again: true });
     if (answer === 'lost') {
       // Taken back while it was under way, and then the line broke.
@@ -291,7 +290,9 @@ export class LiveBoard implements Board {
     // Whatever waits goes first. Kept as refused too, or a page loaded anew would send it.
     const { refusal } = this.queue;
     const now = Date.now();
-    const whom = call.type === 'comment' ? this.items.get(call.to)?.author : undefined;
+    const answered = call.type === 'comment' ? this.items.get(call.to) : undefined;
+    if (answered) this.markRead(answered);
+    const whom = answered?.author;
     const letter = {
       id: crypto.randomUUID(),
       call,

@@ -90,14 +90,14 @@
   // empty list what is open stays, or the feed's first one opens. Decided once for each list: new
   // rows never change what is being read.
   const first = $derived.by(() => {
-    const [shown, inFeed] = [list, firstInFeed];
+    const shown = list;
     if (view.words) return null;
     // Neither does a list that comes while she answers: her next letters would vote on another post.
     if (choice.lastOpen !== null && document.activeElement?.closest('.post form'))
       return choice.lastOpen;
     // What is open stays until it is known. Beside the Inbox it would count as read.
     if (!isListed) return isInbox ? null : choice.lastOpen;
-    return untrack(() => {
+    const chosen = untrack(() => {
       const rows = rowsOf(shown);
       const numbers = rows.map(({ listed }) => listed.item);
       const { lastOpen } = choice;
@@ -105,8 +105,11 @@
       if (call) return call.listed.item;
       const isEmpty = !isFeed && !rows.length;
       if (lastOpen !== null && (isEmpty || numbers.includes(lastOpen))) return lastOpen;
-      return isFeed || isEmpty ? inFeed : (numbers[0] ?? null);
+      return isFeed || isEmpty ? 'feed' : (numbers[0] ?? null);
     });
+    // Asked for only where it is needed: when it comes late all of this is chosen anew, and beside the
+    // Inbox the next call would open, for the first has been read by then.
+    return chosen === 'feed' ? firstInFeed : chosen;
   });
   // Beside an address that leads nowhere she would take it for what was meant.
   const isNowhere = $derived(Boolean(view.lost || nobody));

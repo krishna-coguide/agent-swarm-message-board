@@ -303,6 +303,7 @@
               board={drawn.board}
               item={itemOf(drawn, drawn.news)}
               news={drawn.news}
+              rowItem={isInbox && drawn.news.length ? drawn.item : null}
               isWhole={whole.includes(key)}
               {isUnasked}
               isInInbox={isInbox}

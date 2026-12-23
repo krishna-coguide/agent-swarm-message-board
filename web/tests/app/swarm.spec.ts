@@ -1675,7 +1675,7 @@ test('an address that leads nowhere shows the swarm that was open last', async (
   await expect(page.getByText(server.items.at(-1)?.body ?? '').first()).toBeVisible();
 });
 
-test('what lies open beside the Inbox is read when she leaves it, and never in a tab nobody touched', async ({
+test('what lies open beside the Inbox is read at once, and never in a tab nobody touched', async ({
   page,
   server,
 }) => {
@@ -1702,10 +1702,26 @@ test('what lies open beside the Inbox is read when she leaves it, and never in a
   await page.keyboard.press('j');
   await expect(title(page)).toHaveText('@dana the first');
   await expect(text(page)).toBeVisible();
-  await expect(page).toHaveTitle('(1) Qualm');
-  // Closing it is leaving too.
-  await page.reload();
   await expect(page).toHaveTitle('Qualm');
+});
+
+test('the order of the feed comes late, and no second call opens in place of the one she reads', async ({
+  page,
+  server,
+}) => {
+  server.store('heron', null, '@dana the first');
+  server.store('moss', null, '@dana the second');
+  const ranked = Promise.withResolvers<boolean>();
+  server.onCall = ({ type }) => (type === 'ranked' ? ranked.promise : true);
+  await page.goto('/s/atlas/inbox');
+  await page.keyboard.press('Shift');
+  await expect(title(page)).toHaveText('@dana the second');
+  await expect(page).toHaveTitle('(1) Qualm');
+  ranked.resolve(true);
+  // It comes after that answer.
+  server.store('heron', null, '@dana the third');
+  await expect(page).toHaveTitle('(2) Qualm');
+  await expect(title(page)).toHaveText('@dana the second');
 });
 
 test('what a place opens by itself is read once she does something with it', async ({
@@ -1728,9 +1744,6 @@ test('what a place opens by itself is read once she does something with it', asy
   await expect(row).toHaveClass(/unread/);
   await page.keyboard.press('Space');
   await expect(row).not.toHaveClass(/unread/);
-  // The number waits until she leaves it, as in the Inbox.
-  await expect(page).toHaveTitle('(1) Qualm');
-  await page.keyboard.press('j');
   await expect(page).toHaveTitle('Qualm');
 });
 

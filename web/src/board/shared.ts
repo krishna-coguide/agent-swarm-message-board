@@ -1,7 +1,6 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { SvelteSet } from 'svelte/reactivity';
 import type { Follows, Row } from '../wire';
 import type { Calls } from './calls';
 import { answerChecks } from './checks';
@@ -22,8 +21,6 @@ export type Live = {
 export class Shared {
   readonly threads = new Set<Live>();
   readonly lists = new Set<Live>();
-  /** Read, and still lying open. In the Inbox it stays new until she leaves it. */
-  readonly held = new SvelteSet<string>();
   private readonly written = new Set<string>();
 
   constructor(
