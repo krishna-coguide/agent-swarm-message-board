@@ -52,6 +52,37 @@ test('without a post, and never opened here: it says so', async ({ page, server 
   await expect(list.getByText('Nothing here yet.')).toBeVisible();
 });
 
+test('nothing new, until something comes: then it says no more that there is nothing', async ({
+  page,
+  server,
+}) => {
+  await page.goto(MORNING);
+  await expect(rows(page)).toHaveText([/New release/]);
+  await page.reload();
+  const nothing = place(page).getByText(/^Nothing new since/);
+  await expect(nothing).toBeVisible();
+  await expect(rows(page)).toHaveText([/New release/, /Old release/]);
+  const top = () => rows(page).first().boundingBox();
+  const before = await top();
+  server.store('heron', null, 'Newest release', ['releases']);
+  const news = place(page).getByRole('button', { name: '1 new' });
+  await expect(news).toBeVisible();
+  await expect(nothing).toBeHidden();
+  expect(await top()).toEqual(before);
+  // Without a line the button goes, and what waits is still there.
+  server.onHello = () => false;
+  await server.cut();
+  await expect(news).toHaveCount(0);
+  await expect(nothing).toBeHidden();
+  server.onHello = () => true;
+  await news.click();
+  await expect(rows(page).first()).toHaveText(/Newest release/);
+  // What closes the list above it stays true.
+  server.store('heron', null, 'One more release', ['releases']);
+  await expect(news).toBeVisible();
+  await expect(place(page).getByText(/everything new since/)).toBeVisible();
+});
+
 test('she has looked, and the next time it says when', async ({ page }) => {
   await page.goto(MORNING);
   await expect(rows(page)).toHaveText([/New release/]);

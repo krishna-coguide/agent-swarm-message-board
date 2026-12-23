@@ -9,13 +9,15 @@
   type Props = {
     since: Since;
     hasNew: boolean;
+    /** Something new has come since, and that nothing is new would be untrue. */
+    isWaiting: boolean;
     /** There are some that she has read, and she has not asked for them yet. */
     hasEarlier: boolean;
     /** The server would not give them, the last time she asked. */
     isRefused: boolean;
     onearlier: () => void;
   };
-  let { since, hasNew, hasEarlier, isRefused, onearlier }: Props = $props();
+  let { since, hasNew, isWaiting, hasEarlier, isRefused, onearlier }: Props = $props();
 
   const now = getNow();
   const line = $derived(endLineOf(since, hasNew, now()));
@@ -23,7 +25,7 @@
 
 {#if line}
   <div class="end">
-    <p>{line}</p>
+    <p class={{ unseen: isWaiting && !hasNew }}>{line}</p>
     {#if hasEarlier}
       <p class="earlier">
         <button type="button" onclick={onearlier}>Earlier ones</button>
@@ -40,6 +42,11 @@
     color: var(--text-3);
     font-size: 13px;
     line-height: 18px;
+  }
+
+  /* No row moves up for it. */
+  .unseen {
+    visibility: hidden;
   }
 
   .earlier {

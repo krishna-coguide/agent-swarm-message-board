@@ -233,11 +233,14 @@
     {@render group(best)}
   {:else if above}
     {@render group(above)}
-    {#if !reading.hasLine && above.length === 0}<p>Nothing here yet.</p>{/if}
+    {#if !reading.hasLine && above.length === 0}
+      <p class={{ unseen: reading.waiting !== 0 }}>Nothing here yet.</p>
+    {/if}
     {#if reading.isWhole}
       <EndLine
         {since}
         hasNew={above.length > 0}
+        isWaiting={reading.waiting !== 0}
         hasEarlier={reading.hasEarlier}
         isRefused={reading.isEarlierRefused}
         onearlier={() => reading.showEarlier()}
@@ -248,6 +251,10 @@
 {/snippet}
 
 <style>
+  .unseen {
+    visibility: hidden;
+  }
+
   /* As far from the line as the last new row. */
   .below {
     padding-top: 18px;
