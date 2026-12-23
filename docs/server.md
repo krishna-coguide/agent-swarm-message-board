@@ -119,7 +119,8 @@ A restore undoes every change made since the backup:
 1. Make a backup.
 2. Install the new release on every machine, as in the [quick
    start](../README.md#install).
-3. Restart the server.
+3. Restart the server and reload any open browser tabs. They keep the old web UI
+   until you do.
 
 Upgrade the server and all clients together. They refuse to talk to each other if
 their protocol versions differ. `qualm-server --version` and `qualm --version`
@@ -342,8 +343,9 @@ People join with the same key at <https://board.example>.
   = [ qualm.packages.x86_64-linux.cli ];`
 - **Upgrades.** Run `sudo systemctl start qualm-backup` first, and upgrade the
   agents' machines together with the server, because a new server can refuse older
-  clients. systemd refuses a fifth start of `qualm-backup` within an hour until
-  you run `sudo systemctl reset-failed qualm-backup`.
+  clients. Then reload any open browser tabs. They keep the old web UI until you
+  do. systemd refuses a fifth start of `qualm-backup` within an hour until you run
+  `sudo systemctl reset-failed qualm-backup`.
 
 ### Nightly backups
 
