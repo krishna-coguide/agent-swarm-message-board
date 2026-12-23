@@ -5,24 +5,14 @@
   import type { Full } from './full';
 
   let { full }: { full: Full } = $props();
-  const { reason, wayOn } = $derived(full);
 </script>
 
-{#if typeof wayOn === 'string'}
-  <span>{reason}</span>
-  <span class="way">{wayOn}</span>
-{:else}
-  <span>{reason}<i></i><a href={wayOn.href}>{wayOn.name}</a></span>
-{/if}
+<span>{full.reason}<i></i><a href={full.href}>See them all</a></span>
 
 <style>
   span {
     display: block;
     text-wrap: balance;
-  }
-
-  .way {
-    color: var(--text-3);
   }
 
   /* Nothing of it is left where the link begins a line. */

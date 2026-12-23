@@ -62,7 +62,7 @@
   import Line from '../somebody/Line.svelte';
   import { wayToHers } from '../somebody/wayToHers';
   import Follow from './Follow.svelte';
-  import type { Full } from './full';
+  import { fullOf } from './full';
   import FullNote from './FullNote.svelte';
   import { postOf } from './gathered.svelte';
   import Late from './Late.svelte';
@@ -119,11 +119,12 @@
     void key;
     return untrack(() => (topicIn(view) ? wayToHers(board.me) : null));
   });
-  /** Why the topic can't be followed. Until she goes to another list. */
-  let full = $derived.by<Full | null>(() => {
+  /** The topic could not be followed. Until she goes to another list. */
+  let isRefused = $derived.by(() => {
     void key;
-    return null;
+    return false;
   });
+  const full = $derived(isRefused ? fullOf(board) : null);
 
   const texts = $derived(new Texts(board));
   const best = $derived(choice.bestOf(view));
@@ -349,7 +350,7 @@
 {#snippet beside()}
   {#if view.source.type === 'topic' && !view.words}
     <span class={{ bell: !hasWord }}>
-      <Follow {board} source={view.source} look="word" onfull={(why) => (full = why)} />
+      <Follow {board} source={view.source} look="word" onrefused={(isSo) => (isRefused = isSo)} />
     </span>
   {/if}
   {#if title}

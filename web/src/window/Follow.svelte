@@ -7,7 +7,7 @@
   import Icon from '../parts/Icon.svelte';
   import type { Follows, Source } from '../wire';
   import FullNote from './FullNote.svelte';
-  import { type Full, fullOf } from './full';
+  import { fullOf } from './full';
 
   type Props = {
     board: Board;
@@ -15,10 +15,10 @@
     /** Only a `word` right behind the name, a `button` beside it, or one that is `named` itself.
      * That of a post is always named, and says beside it what follows from it. */
     look?: 'word' | 'button' | 'named';
-    /** Why the last press did nothing, for a place that has more room to say it. */
-    onfull?: (full: Full | null) => void;
+    /** Whether the last press was refused for want of room. For a place that has more room to say so. */
+    onrefused?: (isRefused: boolean) => void;
   };
-  let { board, source, look = 'button', onfull }: Props = $props();
+  let { board, source, look = 'button', onrefused }: Props = $props();
 
   const isPost = $derived(source.type === 'post');
   const whom = $derived(source.type === 'post' ? 'this post' : source.name);
@@ -29,8 +29,8 @@
     if (source.type === 'post') return posts.includes(source.item);
     return (source.type === 'topic' ? topics : authors).includes(source.name);
   });
-  /** Why the last press did nothing. */
-  let full = $state.raw<Full | null>(null);
+  let isRefused = $state(false);
+  const full = $derived(isRefused ? fullOf(board) : null);
   let note = $state<HTMLElement>();
 
   async function press() {
@@ -40,12 +40,13 @@
       posts: source.type === 'post' ? [source.item] : [],
       everything: false,
     };
-    full = null;
+    isRefused = false;
     if (!isFollowed) {
       const answer = await board.ask({ type: 'subscribe', name: 'following', add: part });
-      const isFull = answer.type === 'refused' && answer.refusal.code === 'invalid';
-      if (isFull && board.following) full = fullOf(board.following, board);
-      onfull?.(full);
+      isRefused = answer.type === 'refused' && answer.refusal.code === 'invalid';
+      // The last of them may just have been made in a terminal.
+      if (isRefused) await board.ask({ type: 'subscriptions' });
+      onrefused?.(isRefused);
       await tick();
       note?.scrollIntoView({ block: 'nearest' });
       return;
