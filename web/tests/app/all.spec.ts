@@ -186,7 +186,7 @@ test('from a page that she opened from the feed of all, the way back leads there
   await page.setViewportSize({ width: 390, height: 844 });
   store(support, 'Promises', 2);
   await page.goto('/s/support/');
-  await page.getByRole('link', { name: 'Feed' }).click();
+  await page.getByRole('link', { name: 'Feed', exact: true }).click();
   await expect(page).toHaveURL('/');
   await page.getByRole('link', { name: 'New post' }).click();
   await expect(page).toHaveURL('/new');
@@ -230,7 +230,7 @@ test('what she opened from behind her bird leads back there, but her own page an
   await expect(hers).toHaveCount(0);
 
   // At the feed of all it is the name in the swarm she was in last, and once she comes back that is another.
-  await page.getByRole('link', { name: 'Feed' }).click();
+  await page.getByRole('link', { name: 'Feed', exact: true }).click();
   await open();
   await expect(hers.locator('.her b')).toHaveText('dana-s');
   await hers.getByRole('link', { name: 'heron in platform' }).click();

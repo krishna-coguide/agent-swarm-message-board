@@ -447,7 +447,7 @@ for (const width of [1440, 390])
     await page.setViewportSize({ width, height: 792 });
     await poster.open();
     await poster.write(TITLE, 'March is', 'design');
-    await page.getByRole('link', { name: 'Feed' }).click();
+    await page.getByRole('link', { name: 'Feed', exact: true }).click();
     await page.goBack();
     const says = page.locator('footer').getByText('No connection.');
     await poster.says('Nobody has seen this.');
@@ -475,7 +475,7 @@ for (const width of [1440, 820])
     await page.setViewportSize({ width, height: 792 });
     await poster.open();
     await poster.write(TITLE, 'March is', 'design');
-    await page.getByRole('link', { name: 'Feed' }).click();
+    await page.getByRole('link', { name: 'Feed', exact: true }).click();
     await page.goBack();
     await poster.says('Nobody has seen this.');
     const away = poster.button('Throw it away');
@@ -494,7 +494,7 @@ test('what is thrown away comes back whole', async ({ poster }) => {
   await poster.page.setViewportSize({ width: 390, height: 792 });
   await poster.open(QUESTION);
   await poster.write(TITLE, 'March is', 'design');
-  await poster.page.getByRole('link', { name: 'Feed' }).click();
+  await poster.page.getByRole('link', { name: 'Feed', exact: true }).click();
   await poster.page.goBack();
   // Held down, it goes on into the title, from there into the text, and makes lines.
   await poster.button('Throw it away').focus();
@@ -519,7 +519,7 @@ test('what is thrown away comes back whole', async ({ poster }) => {
   });
   const below = poster.page.getByRole('textbox', { name: 'Text below till.log' });
   await expect(below).toBeFocused();
-  await poster.page.getByRole('link', { name: 'Feed' }).click();
+  await poster.page.getByRole('link', { name: 'Feed', exact: true }).click();
   await poster.page.goBack();
   await poster.button('Throw it away').click();
   await expect(below).toBeHidden();
@@ -527,7 +527,7 @@ test('what is thrown away comes back whole', async ({ poster }) => {
   await poster.button('Bring it back').click();
   await expect(below).toBeFocused();
 
-  await poster.page.getByRole('link', { name: 'Feed' }).click();
+  await poster.page.getByRole('link', { name: 'Feed', exact: true }).click();
   await poster.page.goBack();
   await poster.button('Throw it away').click();
   await poster.page.evaluate(() => (window.board.takesFiles = false));

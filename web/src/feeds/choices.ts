@@ -9,7 +9,10 @@ import { isNothing, isSame, NOTHING, without } from './parts';
 import type { Hand } from './smallLine';
 
 /** Each part is one word. */
-export type Group = { title: 'You follow' | 'Moving' | 'People' | null; parts: Follows[] };
+export type Group = {
+  title: 'You follow' | 'Moving' | 'People' | 'Topics' | null;
+  parts: Follows[];
+};
 
 export type Choices = {
   groups: Group[];
@@ -33,6 +36,9 @@ type Known = {
   names: { typed: string; found: readonly string[] } | null;
 };
 
+/** The topics last written in fill the names up to so many, or a quiet swarm would have none to show. */
+const FILLED = 12;
+
 const topicPart = (name: string): Follows => ({ ...NOTHING, topics: [name] });
 const authorPart = (name: string): Follows => ({ ...NOTHING, authors: [name] });
 
@@ -45,11 +51,16 @@ export function choicesOf(known: Known): Choices | null {
   const followed = followedIn(known);
   const offered = (parts: readonly Follows[]) =>
     parts.map((part) => without(part, wants)).filter((part) => !isNothing(part));
-  const all = groupsOf([
+  const first: Group[] = [
     { title: 'You follow', parts: offered(followed) },
     { title: 'Moving', parts: offered(movingIn(known)) },
     { title: 'People', parts: offered(peopleIn(known)) },
-  ]);
+  ];
+  const named = first.flatMap(({ parts }) => parts);
+  const latest = topics.toSorted((a, b) => b.last - a.last).map(({ name }) => topicPart(name));
+  const more = offered(latest).filter((part) => !named.some((other) => isSame(part, other)));
+  const room = Math.max(0, FILLED - named.length);
+  const all = groupsOf([...first, { title: 'Topics', parts: more.slice(0, room) }]);
   const others = { groups: all, fitsNothing: false, best: null };
   if (!typed) return others;
 

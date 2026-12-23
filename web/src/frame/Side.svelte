@@ -56,6 +56,8 @@
     search: (words: string) => void;
     /** On the middle widths one searches elsewhere. */
     onask?: () => void;
+    /** On the phone, while the field is empty: it goes, and the list has its head again. */
+    onleave?: () => void;
     width: Width;
     /** Every swarm this browser remembers, the open one among them. */
     swarms: Swarm[];
@@ -83,6 +85,7 @@
     person,
     search,
     onask,
+    onleave,
     width,
     swarms,
     signOut,
@@ -338,6 +341,7 @@
       hear={own?.hear ?? search}
       press={own?.press}
       onfocus={onask}
+      {onleave}
       below={own?.below}
       {jump}
       isPhone={width === 'phone'}

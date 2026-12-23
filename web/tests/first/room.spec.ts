@@ -1471,7 +1471,7 @@ for (const [how, width, reducedMotion, clickCount] of [
     const items = [post(1, 'dana', 'Good morning'), answer(2, 'heron', 'Where do I start?')];
     await dana.open({ items, busy: joined(['dana', 'heron', 'moss']) });
     await page.clock.runFor(100);
-    const feed = page.getByRole('link', { name: 'Feed' });
+    const feed = page.getByRole('link', { name: 'Feed', exact: true });
     if (how === 'a press from the side') await feed.focus();
     const aim = how === 'a press on a link' ? feed : dana.line;
     const { x, y, height } = (await aim.boundingBox()) as Box;

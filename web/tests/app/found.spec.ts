@@ -742,6 +742,23 @@ for (const width of [390, 1024])
     await expect(rows(page)).toHaveCount(2);
   });
 
+test('390 wide, with her last letter gone the field stays, and her next ones are in it', async ({
+  page,
+  swarms: { platform },
+}) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  store(platform, 'Promises', 1);
+  await page.goto('/?words=r');
+  await field(page).focus();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Backspace');
+  await expect(page).toHaveURL('/');
+  await expect(rows(page)).toHaveCount(1);
+  await page.keyboard.type('prom');
+  await expect(field(page)).toHaveValue('prom');
+  await expect(page).toHaveURL('/?words=prom');
+});
+
 for (const width of [1024, 1440])
   test(`at ${width} New post out of a search knows what is open in it, and Close leads back to it`, async ({
     page,

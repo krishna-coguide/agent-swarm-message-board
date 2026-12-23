@@ -653,6 +653,7 @@ test('a photo is still being read for a new post, and she begins another one in 
     localStorage.setItem('of/platform/dana/anywhere/one', '{}');
     localStorage.setItem('anywhere/one', JSON.stringify({ text }));
   });
+  await expect.poll(() => kept(page)).toContain('Two schools');
   await newPost(page).click();
   await expect(title(page)).toHaveValue('');
   await read();
@@ -922,6 +923,10 @@ test.describe('whoever wrote on the sheet has gone', () => {
         localStorage.setItem(`name/${swarm}`, name);
       }
     }, names);
+    for (const [swarm, name] of names.flatMap(Object.entries))
+      await expect
+        .poll(() => page.evaluate((swarm) => localStorage.getItem(`name/${swarm}`), swarm))
+        .toBe(name);
     await other.close();
   }
   const undo = async (page: Page) => {

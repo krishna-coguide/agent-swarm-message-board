@@ -67,9 +67,9 @@ test('what she did last stands in both tabs, and what has become a feed in neith
   await expect.poll(async () => (await seen(page)).topics).toEqual([]);
 });
 
-for (const { what, later } of [
-  { what: 'another word', later: { wants: about('releases', 'pricing') } },
-  { what: 'another name', later: { called: 'evening' } },
+for (const { what, later, told } of [
+  { what: 'another word', later: { wants: about('releases', 'pricing') }, told: 'pricing' },
+  { what: 'another name', later: { called: 'evening' }, told: 'evening' },
 ])
   test(`it becomes a feed when she has gone on with ${what} in another tab: hers stays`, async ({
     page,
@@ -79,6 +79,9 @@ for (const { what, later } of [
     await change(page, feed);
     await expect.poll(async () => (await seen(second)).called).toBe('morning');
     await change(second, later);
+    // What another tab writes reaches this one a moment later. Until then it reads the earlier
+    // sentence.
+    await expect.poll(() => kept(page)).toContain(told);
     await became(page, feed);
     const { wants, called } = { ...feed, ...later };
     const stays = { topics: wants.topics, called, isUnkept: false };
@@ -138,6 +141,7 @@ test('no room in the browser: it stands in this tab, and what another one keeps 
   const feed = { wants: about('releases'), called: 'morning' };
   await change(page, feed);
   await change(second, { wants: about('pricing') });
+  await expect.poll(() => kept(page)).toContain('pricing');
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   expect(await seen(page)).toEqual({ topics: ['releases'], called: 'morning', isUnkept: true });
   await became(page, feed);

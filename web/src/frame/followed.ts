@@ -42,6 +42,13 @@ export const followedIn = (boards: readonly Board[], open: Followed | null = nul
   ...rowsIn(boards, 'subscription', (board) => feedsIn(board, open)),
 ];
 
+/** She follows nothing in any of so many swarms, and all of them have said so. One whose line only drops
+ * has said it. */
+export const followsNothing = (boards: readonly Board[], count: number): boolean =>
+  boards.length === count &&
+  boards.every(({ feeds }) => feeds !== null) &&
+  followedIn(boards).length === 0;
+
 export const keyOf = ({ board, source }: Followed): string =>
   `${board.swarm} ${source.type} ${source.name}`;
 

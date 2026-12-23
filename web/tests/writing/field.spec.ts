@@ -14,12 +14,16 @@ test('what is sent is what was typed, byte for byte', async ({ writer }) => {
   await expect(field).toHaveValue(text);
 });
 
-test('Tab takes the name that is offered, and undo goes on behind it', async ({ writer }) => {
+test('Tab takes the name that is offered, she types straight on, and undo goes on behind it', async ({
+  writer,
+}) => {
   const { page } = writer;
   await page.keyboard.type('Ask @sal');
   await expect(page.getByRole('status')).toHaveText('sales-lead, Tab takes it');
   await page.keyboard.press('Tab');
-  expect(await writer.text()).toBe('Ask @sales-lead');
+  await page.keyboard.type('about it');
+  expect(await writer.text()).toBe('Ask @sales-lead about it');
+  expect(await writer.undo()).toBe('Ask @sales-lead ');
   expect(await writer.undo()).toBe('Ask @sal');
   expect(await writer.undo()).toBe('');
 });

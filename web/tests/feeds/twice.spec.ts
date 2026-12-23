@@ -93,6 +93,40 @@ test('two taps of a pen that moves in the first one only ask', async ({ page, br
   expect(await pressed(page)).toEqual([]);
 });
 
+test('a feed that has slid in under a mouse at rest ends by the next press, and by none that comes at once', async ({
+  page,
+}) => {
+  await page.goto('/naming/?case=nineteen');
+  await laterOpen(page);
+  const ends = page.getByRole('listitem').getByRole('button');
+  const [box, next] = [await ends.nth(2).boundingBox(), await ends.nth(5).boundingBox()];
+  if (!box || !next) throw new Error('each has a place from the start');
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.wheel(0, next.y - box.y);
+  const under = () =>
+    page.evaluate(
+      ([x, y]) =>
+        document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-feed]')?.dataset.feed,
+      [x, y] as const,
+    );
+  await expect.poll(under).toBe('feed-6');
+  const press = async () => {
+    await page.mouse.down();
+    await page.mouse.up();
+  };
+  const line = page.locator('.small').first();
+  await atOnce(page);
+  await press();
+  await expect(line).toContainText('feed-6 ends.');
+  await press();
+  expect(await pressed(page)).toEqual([]);
+  await laterOpen(page);
+  await press();
+  await expect(line).toContainText('feed-6 has ended.');
+  expect(await pressed(page)).toEqual(['end']);
+});
+
 test.describe('with a finger', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 

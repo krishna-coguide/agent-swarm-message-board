@@ -170,7 +170,7 @@
       view.source.type !== 'subscription' &&
       !(view.source.type === 'inbox' && swarms.length > 1),
   );
-  /** The field at the head of the list is open and still empty. With words the address says so. */
+  /** The field above the list, or at its head, is open and empty. With words the address says so. */
   let isEmpty = $state(false);
   let isAsked = $state(false);
   /** Where she was when she began to search. */
@@ -328,7 +328,7 @@
 >
   {#if width === 'phone' && isUnfolded}
     <Mine {boards} {at} {isCommon} {person} {swarms} {signOut} {renewing} />
-  {:else if width !== 'phone' || isFinding}
+  {:else if width !== 'phone' || isFinding || isEmpty}
     <Side
       bind:this={side}
       {boards}
@@ -340,6 +340,7 @@
       {person}
       search={hear}
       onask={isStrip ? ask : undefined}
+      onleave={width === 'phone' && isEmpty ? () => (isEmpty = false) : undefined}
       {width}
       {swarms}
       {signOut}
@@ -352,7 +353,7 @@
       bind:isUnfolded
     />
   {/if}
-  <main class={{ bare: isBare }}>
+  <main class={{ bare: isBare, searched: isEmpty }}>
     {@render children({
       width,
       isUnfolded,

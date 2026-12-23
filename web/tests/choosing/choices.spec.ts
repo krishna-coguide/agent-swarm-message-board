@@ -65,6 +65,7 @@ const ALL = [
   'You follow: releases, hiring, customers, @heron, @amber',
   'Moving: payments, refunds',
   'People: @tern-lead, @moss, @kestrel-care',
+  'Topics: help',
 ];
 
 test('who was heard last stands first, and nobody twice', () => {
@@ -78,7 +79,23 @@ test('what stands in the sentence is not offered once more', () => {
     'You follow: 1 posts',
     'Moving: refunds',
     'People: @tern-lead, @heron, @kestrel-care',
+    'Topics: customers, help, hiring',
   ]);
+});
+
+test('the topics last written in fill the names up to twelve', () => {
+  const quiet = Array.from({ length: 14 }, (_, at) => topic(`t${at}`, 2000 - at));
+  const nobody = {
+    topics: quiet,
+    following: NOTHING,
+    heard: [],
+    wants: about({ topics: ['t12'] }),
+  };
+  expect(said(nobody)).toEqual(['Topics: t13, t11, t10, t9, t8, t7, t6, t5, t4, t3, t2, t1']);
+  const busy = topic('busy', 9, ...Array.from({ length: 12 }, (_, at) => `m${at}`));
+  expect(
+    said({ ...nobody, topics: [...quiet, busy] })?.map((group) => group.split(':')[0]),
+  ).toEqual(['Moving', 'People']);
 });
 
 test('typing looks through all names, and a late answer moves none that stands there', () => {
@@ -115,5 +132,6 @@ test('the arrows go through all groups and stop at both ends', () => {
   expect(from(null, -1)).toBe(null);
   expect(from({ topics: ['releases'] }, -1)).toBe(null);
   expect(from({ authors: ['amber'] }, 1)).toEqual(about({ topics: ['payments'] }));
-  expect(from({ authors: ['kestrel-care'] }, 1)).toBe(null);
+  expect(from({ authors: ['kestrel-care'] }, 1)).toEqual(about({ topics: ['help'] }));
+  expect(from({ topics: ['help'] }, 1)).toBe(null);
 });

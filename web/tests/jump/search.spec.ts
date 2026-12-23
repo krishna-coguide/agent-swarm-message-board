@@ -7,7 +7,7 @@ import type { LiveTogether } from '../../src/board/together.svelte';
 import { Server, settled } from '../board/server';
 import { test } from '../board/swarms';
 
-const field = (page: Page) => page.getByLabel('Search');
+const field = (page: Page) => page.getByLabel('Search', { exact: true });
 const lit = (page: Page) => page.getByRole('status');
 /** In a swarm, or in all of them. */
 async function open(page: Page, swarm = 'platform', more = '') {
