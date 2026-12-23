@@ -4,6 +4,17 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from './board';
 
+// In another typeface signs stand elsewhere, and one that comes between two measurings changes the
+// second. So both are there before anything is drawn.
+test.beforeEach(async ({ board }) => {
+  const found = await board.page.evaluate(async () => {
+    const names = ['Hanken Grotesk', 'Latin Modern Math'];
+    const faces = await Promise.all(names.map((name) => document.fonts.load(`1em '${name}'`)));
+    return faces.map(({ length }) => length);
+  });
+  expect(found).toEqual([1, 1]);
+});
+
 test('a post with formulas', async ({ board }) => {
   const body = readFileSync('tests/rate.md', 'utf8');
   await board.show({ body });
@@ -93,11 +104,10 @@ test('a formula on lines of its own begins at the left', async ({ board, page })
   expect((first?.x ?? 0) - (post?.x ?? 0)).toBeLessThan(12);
 });
 
-test('a formula stays on one line', async ({ board, page }) => {
+test('a formula stays on one line', async ({ board }) => {
   const bodies = ['\\sum_{i=1}^n 7', '\\vec{v} + \\widehat{abc} 7'].map((tex) => `$$${tex}$$`);
   await board.show(...bodies.map((body, at) => ({ id: `${at}`, body })));
   await expect(board.post('1').locator('math')).toBeVisible();
-  await page.evaluate(() => document.fonts.ready);
   for (const id of ['0', '1']) {
     const first = await board.post(id).locator('mo').first().boundingBox();
     const last = await board.post(id).getByText('7', { exact: true }).boundingBox();
@@ -110,7 +120,6 @@ test('a line never ends before the bracket of f(x)', async ({ board, page }) => 
   const lengths = Array.from({ length: 30 }, (_, at) => at + 30);
   await board.show(...lengths.map((n) => ({ id: `${n}`, body: `${'i'.repeat(n * 2)} $f(x)$` })));
   await expect(page.locator('math')).toHaveCount(30);
-  await page.evaluate(() => document.fonts.ready);
   const torn = await page.locator('math').evaluateAll((all) =>
     all.flatMap((math) => {
       const tops = [...math.querySelectorAll('mi, mo')].map(
@@ -160,6 +169,7 @@ test('a formula is measured again once its font is there', async ({ board, page 
     await route.continue();
   });
   const isThere = page.waitForResponse('**/latin-modern-math*');
+  await page.goto('/page/');
   // In another font it has room.
   await page.setViewportSize({ width: 640, height: 844 });
   await board.show({ body: `Pay $\\boxed{${'\\sum '.repeat(30)}7}$ coins.` });
@@ -195,7 +205,6 @@ test('a large sign that our font does not have is drawn', async ({ board }) => {
   await board.show({ body: '$$\\fint f$$' });
   const sign = board.post().locator('mo').first();
   await expect(sign).toBeVisible();
-  await board.page.evaluate(() => document.fonts.ready);
   const drawn = await sign.screenshot();
   await sign.evaluate((mo) => (mo as HTMLElement).style.setProperty('color', 'transparent'));
   expect(drawn.equals(await sign.screenshot())).toBe(false);
@@ -239,7 +248,6 @@ test('brackets stand in the middle of what is in them', async ({ board, page }) 
   ];
   await board.show({ body: ways.map((way) => `$${way}$`).join(' and ') });
   await expect(page.locator('math')).toHaveCount(ways.length);
-  await page.evaluate(() => document.fonts.ready);
   const [plain, ...others] = await page.locator('math').evaluateAll((all) =>
     all.map((math) => {
       const { top, height } = math.querySelector('mo')?.getBoundingClientRect() ?? new DOMRect();
@@ -255,7 +263,6 @@ test('brackets reach round all rows of a matrix, in a sentence too', async ({ bo
   const matrix = '\\begin{matrix}a & b\\\\ c & d\\end{matrix}';
   await board.show({ body: `So $\\left(${matrix}\\right)$ and $\\left[${matrix}\\right]$ here.` });
   await expect(page.locator('mtable')).toHaveCount(2);
-  await page.evaluate(() => document.fonts.ready);
   const heights = await page
     .locator('math')
     .evaluateAll((all) =>
@@ -275,7 +282,6 @@ test('an exponent stands at its bracket, whatever is above the letter in it', as
   const ways = ['(x)^2', '(\\bar x)^2', '(\\hat x)^2', '(\\dot x)^2'];
   await board.show({ body: ways.map((way) => `$${way}$`).join(' and ') });
   await expect(page.locator('math')).toHaveCount(ways.length);
-  await page.evaluate(() => document.fonts.ready);
   const [plain = 0, ...others] = await page
     .locator('math mn')
     .evaluateAll((all) => all.map((two) => two.getBoundingClientRect().top));
@@ -286,7 +292,6 @@ test('what does not follow is struck through', async ({ board, page }) => {
   const arrows = ['Rightarrow', 'to', 'Leftrightarrow', 'longrightarrow', 'mid', 'in'];
   await board.show(...arrows.map((id) => ({ id, body: `$p \\not\\${id} q$` })));
   await expect(page.locator('mo')).toHaveCount(arrows.length);
-  await page.evaluate(() => document.fonts.ready);
   for (const id of arrows) {
     const arrow = board.post(id).locator('mo');
     const struck = await arrow.screenshot();
