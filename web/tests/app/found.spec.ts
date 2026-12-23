@@ -215,7 +215,7 @@ test('a member who is found: the warning stands there, and the way back is to th
   await expect(near).toContainText('Badly rated');
   await page.setViewportSize({ width: 390, height: 800 });
   await near.click();
-  await expect(page).toHaveURL('/s/support/by/magpie');
+  await expect(page).toHaveURL('/by/magpie?in=support');
   await page.getByRole('button', { name: 'Results' }).click();
   await expect(page).toHaveURL('/?words=magpie');
 });
@@ -344,15 +344,15 @@ test('a name in two swarms is two rows, each with its swarm, and three at most s
   await rest(page);
   const near = list(page).locator('a[data-near]');
   await expect(near).toHaveCount(4);
-  await expect(near.nth(0)).toHaveAttribute('href', '/s/platform/by/heron');
-  await expect(near.nth(2)).toHaveAttribute('href', '/s/support/by/heron');
+  await expect(near.nth(0)).toHaveAttribute('href', '/by/heron?in=platform');
+  await expect(near.nth(2)).toHaveAttribute('href', '/by/heron?in=support');
   await expect(near.nth(2)).toContainText('support');
   await expect(said(page)).toHaveText('In no post and no comment');
   store(platform, 'heron, look', 1);
   await page.reload();
   await expect(rows(page)).toHaveCount(1);
   await expect(near).toHaveCount(3);
-  await expect(near.nth(1)).toHaveAttribute('href', '/s/support/by/heron');
+  await expect(near.nth(1)).toHaveAttribute('href', '/by/heron?in=support');
 });
 
 test('nobody can be reached: the search waits for the connection', async ({

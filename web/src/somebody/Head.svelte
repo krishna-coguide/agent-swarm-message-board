@@ -4,6 +4,7 @@
 <script lang="ts">
   import type { Board } from '../board/board';
   import Bird from '../bird/Bird.svelte';
+  import { isCommon } from '../parts/common';
   import Icon from '../parts/Icon.svelte';
   import Rated from '../parts/Rated.svelte';
   import { pressBack } from '../router';
@@ -36,6 +37,7 @@
     return other === name ? null : other;
   });
 
+  const isPlaced = isCommon();
   const goBack = (event: MouseEvent) => pressBack(event, href);
 </script>
 
@@ -56,7 +58,16 @@
   {/if}
   <div class="name">
     <h1 tabindex="-1">{name}</h1>
-    <span class="rating"><Rated {rating} /></span>
+    {#if isPlaced}
+      <span class="placed">
+        <span class="swarm">
+          <Icon name="swarm" size={12} /><span class="spoken">in </span>{board.swarm}
+        </span>
+        <span class="rating"><Rated {rating} /></span>
+      </span>
+    {:else}
+      <span class="rating"><Rated {rating} /></span>
+    {/if}
   </div>
   {#if full}<p role="status"><FullNote {full} /></p>{/if}
 </header>
@@ -138,6 +149,30 @@
     color: var(--text-2);
     font-size: 13px;
     line-height: 18px;
+  }
+
+  /* What does not fit behind the name goes below it together. */
+  .name > .placed {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0 9px;
+    align-items: center;
+    max-width: 100%;
+  }
+
+  .swarm {
+    display: flex;
+    gap: 5px;
+    align-items: baseline;
+    min-width: 0;
+    color: var(--text-3);
+    overflow-wrap: anywhere;
+
+    /* Or the words would stand on the foot of the sign. */
+    > :global(svg) {
+      flex: none;
+      align-self: center;
+    }
   }
 
   .rating {

@@ -5,13 +5,14 @@
   import type { Attachment } from 'svelte/attachments';
   import type { Board } from '../board/board';
   import Bird from '../bird/Bird.svelte';
-  import { isTypefaceThere, typefaceOrOther } from '../parts/typeface';
+  import { isTypefaceThere, typefaceOrOther, widthOf } from '../parts/typeface';
   import { rowsOf } from '../window/choice.svelte';
   import Follow from '../window/Follow.svelte';
   import type { Full } from '../window/full';
   import FullNote from '../window/FullNote.svelte';
   import { type Around, companyOf, NOBODY } from './company';
   import Faces from './Faces.svelte';
+  import type { Awaited } from './Somebody.svelte';
   import Facts from './Facts.svelte';
   import { DRAWN_FOR, facesOf, HIS_SIZE, NAME_ROOM } from './places';
 
@@ -20,11 +21,12 @@
     name: string;
     /** Null until all of it is known. */
     around: Around | null;
+    awaited: Awaited | null;
     isPhone: boolean;
     /** Whether his name can be seen below the way back. */
     onseen: (isSeen: boolean) => void;
   };
-  let { board, name, around: known, isPhone, onseen }: Props = $props();
+  let { board, name, around: known, awaited, isPhone, onseen }: Props = $props();
 
   // What is measured in another typeface leaves a face out, or puts one over the name. It is not
   // measured again, because nobody comes or goes any more.
@@ -41,7 +43,11 @@
   const isOwn = $derived(name === board.me);
   const source = $derived({ type: 'author', name } as const);
   let full = $state.raw<Full | null>(null);
-  const isBadly = $derived(rowsOf(board.list(source, ''))[0]?.listed.rating?.badly);
+  const isBadly = $derived(!awaited && rowsOf(board.list(source, ''))[0]?.listed.rating?.badly);
+  /** Pale it would say that she does not follow him, and that is known only once his swarm has answered. */
+  const canFollow = $derived(
+    !isOwn && (!awaited || (awaited.silence?.type === 'unreached' && board.following !== null)),
+  );
   const talksWith = $derived(around?.talksWith ?? NOBODY);
 
   let wide = $state(DRAWN_FOR);
@@ -84,14 +90,6 @@
     watcher.observe(element);
     return () => watcher.disconnect();
   };
-
-  /** In the typeface of the page. */
-  function widthOf(text: string, size: number, weight: number): number {
-    const pen = document.createElement('canvas').getContext('2d');
-    if (!pen) return 0;
-    pen.font = `${weight} ${size}px 'Hanken Grotesk'`;
-    return pen.measureText(text).width;
-  }
 </script>
 
 <header
@@ -117,14 +115,14 @@
       {/if}
     </div>
   {/if}
-  <div class="facts"><Facts {board} {name} /></div>
+  <div class="facts"><Facts {board} {name} {awaited} /></div>
   {#if isOwn && isBadly}
     <p class="heard">Whoever you name or answer still hears you.</p>
   {/if}
-  {#if !isOwn}
+  {#if canFollow}
     <div class="follow">
       <Follow {board} {source} onfull={(why) => (full = why)} />
-      {#if full}<p class="full" role="status"><span><FullNote {full} /></span></p>{/if}
+      {#if full}<div class="full" role="status"><FullNote {full} /></div>{/if}
     </div>
   {/if}
   {#if faces.length}
@@ -144,8 +142,8 @@
     margin: auto 0;
     padding-top: var(--above);
     text-align: center;
-    /* The outermost faces end before the line of the wall. */
-    clip-path: inset(-9px 1px -9px 0);
+    /* The outermost faces end before the line of the wall. What stands below the block is not cut. */
+    clip-path: inset(-9px 1px -100vh 0);
   }
 
   /* A quick answer comes first, and he stands in his place at once. */
@@ -208,6 +206,7 @@
   }
 
   .facts {
+    max-width: calc(100% - 40px);
     margin-top: 3px;
   }
 
@@ -216,10 +215,12 @@
     position: absolute;
     left: 50%;
     width: max-content;
+    max-width: calc(100% - 40px);
     margin-top: 10px;
     translate: -50%;
     color: var(--text-2);
-    text-align: center;
+    font-size: 13px;
+    line-height: 18px;
   }
 
   .heard {
@@ -242,8 +243,22 @@
       top: calc(6px + var(--above) + var(--half));
     }
 
+    .follow {
+      display: grid;
+      justify-items: center;
+      max-width: calc(100% - 40px);
+    }
+
     .follow :global(button) {
       height: 36px;
+    }
+
+    /* Here the sentences stand below, and make room for it. */
+    .full {
+      position: static;
+      width: auto;
+      max-width: none;
+      translate: none;
     }
   }
 </style>

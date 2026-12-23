@@ -198,6 +198,24 @@ test('a post of hers that waits stands at the head of the newest of all swarms, 
   await expect(list(page).getByRole('button', { name: '1 new' })).toBeVisible();
 });
 
+test('beside a sentence of somebody in another swarm too it is said, and shown without leaving all of them', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  platform.store('moss', null, 'Refunds fail', ['refunds'], T + 1);
+  support.store('heron', null, 'Promises', ['promises'], T + 2);
+  await answerInVain(page, platform, 'platform', 'items');
+  await page.goto('/by/heron?in=support&item=1');
+  await expect(title(page)).toHaveText('Promises');
+  await expect(strip(page)).toContainText('Your answer to moss is not posted yet.');
+  await showIt(page).click();
+  await expect(page).toHaveURL('/?in=platform&item=1#yours');
+  await expect(title(page)).toHaveText('Refunds fail');
+  await page.goBack();
+  await expect(page).toHaveURL('/by/heron?in=support&item=1');
+  await expect(title(page)).toHaveText('Promises');
+});
+
 test('one that was begun while no swarm was open leads back to where it was begun', async ({
   page,
   swarms: { platform, support },

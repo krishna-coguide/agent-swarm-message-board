@@ -47,6 +47,8 @@ export class Server {
   following: number[] = [];
   /** The topics in it. */
   followedTopics: string[] = [];
+  /** The people in it. */
+  followedAuthors: string[] = [];
   /** In a subscription that she has made in a terminal. */
   elsewhere: Partial<Follows> | null = null;
   /** By the number of the post. */
@@ -279,6 +281,7 @@ export class Server {
         };
       case 'subscribe':
         this.following.push(...call.add.posts);
+        this.followedAuthors.push(...call.add.authors);
         return {
           type: 'subscribed',
           holds: this.follows(),
@@ -308,14 +311,21 @@ export class Server {
   private subscriptions(): Record<string, Follows> {
     const following = this.follows();
     return {
-      ...(this.following.length + this.followedTopics.length && { following }),
+      ...(following.posts.length + following.topics.length + following.authors.length && {
+        following,
+      }),
       ...(this.elsewhere && { terminal: { ...following, posts: [], ...this.elsewhere } }),
     };
   }
 
   private follows(): Follows {
     const topics = [...this.followedTopics];
-    return { topics, authors: [], posts: [...this.following], everything: false };
+    return {
+      topics,
+      authors: [...this.followedAuthors],
+      posts: [...this.following],
+      everything: false,
+    };
   }
 
   private rowsOf(source: Source | Choices): Item[] {

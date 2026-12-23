@@ -11,7 +11,7 @@
   import type { SigningOut } from '../signOut';
   import type { Renewing } from '../door/renewal';
   import Both from './Both.svelte';
-  import { followedIn, isTwice } from './followed';
+  import { type Followed, followedIn, isTwice } from './followed';
   import { leadTo } from './leads';
   import NewPassword from './NewPassword.svelte';
   import SignOut from './SignOut.svelte';
@@ -24,17 +24,21 @@
     boards: readonly Board[];
     at: Board;
     isCommon: boolean;
+    /** As in Side. */
+    person: Followed | null;
     swarms: Swarm[];
     signOut: SigningOut;
     /** Null where she is in no single swarm. */
     renewing: Renewing | null;
   };
-  let { boards, at, isCommon, swarms, signOut, renewing }: Props = $props();
+  let { boards, at, isCommon, person, swarms, signOut, renewing }: Props = $props();
 
   let look = $state(chosenLook());
   let ways: Ways;
 
   const followed = $derived(followedIn(boards));
+  /** Among these a name can stand twice. */
+  const named = $derived(person ? [...followed, person] : followed);
   // The rows have made room for these. What comes later has to do without until she opens it again.
   const atFirst = untrack(() => swarms);
 </script>
@@ -99,7 +103,7 @@
       {const { board, source } = $derived(one)}
       {@render row(
         source.name,
-        isTwice(one, followed) ? board.swarm : null,
+        isTwice(one, named) ? board.swarm : null,
         leadTo(board.swarm, source),
         source.type === 'topic' ? 'hash' : null,
         board.list(source, '').news,
