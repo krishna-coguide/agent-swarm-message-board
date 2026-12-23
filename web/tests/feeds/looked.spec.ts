@@ -189,7 +189,7 @@ test('looked at without a line: what was posted since that broke is new, and so 
 }) => {
   await look(page, 1);
   await opened(page);
-  const before = Date.now();
+  const before = await page.evaluate(() => Date.now());
   await opened(page);
   expect(await lookedAt(page)).toBeGreaterThanOrEqual(before);
   server.onHello = () => false;
