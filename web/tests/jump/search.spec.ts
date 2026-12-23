@@ -3,6 +3,7 @@
 
 import { expect, type Page } from '@playwright/test';
 import type { AnyCall } from '../../src/board/checks';
+import type { LiveTogether } from '../../src/board/together.svelte';
 import type { Server } from '../board/server';
 import { test } from '../board/swarms';
 
@@ -186,4 +187,90 @@ test('each time she comes into the field the others are asked for their topics o
   await expect.poll(() => asked(support, 'topics')).toBe(2);
   await field(page).fill('kett');
   await expect(lit(page)).toHaveText('kettles in support');
+});
+
+/** What is kept of each search that she has left by Enter. */
+const kept = (page: Page) =>
+  page.evaluate(() => {
+    const { together } = window as unknown as { together: Pick<LiveTogether, 'lit'> };
+    return JSON.stringify(together.lit);
+  });
+
+const WAYS = {
+  'she signs out here': (page) =>
+    page.evaluate(() => {
+      const { together } = window as unknown as { together: LiveTogether };
+      together.forget({ swarm: 'support', name: 'dana-2' });
+    }),
+  'she signs out in another tab': async (page) => {
+    const other = await page.context().newPage();
+    await other.goto('/jump/?name=re');
+    await other.evaluate(() => localStorage.removeItem('name/support'));
+  },
+  'it refuses her': async (_, support) => support.turnOut({ code: 'key_changed' }),
+  'it lets in somebody else': async (page, support) => {
+    support.name = 'moss';
+    await page.evaluate(() => {
+      const { together } = window as unknown as { together: LiveTogether };
+      localStorage.setItem('name/support', 'moss');
+      together.letIn('support');
+    });
+  },
+} satisfies Record<string, (page: Page, support: Server) => Promise<void>>;
+
+for (const [way, go] of Object.entries(WAYS))
+  test(`nothing is kept of a swarm that has gone: ${way}`, async ({
+    page,
+    swarms: { support },
+  }) => {
+    await open(page);
+    await field(page).fill('rec');
+    await expect(lit(page)).toHaveText('recipes in support');
+    await field(page).press('Enter');
+    await expect(page).toHaveURL('/s/support/topic/recipes');
+    expect(await kept(page)).toContain('recipes');
+    await go(page, support);
+    await expect.poll(() => kept(page)).toBe('{}');
+  });
+
+test('nor of one that refuses her before it has let her in', async ({
+  page,
+  swarms: { support },
+}) => {
+  support.away = page;
+  await open(page);
+  await field(page).fill('sup');
+  await expect(lit(page)).toHaveText('support in support');
+  await field(page).press('Enter');
+  await expect.poll(() => kept(page)).toContain('support');
+  support.refusal = { code: 'key_changed' };
+  support.away = null;
+  await expect(async () => {
+    await page.clock.runFor(30_000);
+    expect(await kept(page)).toBe('{}');
+  }).toPass();
+});
+
+test('one that comes late, or whose line breaks, takes nothing of it', async ({
+  page,
+  swarms: { support },
+}) => {
+  support.away = page;
+  await open(page);
+  await field(page).fill('re');
+  await expect(lit(page)).toHaveText('refunds in platform');
+  await field(page).press('ArrowDown');
+  await field(page).press('Enter');
+  await expect(page).toHaveURL('/s/platform/topic/releases');
+  support.away = null;
+  // The browser tells of a line that has closed when it likes, and only then is the next try set.
+  await expect(async () => {
+    await page.clock.runFor(30_000);
+    expect(support.visitors).toBe(1);
+  }).toPass();
+  await expect.poll(() => asked(support, 'subscriptions')).toBe(1);
+  await support.cut();
+  await expect.poll(() => support.visitors).toBe(0);
+  await page.goBack();
+  await expect(lit(page)).toHaveText('releases in platform');
 });

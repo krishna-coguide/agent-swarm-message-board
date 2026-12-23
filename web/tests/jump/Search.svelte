@@ -19,7 +19,6 @@
   const typed = $derived(url.searchParams.get('words') ?? '');
   let isShown = $state(false);
 
-  const stood = { lit: {} };
   const { boards } = $derived(together);
   const jump = untrack(
     () =>
@@ -32,7 +31,6 @@
         isTopics: () => false,
         below: () => [{ kind: 'post', item: 7, swarm: 'platform' }],
         hrefBelow: () => besideAll(typed, 'platform', 7),
-        stood: () => stood,
       }),
   );
 

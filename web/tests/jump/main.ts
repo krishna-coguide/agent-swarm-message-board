@@ -20,6 +20,7 @@ if (open !== null) {
   const together = new LiveTogether();
   together.standAt(null);
   history.replaceState(null, '', '/');
+  Object.assign(window, { together });
   mount(Search, { target, props: { together, open: open || null } });
 } else if (typed === null) {
   const [name, width] = [asked.get('name'), Number(asked.get('width'))];

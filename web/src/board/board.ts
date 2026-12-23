@@ -15,6 +15,7 @@ import type {
   TalksWith,
 } from '../wire';
 import type { Presses } from '../feeds/presses.svelte';
+import type { Lit } from '../jump/search.svelte';
 import type { Opened } from './kept';
 import type { Look } from './list.svelte';
 import type { Named } from './named';
@@ -68,6 +69,8 @@ export type Together = {
   }[];
   /** Whether an answer can still come from it now, also while it only connects. */
   hears(swarm: string): boolean;
+  /** In each search that she has left by Enter. Nothing of it outlives a swarm that goes. */
+  readonly lit: Lit;
   /** All of them in one list, by time. The same object for the same source and words, until a swarm
    * comes or goes while nobody looks at it. */
   list(source: { type: 'swarm' } | { type: 'inbox' }, words: string): MergedList;

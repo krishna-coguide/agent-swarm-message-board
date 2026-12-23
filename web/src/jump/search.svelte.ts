@@ -36,7 +36,7 @@ export type Lit = Record<string, Now['stood']>;
 const step = () => window.navigation?.currentEntry?.key ?? '';
 
 type Around = {
-  readonly together: Pick<Together, 'boards' | 'hears'>;
+  readonly together: Pick<Together, 'boards' | 'hears' | 'lit'>;
   /** The swarm she is in. Null while she looks at all of them. */
   readonly open: string | null;
   /** Of the swarm she is in, or was in last. */
@@ -50,8 +50,6 @@ type Around = {
    * for posts. */
   readonly below: () => readonly Below[] | null;
   readonly hrefBelow: (goal: Below) => string;
-  /** Outlives this. */
-  readonly stood: () => { readonly lit: Lit };
 };
 
 const always = () => true;
@@ -159,7 +157,7 @@ export class Jump {
 
   readonly #light = $derived.by(() => {
     void this.#round;
-    const { address, below, stood, words } = this.#around;
+    const { address, below, together, words } = this.#around;
     const typed = words();
     const followed = followedIn(this.#open).map(placeOf);
     this.#before = follow(this.#before, {
@@ -177,7 +175,7 @@ export class Jump {
         const found = below();
         return found && { typed, found };
       },
-      stood: stood().lit[step()] ?? null,
+      stood: together.lit[step()] ?? null,
     });
     return this.#before;
   });
@@ -244,7 +242,7 @@ export class Jump {
 
   /** She types. What she left lit here is only for whoever comes back. */
   heard(): void {
-    this.#around.stood().lit[step()] = null;
+    this.#around.together.lit[step()] = null;
   }
 
   hrefOf(goal: Goal): string {
@@ -297,7 +295,7 @@ export class Jump {
   }
 
   #go(to: Goal): void {
-    this.#around.stood().lit[step()] = { typed: this.#around.words(), found: to };
+    this.#around.together.lit[step()] = { typed: this.#around.words(), found: to };
     // As after a click: the next key is for what has opened.
     const field = document.activeElement;
     if (field instanceof HTMLElement && field.matches('search input')) field.blur();

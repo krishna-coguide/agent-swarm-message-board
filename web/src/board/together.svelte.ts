@@ -12,6 +12,7 @@ import {
   type Remembered,
   swarms,
 } from '../remembered';
+import type { Lit } from '../jump/search.svelte';
 import { Anywhere, LivePlaceless } from './anywhere.svelte';
 import { apart } from './apart.svelte';
 import { LiveBest } from './best.svelte';
@@ -44,6 +45,7 @@ export class LiveTogether implements Together {
     () => new LivePlaceless(this.anywhere, () => this.uploads.follow()),
   );
   readonly uploads: Uploads = apart(() => new Uploads(null, this.draft, this.anywhere));
+  lit: Lit = {};
   private readonly closed = new AbortController();
   /** The swarm at whose door she stands. */
   private door: string | null = null;
@@ -123,6 +125,21 @@ export class LiveTogether implements Together {
           if (!this.order?.isLookedAt) this.order = null;
           this.changes += 1;
         });
+      });
+      type Seen = { readonly session: LiveSession; readonly mine: LiveBoard | null };
+      let before: readonly Seen[] = [];
+      $effect(() => {
+        const there = this.known
+          .filter(({ refusal }) => !refusal)
+          .map((session): Seen => ({ session, mine: session.mine }));
+        // Another name that is let in is another one too.
+        const isGone = (was: Seen) =>
+          !there.some(
+            ({ session, mine }) => session === was.session && mine === (was.mine ?? mine),
+          );
+        // Also what she typed there, and in the others what led there. One that comes late takes nothing.
+        if (before.some(isGone)) this.lit = {};
+        before = there;
       });
       $effect(() => {
         for (const { mine } of this.known) void mine;

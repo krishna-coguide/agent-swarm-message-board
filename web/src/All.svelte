@@ -138,7 +138,6 @@
           if (goal.kind === 'search') return besideAll(searched());
           return besideAll(searched(), goal.swarm, goal.item);
         },
-        stood: () => common,
       }),
   );
 

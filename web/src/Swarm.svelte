@@ -219,7 +219,6 @@
             ? besideAll(words)
             : addressOf(swarm, { source: FEED, words, item: null });
         },
-        stood: () => board?.stood ?? { lit: {} },
       }),
   );
 

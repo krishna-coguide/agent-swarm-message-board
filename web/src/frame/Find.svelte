@@ -16,6 +16,7 @@
 </script>
 
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import Icon from '../parts/Icon.svelte';
   import Finished from '../jump/Finished.svelte';
   import type { Goal } from '../jump/light';
@@ -92,7 +93,7 @@
   }
 
   // Firefox and WebKit don't tell when it goes with the cursor in it.
-  $effect(() => () => {
+  onDestroy(() => {
     if (entered) entered.isInField = false;
   });
 
