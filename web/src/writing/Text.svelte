@@ -162,6 +162,8 @@
   /** Where files go that are still being read, in the text as it was when they were chosen or when the
    * last ones before them came in. */
   let waiting: { text: string; at: number }[] = [];
+  /** Where she was when she chose the last ones. */
+  let left: Moment | null = null;
 
   /** One change after the other, or what she has typed below a file would seem to stand above it. Not with
    * each letter: whoever corrects a word would leave the place in the middle of it. */
@@ -177,8 +179,9 @@
     if (reading || isLocked || !uploads.add) return;
     // Until they are ready what she types would be single keys, and vote.
     if (box && !isWritingOutside(box)) focus();
-    const [before, into] = [text, uploads];
+    const into = uploads;
     const mine = { text, at };
+    left = moment();
     waiting.push(mine);
     const added = await uploads.add(chosen);
     waiting = waiting.filter((other) => other !== mine);
@@ -188,8 +191,10 @@
     if (!added.length) return;
     const lines = added.map(({ name, isPicture }) => ({ name, words: isPicture ? '' : null }));
     const place = placeAfter(mine.text, text, mine.at);
-    const { start } = moment();
-    const [isWaiting, { length }] = [text === before, text];
+    const asked = spotAt(parts, place);
+    const now = moment();
+    const isStill = text === left?.text && now.start === left.start && now.end === left.end;
+    const { length } = text;
     // Or the rest of her word would stand beside the picture.
     const isOutside = isWritingOutside(box);
     const [first, ...others] = lines;
@@ -199,9 +204,12 @@
     const [next, spot]: [Pieces, Spot] = isBeside
       ? [
           { texts: ['', ...lines.map(() => '')], files: [{ ...first, words: text }, ...others] },
-          { index: 0, isWords: true, offset: start },
+          { index: 0, isWords: true, offset: now.start },
         ]
-      : enclosed(pieces, spotAt(parts, place), lines);
+      : enclosed(pieces, asked, lines);
+    // They go behind the whole word, or the picture whose words these are.
+    const offset = partsOf(next).find((part) => isIn(asked, part))?.text.length ?? 0;
+    const end = placeOf(parts, { ...asked, offset });
     followText();
     const later = waiting.filter((other) => other.at >= place);
     put(next, spot, 'other', false, isOutside);
@@ -210,10 +218,14 @@
     const index = spot.isWords ? spot.index + lines.length : spot.index;
     const below = placeOf(parts, { index, isWords: false, offset: 0 });
     for (const other of later) other.at = Math.max(other.at, below);
-    if (isBeside || isWaiting) return;
-    // Some pictures are made anew first, and she has written on meanwhile, so she stays there.
-    const caret = start > place ? start + text.length - length : start;
-    select(caret, caret, isOutside);
+    if (isBeside) return;
+    // She is led to the last one if it is seen, unless she has gone on meanwhile: some pictures are
+    // made anew first.
+    if (!isStill || waiting.length > 0 || !areas()[last]?.checkVisibility()) {
+      const moved = (caret: number) => (caret > end ? caret + text.length - length : caret);
+      select(moved(now.start), moved(now.end), isOutside);
+    }
+    if (isStill) left = moment();
   }
 
   // The fields stand in the page in the order of the parts.

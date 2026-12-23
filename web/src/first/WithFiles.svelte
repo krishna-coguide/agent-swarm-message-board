@@ -178,7 +178,7 @@
     // Side by side one cannot aim, and in front of the first it would take her words out of sight.
     await field?.enclose(chosen, isApart && !isFirst ? draft.body.length : at);
     // The caret goes to the new one, which waits out of sight.
-    const isThere = isFirst && own() === document.activeElement;
+    const isThere = own() === document.activeElement;
     if (isApart && !isThere && !(box && isWritingOutside(box))) goOn();
     // Or she would write the words for another one.
     const line = box?.querySelector(':focus')?.closest('.parts > *');

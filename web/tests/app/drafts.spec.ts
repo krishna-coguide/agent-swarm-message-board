@@ -507,6 +507,33 @@ test('a photo stands behind the word that she corrects while it is read', async 
   await expect(text.first()).toHaveValue('Fix it');
 });
 
+test('whoever writes on while a photo is read stays in her word, and beside the picture she describes', async ({
+  page,
+}) => {
+  await new Server().open(page);
+  await page.goto('/s/atlas/new');
+  await page.getByRole('textbox', { name: 'Text' }).click();
+  await page.keyboard.type('The ti');
+  const read = await holdPhotos(page);
+  const choose = (name: string) =>
+    page.locator('input[type=file]').setInputFiles({ ...PHOTO, name });
+  await choose('one.png');
+  await page.keyboard.type('ll');
+  await read('one.png');
+  await page.keyboard.type('s');
+  await expect(page.getByRole('textbox', { name: 'Text' }).first()).toHaveValue('The tills');
+
+  const words = page.getByRole('textbox', { name: 'What one.png shows' });
+  await words.click();
+  await page.keyboard.type('On Mon');
+  await choose('two.png');
+  await page.keyboard.type('da');
+  await read('two.png');
+  await page.keyboard.type('y');
+  await expect(words).toHaveValue('On Monday');
+  await expect(page.getByRole('textbox', { name: 'What two.png shows' })).toHaveValue('');
+});
+
 test('back from New post nobody posts the first line without its photo', async ({ page }) => {
   const server = new Server();
   await server.open(page);
