@@ -20,7 +20,7 @@
   const inWords = new Intl.ListFormat('en-GB');
 
   let stage = $state<'row' | 'asked' | 'dropped'>('row');
-  /** A sentence each. Empty if nothing would be lost. */
+  /** A sentence each, as they stand there. Empty if nothing would be lost. */
   let losses = $state.raw<string[]>([]);
   let isLeaving = false;
   let row = $state<HTMLButtonElement>();
@@ -30,11 +30,15 @@
   /** Once some are gone, whatever is left is said by its name. */
   const isNamed = $derived(signOut.isSeveral || stage === 'dropped');
 
-  function ask(): void {
+  function losing(): string[] {
     const { stake, files } = signOut.stake();
-    losses = [clearedBy(stake), without(files)]
+    return [clearedBy(stake), without(files)]
       .filter((loss) => loss !== null)
       .filter((loss) => loss !== said);
+  }
+
+  function ask(): void {
+    losses = losing();
     stage = 'asked';
   }
 
@@ -56,11 +60,18 @@
   async function leave(): Promise<void> {
     if (isLeaving) return;
     isLeaving = true;
-    for (const swarm of [...signOut.swarms])
-      if (!(await signOut.out(swarm))) {
-        stage = 'dropped';
+    for (const swarm of [...signOut.swarms]) {
+      // Another tab can have kept something since. Nothing goes that does not stand here.
+      const now = losing();
+      if (now.some((loss) => !losses.includes(loss))) {
+        losses = now;
         break;
       }
+      if (await signOut.out(swarm)) continue;
+      stage = 'dropped';
+      losses = [];
+      break;
+    }
     isLeaving = false;
   }
 </script>
@@ -71,38 +82,44 @@
     Sign out{isNamed || sign === null ? ` of ${which}` : ''}
   </button>
 {:else}
-  <Question name="Sign out">
-    {#if stage === 'dropped'}
-      <p>You are still in {inWords.format(signOut.swarms)}. The connection dropped.</p>
-    {:else}
-      <p>
-        {#if all}
-          You need {all} passwords to return.
-        {:else}
-          You need your password to return{isNamed ? ` to ${which}` : ''} as {me}.
-        {/if}
-      </p>
-      {#each losses as loss (loss)}<p>{loss}</p>{/each}
-    {/if}
-    {#snippet answers()}
+  <!-- With something else to say it comes anew: a second press goes through it, and the focus is on what
+    changes nothing. -->
+  {#key losses}
+    <Question name="Sign out">
       {#if stage === 'dropped'}
-        <button
-          onclick={leave}
-          onkeydown={press}
-          {@attach (button) => button.focus({ preventScroll: true })}
-        >
-          Sign out of {which}
-        </button>
+        <p>You are still in {inWords.format(signOut.swarms)}. The connection dropped.</p>
       {:else}
-        <button
-          onclick={stay}
-          onkeydown={press}
-          {@attach (button) => button.focus({ preventScroll: true })}
-        >
-          Stay
-        </button>
-        <button onclick={leave} onkeydown={press}>Sign out</button>
+        <p>
+          {#if all}
+            You need {all} passwords to return.
+          {:else}
+            You need your password to return{isNamed ? ` to ${which}` : ''} as {me}.
+          {/if}
+        </p>
       {/if}
-    {/snippet}
-  </Question>
+      {#each losses as loss (loss)}<p>{loss}</p>{/each}
+      {#snippet answers()}
+        {#if stage !== 'dropped' || losses.length}
+          <button
+            onclick={stay}
+            onkeydown={press}
+            {@attach (button) => button.focus({ preventScroll: true })}
+          >
+            Stay
+          </button>
+          <button onclick={leave} onkeydown={press}>
+            Sign out{stage === 'dropped' ? ` of ${which}` : ''}
+          </button>
+        {:else}
+          <button
+            onclick={leave}
+            onkeydown={press}
+            {@attach (button) => button.focus({ preventScroll: true })}
+          >
+            Sign out of {which}
+          </button>
+        {/if}
+      {/snippet}
+    </Question>
+  {/key}
 {/if}

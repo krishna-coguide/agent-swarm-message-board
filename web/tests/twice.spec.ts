@@ -365,6 +365,32 @@ test('she does not sign out with a press from before she could read the question
   await expect(page.getByRole('alert')).toHaveText(/^You are still in office/);
 });
 
+test('a double tap on "Sign out" does not go past what is named only then', async ({ page }) => {
+  await page.clock.install();
+  await page.setViewportSize({ width: 1440, height: 844 });
+  await page.goto('/window/');
+  await page.getByRole('button', { name: 'Settings' }).tap();
+  await page.getByRole('button', { name: 'Sign out of platform' }).tap();
+  const answer = page.getByRole('button', { name: 'Sign out', exact: true });
+  await expect(answer).toHaveCSS('pointer-events', 'auto');
+  await atOnce(page);
+  await later(page);
+  await page.evaluate(() => (window.stake = 'begun'));
+  await answer.tap();
+  await expect(page.getByRole('alert')).toContainText(
+    'Signing out clears what you have not posted.',
+  );
+  // Where it stands now.
+  await page.touchscreen.tap(...(await middleOf(answer)));
+  await later(page);
+  const platform = page
+    .getByRole('navigation', { name: 'Lists' })
+    .getByRole('link', { name: 'platform', exact: true });
+  await expect(platform).toBeVisible();
+  await answer.tap();
+  await expect(platform).toHaveCount(0);
+});
+
 // It moves up as it opens, and what belongs to it comes under the finger.
 for (const [where, above] of [
   ['on the closed reply', 0],
