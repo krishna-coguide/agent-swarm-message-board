@@ -17,6 +17,8 @@
 
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte';
+  import type { Attachment } from 'svelte/attachments';
+  import { on } from 'svelte/events';
   import Icon from '../parts/Icon.svelte';
   import Finished from '../jump/Finished.svelte';
   import type { Jump } from '../jump/search.svelte';
@@ -115,6 +117,13 @@
   // The page is made anew if she was in another swarm.
   onMount(returnCaret);
 
+  /** A second press on the cross, which has gone, lies beside the words, and an empty field without the caret
+   * can go. */
+  const keepsCaret: Attachment<HTMLElement> = (around) =>
+    on(around, 'mousedown', (event) => {
+      if (event.target !== field && document.activeElement === field) event.preventDefault();
+    });
+
   function send(event: SubmitEvent): void {
     // Or the page would be loaded anew.
     event.preventDefault();
@@ -137,7 +146,10 @@
 <search>
   <!-- Round the field alone: a button in a form takes the caret out of a reply. -->
   <form onsubmit={send}>
-    <label class={{ leavable: onleave, emptied: !onleave && press && words, lit }}>
+    <label
+      class={{ leavable: onleave, emptied: !onleave && press && words, lit }}
+      {@attach keepsCaret}
+    >
       <Icon name="search" size={17} />
       <Finished typed={words} name={lit && 'name' in lit ? lit.name : null}>
         <input

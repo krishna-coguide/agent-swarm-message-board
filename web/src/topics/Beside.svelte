@@ -23,7 +23,8 @@
   let { typing, jump, total, within }: Props = $props();
 
   const words = $derived(typing.words.trim());
-  const count = $derived(words ? `${typing.hits.length} of ${total}` : `${total} topics`);
+  const topics = $derived(total === 1 ? 'topic' : 'topics');
+  const count = $derived(words ? `${typing.hits.length} of ${total}` : `${total} ${topics}`);
 
   const { lit } = $derived(jump);
   const { apart, away, elsewhere, led } = $derived(typing);
@@ -83,7 +84,11 @@
 {/snippet}
 
 <!-- What stands there stays, or a press on it would be lost. -->
-<div class={{ beside: true, several: within }} {@attach whole} {@attach onlyWhatLayThere}>
+<div
+  class={{ beside: true, several: within, short: within && !words }}
+  {@attach whole}
+  {@attach onlyWhatLayThere}
+>
   {#if isAlone}
     <!-- It says more than that there is none here. -->
   {:else if words && isNone}
@@ -98,6 +103,7 @@
     {/if}
   {:else}
     <span class="count" data-whole="last">{count}</span>
+    {#if within && !words}<span class="here" data-whole>in {within}</span>{/if}
   {/if}
   {#if away}
     <button
@@ -129,8 +135,8 @@
     min-width: 0;
     /* Whoever stands first brings the room before it along. */
     margin-left: -6px;
-    /* The same without a button in it: `whole` may hide the last one. */
-    height: 32px;
+    /* As the field, also where it stands at the top of several lines. */
+    height: 34px;
     color: var(--text-3);
     font-size: 13px;
     font-variant-numeric: tabular-nums;
@@ -163,6 +169,17 @@
   .beside > .within {
     flex: 0 1 auto;
     min-width: 0;
+  }
+
+  /* Her other swarms stand behind it, and keep the room that '7 more' needs. */
+  .short {
+    flex: 0 1 auto;
+
+    /* A word's room from the number. */
+    > .here {
+      margin-left: -4px;
+      padding-left: 0;
+    }
   }
 
   /* It keeps its place, however long the sentence before it is. */
@@ -244,6 +261,10 @@
 
     > .count {
       flex-shrink: 1e5;
+    }
+
+    > .here {
+      flex-shrink: 1e10;
     }
 
     > .pill[data-whole] {
