@@ -12,7 +12,7 @@
   import { offlineSinceIn } from '../silent';
   import { isUnheard, Standing } from '../unheard/standing.svelte';
   import Unheard from '../unheard/Unheard.svelte';
-  import { type CommonInbox, isNeverCalled } from './common.svelte';
+  import { type CommonInbox, isAwaited, isNeverCalled } from './common.svelte';
   import Fresh from './Fresh.svelte';
   import { isSame, litAmong, type Placed, placedOf } from './gathered.svelte';
   import Late from './Late.svelte';
@@ -53,6 +53,7 @@
 
   const list = $derived(together.list({ type: 'inbox' }, ''));
   const isLoaded = $derived(list.rows !== null);
+  const isEmpty = $derived(list.rows?.length === 0);
   const offlineSince = $derived(offlineSinceIn(together));
   const textsOf = $derived(textsIn(together.boards));
 
@@ -73,8 +74,13 @@
   const standing = new Standing(
     untrack(() => together),
     () => (isLoaded || isUnheard(together) ? inbox.round : null),
+    () => isEmpty,
   );
   const unheard = $derived(standing.rowsBeside(offlineSince !== null || together.isTooOld));
+  const isShown = $derived.by(() => {
+    if (isEmpty && !unheard.length) return !isAwaited(together, { type: 'inbox' });
+    return isLoaded || isUnheard(together);
+  });
   const lit = $derived(litAmong(list.rows ?? [], open));
 
   let shelf = $state<Shelf>();
@@ -88,7 +94,7 @@
     <Fresh waiting={list.waiting} {letIn} />
   {/if}
   <Offline board={{ offlineSince, isOutdated: together.isTooOld }} />
-  <NewPostLink href={newPost} isPale={!groups} />
+  <NewPostLink href={newPost} isPale={!isShown} />
   <Herself />
 {/snippet}
 
@@ -102,7 +108,7 @@
   {open}
   end={groups && list.hasMore ? list.rows?.length : null}
   more={() => list.more()}
-  children={groups || isUnheard(together) ? rows : null}
+  children={isShown ? rows : null}
   foot={late}
 />
 

@@ -24,7 +24,14 @@
   const common = untrack(() => new Common(together));
   $effect(() => common.gathered.follow());
   const { groups } = $derived(common.gathered);
-  const standing = untrack(() => new Standing(together, () => groups && common.round));
+  const standing = untrack(
+    () =>
+      new Standing(
+        together,
+        () => groups && common.round,
+        () => false,
+      ),
+  );
   const saving = untrack(() => new Saving(together));
 
   let hash = $state(location.hash);

@@ -833,3 +833,53 @@ test('without room the reply leaves out the swarm, whole, and still says it to w
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(shown).toHaveText('Reply to mail-desk in support');
 });
+
+for (const start of ['/', '/inbox'])
+  test(`nothing stands at ${start} yet, and one swarm never answers: the page says so`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    support.onHello = () => new Promise(() => {});
+    await page.goto(start);
+    const feed = page.locator('section.list');
+    const loading = feed.getByRole('status', { name: 'Loading' });
+    const why = feed.getByText(/^support can't be reached since/);
+    await expect(loading).toBeVisible();
+    // It is never empty without a word.
+    for (let seconds = 0; seconds < 60 && !(await why.isVisible()); seconds += 1) {
+      await waitOnce(page);
+      await expect(loading.or(why)).toBeVisible();
+    }
+    await expect(why).toBeVisible();
+    await expect(loading).toHaveCount(0);
+    await expect(feed.getByText('Nobody has')).toHaveCount(0);
+    // Then the head says it of all.
+    platform.onHello = () => false;
+    await platform.cut();
+    await expect(async () => {
+      await waitOnce(page);
+      await expect(feed.getByText(/^No connection since/)).toBeVisible({ timeout: 100 });
+    }).toPass();
+    await expect(why).toHaveCount(0);
+    await expect(loading).toHaveCount(0);
+  });
+
+for (const start of ['/', '/inbox'])
+  test(`nothing stands at ${start} but why office is closed: that does not wait for another one`, async ({
+    page,
+    swarms: { support },
+  }) => {
+    support.onHello = () => new Promise(() => {});
+    const office = new Server('office');
+    office.refusal = { code: 'swarm_closed' };
+    await office.open(page);
+    await page.addInitScript(() => localStorage.setItem('name/office', 'dana'));
+    await page.goto(start);
+    const feed = page.locator('section.list');
+    await expect(async () => {
+      await waitOnce(page);
+      await expect(feed.getByText(/^office is closed/)).toBeVisible({ timeout: 100 });
+    }).toPass();
+    await expect(feed.getByText(/^support/)).toHaveCount(0);
+    await expect(feed.getByText('Nobody has')).toHaveCount(0);
+  });
