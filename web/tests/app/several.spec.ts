@@ -587,6 +587,43 @@ test('in one a post may not have arrived, in the other one is begun: both are sa
   await expect.poll(() => outs).toEqual(['/s/platform/sign-out', '/s/support/sign-out']);
 });
 
+const follows = { topics: ['talk'], authors: ['heron'], posts: [], everything: false };
+/** A sentence of her own, which has no name yet. */
+async function beginFeed(page: Page): Promise<void> {
+  await page.getByRole('button', { name: /^Tell me about/ }).click();
+  await page.locator('[data-word]').filter({ hasText: 'heron' }).hover();
+  await page.getByRole('button', { name: 'Take heron out' }).click();
+  await expect.poll(() => hasFeed(page)).toBe(true);
+}
+const hasFeed = (page: Page) =>
+  page.evaluate(() => localStorage.getItem('of/support/dana/sentence') !== null);
+
+test('another tab begins a feed in the second swarm while the first answers: the second stays, and says so', async ({
+  page,
+  swarms: { platform, support },
+  context,
+}) => {
+  support.feeds.set('following', follows);
+  const first = await holdFirst(page);
+  await page.goto('/');
+  await expect(title(page)).toBeVisible();
+  const other = await context.newPage();
+  for (const server of [platform, support]) await server.open(other);
+  await other.goto('/s/support/following');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Sign out of both' }).click();
+  await answer(page).click();
+  await expect.poll(() => first.outs).toEqual(['/s/platform/sign-out']);
+  await beginFeed(other);
+  first.answer(true);
+  await expect(page.getByText('Signing out clears the feed you have begun.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Stay' })).toBeFocused();
+  expect(first.outs).toHaveLength(1);
+  expect(await hasFeed(page)).toBe(true);
+  await answer(page).click();
+  await expect.poll(() => hasFeed(page)).toBe(false);
+});
+
 test('another tab signs in as moss in the swarm that is not open here: opened here, it is his', async ({
   page,
   swarms: { support },
