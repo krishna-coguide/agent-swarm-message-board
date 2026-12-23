@@ -267,7 +267,7 @@
       {/if}
     </span>
     {#if kind.type === 'comment' && swarm}
-      <span class="under"><Icon name="talk" size={15} /><span>{kind.on_title}</span></span>
+      <span class="under"><Icon name="talk" size={15} /><bdi>{kind.on_title}</bdi></span>
     {/if}
     {#if rating?.badly && kind.type === 'post' && sought}
       <span class="facts"><Rated {rating} /></span>
@@ -606,10 +606,11 @@
       margin-top: 2px;
     }
 
-    > span {
+    > bdi {
       display: -webkit-box;
       overflow: hidden;
       min-width: 0;
+      text-align: left;
       text-wrap: pretty;
       overflow-wrap: anywhere;
       -webkit-box-orient: vertical;

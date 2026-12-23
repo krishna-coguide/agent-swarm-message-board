@@ -17,7 +17,7 @@
 </script>
 
 <div class="text">
-  {#if words.title}<p class="title"><WholeNames text={unturned(words.title)} /></p>{/if}
+  {#if words.title}<p class="title"><bdi><WholeNames text={unturned(words.title)} /></bdi></p>{/if}
   {#each pieces as part, at (at)}
     {#if typeof part === 'string'}
       <p>{drawn(part)}</p>
