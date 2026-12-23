@@ -425,3 +425,68 @@ for (const width of [1024, 1440])
     await expect(page).toHaveURL('/?words=promises');
     await expect(rows(page)).toHaveText(/Promises/);
   });
+
+const several = (page: Page) => page.getByRole('link', { name: 'Search all swarms' });
+const inOne = (page: Page) => page.getByText('Only in platform', { exact: true });
+for (const width of [1440, 820, 390])
+  test(`${width} wide, from the search in platform one press leads to that in all swarms, and she types on`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    store(platform, 'Refunds fail', 1);
+    store(support, 'Refunds take nine days', 2);
+    await page.setViewportSize({ width, height: 700 });
+    await page.goto('/s/platform/');
+    await expect(rows(page)).toHaveCount(1);
+    await expect(several(page)).toHaveCount(0);
+    if (width === 390) await page.goto('/s/platform/?words=ref');
+    else {
+      if (width === 820) await page.keyboard.press('/');
+      else await field(page).focus();
+      await page.keyboard.type('r');
+      await expect(several(page)).toBeVisible();
+      const before = await several(page).boundingBox();
+      await page.keyboard.type('ef');
+      await expect(rows(page)).toHaveCount(1);
+      expect(await several(page).boundingBox()).toEqual(before);
+      await page.keyboard.type('x');
+      await expect(rows(page)).toHaveCount(0);
+      expect(await several(page).boundingBox()).toEqual(before);
+      await page.keyboard.press('Backspace');
+    }
+    await expect(rows(page)).toHaveCount(1);
+    await expect(inOne(page)).toBeVisible();
+    await several(page).click();
+    await expect(page).toHaveURL('/?words=ref');
+    await expect(rows(page)).toHaveCount(2);
+    await expect(several(page)).toHaveCount(0);
+    await expect(field(page)).toBeFocused();
+    await page.keyboard.type('unds t');
+    await expect(rows(page)).toHaveCount(1);
+    await page.goBack();
+    await expect(page).toHaveURL('/s/platform/?words=ref');
+    await expect(rows(page)).toHaveCount(1);
+    await expect(several(page)).toBeVisible();
+  });
+
+test('with one swarm nothing leads to others', async ({ page, swarms: { platform } }) => {
+  store(platform, 'Refunds fail', 1);
+  await page.addInitScript(() => localStorage.removeItem('name/support'));
+  await page.goto('/s/platform/?words=refunds');
+  await expect(rows(page)).toHaveCount(1);
+  await expect(several(page)).toHaveCount(0);
+});
+
+test('all swarms searched in another tab: this one goes on hearing single keys', async ({
+  page,
+  swarms: { platform },
+}) => {
+  store(platform, 'Refunds fail', 1);
+  await page.goto('/s/platform/?words=refunds');
+  await expect(rows(page)).toHaveCount(1);
+  const opened = page.context().waitForEvent('page');
+  await several(page).click({ modifiers: ['ControlOrMeta'] });
+  await expect(await opened).toHaveURL('/?words=refunds');
+  await page.keyboard.type('?');
+  await expect(page.getByText('These keys')).toBeVisible();
+});

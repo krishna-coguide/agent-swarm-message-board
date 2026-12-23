@@ -35,7 +35,7 @@
   import { onMount, type Snippet, untrack } from 'svelte';
   import type { Board, Sent } from '../board/board';
   import { followClock, setNow } from '../parts/clock.svelte';
-  import { isForInput, isTyping } from '../parts/keys';
+  import { isFieldAwaited, isForInput, isTyping } from '../parts/keys';
   import { followOver, layOver, liesOver } from '../parts/over';
   import { type Go, goTo, returnTo, topicsBefore, type View } from '../router';
   import type { Renewing } from '../door/renewal';
@@ -213,6 +213,13 @@
 
   /** The keyboard needs the room while somebody types. */
   const hasTabs = $derived(width === 'phone' && !keyboard && (isUnfolded || !finding?.words));
+
+  // She came on typing, out of the field of the page before.
+  onMount(() => {
+    if (!isFinding || !isFieldAwaited()) return;
+    if (isStrip) isAsked = true;
+    else side?.find();
+  });
 
   let side = $state<Side>();
   let keys = $state<Keys>();
@@ -432,7 +439,9 @@
 
     main {
       flex: 1;
-      margin: 0;
+      /* What it holds can be pressed up to the field, or it would be cut off there. */
+      margin: -12px 0 0;
+      padding-top: 12px;
       border-radius: 0;
       background: none;
       box-shadow: none;
