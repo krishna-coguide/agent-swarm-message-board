@@ -386,6 +386,11 @@
     white-space: nowrap;
   }
 
+  /* Or WebKit breaks it at the caret all the same. */
+  .whole {
+    display: inline-block;
+  }
+
   .long {
     overflow-wrap: anywhere;
   }
