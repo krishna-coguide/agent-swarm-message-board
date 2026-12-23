@@ -58,6 +58,21 @@
     box?.scrollTo(0, 0);
   }
 
+  /** With the heading right above it to the head of the list, unless it is in sight anyway. */
+  export function toRow(href: string): void {
+    const row = box?.querySelector(`a[href="${CSS.escape(href)}"]`);
+    if (!box || !row) return;
+    const [frame, at] = [box.getBoundingClientRect(), row.getBoundingClientRect()];
+    // The line at the foot lies over the end of the box, whose `scroll-padding` it is.
+    const covered = parseFloat(getComputedStyle(box).scrollPaddingBottom);
+    if (at.top < frame.top || at.bottom > frame.bottom - covered) {
+      const above = row.previousElementSibling;
+      const head = above?.matches('h2') ? above : row;
+      box.scrollBy(0, head.getBoundingClientRect().top - frame.top);
+    }
+    places[place] = box.scrollTop;
+  }
+
   // Back opens a post whose row has perhaps gone out of sight. Another list stands where she left it.
   let before = '';
   $effect(() => {

@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import type { PlacedRow } from '../board/board';
   import type { LiveTogether } from '../board/together.svelte';
   import Herself from '../frame/Herself.svelte';
@@ -102,6 +102,11 @@
   let shelf = $state<Shelf>();
   export function toTop(): void {
     shelf?.toTop();
+  }
+  /** Once it is drawn. */
+  export async function toRow(href: string): Promise<void> {
+    await tick();
+    shelf?.toRow(href);
   }
 </script>
 

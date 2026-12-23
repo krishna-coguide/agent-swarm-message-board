@@ -3,7 +3,7 @@
 
 import { expect, type Locator, type Page } from '@playwright/test';
 import { Server } from '../board/server';
-import { press, T, test, waitOnce } from '../board/swarms';
+import { letIn, press, T, test, waitOnce } from '../board/swarms';
 import { later, measured } from '../press';
 
 const store = (server: Server, title: string, at: number, up = 0) => {
@@ -464,10 +464,10 @@ test('a swarm that nobody hears says so in place of its number, also behind her 
   store(support, 'Meanwhile', 3);
   const inSide = lists(page).getByRole('link', { name: /^support/ });
   await expect(inSide).toHaveAccessibleName('support, 1 new');
-  await support.cut();
+  await support.stayCut();
   await expect(inSide).toHaveAccessibleName('support, no connection');
   await expect(inSide.getByText('no connection')).toBeVisible();
-  await waitOnce(page);
+  await letIn(page, support);
   await expect(inSide).toHaveAccessibleName('support, 1 new');
 
   support.turnOut({ code: 'key_changed' });
@@ -481,7 +481,7 @@ test('a swarm that nobody hears says so in place of its number, also behind her 
   const hers = page.getByRole('region', { name: 'Yours' });
   await expect(hers.getByRole('link', { name: 'support, new key' })).toBeVisible();
 
-  await platform.cut();
+  await platform.stayCut();
   await expect(hers.getByRole('link', { name: 'platform, no connection' })).toBeVisible();
 });
 
@@ -506,12 +506,12 @@ test('what stands in the side of a swarm that nobody hears goes one step darker,
   await expect(link(/^refunds/)).toBeVisible();
   const [as] = await colours();
   expect(await colours()).toEqual([as, as, as, as, as]);
-  await support.cut();
+  await support.stayCut();
   await expect(link(/^support, no connection/)).toBeVisible();
   const [, , quiet] = await colours();
   expect(quiet).not.toBe(as);
   expect(await colours()).toEqual([as, as, quiet, quiet, quiet]);
-  await waitOnce(page);
+  await letIn(page, support);
   await expect.poll(colours).toEqual([as, as, as, as, as]);
 });
 
@@ -666,18 +666,18 @@ test('the word for a swarm with a long name stands below it, but no row changes 
   expect(await height()).toBe(32);
   const longest = lists(page).getByRole('link', { name: /^the-support-desk/ });
   expect((await longest.boundingBox())?.height).toBe(52);
-  await long.cut();
+  await long.stayCut();
   await lost();
   expect(await height()).toBe(48);
   await pointAtSide();
-  await waitOnce(page);
+  await letIn(page, long);
   await heard();
   expect(await height()).toBe(48);
   await page.mouse.move(800, 400);
   await expect.poll(height).toBe(32);
 
   await pointAtSide();
-  await long.cut();
+  await long.stayCut();
   await lost();
   await expect(row).toContainText('no connection');
   expect(await height()).toBe(32);
@@ -707,7 +707,7 @@ test('the row that had the focus is gone with its swarm: the other rows still ma
   expect(await topic.evaluate((row) => row.matches(':focus-visible'))).toBe(true);
   support.turnOut({ code: 'key_changed' });
   await expect(topic).toHaveCount(0);
-  await long.cut();
+  await long.stayCut();
   const row = lists(page).getByRole('link', { name: 'customer-support, no connection' });
   await expect.poll(async () => (await row.boundingBox())?.height).toBe(48);
 });
@@ -745,9 +745,9 @@ test('Moving gives way for a word below its swarm, and comes back only when it i
   // that Moving is made anew.
   const { promise, resolve } = Promise.withResolvers<boolean>();
   long.onCall = ({ type }) => type !== 'subscriptions' || promise;
-  await long.cut();
+  await long.stayCut();
   await expect(topics).toHaveCount(3);
-  await waitOnce(page);
+  await letIn(page, long);
   await expect(row).toHaveAccessibleName('customer-support');
   await expect(topics).toHaveCount(3);
   resolve(true);

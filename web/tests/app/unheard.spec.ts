@@ -3,7 +3,7 @@
 
 import { expect, type Page } from '@playwright/test';
 import { Server } from '../board/server';
-import { post, press, T, test, waitOnce } from '../board/swarms';
+import { letIn, post, press, T, test, waitOnce } from '../board/swarms';
 import { later } from '../press';
 
 const CLOSED = { code: 'swarm_closed' } as const;
@@ -214,12 +214,13 @@ test('it refuses her since yesterday: its row stands last, and another day begin
   await expect(list(page)).toContainText(/each swarm.*Hours.*platform has a new key.*Newest/s);
   expect(await since()).toBe(first);
   // Also when something else changes.
-  await support.cut();
+  await support.stayCut();
   await expect(page.getByRole('link', { name: 'support, no connection' })).toBeVisible();
   await expect(list(page)).toContainText(/each swarm.*Hours.*platform has a new key.*Newest/s);
 
   post(support, 'mail-desk', 'Shifts', T + 30);
   platform.refusal = null;
+  support.onHello = () => true;
   await page.reload();
   await expect(row(page, /^Refunds fail/)).toBeVisible();
   expect(await since()).toBeNull();
@@ -278,13 +279,13 @@ test('the last list is made while one is dropped: its row stands right above its
   for (const { items } of [platform, support]) if (items[0]) items[0].votes.up = 1;
   await page.goto('/');
   await expect(row(page, /^Promises/)).toBeVisible();
-  await support.cut();
+  await support.stayCut();
   await expect(page.getByRole('link', { name: 'support, no connection' })).toBeVisible();
   await expect(rows(page)).not.toContainText("can't be reached");
   post(platform, 'heron', 'Night shift', T + 20);
   await press(page, '1 new');
   await expect(rows(page)).toContainText(/support can't be reached.*Promises/s);
-  await waitOnce(page);
+  await letIn(page, support);
   await expect(list(page)).toContainText(/support is back.*Promises/s);
 });
 

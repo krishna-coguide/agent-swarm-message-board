@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
-  import { tick, untrack } from 'svelte';
+  import { getAbortSignal, tick, untrack } from 'svelte';
   import Bird from '../bird/Bird.svelte';
   import type { Board, Sent } from '../board/board';
   import type { Item } from '../wire';
@@ -136,8 +136,10 @@
   /** The caret is in it. */
   let isHere = $state(false);
   let width = $state(Infinity);
-  // Below it less than 240 is left beside a picture, and what stands there would lie under the arrow.
+  // Below it less than 240 is left beside a picture.
   const NARROW_PX = 578;
+  // From here on the keys have room between the small line and the signs.
+  const KEYS_PX = 609;
   // Of the small line.
   const ROW_PX = 18;
   const isNarrow = $derived(isPhone || (uploads.list.length > 0 && width < NARROW_PX));
@@ -152,17 +154,23 @@
   let isScrolled = $state(false);
 
   let hint = $state<HTMLElement>();
-  /** The names would take a row more than the small line has, and with it everything above it would
-   * move while she writes. */
-  let isTooLong = $state(false);
+  /** So many names at most. All would take a row more than the small line has, and with it everything
+   * above it would move while she writes. */
+  let mostNames = $state(Infinity);
   const toldNames = $derived(told.join(' '));
   $effect(() => {
-    void [toldNames, width];
+    void [toldNames, hasOthers, missed, written.nobody.length, width];
     const line = uploads.list.length ? hint : undefined;
-    const most = (isNarrow ? 3 : 2) * ROW_PX;
-    isTooLong = false;
-    // Measured before anybody sees it.
-    if (line) void tick().then(() => (isTooLong = line.clientHeight > most));
+    const mostPx = (isNarrow ? 3 : 2) * ROW_PX;
+    const signal = getAbortSignal();
+    void (async () => {
+      // Measured before anybody sees it.
+      for (const most of [Infinity, 2, 1]) {
+        mostNames = most;
+        await tick();
+        if (signal.aborted || !line || line.clientHeight <= mostPx) return;
+      }
+    })();
   });
 
   /** A button takes the caret away before its press counts, and what stands there without words
@@ -420,7 +428,9 @@
                 : 'It stays for good, so no secrets.'}
             </p>
           </div>
-          <span class="how">{SEND_KEYS}</span>
+          {#if isOpen || !uploads.list.length || width >= KEYS_PX}
+            <span class="how">{SEND_KEYS}</span>
+          {/if}
         </div>
       {/if}
       {#if draft.body || isCut}
@@ -448,11 +458,11 @@
     >
       Tell {missed}
     </button>
-  {:else if isTooLong}
-    {#each told.slice(0, 2) as name, index (name)}
+  {:else if told.length + Number(hasOthers) > mostNames}
+    {#each told.slice(0, mostNames) as name, index (name)}
       {index ? ', ' : ''}<b>{name}</b>
     {/each}
-    and others will be told.
+    and {told.length - mostNames === 1 && !hasOthers ? 'one other' : 'others'} will be told.
   {:else if told.length || hasOthers}
     {#each told as name, index (name)}
       {#if index}{index === told.length - 1 && !hasOthers ? ' and ' : ', '}{/if}<b>{name}</b>
@@ -558,10 +568,8 @@
     }
   }
 
-  /* With files the text has the whole width, as in the comment, and the signs stand beside its end. */
+  /* With files the text has the whole width, as in the comment. */
   .holds {
-    /* For three of them: the eye comes while she writes, and nothing moves then. */
-    --signs: 128px;
     --picture-width: 260px;
     --picture-height: 180px;
     --file-above: 12px;
@@ -584,31 +592,6 @@
       + :global(*) {
         margin-top: 0;
       }
-
-      /* The signs stand beside the end of the file. */
-      &:last-child {
-        margin-top: -4px;
-      }
-    }
-
-    .box :global(:is(figure p, .parts > :last-child)) {
-      margin-right: var(--signs);
-    }
-
-    /* They lie over its lower edge, and the line she writes in must not lie under them. */
-    &:not(.open) .box {
-      scroll-padding-bottom: 44px;
-    }
-
-    /* Beside them it has hardly ever room, and would leave a gap where it was. */
-    &:not(.open) .box :global(.facts:not(.sized) .size) {
-      display: none;
-    }
-
-    /* Over the text, which reaches below them. */
-    .box ~ button {
-      position: relative;
-      margin-block: -44px 12px;
     }
 
     .box + button {
@@ -617,11 +600,51 @@
 
     .hint {
       min-height: 36px;
-      margin-top: -25px;
     }
 
     p.hint {
       align-items: flex-start;
+    }
+  }
+
+  /* The signs stand at the right end of the small lines, which grow upwards. */
+  .holds:not(.open) {
+    .box ~ button {
+      order: 1;
+    }
+
+    /* Room for three signs: the eye comes while she writes, and nothing moves then. */
+    .either,
+    .foot {
+      flex-basis: calc(100% - 130px);
+    }
+
+    .hint {
+      flex-basis: calc(100% - 168px);
+      margin-top: -4px;
+    }
+
+    /* It has just the room it needs, and each browser draws it a little wider or narrower. */
+    .hint p + p {
+      white-space: nowrap;
+    }
+
+    /* Apart from the sentence, or it would read as its next word. */
+    .how {
+      margin-right: -8px;
+      padding-left: 6px;
+    }
+
+    .foot {
+      display: block;
+      margin-top: -4px;
+      padding-bottom: 0;
+    }
+
+    /* Far from the arrow. */
+    .away {
+      display: block;
+      margin-left: 0;
     }
   }
 
@@ -888,14 +911,6 @@
       p {
         display: inline;
       }
-    }
-  }
-
-  .open.holds {
-    --signs: 0px;
-
-    .box :global(.empty:last-child:not(:focus-within, .held)) {
-      margin-top: 0;
     }
   }
 

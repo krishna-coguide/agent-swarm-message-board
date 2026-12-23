@@ -1,7 +1,13 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { type BrowserContext, expect, type Page, test as base } from '@playwright/test';
+import {
+  type BrowserContext,
+  expect,
+  type Locator,
+  type Page,
+  test as base,
+} from '@playwright/test';
 import { Server } from '../board/server';
 import { loadAnew } from '../press';
 
@@ -503,7 +509,7 @@ for (const first of ['one.png', 'two.png'])
       await expect(page.getByRole('figure').last()).toHaveAccessibleName('three.png');
     });
 
-test('a press at the end of her line lands in the line, also where the signs lie over the field', async ({
+test('a press at the end of her line lands in the line, also at the lower edge of the field', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -529,6 +535,40 @@ test('a press at the end of her line lands in the line, also where the signs lie
   await page.mouse.click((box?.x ?? NaN) + (box?.width ?? NaN), (box?.y ?? NaN) + 8);
   await page.keyboard.type('!');
   await expect(between).toHaveValue(new RegExp(`${line(20)}!`));
+
+  // And one that the wheel has brought to the lower edge. If the arrow lay there, it would all be sent.
+  await page.mouse.wheel(0, -200);
+  await expect(page.getByText(`${line(20)}!`, { exact: true })).not.toBeInViewport();
+  const arrow = await page.getByRole('button', { name: 'Reply', exact: true }).boundingBox();
+  const field = await page.locator('form .box').boundingBox();
+  await page.mouse.click((arrow?.x ?? NaN) + 16, (field?.y ?? NaN) + (field?.height ?? NaN) - 10);
+  await page.keyboard.type('?');
+  await expect(between).toHaveValue(/here\?/);
+  expect(server.items).toHaveLength(1);
+});
+
+test('beside a photo as many names are said as have room, and whether one is left out or more', async ({
+  page,
+}) => {
+  // Here the small line has the least room before it gets a row more.
+  await page.setViewportSize({ width: 1406, height: 900 });
+  const server = new Server();
+  server.members = ['kestrel-care', 'customer-support-north-america-1', 'heron-ops'];
+  server.store('legal-desk', null, 'The contract');
+  await server.open(page);
+  await page.goto('/s/atlas/?item=1');
+  await page.locator('input[type=file]').setInputFiles(PHOTO);
+  const below = page.getByRole('textbox', { name: `Reply to legal-desk below ${PHOTO.name}` });
+  await below.focus();
+  const told = page.getByText('will be told.');
+  await page.keyboard.type('Look, @kestrel-care ');
+  await expect(told).toHaveText('legal-desk and kestrel-care will be told.');
+  await page.keyboard.type('@customer-support-north-america-1 ');
+  await expect(told).toHaveText('legal-desk, kestrel-care and one other will be told.');
+  await page.keyboard.type('@heron-ops ');
+  await expect(told).toHaveText('legal-desk, kestrel-care and others will be told.');
+  await below.fill('@customer-support-north-america-1 @kestrel-care');
+  await expect(told).toHaveText('legal-desk and others will be told.');
 });
 
 test('a photo stands behind the word that she corrects while it is read', async ({ page }) => {
@@ -545,6 +585,38 @@ test('a photo stands behind the word that she corrects while it is read', async 
   await read('one.png');
   await expect(page.getByRole('figure')).toBeVisible();
   await expect(text.first()).toHaveValue('Fix it');
+});
+
+test('a file held over the lower half of another lands below it, and the line says so', async ({
+  page,
+}) => {
+  await new Server().open(page);
+  await page.goto('/s/atlas/new');
+  await page.getByRole('textbox', { name: 'Text' }).click();
+  const pdf = (name: string) => ({
+    name,
+    mimeType: 'application/pdf',
+    buffer: Buffer.from('%PDF'),
+  });
+  await page.locator('input[type=file]').setInputFiles([pdf('one.pdf'), pdf('two.pdf')]);
+  const row = (name: string) => page.getByLabel(name, { exact: true });
+  const bottomOf = async (place: Locator) => {
+    const box = await place.boundingBox();
+    return (box?.y ?? NaN) + (box?.height ?? NaN);
+  };
+  const drag = (type: string) =>
+    row('two.pdf').evaluate((row, type) => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File(['%PDF'], 'three.pdf', { type: 'application/pdf' }));
+      const { x: clientX, y, height } = row.getBoundingClientRect();
+      const at = { dataTransfer, clientX, clientY: y + height * 0.75 };
+      row.dispatchEvent(new DragEvent(type, { ...at, bubbles: true, cancelable: true }));
+    }, type);
+  await drag('dragover');
+  const bottom = await bottomOf(row('two.pdf'));
+  expect(await bottomOf(page.locator('.landing'))).toBeGreaterThanOrEqual(bottom);
+  await drag('drop');
+  await expect.poll(() => bottomOf(row('three.pdf'))).toBeGreaterThan(bottom);
 });
 
 test('a photo taken out while the next one is read leaves her sentence whole', async ({ page }) => {
