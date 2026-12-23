@@ -162,7 +162,7 @@ git diff --stat "$base"...HEAD
 git diff -U0 "$base"...HEAD -- '*.rs' | rg '^\+[^+]' | rg \
   "trait |<'[a-z]|&'[a-z]|Box<dyn|Pin<Box|Box::pin|impl Future|poll_fn|static |Once(Cell|Lock)|LazyLock|Mutex|Atomic|Semaphore|spawn|timeout|unsafe|#\\[(allow|expect)|map_err\\(\\|_|impl From<|unwrap\\(|let _ =|Option<Option|cfg\\(not\\(test|include_str!|(CREATE|ALTER) TABLE"
 git diff -U0 "$base"...HEAD -- '*.svelte' '*.ts' '*.js' '*.css' | rg '^\+[^+]' | rg \
-  '\{@html|innerHTML|\$effect|: any\b|as any\b|@ts-|eslint-disable|svelte-ignore|localStorage|console\.|waitForTimeout|svelte:(window|document)|addEventListener\(.key|:has\(.*[~+]'
+  '\{@html|innerHTML|\$effect|: any\b|as any\b|@ts-|eslint-disable|svelte-ignore|localStorage|console\.|waitForTimeout|svelte:(window|document)|addEventListener\(.key|:has\(.*[~+]|DOUBLE_MS|\bdetail\b'
 ```
 
 Greps prompt inspection, not proof. Trace aliases, trust boundaries, task
@@ -302,6 +302,38 @@ acceptable and lag handled. A channel send is not durable delivery.
   in a word votes or sends. Example: `press` in `web/src/somebody/Somebody.svelte`.
   Check: read each hit of `svelte:window`, `svelte:document` and `addEventListener`. A
   key that only hides or hurries something needs no question.
+- By mouse and finger, the page holds back the second of two presses that are near each
+  other and less than half a second apart when what it meets was not there at the first
+  (`web/src/parts/double.ts`). Otherwise a double press does what nobody meant, such as
+  posting. So write no timer of your own, and ask four things of a new button:
+  - Does it only lead somewhere? Mark it with `data-leads`, so that "Back" twice goes two
+    steps. A link needs no mark. Ground that closes something when it is pressed gets
+    `data-acts`.
+  - Can't it be undone, and does it appear where somebody may just have pressed? Use
+    `notAtOnce` (`web/src/frame/Question.svelte`). It does not stop the keyboard, so put
+    the focus on what changes nothing. A form field or its label takes the second press all
+    the same, so that a double tap leaves somebody in it; if one that must not can appear
+    there, put `notAtOnce` around both.
+  - Does it stay but change what it does after a press beside it? The page does not see
+    that. Call `notAtOnce(button)` when it changes
+    (`web/src/writing/Foot.svelte::notAsItWakes`).
+  - Would the second press take back what the first one sent or stored, as on a switch, or
+    send or store it again, or can the next one with the same words move up into its place?
+    Ask `isRepeated()` first in the button's own `onclick` (`web/src/writing/Foot.svelte`),
+    never in a function that a key calls too, such as `web/src/parts/Votes.svelte::press`:
+    its answer stays from the last press by hand. A button that sends its form has
+    `onlyFirst` on `click`, and on `mousedown` too if the caret should stay in the field
+    (`web/src/window/Reply.svelte`).
+
+  Check: read each hit of `DOUBLE_MS` and `detail` outside `double.ts`; one that only
+  tells the keyboard from a hand is fine. At a phone's width, by finger, in WebKit and
+  Firefox: one tap on the button and one 4 px beside it must act as before; then two taps
+  180 ms apart. Tests: `web/tests/twice.spec.ts`. In a test, two presses at one place are a
+  double one too: press Enter for one, or put `later(page)` from `web/tests/press.ts`
+  between them. Still to be mended: `web/src/window/Post.svelte`, which has a timer of its
+  own, and the switches in `web/src/window/Follow.svelte`, `web/src/parts/Votes.svelte`
+  and `web/src/window/Comment.svelte`. Whoever mends one takes it off this list in the
+  same commit.
 - What the browser keeps for a name stands under `web/src/remembered.ts::keyOf`, because
   signing out clears by that beginning. Only that file keeps anything about a name
   elsewhere, and clears it itself. Before you write words that somebody has begun,
