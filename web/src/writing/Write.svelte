@@ -80,7 +80,8 @@
     const chosen = [...draft.topics, ...draft.new_topics];
     if (topic === null || chosen.includes(topic) || chosen.length >= LIMITS.post_max_topics)
       return null;
-    return draft.title || draft.body ? here : topic;
+    const isBegun = draft.title || draft.body || board.uploads(null).isAdding;
+    return isBegun ? here : topic;
   }
 
   const isLocked = $derived(sent !== undefined && sent.state.type !== 'refused');

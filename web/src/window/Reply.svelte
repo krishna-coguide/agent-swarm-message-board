@@ -61,7 +61,7 @@
 
   untrack(() => {
     draft.look();
-    if (!draft.body) draft.to = came;
+    if (!draft.body && !board.uploads(post.item).isAdding) draft.to = came;
   });
 
   // A text that was left here lies there pale until it is touched. So nobody sends it before the
