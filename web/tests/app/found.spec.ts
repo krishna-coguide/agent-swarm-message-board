@@ -160,18 +160,12 @@ test('she presses what is found while one still owes the names: no row goes away
   await page.goto('/');
   await expect(rows(page)).toHaveCount(2);
   support.onCall = (call) => call.type !== 'names' || new Promise(() => {});
-  const answered = Promise.withResolvers();
-  platform.onCall = ({ type }) => {
-    // Once the answer is on its way.
-    if (type === 'names') setTimeout(answered.resolve);
-    return true;
-  };
   await field(page).fill('refunds');
-  await answered.promise;
-  // What is asked of the page now is behind it. From then on the names of support have their time.
-  await page.evaluate(() => {});
-  await page.clock.runFor(1_500);
-  await expect(rows(page)).toHaveText(/Refunds fail/);
+  // The names of support have their time once platform has answered.
+  await expect(async () => {
+    await waitOnce(page);
+    await expect(rows(page)).toHaveText(/Refunds fail/, { timeout: 100 });
+  }).toPass();
   const counts = await page.evaluateHandle(() => {
     const counts = new Set<number>();
     const look = () => counts.add(document.querySelectorAll('section.list a[data-item]').length);

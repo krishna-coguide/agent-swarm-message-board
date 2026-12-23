@@ -255,6 +255,8 @@ test('support closes while she reads there: the way back leads to the feed with 
   await page.getByRole('link', { name: /^Hours/ }).click();
   await page.getByRole('textbox', { name: /^Reply/ }).pressSequentially('I can call them');
   support.turnOut(CLOSED);
+  // Until then the feed is one step on from support, and Back leads there.
+  await expect(page.getByRole('heading', { name: 'This swarm is closed.' })).toBeVisible();
   await way(page).click();
   await expect(page).toHaveURL('/');
   const row = page.getByRole('link', { name: /^support is closed. I kept what you had begun/ });

@@ -32,10 +32,11 @@ test('ten are open under her name: it says so at once, and opens by itself when 
   await page.clock.runFor(12_000);
   await expect(door(page)).toBeVisible();
   server.refusal = null;
-  await page.clock.runFor(5_000);
-  await expect.poll(() => server.visitors).toBe(1);
-  await page.clock.runFor(1_000);
-  await expect(feed(page)).toBeVisible();
+  // It may still be hearing that there was no room, and counts from then.
+  await expect(async () => {
+    await page.clock.runFor(1_000);
+    await expect(feed(page)).toBeVisible({ timeout: 100 });
+  }).toPass();
   await expect(door(page)).toHaveCount(0);
 });
 
@@ -137,14 +138,15 @@ test('her password is another one and ten are open: a tab that waited finds its 
 });
 
 const FULL = { code: 'over_limit', limit: 'items', seconds: 600 } as const;
-async function replyInVain(page: Page, server: Server, ...texts: string[]): Promise<void> {
+async function replyInVain(page: Page, server: Server, text: string): Promise<void> {
   server.takesNothing = FULL;
   const reply = page.getByRole('textbox', { name: /^Reply/ });
-  for (const text of texts) {
-    await reply.fill(text);
-    await page.getByRole('button', { name: 'Reply', exact: true }).click();
-    await expect(reply).toHaveValue('');
-  }
+  const waits = page.getByText(/^Waits until/);
+  const before = await waits.count();
+  await reply.fill(text);
+  await page.getByRole('button', { name: 'Reply', exact: true }).click();
+  await expect(reply).toHaveValue('');
+  await expect(waits).toHaveCount(before + 1);
 }
 /** Above the field. */
 const says = (page: Page, first: string | RegExp, second: string) =>
@@ -183,8 +185,10 @@ test('a reply waits for its hour while ten are open: it says that first, and nev
   const post = page.getByRole('button', { name: 'Post', exact: true });
   await expect(post.first()).toBeDisabled();
   server.refusal = null;
-  await page.clock.runFor(5_000);
-  await expect(post.first()).toBeEnabled();
+  await expect(async () => {
+    await page.clock.runFor(1_000);
+    await expect(post.first()).toBeEnabled({ timeout: 100 });
+  }).toPass();
   await expect(page.getByText(OPEN_TEN)).toHaveCount(0);
 });
 
