@@ -19,6 +19,7 @@ declare global {
     stake?: Stake;
     /** She has begun a feed. */
     hasFeed?: boolean;
+    changedFeeds?: string[];
     /** Without which a text would stay. */
     lostFiles?: string[];
     /** She looks at all of her swarms. */

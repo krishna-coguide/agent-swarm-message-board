@@ -31,12 +31,20 @@ const CLEARED: Record<Stake, string | null> = {
   unconfirmed: 'words that may not have arrived',
 };
 
-type Lost = Pick<ReturnType<Together['stake']>, 'stake' | 'hasFeed'>;
+type Lost = Pick<ReturnType<Together['stake']>, 'stake' | 'hasFeed' | 'changed'>;
+
+const NAMES = new Intl.ListFormat('en-GB');
 
 /** What goes with it. Null if nothing would be lost. */
-export function clearedBy({ stake, hasFeed }: Lost): string | null {
-  const what = [CLEARED[stake], hasFeed ? 'the feed you have begun' : null].filter(Boolean);
-  return what.length > 0 ? `Signing out clears ${what.join(', and ')}.` : null;
+export function clearedBy({ stake, hasFeed, changed }: Lost): string | null {
+  const what = [
+    CLEARED[stake],
+    hasFeed ? 'the feed you have begun' : null,
+    changed.length > 0 ? `the changes you have not kept in ${NAMES.format(changed)}` : null,
+  ].filter((one) => one !== null);
+  const last = what.pop();
+  if (!last) return null;
+  return `Signing out clears ${what.length > 0 ? `${what.join(', ')}, and ` : ''}${last}.`;
 }
 
 const NAME_CHARS = 24;

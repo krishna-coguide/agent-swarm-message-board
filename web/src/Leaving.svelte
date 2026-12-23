@@ -23,7 +23,7 @@
   function askBeforeLeaving(event: BeforeUnloadEvent): void {
     // Only loading it again helps then, and what is kept comes back.
     if ((isTooOld || isFileGone) && !together.unkept) return;
-    if (together.unkept || together.isOnItsWay) event.preventDefault();
+    if (together.unkept || together.isUnsettled) event.preventDefault();
   }
 
   onMount(() => {

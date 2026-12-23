@@ -80,13 +80,14 @@ export type Together = {
   /** Before New post is shown. If only one swarm is left, what was begun without one comes into its own
    * New post, once that is empty. Until then `draft` holds it. */
   takeOver(): void;
-  /** What signing out of these swarms would lose. `hasFeed`: the sentence of a feed that she has begun or
-   * changed, which `stake` does not count. `draft` goes only with the last. If its words stay, `files`
-   * names those that would not: no server of the others has them, nor this page. Asked at the press and
-   * not kept, because another tab may have written since. */
+  /** What signing out of these swarms would lose. `stake` counts no feeds: `hasFeed` is one that she has
+   * begun, and of those in `changed` only the change goes. `draft` goes only with the last. If its words
+   * stay, `files` names those that would not: no server of the others has them, nor this page. Asked at
+   * the press and not kept, because another tab may have written since. */
   stake(leaving: readonly string[]): {
     stake: Stake;
     hasFeed: boolean;
+    changed: readonly string[];
     files: readonly string[];
   };
   /** What signing out there would clear of her words, the latest first, also while nobody is let in: what
@@ -103,7 +104,7 @@ export type Together = {
   readonly unkept: Unkept;
   /** Something was sent, in whatever swarm, and nobody knows yet whether it is stored, or a feed is to be
    * changed, ended or brought back as soon as there is a line. Or she has changed one and not kept it. */
-  readonly isOnItsWay: boolean;
+  readonly isUnsettled: boolean;
   /** Who signs out there: whoever is in here, also if another tab has signed somebody else in since, or
    * if the browser remembers nobody. */
   whoIn(swarm: string): { swarm: string; name: string } | undefined;

@@ -45,7 +45,7 @@
     signOut={{
       swarms: ['platform'],
       isSeveral: true,
-      stake: () => ({ stake: 'nothing', hasFeed: false, files: [] }),
+      stake: () => ({ stake: 'nothing', hasFeed: false, changed: [], files: [] }),
       out: async () => false,
     }}
   >

@@ -41,14 +41,33 @@ for (const [files, says] of [
     await expect(lines.nth(2)).toHaveText(`What you are writing stays, without ${says}.`);
   });
 
-for (const [stake, says] of [
-  ['nothing', 'the feed you have begun'],
-  ['begun', 'what you have not posted, and the feed you have begun'],
-  ['unconfirmed', 'words that may not have arrived, and the feed you have begun'],
+for (const [stake, hasFeed, changedFeeds, says] of [
+  ['nothing', true, [], 'the feed you have begun'],
+  ['begun', true, [], 'what you have not posted, and the feed you have begun'],
+  ['unconfirmed', true, [], 'words that may not have arrived, and the feed you have begun'],
+  ['nothing', false, ['morning'], 'the changes you have not kept in morning'],
+  [
+    'begun',
+    false,
+    ['morning'],
+    'what you have not posted, and the changes you have not kept in morning',
+  ],
+  [
+    'nothing',
+    true,
+    ['morning'],
+    'the feed you have begun, and the changes you have not kept in morning',
+  ],
+  [
+    'unconfirmed',
+    true,
+    ['morning', 'support-escalations-emea-west-24'],
+    'words that may not have arrived, the feed you have begun, and the changes you have not kept in morning and support-escalations-emea-west-24',
+  ],
 ] as const)
-  test(`a feed she has begun is named: ${says}`, async ({ dana, page }) => {
+  test(`what goes of her feeds is named: ${says}`, async ({ dana, page }) => {
     await begin(page, false, stake);
-    await page.addInitScript(() => Object.assign(window, { hasFeed: true }));
+    await page.addInitScript((set) => Object.assign(window, set), { hasFeed, changedFeeds });
     await dana.open();
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('button', { name: 'Sign out of platform' }).click();

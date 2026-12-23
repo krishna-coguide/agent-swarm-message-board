@@ -64,10 +64,17 @@ export class Presses {
     return this.begun.isUnkept;
   }
 
+  /** Her feeds with a name that she has changed and not kept. */
+  get changed(): string[] {
+    return this.all
+      .entries()
+      .flatMap(([, { name, shaping }]) => (name && shaping.isChanged ? [name] : []));
+  }
+
   /** What she has made of a sentence would be lost with the page: one without room in the browser, or a
-   * feed with a name that she has changed and not kept. */
+   * feed that she has changed. */
   get hasOnlyHere(): boolean {
-    return this.hasUnkept || this.all.entries().some(([, { shaping }]) => shaping.isChanged);
+    return this.hasUnkept || this.changed.length > 0;
   }
 
   /** The server lets her in no more, for now or for good. What came from it goes, her words stay. */

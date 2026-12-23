@@ -40,6 +40,7 @@
     stake: () => ({
       stake: window.stake ?? 'nothing',
       hasFeed: window.hasFeed ?? false,
+      changed: window.changedFeeds ?? [],
       files: window.lostFiles ?? [],
     }),
     out: async (swarm) => {

@@ -599,17 +599,17 @@ test('something is on its way in one of them, until it is stored', async ({
   post(support, 'mail-desk', 'Promises', T);
   await page.goto('/together/');
   await expect(page.getByText('In: dana in platform, dana in support')).toBeVisible();
-  const isOnItsWay = () => page.evaluate(() => window.together.isOnItsWay);
-  expect(await isOnItsWay()).toBe(false);
+  const isUnsettled = () => page.evaluate(() => window.together.isUnsettled);
+  expect(await isUnsettled()).toBe(false);
   const { promise, resolve } = Promise.withResolvers<boolean>();
   support.onCall = ({ type }) => type !== 'comment' || promise;
   await page.evaluate(() => {
     const call = { type: 'comment', to: 1, body: 'I can call them', files: [] } as const;
     window.together.session('support').board?.send(call, 1);
   });
-  expect(await isOnItsWay()).toBe(true);
+  expect(await isUnsettled()).toBe(true);
   resolve(true);
-  await expect.poll(isOnItsWay).toBe(false);
+  await expect.poll(isUnsettled).toBe(false);
 });
 
 test('a feed of hers is to end as soon as there is a line', async ({
@@ -618,20 +618,20 @@ test('a feed of hers is to end as soon as there is a line', async ({
 }) => {
   support.feeds.set('morning', { topics: ['mail'], authors: [], posts: [], everything: false });
   await page.goto('/together/');
-  const isOnItsWay = () => page.evaluate(() => window.together.isOnItsWay);
+  const isUnsettled = () => page.evaluate(() => window.together.isUnsettled);
   const isKnown = () =>
     page.evaluate(() => window.together.session('support').board?.feeds?.has('morning'));
   await expect.poll(isKnown).toBe(true);
-  expect(await isOnItsWay()).toBe(false);
+  expect(await isUnsettled()).toBe(false);
   const { promise, resolve } = Promise.withResolvers<boolean>();
   support.onCall = ({ type }) => type !== 'unsubscribe' || promise;
   await page.evaluate(() => {
     const presses = window.together.session('support').mine?.presses;
     void presses?.of('morning')?.shaping.end('morning');
   });
-  expect(await isOnItsWay()).toBe(true);
+  expect(await isUnsettled()).toBe(true);
   resolve(true);
-  await expect.poll(isOnItsWay).toBe(false);
+  await expect.poll(isUnsettled).toBe(false);
   expect(support.feeds.size).toBe(0);
 });
 
@@ -655,27 +655,66 @@ test('a feed that is begun or changed is named when she signs out, but not of a 
       },
       [name, about('refunds')] as const,
     );
-  expect(await stake()).toMatchObject({ stake: 'nothing', hasFeed: false });
+  const nothing = { stake: 'nothing', hasFeed: false, changed: [] };
+  expect(await stake()).toMatchObject(nothing);
   await take('morning');
-  expect(await stake()).toMatchObject({ stake: 'nothing', hasFeed: true });
+  expect(await stake()).toMatchObject({ ...nothing, changed: ['morning'] });
   await page.evaluate(() => window.leave?.());
-  expect(await stake()).toMatchObject({ hasFeed: false });
+  expect(await stake()).toMatchObject(nothing);
   // An agent changes it while she looks at it.
   await page.evaluate(async (add) => {
     const { mine } = window.together.session('support');
     window.leave = mine?.presses.of('morning')?.attend(() => {});
     await mine?.ask({ type: 'subscribe', name: 'morning', add });
   }, about('payments'));
-  expect(await stake()).toMatchObject({ hasFeed: false });
+  expect(await stake()).toMatchObject(nothing);
   await page.evaluate(() => window.leave?.());
   await take(null);
-  expect(await stake()).toMatchObject({ stake: 'nothing', hasFeed: true });
+  expect(await stake()).toMatchObject({ ...nothing, hasFeed: true });
+  await take('morning');
+  expect(await stake()).toMatchObject({ ...nothing, hasFeed: true, changed: ['morning'] });
   await page.reload();
   await expect.poll(isKnown).toBe(true);
-  expect(await stake()).toMatchObject({ stake: 'nothing', hasFeed: true });
+  await take('morning');
+  expect(await stake()).toMatchObject({ ...nothing, hasFeed: true, changed: ['morning'] });
   support.turnOut({ code: 'swarm_closed' });
   await expect(silent(page)).toHaveText(/swarm_closed/);
-  expect(await stake()).toMatchObject({ hasFeed: false });
+  expect(await stake()).toMatchObject(nothing);
+});
+
+test('two feeds are changed while the first still waits for its Keep: both are named, and one name once', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  const about = (topic: string) => ({ topics: [topic], authors: [], posts: [], everything: false });
+  for (const { feeds } of [platform, support])
+    for (const name of ['evening', 'morning']) feeds.set(name, about('mail'));
+  await page.goto('/together/');
+  const known = () =>
+    page.evaluate(() => window.together.boards.filter(({ feeds }) => feeds?.size === 2).length);
+  await expect.poll(known).toBe(2);
+  const held = Promise.withResolvers<boolean>();
+  support.onCall = () => held.promise;
+  await page.evaluate((part) => {
+    const change = (swarm: string, name: string) => {
+      const sentence = window.together.session(swarm).mine?.presses.of(name);
+      const leave = sentence?.attend(() => {});
+      sentence?.shaping.take(part);
+      return { sentence, leave };
+    };
+    const { sentence, leave } = change('support', 'morning');
+    void sentence?.shaping.keep();
+    leave?.();
+    change('support', 'evening');
+    change('platform', 'morning');
+  }, about('refunds'));
+  const changed = (...swarms: string[]) =>
+    page.evaluate((swarms) => window.together.stake(swarms).changed, swarms);
+  expect((await changed('support')).toSorted()).toEqual(['evening', 'morning']);
+  expect((await changed('platform', 'support')).toSorted()).toEqual(['evening', 'morning']);
+  expect(await changed('platform')).toEqual(['morning']);
+  held.resolve(true);
+  await expect.poll(() => changed('support')).toEqual(['evening']);
 });
 
 test('the feed is that of whoever stands here and not of who signed in elsewhere, and of both only that of the open one', async ({
