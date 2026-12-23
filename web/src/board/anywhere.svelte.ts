@@ -33,9 +33,28 @@ export class Anywhere implements Shelf, Moving {
   /** Those that this browser has no room for. */
   private readonly unkept = new SvelteMap<string, Found>();
   private letGo: (() => void) | null = null;
+  /** Who was in when something was written here last, or emptied. Undo can still bring that back. */
+  private wrote: Found['names'] = [];
+  /** Goes up when nobody of them is in any more. */
+  sheet = $state(0);
 
-  /** Whether the one with this ID was sent, and may still come back. */
-  constructor(private readonly isOnItsWay: (id: string) => boolean) {}
+  constructor(
+    /** Whether the one with this ID was sent, and may still come back. */
+    private readonly isOnItsWay: (id: string) => boolean,
+    /** Nobody of them is in any more. */
+    private readonly left: () => void,
+  ) {}
+
+  /** Before anything is written, and whenever somebody may have come in or signed out. What is kept has
+   * names of its own. This is about what only the page still has. False if nobody is left of them. */
+  seeWhoIsLeft(): boolean {
+    if (this.wrote.length === 0) this.wrote = swarms();
+    if (this.wrote.length === 0 || this.wrote.some(isIn)) return true;
+    this.wrote = swarms();
+    this.sheet += 1;
+    this.left();
+    return false;
+  }
 
   /** Reactive. */
   get hasUnkept(): boolean {
@@ -83,11 +102,13 @@ export class Anywhere implements Shelf, Moving {
 
   keep(text: Text | null): void {
     if (!text) {
+      this.wrote = this.names;
       this.drop(this.id);
       this.goTo(null);
       return;
     }
     this.names = (this.names.length > 0 ? this.names : swarms()).filter(isIn);
+    this.wrote = this.names;
     const { id, names, place, homes } = this;
     // Another tab has signed out everywhere, and this one is about to hear of it.
     if (names.length > 0) this.write({ id, names, place, homes, text });
@@ -320,6 +341,10 @@ export class LivePlaceless extends LiveDraft implements Placeless {
     return this.anywhere.id;
   }
 
+  get sheet(): number {
+    return this.anywhere.sheet;
+  }
+
   get place(): string | null {
     return this.anywhere.place?.swarm ?? null;
   }
@@ -357,7 +382,7 @@ export class LivePlaceless extends LiveDraft implements Placeless {
 
   protected override write(change: Partial<Text>): void {
     // The field hands over all that stands in it, and that must not become a text of whoever is in now.
-    const isLeft = this.anywhere.isLeft;
+    const isLeft = !this.anywhere.seeWhoIsLeft() || this.anywhere.isLeft;
     this.catchUp();
     if (isLeft && !this.written) return;
     const { topics = this.topics, new_topics = this.new_topics } = change;

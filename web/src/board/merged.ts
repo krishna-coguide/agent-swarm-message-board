@@ -47,6 +47,9 @@ export class Merger<T extends Named> {
     private readonly list: Merged<T>,
     private readonly parts: () => readonly Part<T>[],
     private readonly isOurs: (placed: Placed<T>) => boolean,
+    /** At most so many come at once. To draw all that a dozen swarms have brought holds the page for
+     * seconds. */
+    private readonly page: number,
   ) {}
 
   /** The swarms without whose answer it does not go on. */
@@ -67,7 +70,8 @@ export class Merger<T extends Named> {
     const back = loadedOf(parts).filter((placed) => isBack(keyOf(placed)));
     const kept = kindsOf(inOrder([...shown, ...back]), parts);
     const ours = kept.above.filter(this.isOurs);
-    this.list.shown = kept.shown.length > 0 ? inOrder([...kept.shown, ...ours]) : goOn([], parts);
+    this.list.shown =
+      kept.shown.length > 0 ? inOrder([...kept.shown, ...ours]) : goOn([], parts, this.page);
     this.list.waiting = kept.above.filter((placed) => !this.isOurs(placed));
     this.goAhead(parts);
   }
@@ -121,7 +125,9 @@ export class Merger<T extends Named> {
   }
 
   private comeAnew(parts: readonly Part<T>[]): void {
-    const anew = parts.some(isMissing) ? null : goOn([], parts);
+    // As many as she had gone down to, or her place would be gone, also where nothing has waited.
+    const page = Math.max(this.page, this.list.shown?.length ?? 0);
+    const anew = parts.some(isMissing) ? null : goOn([], parts, page);
     if (!anew) return;
     this.list.shown = anew;
     this.list.waiting = [];
@@ -131,7 +137,7 @@ export class Merger<T extends Named> {
 
   private goDown(parts: readonly Part<T>[]): void {
     const { shown } = this.list;
-    const next = shown && goOn(shown, parts);
+    const next = shown && goOn(shown, parts, this.page);
     const first = firstToEnd(parts);
     if (next && next.length > (shown?.length ?? 0)) {
       this.list.shown = next;
@@ -161,10 +167,11 @@ function firstToEnd<T extends Named>(parts: readonly Part<T>[]): Part<T> | undef
   })[0];
 }
 
-/** `shown`, and below it what is sure to follow. Null if nothing is sure yet. */
+/** `shown`, and below it the next that are sure to follow. Null if nothing is sure yet. */
 function goOn<T extends Named>(
   shown: readonly Placed<T>[],
   parts: readonly Part<T>[],
+  page: number,
 ): readonly Placed<T>[] | null {
   // Before anybody has answered it is not empty.
   if (parts.length > 0 && parts.every(({ loaded }) => !loaded)) return null;
@@ -173,7 +180,7 @@ function goOn<T extends Named>(
   if (first && !post) return shown.length > 0 ? shown : null;
   const end = first && post && { swarm: first.swarm, post };
   const isSure = (placed: Placed<T>) => !end || byTime(placed, end) <= 0;
-  return [...shown, ...inOrder(kindsOf(shown, parts).below.filter(isSure))];
+  return [...shown, ...inOrder(kindsOf(shown, parts).below.filter(isSure)).slice(0, page)];
 }
 
 const loadedOf = <T extends Named>(parts: readonly Part<T>[]) =>

@@ -112,7 +112,7 @@ export class CommonInbox {
       const { last } = this;
       // Her next letters would vote on another post.
       if (last && document.activeElement?.closest('.post form')) return last;
-      const places = rows.map(placedOf);
+      const places = list.brought.map(placedOf);
       const call = list.brought.find((one) => list.isNew(one));
       if (call) return placedOf(call);
       return places.find((one) => isSame(one, last)) ?? places[0] ?? null;

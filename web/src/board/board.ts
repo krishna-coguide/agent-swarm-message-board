@@ -332,6 +332,8 @@ export type Draft = {
 /** A draft that no swarm has yet. */
 export type Placeless = Draft & {
   readonly id: string;
+  /** Another one: whoever wrote on it has gone, and what it still knows is not for who is in now. */
+  readonly sheet: number;
   /** The swarm of its topics. Null while it has none: then it cannot be sent. */
   readonly place: string | null;
   /** Her name there. */

@@ -19,6 +19,7 @@ import { isIn } from './begun';
 import { LiveBest } from './best.svelte';
 import type { MergedBest, MergedList, PlacedRow, Together, Unkept, Words } from './board';
 import type { LiveBoard } from './board.svelte';
+import { LIMITS } from './contract';
 import type { Letter } from './delivery';
 import type { Held } from './held.svelte';
 import { Kept } from './kept';
@@ -39,8 +40,9 @@ export class LiveTogether implements Together {
   private readonly sessions = new SvelteMap<string, LiveSession>();
   private readonly lists = new Registry<LiveMergedList>();
   private order: LiveBest | null = null;
-  private readonly anywhere = new Anywhere((id) =>
-    this.known.some(({ mine }) => mine?.unsettled.some(({ from }) => from === id)),
+  private readonly anywhere = new Anywhere(
+    (id) => this.known.some(({ mine }) => mine?.unsettled.some(({ from }) => from === id)),
+    () => this.uploads.forgetEmptied(),
   );
   readonly draft: LivePlaceless = apart(
     () =>
@@ -363,6 +365,7 @@ export class LiveTogether implements Together {
   }
 
   private bringFiles(): void {
+    this.anywhere.seeWhoIsLeft();
     this.uploads.goTo(this.draftBoard?.uplink ?? null);
   }
 
@@ -449,6 +452,7 @@ class LiveMergedList implements MergedList {
       this.merged,
       () => this.parts,
       ({ swarm, post }) => this.listOf(swarm)?.isOurs(post) ?? false,
+      LIMITS.feed_max_rows,
     );
   }
 
