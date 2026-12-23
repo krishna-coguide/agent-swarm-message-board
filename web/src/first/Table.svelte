@@ -19,7 +19,7 @@
   import { sleeps } from '../parts/sleeps';
   import { filesProblem } from '../writing/filesProblem';
   import { breakAt, findUnheard, joinAt, readText } from '../writing/marks';
-  import { isPost as isPostSent, sendWith } from '../writing/sent';
+  import { type Brought, isPost as isPostSent, sendWith } from '../writing/sent';
   import Invite from './Invite.svelte';
   import { laidIn, shortened } from './laid';
   import { edgeOf, lettersFor, linesOf } from './letters';
@@ -42,7 +42,7 @@
     lie: Attachment<HTMLElement>;
     lieHers: Attachment<HTMLElement>;
     /** Leads to New post, with what is begun there. */
-    onnewpost?: () => void;
+    onnewpost?: (brought?: Brought) => void;
     /** The height of what was said. */
     above: number;
     /** And of what is written. */
@@ -385,20 +385,26 @@
   }
 
   async function addFiles(chosen: File[], at?: number): Promise<void> {
-    if (isOtherBegun) return onnewpost?.();
+    if (isOtherBegun) return onnewpost?.({ files: chosen, line: field });
     flushSync(regain);
     if (!board.takesFiles) isFileRefused = true;
     else if (holds !== null) await withFiles?.enclose(chosen, at);
     else if (isPost) {
-      // A first sentence has no room for them, and New post has. Some pictures are made anew first, and
-      // meanwhile somebody may have posted here, or she writes there already.
-      const into = board.uploads(null);
-      into.append(await into.add(chosen));
-      if (button) onnewpost?.();
+      // A first sentence has no room for them, and New post has. She goes there at once: some pictures
+      // are made anew first, and by then she is in the middle of a word.
+      onnewpost?.({ files: chosen, line: field });
     } else {
       begin();
-      isAdding = true;
-      await tick();
+      // Another field takes the place of the line at once, or her next letters would fall on nothing.
+      const { selectionStart = 0, selectionEnd = 0 } = field ?? {};
+      const isWriting = field === document.activeElement;
+      flushSync(() => (isAdding = true));
+      if (isWriting) {
+        focus();
+        const next = document.activeElement;
+        if (next instanceof HTMLTextAreaElement)
+          next.setSelectionRange(selectionStart, selectionEnd);
+      }
       await withFiles?.enclose(chosen);
       isAdding = false;
     }

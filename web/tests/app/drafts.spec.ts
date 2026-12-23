@@ -326,6 +326,22 @@ test('a post that begins with a photo stays in its topic when she goes on while 
     .toMatchObject({ topics: ['release'], new_topics: [], body: '![](<photo.png>)' });
 });
 
+for (const isRead of [false, true])
+  test(`until a photo is ready her letters go into the reply and none votes, ${isRead ? 'from "Read it"' : 'with the caret nowhere'}`, async ({
+    tabs,
+  }) => {
+    const { server, one } = tabs;
+    await reply(one).fill('Since noon');
+    if (isRead) await one.getByRole('button', { name: 'Read it' }).click();
+    else await one.getByRole('heading', { name: 'Refunds fail' }).click();
+    await expect(one.locator('textarea:focus')).toHaveCount(0);
+    const { read } = await choosePhoto(one);
+    await one.keyboard.type(' and at dusk');
+    await read();
+    await expect(photo(one).getByRole('textbox')).toHaveValue('Since noon and at dusk');
+    expect(server.calls.filter(({ type }) => type === 'vote')).toEqual([]);
+  });
+
 test('a photo that is ready while she writes a topic leaves the caret there', async ({ tabs }) => {
   const { one } = tabs;
   await one.evaluate(() => void navigation.navigate('/s/atlas/new'));
@@ -356,6 +372,82 @@ const paste = (page: Page) =>
     },
     { ...PHOTO, buffer: null, base64: PHOTO.buffer.toString('base64') },
   );
+
+test('a photo for the first post of all opens New post at once, and not in the middle of a word', async ({
+  page,
+}) => {
+  const server = new Server();
+  await server.open(page);
+  await page.goto('/s/atlas/');
+  const room = page.getByRole('region', { name: 'First morning' });
+  await room.getByRole('textbox').first().pressSequentially('Good morning');
+  const { read } = await choosePhoto(page, () => paste(page));
+  // It would stay there for good without the photo.
+  await page.keyboard.press('Control+Enter');
+  await expect(page.getByRole('button', { name: /^Post/ })).toBeDisabled();
+  await page.getByRole('button', { name: 'Topic', exact: true }).click();
+  await page.keyboard.type('releas');
+  await read();
+  await expect(photo(page)).toBeVisible();
+  await page.keyboard.type('enotes');
+  await expect(page.getByRole('combobox', { name: 'Topic' })).toHaveValue('releasenotes');
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('Good morning');
+  expect(server.items).toEqual([]);
+});
+
+test('in the title of the first post she writes on at her place while its photo is read', async ({
+  page,
+}) => {
+  await new Server().open(page);
+  await page.goto('/s/atlas/');
+  const room = page.getByRole('region', { name: 'First morning' });
+  const line = room.getByRole('textbox').first();
+  await line.pressSequentially('Good ning');
+  for (let at = 0; at < 'ning'.length; at += 1) await line.press('ArrowLeft');
+  const { read } = await choosePhoto(page, () => paste(page));
+  await page.keyboard.type('mo');
+  await read();
+  await expect(photo(page)).toBeVisible();
+  await page.keyboard.type('r');
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('Good morning');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('From here');
+  await expect(photo(page).getByRole('textbox')).toHaveValue('From here');
+});
+
+test('back from New post nobody posts the first line without its photo', async ({ page }) => {
+  const server = new Server();
+  await server.open(page);
+  await page.goto('/s/atlas/');
+  const room = page.getByRole('region', { name: 'First morning' });
+  await room.getByRole('textbox').first().pressSequentially('Good morning');
+  const { read } = await choosePhoto(page, () => paste(page));
+  await page.goBack();
+  await expect(page).toHaveURL('/s/atlas/');
+  await expect(room).toHaveCount(0);
+  await read();
+  await page.goForward();
+  await expect(photo(page)).toHaveCount(1);
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('Good morning');
+});
+
+test('in the first room she writes on at her place while her first photo is read', async ({
+  page,
+}) => {
+  const server = new Server();
+  server.store('heron', null, 'Good morning').body = '';
+  await server.open(page);
+  await page.goto('/s/atlas/');
+  const room = page.getByRole('region', { name: 'First morning' });
+  await room.getByRole('textbox', { name: 'Reply to heron' }).pressSequentially('noon');
+  await page.keyboard.press('Home');
+  const { read } = await choosePhoto(page, () => paste(page));
+  await page.keyboard.type('Since ');
+  await read();
+  await expect(photo(page)).toBeVisible();
+  await page.keyboard.type('this ');
+  await expect(photo(page).getByRole('textbox')).toHaveValue('Since this noon');
+});
 
 test('in the first room too it stays with the comment, also if somebody speaks before she is back', async ({
   page,

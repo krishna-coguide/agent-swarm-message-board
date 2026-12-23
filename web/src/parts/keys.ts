@@ -49,9 +49,9 @@ export const isWritingOutside = (box: HTMLElement) =>
 /** What she reads before she sends it. While a file lies over it, it is out of sight and inert. */
 const READ = '[data-part="text"].reading:not([inert] *)';
 
-/** Ctrl Enter is meant for what she reads in `hers`. A link, a button or a field outside of it does
- * something itself on Enter. */
-export const isForRead = ({ target }: KeyboardEvent, hers: string) =>
+/** Ctrl Enter, or a file she pastes, is meant for what she reads in `hers`. A link, a button or a field
+ * outside of it does something itself on Enter. */
+export const isForRead = ({ target }: Event, hers: string) =>
   document.querySelector(`${hers} ${READ}`) !== null &&
   !(target instanceof Element && target.matches(`:is(a, button, input, textarea):not(${hers} *)`));
 

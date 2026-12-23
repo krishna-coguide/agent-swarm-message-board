@@ -15,6 +15,7 @@
   import type { Morning } from './first/morning.svelte';
   import type { Seat } from './first/seat';
   import type { Finding } from './frame/Find.svelte';
+  import type { Brought } from './writing/sent';
   import Frame, { type Room } from './frame/Frame.svelte';
   import { followWidth } from './frame/width';
   import { isForInput, isTyping } from './parts/keys';
@@ -170,16 +171,16 @@
   const openNewPost = (about: number | null, topic: string | null = null) =>
     goTo(newPostIn(swarm, about, topic), 'push');
 
-  let goesOn = false;
+  let brought: Brought | null = null;
   /** From the first line, which has no room for what she has put in. */
-  function goOnInNewPost(): void {
-    goesOn = true;
+  function goOnInNewPost(from: Brought = { files: [] }): void {
+    brought = from;
     openNewPost(null);
   }
   /** Once: whoever comes back later finds what lies there from an earlier time. */
-  function takeGoesOn(): boolean {
-    const was = goesOn;
-    goesOn = false;
+  function takeBrought(): Brought | null {
+    const was = brought;
+    brought = null;
     return was;
   }
 
@@ -317,7 +318,7 @@
                 topic={page.topic}
                 opened={page.sent}
                 width={room.width}
-                goesOn={takeGoesOn}
+                {takeBrought}
                 onclose={() => wayBack(swarm, null, page.about).go()}
                 onfeed={() => backToFeed(page.about)}
                 onopen={openInFeed}

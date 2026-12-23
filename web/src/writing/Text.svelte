@@ -8,7 +8,7 @@
   import Body from '../parts/Body.svelte';
   import { setUnsentOwner } from '../files/shown';
   import type { Pieces } from '../parts/fileLine';
-  import { isForInput, isWritingOutside } from '../parts/keys';
+  import { isForInput, isForRead, isWritingOutside } from '../parts/keys';
   import Enclosure from './Enclosure.svelte';
   import { endOf, placeNear, pointIn, scrollerOf } from './copy';
   import Field from './Field.svelte';
@@ -162,6 +162,8 @@
   /** Puts files where the caret is, or at a place in the text, and leads to where one goes on. */
   export async function enclose(chosen: readonly File[], at = moment().end): Promise<void> {
     if (reading || isLocked || !uploads.add) return;
+    // Until they are ready what she types would be single keys, and vote.
+    if (box && !isWritingOutside(box)) focus();
     const [before, into] = [text, uploads];
     const added = await uploads.add(chosen);
     // She has gone on meanwhile, out of this text or to another one. The field first: without it
@@ -567,6 +569,13 @@
     replaceMarked(words.replaceAll(/\r\n?/g, '\n'));
   }
 
+  /** While she reads, the field is hidden and the page hears it. WebKit leaves the focus in there, and
+   * then it is taken already. */
+  function onpasteOver(event: ClipboardEvent): void {
+    if (!reading || event.defaultPrevented || !event.clipboardData?.files.length) return;
+    if (box && isForRead(event, '[data-drop]') && !isWritingOutside(box)) onpaste(event);
+  }
+
   /** Where a file would land that is held over the page: between two lines. */
   let landing = $state.raw<{ place: number; y: number } | null>(null);
 
@@ -606,7 +615,8 @@
     event.preventDefault();
     const { place } = landing ?? {};
     landing = null;
-    if (place !== undefined) onfiles([...(event.dataTransfer?.files ?? [])], place);
+    // While she reads there are no lines to aim between, and it goes where she was writing.
+    if (place !== undefined || reading) onfiles([...(event.dataTransfer?.files ?? [])], place);
   }
 
   /** Where a press began that may go on into another field. */
@@ -753,7 +763,7 @@
     parts.find((part) => part.index === index && part.isWords === isWords);
 </script>
 
-<svelte:document onselectionchange={followSelection} />
+<svelte:document onselectionchange={followSelection} onpaste={onpasteOver} />
 <svelte:window
   {onpointermove}
   onpointerup={() => (pressed = null)}
