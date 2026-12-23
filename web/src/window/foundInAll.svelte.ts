@@ -59,6 +59,13 @@ class Called {
       this.#patience ??= setTimeout(() => (this.#isSeen = true), PATIENCE_MS);
   }
 
+  /** Nothing stands there now, so whoever comes in still finds a place. */
+  wait(): void {
+    clearTimeout(this.#patience);
+    this.#patience = undefined;
+    this.#isSeen = false;
+  }
+
   close(): void {
     clearTimeout(this.#patience);
     this.#names.close();
@@ -176,7 +183,8 @@ export class FoundInAll {
       return () => called.close();
     });
     $effect(() => {
-      if (this.#rows) this.#called?.follow();
+      if (this.#hasRows || this.#isNowhere) this.#called?.follow();
+      else this.#called?.wait();
     });
   }
 
