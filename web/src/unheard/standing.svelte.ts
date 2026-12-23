@@ -2,10 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Together } from '../board/board';
+import { dayOf } from '../parts/age';
 import type { Silent } from './says';
 
 /** One that is only out of reach. It is often back within seconds. */
 const isLoose = ({ silence }: Silent) => silence.type === 'unreached' || silence.type === 'crowded';
+
+/** `isOld`: it lets her in no more since a day before this one. She has read it by now. */
+export type Stands = Silent & { readonly isOld: boolean };
 
 /** The rows for swarms that nobody hears. One that lets her in no more has its row at once. One that is
  * only out of reach gets it when the list is made, or it would push down what she is about to press. It
@@ -18,16 +22,25 @@ export class Standing {
   /** Out of reach when the list was made, and not heard since: back once, its next row would come under
    * her eyes. */
   #noted: readonly string[] = [];
+  /** When the list was made, in Unix seconds. By the clock, midnight would move a row. */
+  #at = Date.now() / 1000;
 
-  readonly rows = $derived.by(() => {
+  readonly rows = $derived.by((): readonly Stands[] => {
     const { silent } = this.#together;
     const made = this.#made();
     const isNew = made !== null && made !== this.#last;
     this.#last = made;
+    if (isNew) this.#at = Date.now() / 1000;
     this.#noted = silent
       .filter((one) => isLoose(one) && (isNew || this.#noted.includes(one.swarm)))
       .map(({ swarm }) => swarm);
-    return silent.filter((one) => !isLoose(one) || this.#noted.includes(one.swarm));
+    const isOld = (since: number | null) =>
+      since !== null &&
+      since / 1000 < this.#at &&
+      dayOf(since / 1000, this.#at) !== dayOf(this.#at, this.#at);
+    return silent
+      .filter((one) => !isLoose(one) || this.#noted.includes(one.swarm))
+      .map((one) => ({ ...one, isOld: isOld(one.refusedSince) }));
   });
 
   constructor(together: Pick<Together, 'silent'>, made: () => number | null) {

@@ -8,10 +8,12 @@
 //   of/atlas/dana/...       what the window keeps for dana in atlas
 //   of/atlas/dana/unsaved   she may have lost the only copy of her password
 //   of/atlas/dana/untried   here she made a new password, and nobody has used it
+//   of/atlas/dana/refused   since when atlas does not let her in, in ms
 //   anywhere/ID             a post begun while no swarm was open; its owner stands in it
 // One entry for each swarm: with one list, two tabs that join at the same moment lose one.
 const nameKey = (swarm: string) => `name/${swarm}`;
 const LAST = 'last';
+const REFUSED = 'refused';
 export const ANYWHERE = 'anywhere/';
 
 /** Everything kept for a name stands under such a key, or signing out would leave it behind. It stays
@@ -37,6 +39,7 @@ export function openedLast(): string | null {
 
 /** Called whenever the server has said who is signed in to a swarm, open or not. */
 export function remember({ swarm, name }: Remembered): void {
+  localStorage.removeItem(keyOf(swarm, name, REFUSED));
   const before = localStorage.getItem(nameKey(swarm));
   try {
     localStorage.setItem(nameKey(swarm), name);
@@ -124,6 +127,21 @@ export function mark({ swarm, name }: Remembered, what: Mark, stands: boolean): 
 
 export const isMarked = ({ swarm, name }: Remembered, what: Mark): boolean =>
   localStorage.getItem(keyOf(swarm, name, what)) !== null;
+
+/** The first time counts, whichever tab has seen it. */
+export function markRefused({ swarm, name }: Remembered): void {
+  const key = keyOf(swarm, name, REFUSED);
+  if (localStorage.getItem(key) !== null) return;
+  try {
+    localStorage.setItem(key, String(Date.now()));
+  } catch {
+    // The browser has no room, and each day is the first.
+  }
+}
+
+/** In ms. Null if it is not known. */
+export const refusedSince = ({ swarm, name }: Remembered): number | null =>
+  Number(localStorage.getItem(keyOf(swarm, name, REFUSED))) || null;
 
 /** Calls when another tab has signed out of the swarm. Returns what ends the listening. */
 export function onForgotten(swarm: string, then: () => void): () => void {
