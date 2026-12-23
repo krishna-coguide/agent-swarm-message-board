@@ -26,10 +26,15 @@
     /^[\u2610\u2611] /.test(inLine(first.children.slice(0, 1)));
 
   /** WebKit sets the bullet of an item too low if no letter stands before it. */
-  function isLed([first]: Inline[]): boolean {
+  function isLed([first, ...rest]: Inline[]): boolean {
+    if (first?.kind === 'box') return isLed(rest);
     if (first && 'children' in first) return isLed(first.children);
     return first?.kind === 'formula';
   }
+
+  // The box of a task is a line of its own.
+  const startOf = (item: Block[]) =>
+    item.slice(0, 2).flatMap((block) => (block.kind === 'line' ? block.children : []));
 
   /** Such as a date. It stays on one line beside a cell that has room to give. */
   function isShort({ children }: Cell): boolean {
@@ -81,9 +86,7 @@
   {:else if block.kind === 'list'}
     <ul class={{ flat: depth > 2 }}>
       {#each block.items as item (item)}
-        <li
-          class={{ task: isTask(item), led: item[0]?.kind === 'line' && isLed(item[0].children) }}
-        >
+        <li class={{ task: isTask(item), led: item[0]?.kind === 'line' && isLed(startOf(item)) }}>
           <Blocks blocks={item} depth={depth + 1} />
         </li>
       {/each}
@@ -162,7 +165,8 @@
   }
 
   /* Nothing that one sees, hears or copies, and no place to end a line. */
-  .led::before {
+  .led:not(.task)::before,
+  .task.led > :global(.tick + *)::before {
     content: '\2060' / '';
   }
 

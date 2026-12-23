@@ -580,16 +580,18 @@
       <div class="said" aria-live="polite" bind:offsetHeight={above}>
         {#if isPost}
           <p class="who" aria-live="off">
-            {#if !others.length || shown}
-              <b>{board.me}</b>{#if isAlone}, the first one here{/if}
-            {:else}
-              <b>{others[0]}</b> has joined
-            {/if}
-            {#if shown && faster}
-              <span class="note">
-                <b>{faster}</b> has {now ? 'posted' : 'joined'}{line ? '' : '. Say hello'}
+            <span class="names">
+              <span class="whose">
+                {#if !others.length || shown}
+                  <b>{board.me}</b>{#if isAlone}, the first one here{/if}
+                {:else}
+                  <b>{others[0]}</b> has joined
+                {/if}
               </span>
-            {/if}
+              {#if shown && faster}
+                <span class="note"><b>{faster}</b> has {now ? 'posted' : 'joined'}</span>
+              {/if}
+            </span>{#if shown && faster && !line}<span class="hello">. Say hello</span>{/if}
           </p>
         {:else if now}
           <Said
@@ -911,16 +913,44 @@
     font-weight: 650;
   }
 
+  /* As in Said.svelte. */
   .who {
     display: flex;
+    flex-wrap: wrap;
+    height: 1lh;
+    overflow-y: clip;
     font-size: 15px;
     font-weight: 500;
     line-height: 22px;
     white-space: pre;
   }
 
+  .names {
+    display: grid;
+    flex: auto;
+    grid-template-columns: minmax(0, auto) 1fr minmax(0, auto);
+    min-width: 0;
+  }
+
+  .hello {
+    margin: 0 6px 0 -6px;
+  }
+
+  .whose {
+    display: flex;
+    min-width: 0;
+  }
+
   .note {
-    margin: 0 6px 0 auto;
+    display: flex;
+    grid-column: 3;
+    margin: 0 6px 0 12px;
+  }
+
+  .whose > b,
+  .note > b {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   /* For screen readers. */
@@ -1491,10 +1521,18 @@
 
     .who {
       line-height: 21px;
+
+      &:not(:has(.note)) {
+        padding-right: 120px;
+      }
     }
 
     .note {
       margin-right: 0;
+    }
+
+    .hello {
+      margin: 0;
     }
 
     form:not(.reply) {

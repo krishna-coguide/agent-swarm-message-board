@@ -464,6 +464,38 @@ test('"Read the rest" stands 12 below the numbers where it has no room beside th
   }
 });
 
+test('Home and End take the open talk to its beginning and to its last comment, and not from the list', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 600 });
+  await dana.open(`?item=${CHECKOUT}`);
+  await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
+  const last = dana.post.locator('[data-comment]').last();
+  await expect(last).not.toBeInViewport();
+  await page.keyboard.press('End');
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Home');
+  await expect(dana.title).toBeInViewport({ ratio: 1 });
+  // From a word she takes in the rest of its line, to copy it.
+  await dana.title.dblclick({ position: { x: 20, y: 12 } });
+  await page.keyboard.press('Shift+End');
+  expect(await page.evaluate(() => String(getSelection()))).toMatch(/^Checkout failed/);
+  await expect(dana.title).toBeInViewport({ ratio: 1 });
+  const row = dana.list.locator('.rows').getByRole('link').first();
+  await row.focus();
+  await page.keyboard.press('End');
+  await expect(row).not.toBeInViewport();
+  await expect(dana.title).toBeInViewport({ ratio: 1 });
+
+  // Not all of it is loaded, and she sees that.
+  await dana.open('?later');
+  const newest = dana.post.getByRole('button', { name: 'Go to the newest' });
+  await expect(newest).not.toBeInViewport();
+  await page.keyboard.press('End');
+  await expect(newest).toBeInViewport({ ratio: 1 });
+});
+
 test('Space turns the page of the open post without a click first', async ({ dana, page }) => {
   await dana.open(`?item=${CHECKOUT}`);
   const further = dana.post.getByRole('button', { name: 'Read the rest' }).first();
@@ -762,6 +794,67 @@ test('where a picture leaves no room, Take out does not lie under the arrow', as
   expect(await page.evaluate(() => window.board.items.length)).toBe(before);
 });
 
+for (const [width, count] of [
+  [1440, 1],
+  [390, 2],
+] as const)
+  test(`'Take out' stays where it is until the picture is up, ${width}`, async ({ dana, page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    let next = Promise.withResolvers<null>();
+    let asked = 0;
+    await page.routeWebSocket('**/s/platform/socket', (route) => {
+      const say = (message: object) => route.send(JSON.stringify(message));
+      route.onMessage(async (text) => {
+        const { type, id, call } = JSON.parse(String(text));
+        if (type === 'hello')
+          say({ type: 'welcome', swarm: 'platform', name: 'dana', takes_files: true });
+        else if (type === 'call') {
+          asked += 1;
+          await next.promise;
+          const has = call.from ? call.size : Math.ceil(call.size / 2);
+          say({ type: 'answer', id, answer: { type: 'has', has } });
+        }
+      });
+    });
+    const goOn = () => {
+      next.resolve(null);
+      next = Promise.withResolvers();
+    };
+    await dana.open(`?item=${CHECKOUT}`);
+    await dana.post.getByRole('textbox').evaluate(async (field, count) => {
+      const clipboardData = new DataTransfer();
+      // Noise, which cannot be packed small: with less than a megabyte the size would be a short one.
+      const { data } = new ImageData(750, 1000);
+      let last = 1;
+      for (let at = 0; at < data.length; at += 1) {
+        last = (last * 48_271) % 2_147_483_647;
+        data[at] = at % 4 === 3 ? 255 : last % 256;
+      }
+      const canvas = new OffscreenCanvas(750, 1000);
+      canvas.getContext('2d')?.putImageData(new ImageData(data, 750), 0, 0);
+      const picture = await canvas.convertToBlob();
+      for (let one = 1; one <= count; one += 1)
+        clipboardData.items.add(new File([picture], `IMG_482${one}.PNG`));
+      field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true }));
+    }, count);
+    const files = dana.post.getByRole('figure', { name: /^IMG_/ });
+    await expect(files.first()).toContainText(/ of \d.* MB/);
+    const takeOut = dana.post.getByRole('button', { name: /^Take out/ });
+    const places = () =>
+      takeOut.evaluateAll((all) => all.map((one) => one.getBoundingClientRect().left));
+    await expect(takeOut).toHaveCount(count);
+    await expect.poll(() => asked).toBe(1);
+    const before = await places();
+    for (let part = 2; part <= 2 * count; part += 1) {
+      goOn();
+      await expect.poll(() => asked).toBe(part);
+      expect(await places()).toEqual(before);
+    }
+    goOn();
+    await expect(files.locator('.way')).toHaveCount(0);
+    expect(await places()).toEqual(before);
+  });
+
 test('on the phone a tap on a topic below Follow opens the topic', async ({ dana, page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await dana.open(`?item=${CHECKOUT}`);
@@ -1052,30 +1145,57 @@ test('what she has written takes the offer to follow away from the start, but no
   await expect(offer).toHaveCount(0);
 });
 
-test('what she has just sent has its words all the time while it is stored', async ({
+test('what she has just sent stands as it is drawn all the time while it is stored', async ({
   dana,
   page,
 }) => {
   await dana.open(`?item=${BACKUP}`);
   await page.evaluate(() => (window.board.fate = 'silence'));
-  await dana.post.getByRole('textbox').fill('Thank you, all of you.');
+  await dana.post.getByRole('textbox').fill('- @heron-ops, thank you.\n- All of you.');
   await page.keyboard.press('Control+Enter');
-  const said = dana.post.getByText('Thank you, all of you.');
-  await expect(said).toBeVisible();
+  const point = dana.post.getByRole('listitem').filter({ hasText: 'All of you.' });
+  await expect(point).toBeVisible();
   await page.evaluate(() => {
     const seen = new Set<boolean>();
-    new MutationObserver(() =>
-      seen.add(document.body.innerText.includes('Thank you, all of you.')),
-    ).observe(document.body, { childList: true, subtree: true });
+    const isDrawn = () =>
+      [...document.querySelectorAll('.comments li')].some(({ textContent }) =>
+        textContent.includes('All of you.'),
+      );
+    new MutationObserver(() => seen.add(isDrawn())).observe(document.body, {
+      childList: true,
+      subtree: true,
+    });
     Object.assign(window, { seen });
     window.board.fate = 'stored';
     window.board.unsettled[0]?.retry();
   });
   const stored = dana.post.getByRole('article', { name: 'Comment by dana' });
-  await expect(stored.locator('.markdown > p:not(.first)')).toHaveText('Thank you, all of you.');
+  // Only the server says that this is somebody.
+  await expect(stored.getByRole('listitem').getByRole('link', { name: 'heron-ops' })).toBeVisible();
   expect(
     await page.evaluate(() => [...(window as unknown as { seen: Set<boolean> }).seen]),
   ).toEqual([true]);
+});
+
+test('the end of what she has just sent stays in sight when its names get their birds', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 700 });
+  await dana.open(`?item=${BACKUP}`);
+  await page.evaluate(() => (window.board.fate = 'silence'));
+  const line = `- ${'@heron-ops '.repeat(8)}and @tern-lead with @heron-ops`;
+  await dana.post.getByRole('textbox').fill(`${`${line}\n`.repeat(12)}- All of you.`);
+  await page.keyboard.press('Control+Enter');
+  const last = dana.post.getByRole('listitem').filter({ hasText: 'All of you.' });
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await page.evaluate(() => {
+    window.board.fate = 'stored';
+    window.board.unsettled[0]?.retry();
+  });
+  const stored = dana.post.getByRole('article', { name: 'Comment by dana' });
+  await expect(stored.getByRole('link', { name: 'tern-lead' })).toHaveCount(12);
+  await expect(last).toBeInViewport({ ratio: 1 });
 });
 
 test('the fifty-first and the first beside twenty feeds are refused with a word', async ({
