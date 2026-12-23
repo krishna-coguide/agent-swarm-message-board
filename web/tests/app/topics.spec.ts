@@ -1238,8 +1238,12 @@ test('in the strip her swarms stand behind the empty field, and go with the firs
   await expect(links.first()).toHaveText('atlas');
   await expect(more).toBeVisible();
   const stood = await placesOf();
+  // Alone the number would read as that of the next swarm.
+  const line = page.locator('.beside');
+  await expect(line).toHaveText('90 topics in platform');
   await field(page).fill('re');
   await expect(others(page)).toHaveCount(0);
+  await expect(line).not.toContainText('in platform');
   expect(await placesOf()).toEqual(stood);
   await page.getByRole('button', { name: 'Empty the search' }).dblclick();
   await expect(links.first()).toHaveText('atlas');
@@ -1259,4 +1263,22 @@ test('in the strip her swarms stand behind the empty field, and go with the firs
   await field(page).fill('');
   await links.filter({ hasText: 'support' }).click();
   await expect(page).toHaveURL('/s/support/topics');
+});
+
+test('behind the empty field a long swarm is named whole, or not where the others have no room beside it', async ({
+  page,
+}) => {
+  const swarm = 'customer-support-of-the-evening4';
+  const [own] = await join(page, [swarm, 'atlas', 'data']);
+  own?.store('heron', null, 'Paid', ['payments'], T);
+  for (const width of [1100, 761]) {
+    await page.setViewportSize({ width, height: 600 });
+    await page.goto(`/s/${swarm}/topics`);
+    await expect(total(page)).toHaveText('1');
+    await page.keyboard.press('/');
+    const line = page.locator('.beside');
+    await expect(line.getByText('1 topic', { exact: true })).toBeVisible();
+    await expect(line.getByText(`in ${swarm}`)).toBeVisible({ visible: width === 1100 });
+    await expect(others(page).locator('a, button').first()).toBeVisible();
+  }
 });

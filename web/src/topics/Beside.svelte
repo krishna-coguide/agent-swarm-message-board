@@ -23,7 +23,8 @@
   let { typing, jump, total, within }: Props = $props();
 
   const words = $derived(typing.words.trim());
-  const count = $derived(words ? `${typing.hits.length} of ${total}` : `${total} topics`);
+  const topics = $derived(total === 1 ? 'topic' : 'topics');
+  const count = $derived(words ? `${typing.hits.length} of ${total}` : `${total} ${topics}`);
 
   const { lit } = $derived(jump);
   const { apart, away, elsewhere, led } = $derived(typing);
@@ -102,6 +103,7 @@
     {/if}
   {:else}
     <span class="count" data-whole="last">{count}</span>
+    {#if within && !words}<span class="here" data-whole>in {within}</span>{/if}
   {/if}
   {#if away}
     <button
@@ -169,9 +171,15 @@
     min-width: 0;
   }
 
-  /* Her other swarms stand behind it. */
+  /* Her other swarms stand behind it, and keep the room that '7 more' needs. */
   .short {
-    flex: none;
+    flex: 0 1 auto;
+
+    /* A word's room from the number. */
+    > .here {
+      margin-left: -4px;
+      padding-left: 0;
+    }
   }
 
   /* It keeps its place, however long the sentence before it is. */
@@ -253,6 +261,10 @@
 
     > .count {
       flex-shrink: 1e5;
+    }
+
+    > .here {
+      flex-shrink: 1e10;
     }
 
     > .pill[data-whole] {
