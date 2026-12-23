@@ -750,6 +750,30 @@ test('who has answered can be pressed on the phone, and "Let others in" after th
   await expect(dana.room.getByRole('region', { name: 'Let others in' })).toBeVisible();
 });
 
+test('whom she answers stands on the phone in the place of "Let others in"', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  // With a file on the table no line stands above, and both have the same place.
+  const file = { ...answer(2, 'dana', '[a.log](a.log)'), files: [there('a.log', 'other')] };
+  await dana.open({ items: [post(1, 'moss', 'Hello'), file] });
+  const open = dana.room.getByRole('button', { name: 'Let others in' });
+  await expect(open).toBeVisible();
+  await dana.line.fill('And');
+  await expect(dana.room.getByText('Reply to moss')).toBeVisible();
+  await expect(open).toBeHidden();
+  await dana.line.fill('');
+  await expect(open).toBeVisible();
+
+  // Below a line it has a row of its own.
+  await dana.arrive(answer(3, 'dana', 'Morning.'));
+  await expect(dana.room.getByText('Morning.')).toBeVisible();
+  await dana.line.fill('And');
+  await expect(dana.room.getByText('Reply to moss')).toBeVisible();
+  await expect(open).toBeVisible();
+});
+
 test('what lets others in stays open on the phone when somebody answers', async ({
   dana,
   page,

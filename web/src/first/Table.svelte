@@ -24,7 +24,7 @@
   import { laidIn, shortened } from './laid';
   import { edgeOf, lettersFor, linesOf } from './letters';
   import type { Morning } from './morning.svelte';
-  import Said from './Said.svelte';
+  import Said, { type Note } from './Said.svelte';
   import WithFiles from './WithFiles.svelte';
   import type { Item, Listed } from '../wire';
 
@@ -180,8 +180,14 @@
     const timer = setTimeout(() => (came = null), CAME_MS);
     return () => clearTimeout(timer);
   });
-  /** Something stands at the right, where the phone has "Let others in". */
-  const isNoted = $derived(silent ?? morning.coming ?? came ?? morning.waiting.length > 0);
+  /** What stands at the right of a sentence, where the phone has "Let others in" otherwise. */
+  const note = $derived.by((): Note | null => {
+    const answer = morning.waiting.at(-1);
+    if (answer) return { type: 'waiting', name: answer.author };
+    if (addressee && addressee !== now?.author) return { type: 'addressee', name: addressee };
+    const joined = silent ?? morning.coming ?? came;
+    return joined && joined !== now?.author ? { type: 'joined', name: joined } : null;
+  });
   const invitation = $derived.by((): { name?: string; words: string } => {
     if (isPost) return { words: others.length ? 'Say hello' : 'Say the first thing' };
     if (answered && seen && seen.author !== board.me) {
@@ -593,10 +599,8 @@
             {lie}
             {before}
             topic={morning.topic}
-            {addressee}
-            waiting={morning.waiting.at(-1)?.author ?? null}
+            {note}
             onhear={() => morning.hear()}
-            joined={silent ?? morning.coming ?? came}
             isUngreeted={silent !== null && line === '' && !isGreeted}
             {isSeated}
             isBrief={holds !== null && !isApart}
@@ -609,7 +613,13 @@
     </div>
     {#if isPhone}
       <!-- Only the button gives way: what it has opened stays until she closes it. -->
-      <div class={{ invite: true, away: isPost ? shown && faster : isNoted }}>
+      <div
+        class={{
+          invite: true,
+          away: isPost ? shown && faster : note,
+          beside: note?.type === 'addressee',
+        }}
+      >
         <Invite swarm={board.swarm} />
       </div>
     {/if}
@@ -1469,6 +1479,11 @@
 
     .away > :global(button) {
       visibility: hidden;
+    }
+
+    /* Below the small line whom she answers has a row of its own. That line is inert as it goes. */
+    .head:has(:global(.before:not([inert]))) + .beside > :global(button) {
+      visibility: visible;
     }
 
     .who {
