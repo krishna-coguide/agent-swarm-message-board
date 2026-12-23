@@ -194,7 +194,7 @@
   });
   const letters = $derived(lettersFor(shown || invitation.words, { width, isPhone }));
   const uploads = $derived(morning.on === null ? null : board.uploads(morning.on));
-  /** She has just put in the first file, and it is still being read. */
+  /** She has just put in the first file, and its line does not stand there yet. */
   let isAdding = $state(false);
   let withFiles = $state<WithFiles>();
   /** Files stand in the line, with her words beside the first one. */
@@ -357,9 +357,12 @@
     return isHers && draft.body.startsWith(call.body);
   }
 
-  /** Whom it answers stays as it was at the first letter, whoever says something meanwhile. */
+  /** Whom it answers stays as it was at the first letter or file, whoever says something meanwhile.
+   * This is asked with each change, and other fields ask only once, as they open. `isAdding` lasts
+   * until the line of the file stands here, and `uploads` knows of it also if she was away. */
   function begin(): void {
-    if (!draft.body) draft.to = answered?.kind.type === 'comment' ? answered.item : null;
+    if (draft.body || isAdding || uploads?.isAdding) return;
+    draft.to = answered?.kind.type === 'comment' ? answered.item : null;
   }
 
   async function change(): Promise<void> {

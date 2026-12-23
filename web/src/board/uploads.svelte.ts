@@ -324,6 +324,11 @@ export class Uploads {
   /** Nothing is on its way or in the way: it can be posted. */
   readonly isReady = $derived.by(() => this.list.every(({ state }) => state === 'there'));
 
+  /** She has begun this text, though nothing stands in it yet, and what she has chosen for it stays. */
+  get isAdding(): boolean {
+    return this.adding.length > 0;
+  }
+
   /** They wait until another window or agent of hers is closed. */
   get isCrowdedOut(): boolean {
     return this.uplink.isCrowdedOut;

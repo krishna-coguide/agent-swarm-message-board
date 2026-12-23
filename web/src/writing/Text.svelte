@@ -164,8 +164,9 @@
     if (reading || isLocked || !uploads.add) return;
     const [before, into] = [text, uploads];
     const added = await uploads.add(chosen);
-    // She has gone on meanwhile, to another text or out of this one.
-    if (uploads !== into || !box) return into.append?.(added);
+    // She has gone on meanwhile, out of this text or to another one. The field first: without it
+    // `uploads` belongs to a component that is gone, and must not be asked for.
+    if (!box || uploads !== into) return into.append?.(added);
     if (!added.length) return;
     const lines = added.map(({ name, isPicture }) => ({ name, words: isPicture ? '' : null }));
     const place = placeAfter(before, text, at);

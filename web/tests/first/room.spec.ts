@@ -975,6 +975,36 @@ for (const [count, where] of [
   });
 }
 
+test('a picture that is still being read answers whom it was pasted for, whoever speaks meanwhile', async ({
+  dana,
+  page,
+}) => {
+  await dana.takeFiles();
+  await page.clock.install();
+  await dana.open({ items: [post(1, 'heron', 'Good morning'), answer(2, 'moss', 'What is red?')] });
+  const gate = await page.evaluateHandle(() => {
+    const [look, { promise, resolve }] = [window.createImageBitmap, Promise.withResolvers<null>()];
+    window.createImageBitmap = async (file: ImageBitmapSource) => {
+      await promise;
+      return look(file);
+    };
+    return { read: () => resolve(null) };
+  });
+  await dana.line.focus();
+  await dana.paste('build.png');
+  await expect(dana.room.getByText('build.png is on its way.')).toBeVisible();
+  await dana.arrive(answer(3, 'pip', 'Good morning, all'));
+  await page.clock.runFor(10_000);
+  await expect(dana.room.getByText('Good morning, all')).toBeVisible();
+  await gate.evaluate(({ read }) => read());
+  const reply = dana.room.getByRole('button', { name: 'Reply', exact: true });
+  await expect(reply).toBeEnabled();
+  await reply.click();
+  await expect
+    .poll(async () => (await dana.stored()).at(-1))
+    .toMatchObject({ author: 'dana', to: 2 });
+});
+
 test('a second file dropped in front of the first leaves her line as it is', async ({
   dana,
   page,
