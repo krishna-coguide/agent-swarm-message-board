@@ -245,10 +245,11 @@
   const copyOf = (area: HTMLElement) => area.previousElementSibling as HTMLElement;
 
   let last = Infinity;
-  /** The field one writes in, or was writing in. The last one at first. */
+  /** The field one writes in, or was writing in. The last one at first, and also when a text comes
+   * back for which there was only one field left. */
   function current(): number {
     const active = areas().findIndex((area) => area === document.activeElement);
-    if (active >= 0) last = active;
+    if (active >= 0) last = parts.length > 1 ? active : Infinity;
     return Math.min(last, parts.length - 1);
   }
 

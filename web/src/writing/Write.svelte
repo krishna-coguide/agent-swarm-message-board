@@ -558,7 +558,7 @@
 
   function bringBack(): void {
     if (thrownAway) change(thrownAway);
-    field?.focus();
+    void write();
   }
 </script>
 
