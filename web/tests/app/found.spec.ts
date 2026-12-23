@@ -1114,6 +1114,30 @@ test('a search opened by its address says nothing is new, and has the rows it ha
   await expect(page.getByRole('button', { name: /new$/ })).toHaveCount(0);
 });
 
+test('from the search in platform alone back to that in all swarms: both topics, and nothing is new', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  for (const server of [platform, support])
+    server.store('heron', null, 'Refunds fail', ['refunds'], T);
+  support.members = ['refugio'];
+  await page.goto('/s/platform/');
+  await expect(rows(page)).toHaveCount(1);
+  await field(page).fill('ref');
+  await expect(rows(page)).toHaveCount(2);
+  await page.getByRole('link', { name: 'Search only platform' }).click();
+  await expect(rows(page)).toHaveCount(1);
+  // The wait of that search is over.
+  await waitOnce(page);
+  await several(page).click();
+  await expect(rows(page)).toHaveCount(2);
+  await expect(list(page).locator('[data-place]')).toHaveText([/platform/, /support/, /refugio/]);
+  await expect(page.getByRole('button', { name: /new$/ })).toHaveCount(0);
+  // Whom she has met is not asked for again.
+  for (const server of [platform, support])
+    expect(searchedIn(server).filter((asked) => asked === 'names ref')).toHaveLength(1);
+});
+
 test('nothing has the word, and one slip away there is a topic: it is lit, and Enter leads to it, but not while anything is found', async ({
   page,
   swarms: { platform, support },

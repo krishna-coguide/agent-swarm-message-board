@@ -142,10 +142,9 @@ export class Jump {
   readonly #open = $derived.by(() =>
     this.#around.together.boards.filter(({ swarm }) => this.#isOpen(swarm)),
   );
+  readonly #isAlone = $derived.by(() => this.#around.isAlone?.() ?? false);
   /** Those that are asked. */
-  readonly #boards = $derived.by(() =>
-    this.#around.isAlone?.() ? this.#open : this.#around.together.boards,
-  );
+  readonly #boards = $derived.by(() => (this.#isAlone ? this.#open : this.#around.together.boards));
   /** The open one is asked by its board, but only where it is alone: all of them would be asked once a
    * minute. */
   readonly #topics = each(
@@ -156,7 +155,8 @@ export class Jump {
     },
   );
   readonly #names = $derived.by(() => {
-    void this.#round;
+    // Where all of them are searched after one alone, the others have their wait too.
+    void [this.#round, this.#isAlone];
     const letters = this.#letters;
     const { hasPosts, together } = this.#around;
     const { met } = together;
@@ -212,12 +212,12 @@ export class Jump {
   });
 
   readonly #swarms = $derived.by((): Heard[] => {
-    const { isAlone, together } = this.#around;
+    const { together } = this.#around;
     const boards = this.#boards;
     const letters = this.#letters;
     // A browser that keeps nothing knows only who was let in on this page.
     const all = [...swarms(), ...boards].map(({ swarm }) => swarm);
-    const asked = isAlone?.() ? all.filter((swarm) => this.#isOpen(swarm)) : all;
+    const asked = this.#isAlone ? all.filter((swarm) => this.#isOpen(swarm)) : all;
     return asked.filter(isFirst).map((swarm) => {
       const board = boards.find((board) => board.swarm === swarm);
       const isOpen = this.#isOpen(swarm);
