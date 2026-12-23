@@ -1164,6 +1164,17 @@ for (const viewport of [
     await page.evaluate(() => (window.board.offlineSince = Date.now()));
     await expect(page.getByText('No connection.')).toBeVisible();
     expect(await place()).toEqual(before);
+    const crowd = (isCrowded: boolean) =>
+      page.evaluate((isCrowded) => (window.board.isCrowded = isCrowded), isCrowded);
+    await crowd(true);
+    await expect(dana.room.locator('.status')).toHaveText(
+      viewport.width < 500
+        ? 'Open ten times. Close one.'
+        : 'Open ten times. Close one, it is kept here.',
+    );
+    expect(await place()).toEqual(before);
+    await crowd(false);
+    await expect(page.getByText('No connection.')).toBeVisible();
     await page.evaluate(() => {
       window.board.offlineSince = null;
       window.board.fate = 'silence';

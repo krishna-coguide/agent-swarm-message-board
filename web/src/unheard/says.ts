@@ -19,13 +19,17 @@ type Says = {
   way: 'Go in' | 'Sign in' | 'Sign out' | null;
 };
 
+/** There is a connection, but no room on it: one of ten has to go. */
+export const openTen = (swarm: string, name: string) => ({
+  first: `${swarm} is open ten times as ${name}`,
+  second: 'Close one and I let you in',
+});
+
 /** `now` in Unix seconds. */
 export function saysOf({ swarm, name, silence, hasWords }: Silent, now: number): Says {
   switch (silence.type) {
-    case 'crowded': {
-      const first = `${swarm} is open ten times as ${name}`;
-      return { first, second: 'Close one and I let you in', small: null, way: null };
-    }
+    case 'crowded':
+      return { ...openTen(swarm, name), small: null, way: null };
     case 'elsewhere': {
       const first = `A new password for ${swarm} is in another tab`;
       return { first, small: 'Go on there', way: null };

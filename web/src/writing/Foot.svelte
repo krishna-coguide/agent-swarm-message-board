@@ -237,6 +237,8 @@
         <!-- Nothing is known that could be said. -->
       {:else if foot.says === 'offline'}
         <b>No connection.</b> Go on writing, it is kept here.
+      {:else if foot.says === 'unreached'}
+        <b>None of your swarms can be reached.</b>
       {:else if foot.says === 'shut'}
         {#if foot.was}
           <!-- To a closed swarm it never goes any more. -->
@@ -313,6 +315,8 @@
           {/if}
         {:else if foot.says === 'shut' && foot.why === 'too many open'}
           Close one and I let you in.
+        {:else if foot.says === 'unreached'}
+          Go on writing, it is kept here.
         {:else if !isGone}
           {const isRefused = $derived(foot.says === 'thrown away' && foot.isFileRefused)}
           <!-- Before "Thrown away." it would say that of her file. -->

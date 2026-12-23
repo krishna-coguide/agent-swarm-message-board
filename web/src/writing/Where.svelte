@@ -13,6 +13,7 @@
   import { isForInput } from '../parts/keys';
   import { namesOnly } from '../parts/name';
   import AddFile from './AddFile.svelte';
+  import type { Where } from './foot';
   import { knownIn } from './known';
   import { type Place, type Places, placesFor } from './places';
   import type WhereRow from './WhereRow.svelte';
@@ -49,6 +50,8 @@
   let typed = $state('');
   /** Post was pressed while a word stands here that is no topic yet. */
   let isAskedFor = $state(false);
+  /** The letter she typed last cannot stand in a name. */
+  let isOdd = $state(false);
   /** She has taken the offers away: it is this word and no longer one. */
   let isExact = $state(false);
   /** Where an arrow has led her. */
@@ -69,17 +72,17 @@
     return () => clearTimeout(late);
   });
 
-  let stood: typeof now | null = null;
-  /** Once all is there it stays as it is while the list is open: a press must not meet another topic. Only
-   * where she is let in no more, or again, that is seen at once. */
+  let stood: { typed: string; known: typeof now } | null = null;
+  /** Once all is there it stays as it is until her next letter: a press must not meet another topic. Only
+   * where she is let in no more, that is seen at once. */
   const known = $derived.by(() => {
-    if (isHere && isLoaded) stood ??= now;
-    return (
-      stood?.flatMap((one) => {
-        const next = now.find(({ swarm }) => swarm === one.swarm);
-        return next?.word === one.word ? one : (next ?? []);
-      }) ?? now
-    );
+    if (isHere && isLoaded && stood?.typed !== typed) stood = { typed, known: now };
+    if (!stood) return now;
+    stood.known = stood.known.flatMap((one) => {
+      const next = now.find(({ swarm }) => swarm === one.swarm);
+      return next?.word || !next ? (next ?? []) : one;
+    });
+    return stood.known;
   });
   const places = $derived(
     isLoaded || isLate ? placesFor(known, typed, isExact, less) : NOTHING_YET,
@@ -99,14 +102,21 @@
     [typed, isExact, at, less] = [word, exactly, null, 0];
   }
 
-  const nameOnly = namesOnly((name) => {
+  const nameOnly = namesOnly((name, odd) => {
     mean(name);
+    isOdd = odd;
     if (!name) isAskedFor = false;
   });
 
   /** What stands above the keyboard of a phone. Null while she chooses nothing. */
   export function offers(): ComponentProps<typeof WhereRow> | null {
     return isHere ? { groups: places.groups, taken, take, focus } : null;
+  }
+
+  /** Said at once, also while the list still stands as it was. */
+  export function missing(): Where {
+    if (now.some(({ word }) => !word)) return typed ? 'swarm' : 'topic';
+    return now.every(({ word }) => word === 'no connection') ? 'offline' : 'unreached';
   }
 
   /** True if a word stands here that is no topic yet. It is not left out in silence. */
@@ -120,6 +130,11 @@
   /** The word that keeps the post back, once she has pressed Post. */
   export function unfinished(): string | null {
     return isAskedFor ? typed : null;
+  }
+
+  /** True from a letter that fell out until the next one, or until she leaves the line. */
+  export function hasOdd(): boolean {
+    return isHere && isOdd;
   }
 
   /** Nothing is offered over the text while she reads it. */
@@ -139,7 +154,7 @@
 
   function leave(): void {
     mean('');
-    [isOpen, isAskedFor] = [false, false];
+    [isOpen, isAskedFor, isOdd] = [false, false, false];
     onenter();
   }
 
@@ -215,7 +230,7 @@
             isHere = true;
           }}
           onblur={() => {
-            isHere = false;
+            [isHere, isOdd] = [false, false];
             at = null;
             if (!typed) isOpen = false;
           }}

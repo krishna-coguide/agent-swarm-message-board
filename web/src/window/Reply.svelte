@@ -15,6 +15,7 @@
   import { splitPieces } from '../parts/fileLine';
   import Outdated from '../parts/Outdated.svelte';
   import { commentProblem, namesProblem } from '../parts/limits';
+  import { openTen } from '../unheard/says';
   import { filesProblem } from '../writing/filesProblem';
   import Text from '../writing/Text.svelte';
   import { followTold, Names } from '../writing/told.svelte';
@@ -35,6 +36,8 @@
     /** The comment somebody came for. The reply answers it, if nothing was begun before. */
     came: number | null;
     isPhone: boolean;
+    /** Another reply of hers waits above, and there it says why nobody hears her. */
+    isSaid: boolean;
     /** It is being written, no longer only lying there. */
     ontouch: () => void;
     onsent: (sent: Sent) => void;
@@ -49,6 +52,7 @@
     commented,
     came,
     isPhone,
+    isSaid,
     ontouch,
     onsent,
   }: Props = $props();
@@ -56,6 +60,13 @@
   const now = getNow();
   const draft = $derived(board.draft(post.item));
   const isOffline = $derived(board.offlineSince !== null);
+  /** What she hears then. */
+  const why = $derived.by(() => {
+    const kept = draft.body ? 'What you wrote stays here.' : 'Go on writing, it is kept here.';
+    if (!board.isCrowded) return `No connection. ${kept}`;
+    const { first, second } = openTen(board.swarm, board.me);
+    return isSaid ? kept : `${first}. ${second}.`;
+  });
   const answered = $derived(answers ?? post.author);
   const whom = $derived(answered === board.me ? 'Reply' : `Reply to ${answered}`);
   const where = $derived(isSeveral ? `${whom} in ${board.swarm}` : whom);
@@ -381,9 +392,7 @@
       {#if board.isOutdated}
         <Outdated unkept={board.unkept} />
       {:else}
-        No connection. {draft.body
-          ? 'What you wrote stays here.'
-          : 'Go on writing, it is kept here.'}
+        {why}
       {/if}
     </p>
   {:else if draft.body || isOpen || isFileRefused}

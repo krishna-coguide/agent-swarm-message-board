@@ -726,6 +726,8 @@
               This server takes no files.
             {:else if problem}
               {problem}
+            {:else if isOffline && board.isCrowded}
+              <b>Open ten times.</b> Close one{isNarrow ? '.' : ', it is kept here.'}
             {:else if isOffline}
               <b>No connection.</b>
               <span>{isNarrow ? 'It' : 'Go on writing, it'} is kept here.</span>

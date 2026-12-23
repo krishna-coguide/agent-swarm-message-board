@@ -11,7 +11,7 @@
   import type { Item } from '../wire';
   import { timeOf } from '../parts/age';
   import Age from '../parts/Age.svelte';
-  import { waitIn } from '../parts/busy';
+  import { isPutOff, waitIn } from '../parts/busy';
   import Body from '../parts/Body.svelte';
   import { getNow } from '../parts/clock.svelte';
   import Elsewhere from '../parts/Elsewhere.svelte';
@@ -1041,6 +1041,7 @@
     came={isComment ? item : null}
     answers={authorOf(board.draft(post.item).to)}
     isPhone={isCovering}
+    isSaid={unsettled.some(({ state }) => isPutOff(state))}
     ontouch={() => {
       use();
       ontouch();
