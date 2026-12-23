@@ -58,3 +58,28 @@ test('a held Enter leads there once', async ({ page }) => {
   await page.keyboard.press('Enter');
   await expect.poll(() => led).toEqual(['#topic/platform/releases', '', '#feed/platform/reading']);
 });
+
+test('Enter sends only by itself, and once', async ({ page }) => {
+  await page.goto('/jump/?typed=re');
+  const field = page.getByRole('combobox', { name: 'Search' });
+  const sends = (init: Omit<KeyboardEventInit, 'view'>) =>
+    field.evaluate(
+      (field, init) =>
+        field.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Enter', cancelable: true, bubbles: true, ...init }),
+        ),
+      init,
+    );
+  expect(await sends({})).toBe(true);
+  for (const init of [
+    { repeat: true },
+    { isComposing: true },
+    // In Safari the one that ends a word comes after it.
+    { keyCode: 229 },
+    // Firefox sends a form with these too.
+    { ctrlKey: true },
+    { metaKey: true },
+  ]) {
+    expect(await sends(init), JSON.stringify(init)).toBe(false);
+  }
+});
