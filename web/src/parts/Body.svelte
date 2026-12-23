@@ -21,6 +21,8 @@
     folded?: 'section' | 'block' | null;
     /** What nobody sees is said where it stands, and each link shows its whole address. */
     isOpened?: boolean;
+    /** Hers, and not stored yet. What is made in its place stands as it does until it is read. */
+    isUnsettled?: boolean;
     /** How many characters nobody sees, as soon as it is read. */
     onhidden?: (count: number) => void;
     /** How many files stand in what is folded. Null if nothing is. */
@@ -36,6 +38,7 @@
     opening = '',
     folded = null,
     isOpened = false,
+    isUnsettled = false,
     onhidden,
     onfolded,
     onfound,
@@ -94,7 +97,7 @@
     {#if body === null}
       {@render waiting()}
     {:else}
-      <Markdown {body} {mentions} {swarm} {files} {isOpened} {onhidden} {waiting} />
+      <Markdown {body} {mentions} {swarm} {files} {isOpened} {isUnsettled} {onhidden} {waiting} />
     {/if}
   </Prose>
 </div>
