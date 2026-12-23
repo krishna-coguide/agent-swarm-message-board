@@ -61,14 +61,15 @@
     if (!list.rows) return null;
     // Not only those that the list goes down to by now, and then they do not come a second time.
     const news = inbox.news.filter(({ board }) => together.boards.some((one) => one === board));
-    const isOld = (one: PlacedRow) => !news.some((other) => isSame(other, placedOf(one)));
+    const isEarlier = (one: PlacedRow) =>
+      !news.some((other) => isSame(other, placedOf(one))) && !inbox.isWaiting(one);
     const found = [
       { name: 'New', rows: rowsAt(news) },
-      { name: 'Earlier', rows: list.rows.filter(isOld) },
+      { name: 'Earlier', rows: list.rows.filter(isEarlier) },
     ].filter(({ rows }) => rows.length);
     // "Earlier" stays also alone: it says that there is nothing new. "New" does not, unless older ones
     // follow further down or may still come: its name would push down what she reads.
-    const isAlone = !inbox.mayGrow && !list.brought.some(isOld);
+    const isAlone = !inbox.mayGrow && !list.brought.some(isEarlier);
     return found.length === 1 && found[0]?.name === 'New' && isAlone
       ? [{ name: '', rows: found[0].rows }]
       : found;

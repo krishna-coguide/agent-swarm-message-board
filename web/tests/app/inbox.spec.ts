@@ -369,6 +369,97 @@ test('what a late swarm brings below the end waits as well, moves nothing by its
   await expect(title(page)).toHaveText('@dana the newest');
 });
 
+/** Support comes only once the calls of platform stand there. */
+async function openBefore(
+  page: Page,
+  support: Server,
+  there: RegExp[],
+  address = '/inbox',
+): Promise<void> {
+  const answer = holdUp(support);
+  await page.goto(address);
+  await expect(async () => {
+    await waitOnce(page);
+    await expect(rows(page)).toHaveText(there, { timeout: 100 });
+  }).toPass();
+  answer();
+}
+
+test('of what a late swarm brings, the unread waits and stands nowhere, and what she has read comes in under Earlier', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  call(platform, 'heron', 'the plan', 20);
+  call(support, 'moss', 'read below', 1);
+  support.store('dana', null, 'Hers', ['talk'], T + 2);
+  call(support, 'moss', 'new below', 10);
+  const { item, posted_at } = call(support, 'moss', 'read above', 30);
+  call(support, 'moss', 'new above', 31);
+  await page.addInitScript(
+    (read) => localStorage.setItem('of/support/dana/read', JSON.stringify([read])),
+    { item, posted_at },
+  );
+  await openBefore(page, support, [/the plan/]);
+  const fresh = list(page).getByRole('button', { name: / new$/ });
+  await expect(fresh).toHaveText('2 new');
+  await expect(inSide(page)).toHaveAccessibleName('Inbox, 3 new');
+  await expect(rows(page)).toHaveText([/the plan/, /read below/]);
+  await expect(headings(page)).toHaveText(['New', 'Earlier']);
+  await page.keyboard.press('j');
+  await page.keyboard.press('Enter');
+  await expect(title(page)).toHaveText('@dana read below');
+  await page.keyboard.press('k');
+  await expect(title(page)).toHaveText('@dana the plan');
+  await fresh.click();
+  await expect(rows(page)).toHaveText([
+    /new above/,
+    /new below/,
+    /read above/,
+    /the plan/,
+    /read below/,
+  ]);
+  await expect(headings(page)).toHaveText(['New', 'Earlier']);
+  await expect(fresh).toBeHidden();
+});
+
+test('platform lets her in no more, and only what waits of a late swarm is left: that stands there at once', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  call(platform, 'heron', 'the plan', 20);
+  call(support, 'moss', 'the call', 10);
+  await openBefore(page, support, [/the plan/]);
+  const fresh = list(page).getByRole('button', { name: / new$/ });
+  await expect(fresh).toHaveText('1 new');
+  await expect(rows(page)).toHaveText([/the plan/]);
+  platform.turnOut({ code: 'key_changed' });
+  await expect(rows(page)).toHaveText([/the call/]);
+  await expect(fresh).toBeHidden();
+});
+
+test('the call of a late swarm that she has open has its row, also once she goes on without having touched the page', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  // To the browser every step of a test is a touch.
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, 'userActivation', { value: { hasBeenActive: false } }),
+  );
+  call(platform, 'heron', 'the plan', 20);
+  call(support, 'moss', 'the call', 10);
+  await openBefore(page, support, [/the plan/], '/inbox?in=support&item=1');
+  await expect(title(page)).toHaveText('@dana the call');
+  await expect(rows(page)).toHaveText([/the plan/, /the call/]);
+  const fresh = list(page).getByRole('button', { name: / new$/ });
+  await expect(fresh).toBeHidden();
+  // As with the browser's own way back: nothing says that she has read it.
+  await page.evaluate(() => void navigation.navigate('/inbox?in=platform&item=1'));
+  await expect(title(page)).toHaveText('@dana the plan');
+  await expect(rows(page).nth(1)).toHaveClass(/unread/);
+  await expect(rows(page)).toHaveText([/the plan/, /the call/]);
+  await expect(fresh).toBeHidden();
+});
+
 test('only a late swarm has brought something: the next `j` leads to the newest of that, also below one that was new before', async ({
   page,
   swarms,

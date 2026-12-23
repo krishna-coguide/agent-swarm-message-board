@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { untrack } from 'svelte';
+import { SvelteSet } from 'svelte/reactivity';
 import type { Board, MergedList, PlacedRow, Together } from '../board/board';
 import { once } from '../board/once.svelte';
 import { nowhere, type Stood } from '../board/stood';
@@ -61,6 +62,8 @@ export function isNeverCalled(together: Pick<Together, 'boards' | 'list'>): bool
   return hasAnswered && together.list(INBOX, '').rows?.length === 0;
 }
 
+const keyOf = ({ board, item }: Placed) => `${board.swarm} ${board.me} ${item}`;
+
 /** Those of others that are there now and were not there before. */
 export const othersSince = (before: readonly PlacedRow[], now: readonly PlacedRow[]) =>
   now.filter(
@@ -75,6 +78,8 @@ export class CommonInbox {
   readonly #together: Pick<Together, 'boards' | 'silent' | 'list'>;
   /** What was open last. */
   last = $state.raw<Placed | null>(null);
+  /** Whatever was open, by `keyOf`. Its row stays, also if she went on before it was read. */
+  readonly #opened = new SvelteSet<string>();
   // Not state: both are decided when they are first asked for, and stay.
   #news: readonly Placed[] | null = null;
   /** In which list. A swarm that has come while nobody looked has made it anew. */
@@ -104,7 +109,8 @@ export class CommonInbox {
     const { rows } = list;
     // One that has no row yet is not made.
     if (!rows?.length) return [];
-    if (this.#list !== list) this.#news = null;
+    // If nothing is left but what waits, nothing stands there that it could move.
+    if (this.#list !== list || list.brought.every((one) => this.isWaiting(one))) this.#news = null;
     this.#list = list;
     this.#news ??= untrack(() => {
       this.#brought = list.brought.map(placedOf);
@@ -120,15 +126,23 @@ export class CommonInbox {
     return this.#mayGrow;
   }
 
-  /** Also what is new of a swarm that was late or away, and stands below others: there nobody would
-   * look for it. */
+  /** Also what is new of a swarm that was late or away and belongs below others: there nobody would look
+   * for it. It stands nowhere until it is let in. */
   get waiting(): number | 'many' {
     void this.news;
     const list = this.#together.list(INBOX, '');
     if (list.waiting === 'many') return 'many';
-    const isLate = ({ board, row }: PlacedRow) =>
-      !this.#brought.some((one) => one.board === board && one.item >= row.listed.item);
-    return list.waiting + list.brought.filter((one) => list.isNew(one) && isLate(one)).length;
+    return list.waiting + list.brought.filter((one) => this.isWaiting(one)).length;
+  }
+
+  /** Beside those of `news`, which decides what was there before. What she has opened does not wait. */
+  isWaiting(one: PlacedRow): boolean {
+    const { board, row } = one;
+    return (
+      this.#together.list(INBOX, '').isNew(one) &&
+      !this.#opened.has(keyOf(placedOf(one))) &&
+      !this.#brought.some((other) => other.board === board && other.item >= row.listed.item)
+    );
   }
 
   /** What it opens with: the newest of what is new in any case, for that she came. Beside anything else
@@ -149,8 +163,14 @@ export class CommonInbox {
     return this.#first;
   }
 
+  opens(one: Placed): void {
+    this.last = one;
+    this.#opened.add(keyOf(one));
+  }
+
   /** She came for what is new. */
   begin(): void {
+    this.#opened.clear();
     this.#news = null;
     this.#first = null;
   }
