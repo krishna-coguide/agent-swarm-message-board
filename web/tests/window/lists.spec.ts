@@ -1078,7 +1078,7 @@ test('beside a rating the small line takes two at most, and the name stays whole
     });
   };
   expect(await look(1440)).toEqual({ height: 18, isBelow: false, gap: 8 });
-  expect(await look(820)).toEqual({ height: 36, isBelow: true, gap: 6 });
+  await expect.poll(() => look(820)).toEqual({ height: 36, isBelow: true, gap: 6 });
   expect(await cutIn(line.locator('b'))).toEqual([]);
 });
 
@@ -1209,7 +1209,7 @@ test('without room for the beginning of the post, her comment still stands whole
   dana,
   page,
 }) => {
-  await page.setViewportSize({ width: 390, height: 560 });
+  await page.setViewportSize({ width: 390, height: 520 });
   await dana.open('?item=4150');
   await expect(dana.post.locator('[data-comment="4150"]')).toBeInViewport({ ratio: 1 });
   await expect(dana.post.getByRole('button', { name: 'Read the post' })).toBeVisible();
