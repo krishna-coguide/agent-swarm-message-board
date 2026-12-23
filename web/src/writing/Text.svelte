@@ -159,19 +159,35 @@
     else insert(0, `@${name}, `);
   }
 
+  /** Where files go that are still being read, in the text as it was when they were chosen or when the
+   * last ones before them came in. */
+  let waiting: { text: string; at: number }[] = [];
+
+  /** One change after the other, or what she has typed below a file would seem to stand above it. Not with
+   * each letter: whoever corrects a word would leave the place in the middle of it. */
+  function followText(): void {
+    for (const place of waiting) {
+      place.at = placeAfter(place.text, text, place.at);
+      place.text = text;
+    }
+  }
+
   /** Puts files where the caret is, or at a place in the text, and leads to where one goes on. */
   export async function enclose(chosen: readonly File[], at = moment().end): Promise<void> {
     if (reading || isLocked || !uploads.add) return;
     // Until they are ready what she types would be single keys, and vote.
     if (box && !isWritingOutside(box)) focus();
     const [before, into] = [text, uploads];
+    const mine = { text, at };
+    waiting.push(mine);
     const added = await uploads.add(chosen);
+    waiting = waiting.filter((other) => other !== mine);
     // She has gone on meanwhile, out of this text or to another one. The field first: without it
     // `uploads` belongs to a component that is gone, and must not be asked for.
     if (!box || uploads !== into) return into.append?.(added);
     if (!added.length) return;
     const lines = added.map(({ name, isPicture }) => ({ name, words: isPicture ? '' : null }));
-    const place = placeAfter(before, text, at);
+    const place = placeAfter(mine.text, text, mine.at);
     const { start } = moment();
     const [isWaiting, { length }] = [text === before, text];
     // Or the rest of her word would stand beside the picture.
@@ -179,20 +195,22 @@
     const [first, ...others] = lines;
     // Beside a picture there are neither lines nor names that tell somebody, so such a text stays.
     const isWords = !text.includes('\n') && read.names.length === 0 && pieces.files.length === 0;
-    if (isSaidBeside && isWords && first?.words === '') {
-      const texts = ['', ...lines.map(() => '')];
-      const spot = { index: 0, isWords: true, offset: start };
-      put(
-        { texts, files: [{ ...first, words: text }, ...others] },
-        spot,
-        'other',
-        false,
-        isOutside,
-      );
-      return;
-    }
-    put(...enclosed(pieces, spotAt(parts, place), lines), 'other', false, isOutside);
-    if (isWaiting) return;
+    const isBeside = isSaidBeside && isWords && first?.words === '';
+    const [next, spot]: [Pieces, Spot] = isBeside
+      ? [
+          { texts: ['', ...lines.map(() => '')], files: [{ ...first, words: text }, ...others] },
+          { index: 0, isWords: true, offset: start },
+        ]
+      : enclosed(pieces, spotAt(parts, place), lines);
+    followText();
+    const later = waiting.filter((other) => other.at >= place);
+    put(next, spot, 'other', false, isOutside);
+    followText();
+    // Those that were chosen after these, here or further below, stay below them.
+    const index = spot.isWords ? spot.index + lines.length : spot.index;
+    const below = placeOf(parts, { index, isWords: false, offset: 0 });
+    for (const other of later) other.at = Math.max(other.at, below);
+    if (isBeside || isWaiting) return;
     // Some pictures are made anew first, and she has written on meanwhile, so she stays there.
     const caret = start > place ? start + text.length - length : start;
     select(caret, caret, isOutside);

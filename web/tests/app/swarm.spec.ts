@@ -1350,13 +1350,15 @@ test('a slow picture from the first line takes nothing of what she has begun in 
   const line = page.getByRole('textbox', { name: /first thing/ });
   await pasteInto(line, 'large.png', true);
   await pasteInto(page.getByRole('textbox', { name: 'Text' }), 'small.png');
-  await expect(page.getByRole('figure', { name: 'small.png' })).toBeVisible();
-  const text = page.getByRole('textbox', { name: 'Text' }).last();
+  // In the order in which she chose them, so the small one waits.
+  await expect(page.getByText('2 files are on their way.')).toBeVisible();
+  const text = page.getByRole('textbox', { name: 'Text' });
   await text.fill('Two tests failed.');
 
   await page.evaluate(() => dispatchEvent(new Event('read')));
-  await expect(page.getByRole('figure', { name: 'large.png' })).toBeVisible();
-  await expect(page.getByRole('figure', { name: 'small.png' })).toBeVisible();
+  await expect(page.getByRole('figure')).toHaveCount(2);
+  await expect(page.getByRole('figure').first()).toHaveAccessibleName('large.png');
+  await expect(page.getByRole('figure').last()).toHaveAccessibleName('small.png');
   await page.keyboard.type(' Look.');
   await expect(page.getByText('Two tests failed. Look.')).toBeVisible();
 });

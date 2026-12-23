@@ -298,6 +298,8 @@ export class Uploads {
   /** Chosen, and still being read. They have no place in the text yet, and the text waits for them.
    * If it is sent, thrown away or left for good meanwhile they go with it: see `drop`. */
   adding = $state.raw<readonly { upload: { name: string }; state: 'waiting' }[]>([]);
+  /** Over once those that were chosen before are read. */
+  private before: Promise<unknown> = Promise.resolve();
 
   constructor(
     private readonly uplink: Uplink,
@@ -347,12 +349,17 @@ export class Uploads {
     });
   }
 
-  /** Gives the files back under the names they have in this text. They go up once it has their lines.
-   * None if the text they were chosen for is gone by then. */
+  /** Gives the files back under the names they have in this text, those that were chosen first before
+   * the others, whichever are read first. They go up once it has their lines. None if the text they
+   * were chosen for is gone by then. */
   async add(files: readonly File[]): Promise<Upload[]> {
     const read = files.map(({ name }) => ({ upload: { name }, state: 'waiting' as const }));
     this.adding = [...this.adding, ...read];
-    const chosen = await Promise.all(files.map(asSent));
+    const { before } = this;
+    const sent = Promise.all(files.map(asSent));
+    this.before = Promise.allSettled([before, sent]);
+    await before;
+    const chosen = await sent;
     // Meanwhile she can have gone on in another tab, and the lines go into the text of now.
     this.draft.look();
     if (!read.every((file) => this.adding.includes(file))) return [];
@@ -381,6 +388,7 @@ export class Uploads {
   /** The text is gone, and nothing that is still being read comes into the next one. */
   drop(): void {
     this.adding = [];
+    this.before = Promise.resolve();
   }
 
   /** Its line is out of the text, and a new file may have its name. Until then undo finds it. One

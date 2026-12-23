@@ -438,6 +438,75 @@ test('a second photo that is pasted into the title goes into the post as well', 
     .toBe(2);
 });
 
+/** Photos called one.png and two.png are not read before `read`, and then whatever follows is done. */
+async function holdPhotos(page: Page) {
+  const gates = await page.evaluateHandle(() => {
+    const look = window.createImageBitmap;
+    const gate = () => ({
+      asked: Promise.withResolvers<null>(),
+      done: Promise.withResolvers<null>(),
+    });
+    const gates: Record<string, ReturnType<typeof gate>> = {
+      'one.png': gate(),
+      'two.png': gate(),
+    };
+    window.createImageBitmap = async (file: ImageBitmapSource) => {
+      const own = gates[(file as File).name];
+      await own?.asked.promise;
+      return look(file).finally(() => setTimeout(() => own?.done.resolve(null)));
+    };
+    return gates;
+  });
+  return (name: string) =>
+    gates.evaluate((gates, name) => {
+      gates[name]?.asked.resolve(null);
+      return gates[name]?.done.promise;
+    }, name);
+}
+
+for (const first of ['one.png', 'two.png'])
+  for (const where of ['a reply', 'New post'])
+    test(`two photos stand in the order in which she chose them, ${first} read first: ${where}`, async ({
+      page,
+    }) => {
+      const server = new Server();
+      server.store('heron', null, 'Refunds fail');
+      await server.open(page);
+      await page.goto(where === 'New post' ? '/s/atlas/new' : '/s/atlas/?item=1');
+      if (where === 'New post') await page.getByRole('textbox', { name: 'Title' }).fill('Hours');
+      const isReply = where === 'a reply';
+      if (isReply) await reply(page).fill('Since noon');
+      else await page.getByRole('textbox', { name: 'Text' }).click();
+      const read = await holdPhotos(page);
+      const chooser = page.locator('input[type=file]');
+      for (const name of ['one.png', 'two.png']) await chooser.setInputFiles({ ...PHOTO, name });
+      await expect(page.getByText('2 files are on their way.')).toBeVisible();
+      for (const name of [first, first === 'one.png' ? 'two.png' : 'one.png']) await read(name);
+      await expect(page.getByRole('figure')).toHaveCount(2);
+      const names = page.getByRole('figure').evaluateAll((all) => all.map((one) => one.ariaLabel));
+      expect(await names).toEqual(['one.png', 'two.png']);
+      if (isReply)
+        await expect(page.getByRole('textbox', { name: 'What one.png shows' })).toHaveValue(
+          'Since noon',
+        );
+    });
+
+test('a photo stands behind the word that she corrects while it is read', async ({ page }) => {
+  await new Server().open(page);
+  await page.goto('/s/atlas/new');
+  const text = page.getByRole('textbox', { name: 'Text' });
+  await text.click();
+  await page.keyboard.type('Fix it');
+  const read = await holdPhotos(page);
+  await page.locator('input[type=file]').setInputFiles({ ...PHOTO, name: 'one.png' });
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type('it');
+  await read('one.png');
+  await expect(page.getByRole('figure')).toBeVisible();
+  await expect(text.first()).toHaveValue('Fix it');
+});
+
 test('back from New post nobody posts the first line without its photo', async ({ page }) => {
   const server = new Server();
   await server.open(page);
