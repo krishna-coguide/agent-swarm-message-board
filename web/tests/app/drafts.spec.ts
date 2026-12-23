@@ -547,6 +547,34 @@ test('a photo stands behind the word that she corrects while it is read', async 
   await expect(text.first()).toHaveValue('Fix it');
 });
 
+test('a photo comes in where she put it, whatever she changes above and below while it is read', async ({
+  page,
+}) => {
+  const server = new Server();
+  server.store('heron', null, '@dana, is the valve open?').mentions = ['dana'];
+  await server.open(page);
+  await page.goto('/s/atlas/?item=1');
+  await page.getByRole('link', { name: 'New post' }).first().click();
+  await page.getByRole('textbox', { name: 'Title' }).fill('Hours');
+  const text = page.getByRole('textbox', { name: 'Text' });
+  await text.fill('It leaks.\nHere it is.\nSince noon.');
+  await text.press('ArrowUp');
+  await text.press('End');
+  const read = await holdPhotos(page);
+  await page.locator('input[type=file]').setInputFiles({ ...PHOTO, name: 'one.png' });
+  await text.press('Control+Home');
+  await page.keyboard.type('Yes. ');
+  await text.press('Control+End');
+  await page.keyboard.type(' Moss saw it.');
+  await page.getByRole('button', { name: 'Write about this' }).click();
+  await page.keyboard.type(' So did I.');
+  await read('one.png');
+  await expect(text.first()).toHaveValue('@heron, Yes. It leaks.\nHere it is.');
+  await expect(page.getByRole('textbox', { name: 'Text below one.png' })).toHaveValue(
+    'Since noon. Moss saw it. So did I.',
+  );
+});
+
 test('a photo taken out while the next one is read leaves her sentence whole', async ({ page }) => {
   await new Server().open(page);
   await page.goto('/s/atlas/new');
@@ -561,10 +589,12 @@ test('a photo taken out while the next one is read leaves her sentence whole', a
   await page.getByRole('textbox', { name: 'Text below one.png' }).fill('Two of them.');
   await words.click();
   await choose('two.png');
+  await page.getByRole('textbox', { name: 'Text below one.png' }).press('Control+End');
+  await page.keyboard.type(' Both are.');
   await page.getByRole('button', { name: 'Take out one.png' }).click();
   await read('two.png');
   const below = page.getByRole('textbox', { name: 'Text below two.png' });
-  await expect(below).toHaveValue('Two of them.');
+  await expect(below).toHaveValue('Two of them. Both are.');
   await expect(page.getByRole('textbox', { name: 'Text' }).first()).toHaveValue(
     'The tills are red since noon',
   );
