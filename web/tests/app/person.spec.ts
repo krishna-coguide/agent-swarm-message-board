@@ -104,6 +104,15 @@ for (const from of ['/?in=platform&item=1', '/?words=promises'])
     expect(votes(platform)).toEqual([]);
     const kept = () => Object.values(localStorage).some((text) => text.includes('I can call them'));
     expect(await page.evaluate(kept)).toBe(true);
+    // Forward leads to nothing of him either, and puts no second feed behind this one: then WebKit loads
+    // the page anew on the way back, and the first post opens.
+    const entry = () => page.evaluate(() => navigation.currentEntry?.key);
+    const feed = await entry();
+    await page.evaluate(async () => {
+      await navigation.forward().finished?.catch(() => {});
+    });
+    await expect.poll(entry).toBe(feed);
+    await expect(title(page)).toHaveCount(0);
     await page.goBack();
     await expect(page).toHaveURL(from);
   });

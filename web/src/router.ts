@@ -369,33 +369,29 @@ export function pressBack(event: MouseEvent, address: string): void {
 export function pressOut(event: MouseEvent, address: string, swarm: string): void {
   if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
-  void leaveFor(address, swarm);
+  void putInPlace(address, swarm);
 }
 
-/** Back does not lead to that door again: what she had open in the swarm shows nothing else now. So it
- * goes back to `address` if that lies behind her, or takes the place of all she had open there last. */
-async function leaveFor(address: string, swarm: string): Promise<void> {
-  if (!('navigation' in window)) return goTo(address, 'replace');
-  const { href } = new URL(address, location.href);
-  const behind = navigation.entries().slice(0, navigation.currentEntry?.index);
-  const there = behind.findLast(({ url, sameDocument }) => sameDocument && url === href);
-  if (there) return void navigation.traverseTo(underneath(there).key);
-  await putInPlace(address, swarm);
-}
-
-/** In place of all she had open there last, so that Back leads to where she was before it. On the way
- * there nothing is shown: of a swarm she has just left, that address would lead to the door. And with
+/** In place of all she had open in that swarm last, which shows nothing else now, so that Back leads to
+ * where she was before it. If that is `address` itself she goes back there: it would stand there twice.
+ * On the way nothing is shown: of a swarm she has just left, that address would lead to the door. And with
  * one swarm left she is not led on into it, or its first post would open under her next letters. */
 export async function putInPlace(address: string, swarm: string): Promise<void> {
   if (!('navigation' in window)) return goTo(address, 'replace');
+  const { href } = new URL(address, location.href);
   const behind = navigation.entries().slice(0, navigation.currentEntry?.index);
   const isInside = ({ url, sameDocument }: NavigationHistoryEntry) => {
     const page = sameDocument && url !== null && pageAt(new URL(url));
     return page && 'swarm' in page && page.swarm === swarm;
   };
-  const first = behind[behind.findLastIndex((entry) => !isInside(entry)) + 1];
-  // If that comes to nothing, she still gets out.
-  if (first) await navigation.traverseTo(first.key, { info: PASSED }).finished?.catch(() => {});
+  const at = behind.findLastIndex((entry) => !isInside(entry));
+  const [before, first] = [behind[at], behind[at + 1]];
+  if (before?.sameDocument && before.url === href) {
+    const { finished } = navigation.traverseTo(underneath(before).key, { info: PUT });
+    if (await finished?.then(() => true).catch(() => false)) return;
+  } else if (first)
+    await navigation.traverseTo(first.key, { info: PASSED }).finished?.catch(() => {});
+  // If that has come to nothing, she still gets out.
   navigation.navigate(address, { history: 'replace', info: PUT });
 }
 
