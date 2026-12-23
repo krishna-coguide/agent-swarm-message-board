@@ -30,7 +30,7 @@ type Swarms = { platform: Heard; support: Heard };
 type Step = Partial<Omit<Now, 'swarms'>> & { [swarm in keyof Swarms]?: Partial<Heard> };
 
 /** Nothing has come yet. She is in platform. */
-const NOBODY: Omit<Heard, 'me' | 'isOpen'> = {
+const NOBODY: Omit<Heard, 'swarm' | 'isOpen'> = {
   hasLine: true,
   topics: null,
   hasAllTopics: false,
@@ -38,8 +38,8 @@ const NOBODY: Omit<Heard, 'me' | 'isOpen'> = {
   names: null,
 };
 const SWARMS: Swarms = {
-  platform: { ...NOBODY, me: ME, isOpen: true },
-  support: { ...NOBODY, me: place('member', 'dana-2', 'support'), isOpen: false },
+  platform: { ...NOBODY, swarm: 'platform', isOpen: true },
+  support: { ...NOBODY, swarm: 'support', isOpen: false },
 };
 const begun = (typed: string, stood: Goal | null): Omit<Now, 'swarms'> => ({
   typed,
@@ -101,7 +101,7 @@ function run(typed: string, steps: Step[], stood: Goal | null = null, begin = SW
     light,
     ...steps.map(({ platform, support, ...rest }) => {
       const said: Record<string, Partial<Heard> | undefined> = { platform, support };
-      const swarms = now.swarms.map((swarm) => ({ ...swarm, ...said[swarm.me.swarm] }));
+      const swarms = now.swarms.map((heard) => ({ ...heard, ...said[heard.swarm] }));
       now = { ...now, ...rest, swarms };
       light = follow(light, now);
       // The page may ask as often as it likes, and has gone only once.
@@ -199,7 +199,11 @@ const CASES: Record<string, Case> = {
     strangers: ['kestrel'],
     to: place('member', 'kestrel', 'support'),
   },
-  'her own name in another swarm': { typed: 'dana-2', strangers: ['dana-2'], to: post(52) },
+  'herself in another swarm': {
+    typed: 'dana-2',
+    strangers: ['dana-2'],
+    to: place('member', 'dana-2', 'support'),
+  },
   'Back to a member of another swarm': {
     typed: 're',
     strangers: ['reed-9'],

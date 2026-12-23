@@ -35,12 +35,12 @@
     });
     return before;
   });
-  const { mine, other, names } = $derived(answersIn({ typed, swarms }));
+  const { other, names } = $derived(answersIn({ typed, swarms }));
   const shown = $derived([
     ...(light.found ?? []).slice(0, other ? 4 : 5),
     ...(other ? [other] : []),
   ]);
-  const below = $derived(members(typed, mine, names, light.found ?? [], shown));
+  const below = $derived(members(typed, names, light.found ?? [], shown));
   const rows = $derived<Place[]>([...shown, ...below]);
   const lit = $derived<Goal | null>((!act && reached && rows[reached]) || litIn(light));
 

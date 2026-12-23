@@ -118,22 +118,22 @@ test('of another swarm one topic fits best, also if one here has the same name',
   expect(elsewhere('unds', [topicIn('refunds', 3, 'office')])).toBe(null);
 });
 
-test('below the places stand three members at most, whom she follows among them', () => {
+test('below the places stand three members at most, whoever found no room above among them', () => {
   const names = ['kestrel-care', 'kestrel-db', 'kestrel-ops', 'kestrel-qa'];
   const follows = ['kestrel-db', 'old-kestrel'].map((name) => place('member', name));
   const found = places('kestrel', { hers: follows, pages: [], topics: [] });
   const called = (...names: string[]) => names.map((name) => place('member', name));
   const below = (shown: Place[]) =>
-    members('kestrel', [ME], called(...names), found, shown).map(({ name }) => name);
+    members('kestrel', called(...names), found, shown).map(({ name }) => name);
   expect(below(found)).toEqual(['kestrel-care', 'kestrel-ops', 'kestrel-qa']);
   // No room among the places, and the server does not find him by a later part.
   expect(below(found.slice(0, 1))).toEqual(['old-kestrel', 'kestrel-care', 'kestrel-ops']);
-  const exact = members('kestrel', [ME], called('kestrel', ...names), found, found.slice(0, 1));
+  const exact = members('kestrel', called('kestrel', ...names), found, found.slice(0, 1));
   expect(exact[0]?.name).toBe('kestrel');
-  // She has another name in support, and somebody there has hers.
-  const mine = [ME, place('member', 'dana-2', 'support')];
-  const stranger = place('member', 'dana', 'support');
-  expect(members('d', mine, [ME, ...mine, stranger], [ME], [])).toEqual([stranger]);
+  // Her own page is no exception. In support that is somebody else, and she has another name.
+  const others = ['dana', 'dana-2'].map((name) => place('member', name, 'support'));
+  expect(members('d', [ME, ...others], [ME], [ME])).toEqual(others);
+  expect(members('d', [ME, ...others], [ME], [])).toEqual([ME, ...others]);
 });
 
 test('the letters are marked where they were found', () => {

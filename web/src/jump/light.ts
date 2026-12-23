@@ -31,8 +31,7 @@ export type Act =
 
 /** What one of her swarms has said so far. */
 export type Heard = {
-  /** Her own page there. */
-  readonly me: Place;
+  readonly swarm: string;
   /** She is in it. Where she is in none, all are open. */
   readonly isOpen: boolean;
   /** Also while it still connects: only once nobody hears it does nobody wait for it. */
@@ -94,7 +93,7 @@ export function follow(before: Light | null, now: Now): Light {
   const stands = before?.typed === typed && before.address === address ? before : null;
   const isNewAct = before?.act !== act;
 
-  const lines = now.swarms.filter(({ hasLine }) => hasLine).map(({ me }) => me.swarm);
+  const lines = now.swarms.filter(({ hasLine }) => hasLine).map(({ swarm }) => swarm);
   const hasLost = stands?.lines.some((swarm) => !lines.includes(swarm));
 
   const found = stands?.found ?? foundIn(now);
@@ -165,12 +164,11 @@ export function answersIn(now: Pick<Now, 'typed' | 'swarms'>) {
   const swarms = [true, false].flatMap((open) =>
     now.swarms.filter(({ isOpen }) => isOpen === open),
   );
-  const placesOf = (kind: Place['kind'], namesIn: (swarm: Heard) => readonly (string | null)[]) =>
-    swarms.flatMap((swarm) =>
-      namesIn(swarm).flatMap((name) => (name ? [{ kind, name, swarm: swarm.me.swarm }] : [])),
+  const placesOf = (kind: Place['kind'], namesIn: (heard: Heard) => readonly (string | null)[]) =>
+    swarms.flatMap((heard) =>
+      namesIn(heard).flatMap((name) => (name ? [{ kind, name, swarm: heard.swarm }] : [])),
     );
   return {
-    mine: swarms.map(({ me }) => me),
     older: placesOf('topic', ({ isOpen, older }) => (isOpen ? [answerIn(older, now) ?? null] : [])),
     other: elsewhere(
       typed,
@@ -182,8 +180,8 @@ export function answersIn(now: Pick<Now, 'typed' | 'swarms'>) {
 
 /** What was found beside the places of the open swarms, as far as it has come. */
 function askedFor(found: readonly Place[], now: Now): Place[] {
-  const { mine, older, other, names } = answersIn(now);
-  return [...older, ...(other ? [other] : []), ...members(now.typed, mine, names, found, found)];
+  const { older, other, names } = answersIn(now);
+  return [...older, ...(other ? [other] : []), ...members(now.typed, names, found, found)];
 }
 
 function firstBelow(now: Now): Light['first'] {

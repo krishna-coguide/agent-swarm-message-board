@@ -94,7 +94,7 @@ const SWARMS: Record<string, { topics: [string, number][]; names: string[] }> = 
 /** All have answered. */
 export const swarmsFor = (typed: string): Heard[] =>
   Object.entries(SWARMS).map(([swarm, { topics, names }]) => ({
-    me: place('member', 'dana', swarm),
+    swarm,
     isOpen: swarm === ME.swarm,
     hasLine: true,
     topics: topics.map(([name, posts]) => ({ name, posts, swarm })),
