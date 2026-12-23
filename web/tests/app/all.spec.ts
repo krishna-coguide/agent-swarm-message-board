@@ -818,6 +818,38 @@ test('the row that had the focus is gone with its swarm: the other rows still ma
   await expect.poll(async () => (await row.boundingBox())?.height).toBe(48);
 });
 
+/** The window is just high enough for four topics that move and `answers`, which she follows, and the page
+ * knows it. */
+async function leaveNoRoom(page: Page): Promise<void> {
+  const box = lists(page).locator('.lists');
+  const room = () =>
+    box.evaluate((all) => {
+      const last = all.lastElementChild as HTMLElement;
+      const end =
+        last.offsetTop + last.offsetHeight + parseFloat(getComputedStyle(all).paddingBottom);
+      return all.clientHeight - end;
+    });
+  await expect(lists(page).getByRole('link', { name: 'answers' })).toBeVisible();
+  await expect(moving(page)).toHaveCount(4);
+  await page.setViewportSize({ width: 1280, height: 720 - (await room()) });
+  await expect.poll(room).toBe(0);
+  // WebKit tells of the new height only later, and with that Moving is made anew.
+  await box.evaluate((all) => new Promise((done) => new ResizeObserver(done).observe(all)));
+  await expect(moving(page)).toHaveCount(4);
+}
+const moving = (page: Page) => lists(page).locator('.moving').getByRole('link');
+/** The line is back, and the page has heard what she follows there. */
+async function comeBack(page: Page, server: Server): Promise<void> {
+  const asked = () => server.calls.filter(({ type }) => type === 'subscriptions').length;
+  const before = asked();
+  // After a second break the pause is up to 2 s.
+  await expect(async () => {
+    await waitOnce(page);
+    expect(asked()).toBe(before + 1);
+  }).toPass();
+  await waitOnce(page);
+}
+
 test('Moving gives way for a word below its swarm, and comes back only when it is made anew', async ({
   page,
   swarms: { platform },
@@ -830,29 +862,41 @@ test('Moving gives way for a word below its swarm, and comes back only when it i
     platform.store('heron', null, topic, [topic]);
   platform.speaking = ['heron'];
   await page.goto('/');
-  const row = lists(page).getByRole('link', { name: /^customer-support/ });
-  const topics = lists(page).locator('.moving').getByRole('link');
-  await expect(topics).toHaveCount(4);
-  const room = () =>
-    lists(page)
-      .locator('.lists')
-      .evaluate((all) => {
-        const last = all.lastElementChild as HTMLElement;
-        const end =
-          last.offsetTop + last.offsetHeight + parseFloat(getComputedStyle(all).paddingBottom);
-        return all.clientHeight - end;
-      });
-  await page.setViewportSize({ width: 1280, height: 720 - (await room()) });
-  await expect.poll(room).toBe(0);
-  await expect(topics).toHaveCount(4);
+  await leaveNoRoom(page);
   await long.cut();
-  await expect(topics).toHaveCount(3);
-  await waitOnce(page);
-  await expect(row).toHaveAccessibleName('customer-support');
-  await expect(topics).toHaveCount(3);
+  await expect(moving(page)).toHaveCount(3);
+  await comeBack(page, long);
+  await expect(
+    lists(page).getByRole('link', { name: 'customer-support', exact: true }),
+  ).toBeVisible();
+  await expect(moving(page)).toHaveCount(3);
   await lists(page).getByRole('link', { name: 'platform' }).click();
   await lists(page).getByRole('link', { name: 'Feed' }).click();
-  await expect(topics).toHaveCount(4);
+  await expect(moving(page)).toHaveCount(4);
+});
+
+test('she follows a topic more in another tab, and then one less: Moving gives way for its row, and comes back', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  support.followedTopics = ['answers'];
+  for (const topic of ['payments', 'refunds', 'pricing', 'incidents'])
+    platform.store('heron', null, topic, [topic]);
+  platform.speaking = ['heron'];
+  await page.goto('/');
+  await leaveNoRoom(page);
+  const row = lists(page).getByRole('link', { name: 'releases' });
+  // The page asks for it when its line is back.
+  support.followedTopics = ['answers', 'releases'];
+  await support.cut();
+  await comeBack(page, support);
+  await expect(row).toBeVisible();
+  await expect(moving(page)).toHaveCount(3);
+  support.followedTopics = ['answers'];
+  await support.cut();
+  await comeBack(page, support);
+  await expect(row).toHaveCount(0);
+  await expect(moving(page)).toHaveCount(4);
 });
 
 test('with the phone nothing opens by itself, and the open post says its swarm', async ({
