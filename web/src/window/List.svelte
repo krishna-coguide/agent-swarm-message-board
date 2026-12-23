@@ -16,6 +16,8 @@
       case 'topic':
       case 'author':
         return source.name;
+      case 'subscription':
+        return source.name === 'following' ? 'Following' : source.name;
     }
   }
 
@@ -35,6 +37,7 @@
       case 'inbox':
         return 'Nobody has named you or answered you yet';
       case 'author':
+      case 'subscription':
         return 'Nothing here yet';
     }
   }
@@ -48,7 +51,8 @@
   import type { Row as RowOf, Topic } from '../wire';
   import { bestKeyOf, type Choice, isUnread, keyOf, rowsOf } from './choice.svelte';
   import { getAddressOf, isCommon } from '../parts/common';
-  import { hyphensIn } from '../parts/name';
+  import { halvesOf, hyphensIn } from '../parts/name';
+  import BackLine from '../parts/BackLine.svelte';
   import NewPostLink from '../parts/NewPostLink.svelte';
   import type { Search } from '../frame/Frame.svelte';
   import Herself from '../frame/Herself.svelte';
@@ -56,8 +60,9 @@
   import { begunIn } from '../parts/said';
   import Head from '../somebody/Head.svelte';
   import Line from '../somebody/Line.svelte';
+  import { wayToHers } from '../somebody/wayToHers';
   import Follow from './Follow.svelte';
-  import type { Full } from './full';
+  import { fullOf } from './full';
   import FullNote from './FullNote.svelte';
   import { postOf } from './gathered.svelte';
   import Late from './Late.svelte';
@@ -115,11 +120,17 @@
   const isInbox = $derived(view.source.type === 'inbox' && !view.words);
   const isFeed = $derived(view.source.type === 'swarm' && !view.words);
   const key = $derived(keyOf(view));
-  /** Why the topic can't be followed. Until she goes to another list. */
-  let full = $derived.by<Full | null>(() => {
+  /** Above a topic that she opened from behind her bird. Decided when it opens. */
+  const way = $derived.by(() => {
     void key;
-    return null;
+    return untrack(() => (topicIn(view) ? wayToHers(board.me) : null));
   });
+  /** The topic could not be followed. Until she goes to another list. */
+  let isRefused = $derived.by(() => {
+    void key;
+    return false;
+  });
+  const full = $derived(isRefused ? fullOf(board) : null);
 
   const texts = $derived(new Texts(board));
   const best = $derived(choice.bestOf(view));
@@ -208,15 +219,6 @@
     return isFreshKept && freshRoom < (hasWord ? 64 : 68) + morePx + length * 7.3;
   });
 
-  /** The hyphen nearest to the middle. Only a name without one that is longer than the head breaks in
-   * the middle itself, and on the phone it ends in dots. */
-  function halvesOf(name: string): [string, string] {
-    const middle = Math.ceil(name.length / 2);
-    const [at = middle] = hyphensIn(name).sort(
-      (a, b) => Math.abs(a - middle) - Math.abs(b - middle),
-    );
-    return [name.slice(0, at), name.slice(at)];
-  }
   // Changes when the list is opened and when new rows are let in, and only then.
   const wasNew = $derived.by((): number[] => {
     void [key, choice.round];
@@ -334,6 +336,7 @@
     return isWaiting && rested === view.words ? 'Searching' : (title ?? nameOf(view));
   });
 
+  /** The list stands at its top then. */
   function choose(isChosen: boolean): void {
     if (!best) return;
     choice.places[isChosen ? bestKeyOf(view) : key] = 0;
@@ -353,10 +356,14 @@
   {/if}
 {/snippet}
 
+{#snippet above()}
+  {#if way}<div class="way"><BackLine {...way} /></div>{/if}
+{/snippet}
+
 {#snippet beside()}
   {#if view.source.type === 'topic' && !view.words}
     <span class={{ bell: !hasWord }}>
-      <Follow {board} source={view.source} look="word" onfull={(why) => (full = why)} />
+      <Follow {board} source={view.source} look="word" onrefused={(isSo) => (isRefused = isSo)} />
     </span>
   {/if}
   {#if title}
@@ -405,6 +412,7 @@
   bind:this={shelf}
   name={author ?? head}
   nameWidth={titleWidth}
+  {above}
   head={search.isAtHead ? field : author ? ofAuthor : undefined}
   {beside}
   note={why}
@@ -435,7 +443,12 @@
   {#if !hasOrders && isFreshBelow && groups?.length}
     <Orders chosen={null}>{@render fresh()}</Orders>
   {:else if best && hasOrders}
-    <Orders chosen={isBest ? 'best' : 'newest'} canBest={best.items !== null} onchoose={choose}>
+    <Orders
+      chosen={isBest ? 'best' : 'newest'}
+      canBest={best.items !== null}
+      isLow={isFreshBelow && !isFeed}
+      onchoose={choose}
+    >
       {#if isFreshBelow && !isFeed}{@render fresh()}{/if}
     </Orders>
   {/if}
@@ -535,6 +548,11 @@
 <style>
   .members {
     margin-bottom: 20px;
+  }
+
+  .way {
+    flex: none;
+    padding: 0 18px;
   }
 
   .above {

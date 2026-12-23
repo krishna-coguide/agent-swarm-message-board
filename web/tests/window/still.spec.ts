@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Locator, Page } from '@playwright/test';
-import { later } from '../press';
+import { atOnce, later } from '../press';
 import { expect, numberOf, test } from './dana';
 
 const CHECKOUT = numberOf('Checkout failed');
@@ -1135,3 +1135,29 @@ test.describe('by finger and by mouse', () => {
         await expect(sent).toHaveCount(0);
       });
 });
+
+for (const key of ['Enter', 'Space'])
+  test(`by ${key} a question takes no press as soon as it comes, nor a key held down, and then the next one`, async ({
+    dana,
+    page,
+  }) => {
+    await page.clock.install();
+    await dana.open();
+    await page.getByRole('button', { name: 'Settings' }).click();
+    const row = page.getByRole('button', { name: /^Sign out/ });
+    const stay = page.getByRole('button', { name: 'Stay' });
+    await row.focus();
+    await atOnce(page);
+    await page.keyboard.press(key);
+    await expect(stay).toBeFocused();
+    await page.keyboard.press(key);
+    await expect(stay).toBeFocused();
+
+    await page.keyboard.down(key);
+    await later(page);
+    await page.keyboard.down(key);
+    await page.keyboard.up(key);
+    await expect(stay).toBeFocused();
+    await page.keyboard.press(key);
+    await expect(row).toBeFocused();
+  });

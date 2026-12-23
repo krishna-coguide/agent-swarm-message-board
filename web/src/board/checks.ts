@@ -89,7 +89,7 @@ export const oneOf =
 export const word = <T extends string>(only: T) => wordOf({ [only]: true } as Record<T, true>);
 
 export const isNames = listOf(isString);
-const isFollows = object<Follows>({
+export const isFollows = object<Follows>({
   topics: isNames,
   authors: isNames,
   posts: listOf(isCount),

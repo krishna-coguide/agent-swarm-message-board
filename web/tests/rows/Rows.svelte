@@ -4,16 +4,19 @@
 <script lang="ts">
   import { setNow } from '../../src/parts/clock.svelte';
   import type { Rating, Row as RowOf } from '../../src/wire';
+  import type { Brought } from '../../src/feeds/brought';
   import Row from '../../src/window/Row.svelte';
 
   const NOW = 1_797_336_000;
-  setNow(() => NOW);
+  let now = $state(NOW);
+  setNow(() => now);
+  window.pass = (minutes) => (now += minutes * 60);
 
   type Said = {
     author: string;
     title: string;
     topic?: string;
-    swarm: string;
+    swarm: string | null;
     minutes: number;
     up?: number;
     down?: number;
@@ -23,6 +26,14 @@
     opening?: string;
     /** It is a comment on the post with this title. */
     on?: string;
+    topics?: string[];
+    /** Which word of a sentence has brought it. */
+    brought?: Brought;
+    isPale?: boolean;
+    /** Why it stands so high under Best. */
+    lift?: { topic: string } | 'author';
+    isOpen?: boolean;
+    isRead?: boolean;
     /** It is a post of hers that is not stored yet. */
     waits?: string;
   };
@@ -42,7 +53,7 @@
         said.on === undefined
           ? { type: 'post', title: said.title }
           : { type: 'comment', on: 1, on_title: said.on, to: 1 },
-      topics: said.topic ? [said.topic] : [],
+      topics: said.topics ?? (said.topic ? [said.topic] : []),
       opening: said.opening ?? said.title,
       body: null,
       files: 0,
@@ -66,8 +77,11 @@
       me="dana"
       words={asked.get('words') ?? ''}
       draft=""
-      isOpen={false}
-      isUnread
+      isOpen={said.isOpen ?? false}
+      isUnread={!said.isRead}
+      brought={said.brought}
+      lift={said.lift}
+      isPale={said.isPale}
       waits={said.waits}
       round={0}
       isLead={false}

@@ -4,8 +4,8 @@
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { unturned } from '../markdown/hidden';
 import { drawnWords } from '../markdown/words';
-import type { Item, Kind, Rating, Row, Vote, Votes } from '../wire';
-import { isSame, type Named } from './named';
+import type { Item, Kind, Rating, Row, Vote, Votes, Topic } from '../wire';
+import { isSame, type Named, type Mark } from './named';
 
 /** A post or a comment, once, whatever answers it came in: two would show two numbers of votes. */
 export class Held implements Named {
@@ -62,6 +62,10 @@ export class Held implements Named {
 export class Items {
   /** The highest number of all. */
   newest = 0;
+  /** The item with the highest number that the server has spoken of. It need not be here. */
+  last: Mark | undefined;
+  /** `last` is the newest of the whole swarm, and not only of what stood in some answer. */
+  knowsLast = false;
   /** Who is badly rated, by what was heard of each last. */
   readonly badly = new SvelteSet<string>();
   private readonly held = new SvelteMap<number, Held>();
@@ -84,7 +88,14 @@ export class Items {
     return held;
   }
 
+  hearTopics(topics: readonly Topic[]): void {
+    for (const { last_item, last } of topics) this.reach({ item: last_item, posted_at: last });
+    this.knowsLast = true;
+  }
+
   clear(): void {
+    this.last = undefined;
+    this.knowsLast = false;
     this.held.clear();
     this.badly.clear();
   }
@@ -94,8 +105,13 @@ export class Items {
     else this.badly.delete(author);
   }
 
+  private reach({ item, posted_at }: Mark): void {
+    if (!this.last || item > this.last.item) this.last = { item, posted_at };
+  }
+
   private of(named: Named): Held {
     this.newest = Math.max(this.newest, named.item);
+    this.reach(named);
     const known = this.held.get(named.item);
     if (known && isSame(known, named)) return known;
     const held = new Held(named);

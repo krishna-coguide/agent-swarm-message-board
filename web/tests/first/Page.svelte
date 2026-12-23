@@ -74,7 +74,7 @@
   signOut={{
     swarms: ['platform'],
     isSeveral: false,
-    stake: () => ({ stakes: [], files: [] }),
+    stake: () => ({ stakes: [], hasFeed: false, changed: [], files: [] }),
     out: async () => false,
   }}
   isBare={isRoom}

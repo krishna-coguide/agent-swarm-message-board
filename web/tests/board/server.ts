@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Page, WebSocketRoute } from '@playwright/test';
+import examples from '../../../crates/wire/examples.json' with { type: 'json' };
 import type { AnyCall } from '../../src/board/checks';
+import type { Step } from '../../src/feeds/press';
+import { Feeds } from '../feeds/feeds';
 import type {
   Choices,
   Follows,
@@ -16,6 +19,9 @@ import type {
 } from '../../src/wire';
 
 const START = 1_797_902_000;
+/** When a page is opened for it: on the day after. By the date of the machine its posts would get older from
+ * day to day, and what the page says of them another one. */
+export const NOW = Date.UTC(2026, 11, 23, 14);
 
 type Message = { type: string; id: number; call: AnyCall };
 /** Whom it was opened for, and the numbers of its `watch` calls. */
@@ -51,6 +57,8 @@ export class Server {
   followedAuthors: string[] = [];
   /** In a subscription that she has made in a terminal. */
   elsewhere: Partial<Follows> | null = null;
+  /** Those with a name. */
+  readonly feeds = new Feeds();
   /** By the number of the post. */
   readonly ranks = new Map<number, number>();
   /** Who is found by the beginning of a name. */
@@ -61,6 +69,8 @@ export class Server {
   talksWith: TalksWith | null = null;
   /** Instead of `welcome`. */
   refusal: Refusal | null = null;
+  /** Instead of any rows. */
+  givesNoRows: Refusal | null = null;
   /** Instead of storing anything. */
   takesNothing: Refusal | null = null;
   /** The hashes of what has gone up. The kinds are no matter here. */
@@ -86,6 +96,28 @@ export class Server {
   }
 
   async open(page: Page): Promise<void> {
+    // Only the date is another one. Playwright's clock would take the real frames and timers away too. What a
+    // test puts in by `addInitScript` still has that of the machine.
+    await page.addInitScript((ahead) => {
+      const shift = () => {
+        const { Date, requestAnimationFrame } = window;
+        // For another server it has been done. A test's own clock is known by its frames.
+        const isReal = [Date, requestAnimationFrame].every((one) =>
+          `${one}`.includes('[native code]'),
+        );
+        if (!isReal) return;
+        window.Date = class extends Date {
+          constructor(...given: [] | [number]) {
+            super(...(given.length ? given : ([Date.now() + ahead] as const)));
+          }
+          static override now(): number {
+            return Date.now() + ahead;
+          }
+        } as DateConstructor;
+      };
+      // Before the scripts of the page, and after such a clock, which would count on from the other date.
+      document.addEventListener('readystatechange', shift, { once: true });
+    }, NOW - Date.now());
     await page.routeWebSocket(`**/s/${this.swarm}/socket`, (route) => {
       if (this.away === page) return void route.close();
       const line: Line = { route, name: '' };
@@ -199,8 +231,11 @@ export class Server {
       case 'watch':
         return { type: 'watching' };
       case 'feed': {
-        const { before, words, source } = call;
+        const { before, source, words } = call;
         if (source.type === 'author' && source.name === this.nobody) return { code: 'not_found' };
+        if (this.givesNoRows) return this.givesNoRows;
+        if (source.type === 'subscription' && !this.subscriptions()[source.name])
+          return { code: 'subscription_gone', name: source.name };
         const sought = words?.toLowerCase().split(/\s+/) ?? [];
         const all = this.rowsOf(source)
           .filter(({ item }) => item < (before ?? Infinity))
@@ -297,6 +332,12 @@ export class Server {
           })),
         };
       case 'subscribe':
+        if (call.name !== 'following') return this.held('subscribed', call);
+        if (
+          this.followedTopics.length + this.followedAuthors.length + this.following.length >=
+          examples.limits.subscription_max_parts
+        )
+          return { code: 'invalid', field: 'subscription', problem: 'too_many' };
         this.following.push(...call.add.posts);
         this.followedAuthors.push(...call.add.authors);
         return {
@@ -306,6 +347,7 @@ export class Server {
           unknown_authors: [],
         };
       case 'unsubscribe': {
+        if (call.name !== 'following') return this.held('unsubscribed', call);
         const { remove } = call;
         this.following = this.following.filter(
           (post) => remove.type === 'parts' && !remove.posts.includes(post),
@@ -325,12 +367,23 @@ export class Server {
     }
   }
 
+  private held(type: string, call: Step): object {
+    const holds = this.feeds.answer(call);
+    if (holds && 'code' in holds) return holds;
+    return {
+      type,
+      holds,
+      ...(type === 'subscribed' && { unused_topics: [], unknown_authors: [] }),
+    };
+  }
+
   private subscriptions(): Record<string, Follows> {
     const following = this.follows();
     return {
       ...(following.posts.length + following.topics.length + following.authors.length && {
         following,
       }),
+      ...Object.fromEntries(this.feeds),
       ...(this.elsewhere && { terminal: { ...following, posts: [], ...this.elsewhere } }),
     };
   }
@@ -349,8 +402,17 @@ export class Server {
     switch (source.type) {
       case 'choices':
         return this.items.filter(
-          ({ kind }) => kind.type === 'comment' && source.posts.includes(kind.on),
+          ({ kind, topics, author }) =>
+            source.everything ||
+            source.authors.includes(author) ||
+            (kind.type === 'comment'
+              ? source.posts.includes(kind.on)
+              : topics.some((name) => source.topics.includes(name))),
         );
+      case 'subscription': {
+        const holds = this.subscriptions()[source.name];
+        return holds ? this.rowsOf({ type: 'choices', ...holds }) : [];
+      }
       case 'swarm':
         return this.items.filter(({ kind }) => kind.type === 'post');
       case 'inbox':

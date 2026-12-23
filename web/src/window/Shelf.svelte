@@ -11,6 +11,8 @@
     nameWidth?: number | null;
     /** What stands beside the name. */
     beside: Snippet;
+    /** Above the name. */
+    above?: Snippet;
     /** In the place of the name and what is beside it. */
     head?: Snippet;
     /** Right below the head, and stays there while the rows scroll. */
@@ -38,6 +40,7 @@
     name,
     nameWidth = null,
     beside,
+    above,
     head,
     note,
     corner,
@@ -117,6 +120,7 @@
   {#if head}
     {@render head()}
   {:else}
+    {@render above?.()}
     <header>
       <h1
         tabindex="-1"
@@ -232,8 +236,8 @@
     padding-top: 2px;
   }
 
-  /* From the start, or the rows would move when something new stands beside it. */
-  .rows > :global(.corner + :is(h2, .order)) {
+  /* From the start, or the rows would move when something new stands in it or beside it. */
+  .rows > :global(:is(.corner + :is(h2, .order), .order.low)) {
     padding-bottom: 13px;
   }
 
@@ -438,7 +442,7 @@
       padding-inline: 18px;
     }
 
-    .rows > :global(.corner + :is(h2, .order)) {
+    .rows > :global(:is(.corner + :is(h2, .order), .order.low)) {
       padding-bottom: 5px;
     }
 

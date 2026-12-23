@@ -310,17 +310,18 @@ acceptable and lag handled. A channel send is not durable delivery.
   drawn; links, what has `data-leads` and form fields take it at once. A press that was held
   starts the half second anew, so quick presses at one place wait for a pause. A test that
   presses sooner loads the page with `web/tests/press.ts::loadAnew`. Write no timer of your
-  own, and ask four things of a new button:
+  own, and ask five things of a new button:
   - Does it only lead somewhere? Mark it with `data-leads`, so that "Back" twice goes two
     steps. A link needs no mark. Ground that closes something when it is pressed gets
     `data-acts`.
   - Can't it be undone, and does it appear where somebody may just have pressed? Use
-    `notAtOnce` (`web/src/frame/Question.svelte`). It does not stop the keyboard, so put
-    the focus on what changes nothing. A form field or its label takes the second press all
-    the same, so that a double tap leaves somebody in it; if one that must not can appear
-    there, put `notAtOnce` around both.
+    `notAtOnce` (`web/src/frame/Question.svelte`). It stops a second key too, and one held
+    down, but the focus still belongs on what changes nothing. A form field or its label
+    takes the second press all the same, so that a double tap leaves somebody in it; if one
+    that must not can appear there, put `notAtOnce` around both. Against a hand alone use
+    `letThrough`, which leaves nothing to clean up (`web/src/window/Post.svelte::showSent`).
   - Does it stay but change what it does after a press beside it? The page does not see
-    that. Call `notAtOnce(button)` when it changes
+    that. Call `notAtOnce(button)` when it changes, and return what it gives back
     (`web/src/writing/Foot.svelte::notAsItWakes`).
   - Would the second press take back what the first one sent or stored, as on a switch, or
     send or store it again, or can the next one with the same words move up into its place?
@@ -331,12 +332,17 @@ acceptable and lag handled. A channel send is not durable delivery.
     and on `mousedown` too if the caret should stay in the field
     (`web/src/window/Reply.svelte`). So has one with `popovertarget`, or a double press
     opens the menu and shuts it again (`web/src/frame/Menu.svelte`).
+  - Does a press beside it take back what it has asked or opened? That is heard on
+    `pointerdown`, which the page does not hold back. Ask `isSecondPress()` there and not
+    `isRepeated()`: it says so whatever the second one meets
+    (`web/src/feeds/Naming.svelte`).
 
   Check: read each hit of `DOUBLE_MS` and `detail` outside `double.ts`; one that only
-  tells the keyboard from a hand is fine. At a phone's width, by finger, in WebKit and
-  Firefox: one tap on the button and one 4 px beside it must act as before; then two taps
-  180 ms apart. Tests: `web/tests/twice.spec.ts`. Before you press twice at one place in a
-  test, read `later` in `web/tests/press.ts`.
+  tells the keyboard from a hand is fine, or also stops a double click slower than that, as
+  `web/src/feeds/Spot.svelte::press`. At a phone's width, by finger, in WebKit and Firefox:
+  one tap on the button and one 4 px beside it must act as before; then two taps 180 ms
+  apart. Tests: `web/tests/twice.spec.ts`. Before you press twice at one place in a test,
+  read `later` and `laterOpen` in `web/tests/press.ts`.
 - What the browser keeps for a name stands under `web/src/remembered.ts::keyOf`, because
   signing out clears by that beginning. Only that file keeps anything about a name
   elsewhere, and clears it itself. Before you write words that somebody has begun,

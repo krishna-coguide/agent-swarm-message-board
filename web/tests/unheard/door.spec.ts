@@ -37,6 +37,8 @@ test('the last swarm is closed: all she began stands at its door, and one press 
     for (const [id, text] of Object.entries(texts)) window.lay({ id, owner, text });
     const reply = { ...EMPTY, body: 'I can call them', changedAt: 1 };
     localStorage.setItem('of/support/dana/draft/1/5', JSON.stringify(reply));
+    // A feed that she had begun could never be kept there.
+    localStorage.setItem('of/support/dana/sentence', '{}');
   });
   await open(page);
   await expect(says(page)).toHaveText('This is yours.');

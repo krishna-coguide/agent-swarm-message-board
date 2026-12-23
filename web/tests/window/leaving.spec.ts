@@ -47,6 +47,35 @@ for (const [files, says] of [
     await expect(lines.nth(2)).toHaveText(`But the post with ${says}`);
   });
 
+for (const [stakes, hasFeed, changedFeeds, says] of [
+  [[], true, [], 'the feed you have begun'],
+  [['begun'], true, [], 'what you have not posted, and the feed you have begun'],
+  [['unconfirmed'], true, [], 'words that may not have arrived, and the feed you have begun'],
+  [[], false, ['morning'], 'the changes you have not kept in morning'],
+  [
+    ['begun'],
+    false,
+    ['morning'],
+    'what you have not posted, and the changes you have not kept in morning',
+  ],
+  [[], true, ['morning'], 'the feed you have begun, and the changes you have not kept in morning'],
+  [
+    ['unconfirmed'],
+    true,
+    ['morning', 'support-escalations-emea-west-24'],
+    'words that may not have arrived, the feed you have begun, and the changes you have not kept in morning and support-escalations-emea-west-24',
+  ],
+] as const)
+  test(`what goes of her feeds is named: ${says}`, async ({ dana, page }) => {
+    await begin(page, false, ...stakes);
+    await page.addInitScript((set) => Object.assign(window, set), { hasFeed, changedFeeds });
+    await dana.open();
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Sign out of platform' }).click();
+    const lines = page.getByRole('alert').getByRole('paragraph');
+    await expect(lines.nth(1)).toHaveText(`Signing out clears ${says}.`);
+  });
+
 test('another file is another loss, also where the sentence only counts it', async ({
   dana,
   page,
@@ -60,11 +89,14 @@ test('another file is another loss, also where the sentence only counts it', asy
   await page.getByRole('button', { name: 'Sign out of platform' }).click();
   await lose('october.png', 'roof.jpg', 'hours.txt');
   const answer = page.getByRole('button', { name: 'Sign out', exact: true });
+  // In its first half second it takes no key.
+  await expect(answer).toHaveCSS('pointer-events', 'auto');
   await answer.press('Enter');
   await expect(page.getByRole('button', { name: 'Stay' })).toBeFocused();
   await expect(dana.link(/^platform$/)).toBeVisible();
   // Less than was named goes at one press.
   await lose('roof.jpg');
+  await expect(answer).toHaveCSS('pointer-events', 'auto');
   await answer.press('Enter');
   await expect(dana.link(/^platform$/)).toHaveCount(0);
 });
@@ -129,6 +161,8 @@ test('what has come since she was asked is named at the press, and only the next
   await expect(answer).toBeVisible();
   await expect(page.getByText(words)).toHaveCount(0);
   await page.evaluate(() => (window.stakes = ['begun']));
+  // In its first half second it takes no key either.
+  await expect(answer).toHaveCSS('pointer-events', 'auto');
   await answer.press('Enter');
   await expect(page.getByText(words)).toBeVisible();
   // Enter once more, or held, is no answer to it.
@@ -157,6 +191,7 @@ test('the line has dropped, and what has come since is named there too, beside a
   await expect(page.getByRole('button', { name: 'Stay' })).toHaveCount(0);
   await page.evaluate(() => (window.stakes = ['begun']));
   const answer = page.getByRole('button', { name: 'Sign out of office' });
+  await expect(answer).toHaveCSS('pointer-events', 'auto');
   await answer.press('Enter');
   await expect(alert).toHaveText(
     /^You are still in office\. The connection dropped\.\s*Signing out clears what you have not posted\.$/,

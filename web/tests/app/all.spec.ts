@@ -85,6 +85,21 @@ test('replies begun on both stand each in its own row, and go each to its own sw
   expect(said(platform)).toHaveLength(1);
 });
 
+test('she follows fifty in the swarm of the open post: the way to all of them leads there', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  store(platform, 'Refunds fail', 2);
+  store(support, 'Promises', 1);
+  support.followedTopics = Array.from({ length: 50 }, (_, index) => `topic-${index}`);
+  await page.goto('/?in=support&item=1');
+  await expect(title(page)).toHaveText('Promises');
+  await post(page).getByRole('button', { name: 'Follow this post' }).click();
+  await post(page).getByRole('link', { name: 'See them all' }).click();
+  await expect(page).toHaveURL('/s/support/following');
+  await expect(page.getByRole('heading', { name: 'Following', level: 1 })).toBeVisible();
+});
+
 test('while the swarm of the address is late nothing else opens in its place', async ({
   page,
   swarms: { platform, support },
@@ -180,6 +195,115 @@ test('from a page that she opened from the feed of all, the way back leads there
   await page.evaluate(() => void navigation.navigate('/s/support/by/heron'));
   await press(page, 'Feed');
   await expect(page).toHaveURL('/');
+});
+
+test('what she opened from behind her bird leads back there, but her own page and New post do not', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  support.name = 'dana-s';
+  await page.addInitScript(() => localStorage.setItem('name/support', 'dana-s'));
+  store(support, 'Promises', 2);
+  store(platform, 'Refunds fail', 1);
+  for (const { feeds } of [platform, support])
+    feeds.set('following', { topics: [], authors: ['heron'], posts: [], everything: false });
+  const hers = page.getByRole('region', { name: 'Yours' });
+  const open = () => page.getByRole('button', { name: /, yours/ }).click();
+  await page.goto('/s/support/');
+  await open();
+  await hers.getByRole('link', { name: /^heron/ }).click();
+  await expect(page).toHaveURL('/s/support/by/heron');
+  await expect(hers).toHaveCount(0);
+  await press(page, 'dana-s');
+  await expect(hers).toBeVisible();
+
+  await hers.getByRole('link', { name: /^dana-s/ }).click();
+  await press(page, 'support');
+  await expect(page).toHaveURL('/s/support/');
+  await expect(hers).toHaveCount(0);
+
+  await open();
+  await page.getByRole('link', { name: 'New post' }).click();
+  await press(page, 'Close');
+  await expect(page).toHaveURL('/s/support/');
+  await expect(hers).toHaveCount(0);
+
+  // At the feed of all it is the name in the swarm she was in last, and once she comes back that is another.
+  await page.getByRole('link', { name: 'Feed' }).click();
+  await open();
+  await expect(hers.locator('.her b')).toHaveText('dana-s');
+  await hers.getByRole('link', { name: 'heron in platform' }).click();
+  await press(page, 'dana');
+  await expect(page).toHaveURL('/');
+  await expect(hers.locator('.her b')).toHaveText('dana');
+});
+
+test('on the phone the heading behind her bird opens Following, a row its feed, and both lead back there', async ({
+  page,
+  swarms: { support },
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const about = { topics: ['talk'], authors: [], posts: [], everything: false };
+  store(support, 'Promises', 2);
+  support.feeds.set('following', about);
+  support.feeds.set('morning', about);
+  const hers = page.getByRole('region', { name: 'Yours' });
+  await page.goto('/s/support/');
+  await page.getByRole('button', { name: /^dana, yours/ }).click();
+  for (const [name, address] of [
+    ['Following', '/s/support/following'],
+    ['morning', '/s/support/feed/morning'],
+  ] as const) {
+    await hers.getByRole('link', { name }).click();
+    await expect(page).toHaveURL(address);
+    await expect(row(page, 'Promises')).toBeVisible();
+    await press(page, 'dana');
+    await expect(hers).toBeVisible();
+  }
+  // From a post to whoever wrote it, and back: the page is made anew while the post lies open.
+  await hers.getByRole('link', { name: 'morning' }).click();
+  await row(page, 'Promises').click();
+  await post(page).getByRole('link', { name: 'heron' }).first().click();
+  await expect(page).toHaveURL('/s/support/by/heron');
+  await page.goBack();
+  await expect(title(page)).toHaveText('Promises');
+  await page.goBack();
+  await press(page, 'dana');
+  await expect(hers).toBeVisible();
+});
+
+test('on the phone a topic has a way back only if it was opened from behind her bird, and keeps it', async ({
+  page,
+  swarms: { support },
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  store(support, 'Promises', 2);
+  support.followedTopics = ['talk'];
+  const hers = page.getByRole('region', { name: 'Yours' });
+  const way = page.locator('section.list').getByRole('button', { name: 'dana', exact: true });
+  const name = page.locator('section.list h1');
+  const go = (address: string) =>
+    page.evaluate((address) => void navigation.navigate(address), address);
+  await page.goto('/s/support/');
+  await go('/s/support/topic/talk');
+  await expect(name).toHaveText('talk');
+  await expect(way).toHaveCount(0);
+
+  await go('/s/support/');
+  await expect(name).toHaveText('support');
+  await page.getByRole('button', { name: /^dana, yours/ }).click();
+  await hers.getByRole('link', { name: 'talk' }).click();
+  await expect(page).toHaveURL('/s/support/topic/talk');
+  await expect(way).toBeVisible();
+  await row(page, 'Promises').click();
+  await post(page).getByRole('link', { name: 'heron' }).first().click();
+  await expect(page).toHaveURL('/s/support/by/heron');
+  await page.goBack();
+  await expect(title(page)).toHaveText('Promises');
+  await page.goBack();
+  await way.click();
+  await expect(hers).toBeVisible();
 });
 
 test('on the phone too the feed of one swarm has its name, and so has the way back to it', async ({
@@ -712,6 +836,38 @@ test('the row that had the focus is gone with its swarm: the other rows still ma
   await expect.poll(async () => (await row.boundingBox())?.height).toBe(48);
 });
 
+/** The window is just high enough for four topics that move and `answers`, which she follows, and the page
+ * knows it. */
+async function leaveNoRoom(page: Page): Promise<void> {
+  const box = lists(page).locator('.lists');
+  const room = () =>
+    box.evaluate((all) => {
+      const last = all.lastElementChild as HTMLElement;
+      const end =
+        last.offsetTop + last.offsetHeight + parseFloat(getComputedStyle(all).paddingBottom);
+      return all.clientHeight - end;
+    });
+  await expect(lists(page).getByRole('link', { name: 'answers' })).toBeVisible();
+  await expect(moving(page)).toHaveCount(4);
+  await page.setViewportSize({ width: 1280, height: 720 - (await room()) });
+  await expect.poll(room).toBe(0);
+  // WebKit tells of the new height only later, and with that Moving is made anew.
+  await box.evaluate((all) => new Promise((done) => new ResizeObserver(done).observe(all)));
+  await expect(moving(page)).toHaveCount(4);
+}
+const moving = (page: Page) => lists(page).locator('.moving').getByRole('link');
+/** The line is back, and the page has heard what she follows there. */
+async function comeBack(page: Page, server: Server): Promise<void> {
+  const asked = () => server.calls.filter(({ type }) => type === 'subscriptions').length;
+  const before = asked();
+  // After a second break the pause is up to 2 s.
+  await expect(async () => {
+    await waitOnce(page);
+    expect(asked()).toBe(before + 1);
+  }).toPass();
+  await waitOnce(page);
+}
+
 test('Moving gives way for a word below its swarm, and comes back only when it is made anew', async ({
   page,
   swarms: { platform },
@@ -724,34 +880,41 @@ test('Moving gives way for a word below its swarm, and comes back only when it i
     platform.store('heron', null, topic, [topic]);
   platform.speaking = ['heron'];
   await page.goto('/');
-  const row = lists(page).getByRole('link', { name: /^customer-support/ });
-  const topics = lists(page).locator('.moving').getByRole('link');
-  await expect(topics).toHaveCount(4);
-  const room = () =>
-    lists(page)
-      .locator('.lists')
-      .evaluate((all) => {
-        const last = all.lastElementChild as HTMLElement;
-        const end =
-          last.offsetTop + last.offsetHeight + parseFloat(getComputedStyle(all).paddingBottom);
-        return all.clientHeight - end;
-      });
-  await page.setViewportSize({ width: 1280, height: 720 - (await room()) });
-  await expect.poll(room).toBe(0);
-  await expect(topics).toHaveCount(4);
-  // Only the word is asked about here. With the new line comes once more what she follows there, and with
-  // that Moving is made anew.
-  const { promise, resolve } = Promise.withResolvers<boolean>();
-  long.onCall = ({ type }) => type !== 'subscriptions' || promise;
-  await long.stayCut();
-  await expect(topics).toHaveCount(3);
-  await letIn(page, long);
-  await expect(row).toHaveAccessibleName('customer-support');
-  await expect(topics).toHaveCount(3);
-  resolve(true);
+  await leaveNoRoom(page);
+  await long.cut();
+  await expect(moving(page)).toHaveCount(3);
+  await comeBack(page, long);
+  await expect(
+    lists(page).getByRole('link', { name: 'customer-support', exact: true }),
+  ).toBeVisible();
+  await expect(moving(page)).toHaveCount(3);
   await lists(page).getByRole('link', { name: 'platform' }).click();
   await lists(page).getByRole('link', { name: 'Feed' }).click();
-  await expect(topics).toHaveCount(4);
+  await expect(moving(page)).toHaveCount(4);
+});
+
+test('she follows a topic more in another tab, and then one less: Moving gives way for its row, and comes back', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  support.followedTopics = ['answers'];
+  for (const topic of ['payments', 'refunds', 'pricing', 'incidents'])
+    platform.store('heron', null, topic, [topic]);
+  platform.speaking = ['heron'];
+  await page.goto('/');
+  await leaveNoRoom(page);
+  const row = lists(page).getByRole('link', { name: 'releases' });
+  // The page asks for it when its line is back.
+  support.followedTopics = ['answers', 'releases'];
+  await support.cut();
+  await comeBack(page, support);
+  await expect(row).toBeVisible();
+  await expect(moving(page)).toHaveCount(3);
+  support.followedTopics = ['answers'];
+  await support.cut();
+  await comeBack(page, support);
+  await expect(row).toHaveCount(0);
+  await expect(moving(page)).toHaveCount(4);
 });
 
 test('with the phone nothing opens by itself, and the open post says its swarm', async ({

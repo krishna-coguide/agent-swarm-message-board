@@ -40,7 +40,7 @@
   signOut={{
     swarms: ['platform'],
     isSeveral: true,
-    stake: () => ({ stakes: [], files: [] }),
+    stake: () => ({ stakes: [], hasFeed: false, changed: [], files: [] }),
     out: async () => true,
   }}
   finding={page.type === 'topics'

@@ -242,7 +242,22 @@ export class LiveTogether implements Together {
     const has = (id: string, name: string) => this.uploads.bytesOf(id, name) !== null;
     const files = this.anywhere.onlyIn(leaving, has, staying);
     const all = ['begun', 'unconfirmed'] as const;
-    return { stakes: all.filter((one) => stakes.includes(one)), files };
+    // A closed swarm takes none any more.
+    const open = leaving.filter((swarm) => !this.isClosed(swarm));
+    const hasFeed = open.some((swarm) => this.hasFeedIn(swarm));
+    const changed = open.flatMap((swarm) => this.sessions.get(swarm)?.mine?.presses.changed ?? []);
+    return {
+      stakes: all.filter((one) => stakes.includes(one)),
+      hasFeed,
+      changed: changed.filter((name, at) => changed.indexOf(name) === at),
+      files,
+    };
+  }
+
+  private hasFeedIn(swarm: string): boolean {
+    const who = this.whoIn(swarm);
+    const isUnkept = this.sessions.get(swarm)?.mine?.presses.hasUnkept ?? false;
+    return isUnkept || (who !== undefined && new Kept(who.swarm, who.name).hasSentence());
   }
 
   wordsIn(swarm: string): readonly Words[] {
@@ -359,7 +374,8 @@ export class LiveTogether implements Together {
    * going up there says nothing: it never ends. */
   private unkeptOf({ swarm, unkept }: LiveSession): Unkept {
     if (unkept === 'words' || !this.isClosed(swarm)) return unkept;
-    return inFiles(this.wordsIn(swarm).flatMap(({ files }) => files));
+    const isFile = unkept === 'file' || unkept === 'files';
+    return inFiles(this.wordsIn(swarm).flatMap(({ files }) => files)) ?? (isFile ? null : unkept);
   }
 
   private isClosed(swarm: string | null): boolean {
@@ -367,9 +383,12 @@ export class LiveTogether implements Together {
     return typeof refusal === 'object' && refusal?.code === 'swarm_closed';
   }
 
-  get isOnItsWay(): boolean {
+  get isUnsettled(): boolean {
     const all = this.known.flatMap(({ writing }) => writing?.unsettled ?? []);
-    return all.some(({ state }) => state.type !== 'refused');
+    return (
+      all.some(({ state }) => state.type !== 'refused') ||
+      this.known.some(({ mine }) => mine?.presses.isOnItsWay)
+    );
   }
 
   get draftBoard(): LiveBoard | null {

@@ -4,7 +4,7 @@
 <script lang="ts">
   import { onDestroy, tick } from 'svelte';
   import Icon from '../parts/Icon.svelte';
-  import { allOf, clearedBy, type Lost, type SigningOut, without } from '../signOut';
+  import { allOf, clearedBy, goesWith, type Lost, type SigningOut, without } from '../signOut';
   import Question from './Question.svelte';
 
   type Props = {
@@ -21,12 +21,15 @@
   const isIn = <One,>(some: readonly One[], all: readonly One[]) =>
     some.every((one) => all.includes(one));
 
+  /** Another one each time, as each question is. */
+  const nothing = (): Lost => ({ stakes: [], hasFeed: false, changed: [], files: [] });
+
   let stage = $state<'row' | 'asked' | 'dropped'>('row');
   /** What stands there would be lost. Another one with each question. */
-  let named = $state.raw<Lost>({ stakes: [], files: [] });
-  const above = $derived(said?.stakes ?? []);
+  let named = $state.raw(nothing());
+  const above = $derived(said ? goesWith(said) : []);
   const losses = $derived(
-    [isIn(named.stakes, above) ? null : clearedBy(named), without(named)].filter(
+    [isIn(goesWith(named), above) ? null : clearedBy(named), without(named)].filter(
       (loss) => loss !== null,
     ),
   );
@@ -70,7 +73,8 @@
     for (const swarm of [...signOut.swarms]) {
       // Another tab can have kept something since. Nothing goes that does not stand here.
       const now = signOut.stake();
-      if (!isIn(now.stakes, [...above, ...named.stakes]) || !isIn(now.files, named.files)) {
+      const isSaid = isIn(goesWith(now), [...above, ...goesWith(named)]);
+      if (!isSaid || !isIn(now.files, named.files)) {
         named = now;
         return;
       }
@@ -78,7 +82,7 @@
       if (answered !== question) return;
       if (isOut) continue;
       stage = 'dropped';
-      named = { stakes: [], files: [] };
+      named = nothing();
       return;
     }
     // Still here if she has come in again in another tab.
