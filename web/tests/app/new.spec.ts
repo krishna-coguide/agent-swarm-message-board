@@ -458,9 +458,84 @@ test.describe('a photo is still being read for her next post, and one for suppor
     await read();
     await expect(page.getByRole('figure')).toHaveCount(1);
     expect(await begun(page)).toEqual([
-      'Day 21: Day 21.\n\n![](<photo-2.png>)',
+      'Day 21: Day 21.\n\n![](<photo.png>)',
       'Restores: ![](<photo.png>)',
     ]);
+  });
+
+  test('that one is posted meanwhile: the photo stays with the next one', async ({
+    page,
+    swarms: { support },
+  }) => {
+    const { read } = await begin(page, support, 'Restores');
+    await refuse(page, support);
+    support.takesNothing = null;
+    await later(page);
+    await button(page, 'Post in #releases').click();
+    await expect(page.getByText('Everyone in support can read it now.')).toBeVisible();
+    await read();
+    expect(posts(support).at(-1)).toMatchObject({ title: 'Day 21', files: [] });
+    await page.keyboard.press('c');
+    await expect(title(page)).toHaveValue('Restores');
+    await expect(photo(page)).toBeVisible();
+    await expect(button(page, 'Add it again')).toHaveCount(0);
+  });
+
+  test('both have a picture of one name: each is posted with its own', async ({
+    page,
+    swarms: { support },
+  }) => {
+    const other = {
+      ...PHOTO,
+      buffer: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+        'base64',
+      ),
+    };
+    const add = async (file: typeof PHOTO) => {
+      await page.locator('input[type=file]').setInputFiles(file);
+      await expect(page.getByRole('figure')).toHaveCount(1);
+    };
+    await page.goto('/new');
+    support.takesNothing = { code: 'over_limit', limit: 'items', seconds: 60 };
+    await title(page).fill('Day 21');
+    await add(other);
+    await choose(page, 'promises', 'support');
+    await button(page, 'Post to support').click();
+    await expect(button(page, 'Take back')).toBeVisible();
+    await button(page, 'Close').click();
+    await page.keyboard.press('c');
+    await title(page).fill('Restores');
+    await add(PHOTO);
+    await button(page, 'Close').click();
+    await page
+      .getByRole('link', { name: /Day 21/ })
+      .first()
+      .click();
+    await later(page);
+    await button(page, 'Take back').click();
+    support.takesNothing = null;
+    const asks = page.waitForEvent('dialog');
+    await page.evaluate(() => void setTimeout(() => location.reload()));
+    await page.clock.runFor(10);
+    await (await asks).dismiss();
+    await later(page);
+    await button(page, 'Post to support').click();
+    await expect(page.getByText('Everyone in support can read it now.')).toBeVisible();
+    await later(page);
+    await page.keyboard.press('c');
+    await expect(title(page)).toHaveValue('Restores');
+    await expect(photo(page)).toBeVisible();
+    await expect(button(page, 'Add it again')).toHaveCount(0);
+    await choose(page, 'promises', 'support');
+    await later(page);
+    await button(page, 'Post to support').click();
+    await expect.poll(() => support.items.at(-1)?.kind).toMatchObject({ title: 'Restores' });
+    const files = posts(support)
+      .slice(-2)
+      .map((call) => 'files' in call && call.files[0]?.file);
+    expect(new Set(files).size).toBe(2);
+    expect(support.files.size).toBe(2);
   });
 });
 
