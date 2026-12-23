@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { type Snippet, tick } from 'svelte';
 
   /** The line between the head of a list and its rows. */
   type Props = {
@@ -17,12 +17,21 @@
     children?: Snippet;
   };
   let { chosen, canBest = false, isLow = false, onchoose, children }: Props = $props();
+
+  /** The list is another one then, and the hand stays on the word it has pressed, unless she is writing. */
+  async function choose(isBest: boolean): Promise<void> {
+    onchoose?.(isBest);
+    await tick();
+    if (document.activeElement !== document.body) return;
+    const pressed = document.querySelector<HTMLElement>('.order [aria-pressed="true"]');
+    pressed?.focus({ preventScroll: true });
+  }
 </script>
 
 {#if chosen}
   <div class={{ order: true, low: isLow }} role="group" aria-label="Order">
-    <button aria-pressed={chosen === 'newest'} onclick={() => onchoose?.(false)}>Newest</button>
-    <button aria-pressed={chosen === 'best'} disabled={!canBest} onclick={() => onchoose?.(true)}>
+    <button aria-pressed={chosen === 'newest'} onclick={() => void choose(false)}>Newest</button>
+    <button aria-pressed={chosen === 'best'} disabled={!canBest} onclick={() => void choose(true)}>
       Best
     </button>
     {@render children?.()}
@@ -91,7 +100,15 @@
     padding-inline: 18px;
 
     > :global(.fresh) {
+      position: relative;
       margin-block: -9px;
+    }
+
+    /* Larger to the finger, as far as the first row leaves room. */
+    > :global(.fresh)::after {
+      position: absolute;
+      inset: 0 0 -4px;
+      content: '';
     }
   }
 </style>

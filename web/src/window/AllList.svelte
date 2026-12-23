@@ -121,13 +121,13 @@
     common.places[isChosen ? BEST_PLACE : placeOf('')] = 0;
     common.isBest = isChosen;
     common.heldOver = isChosen && best?.isComing ? orderNow : null;
-    isPressed = true;
+    isPressed = common.heldOver !== null;
   }
-  // The list is drawn anew, perhaps only later, and the hand stays on the word it has pressed.
+  // An order that was held gives way long after the press. The list is drawn anew then, and the hand stays
+  // on the word.
   $effect(() => {
-    void [common.isBest, isBest];
-    if (!isPressed) return;
-    isPressed = isHeld;
+    if (isHeld || !isPressed) return;
+    isPressed = false;
     if (document.activeElement !== document.body) return;
     const pressed = document.querySelector<HTMLElement>('.order [aria-pressed="true"]');
     pressed?.focus({ preventScroll: true });
