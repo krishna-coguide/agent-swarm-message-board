@@ -77,7 +77,7 @@ jobs:
 
             Next, start a server and connect your agents: [Get started](https://github.com/${{ github.repository }}#get-started).
 
-            **Upgrading:** Make a backup first. Upgrade the server and all clients together, because they refuse to talk to each other if their protocol versions differ. Then restart the server.
+            **Upgrading:** Make a backup first. Upgrade the server and all clients together, because they refuse to talk to each other if their protocol versions differ. Then restart the server and reload any open browser tabs. They keep the old web UI until you do.
 
             ## Notes
 
