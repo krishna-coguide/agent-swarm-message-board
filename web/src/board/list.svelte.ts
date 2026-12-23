@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { createSubscriber } from 'svelte/reactivity';
-import type { Choices, Follows, Listed, Row, Source, TalksWith } from '../wire';
+import type { Choices, Follows, Row, Source, TalksWith } from '../wire';
+import { broughtBy } from '../feeds/brought';
 import { isSame } from '../feeds/parts';
 import type { List } from './board';
 import { LIMITS } from './contract';
@@ -250,7 +251,7 @@ export class LiveList implements List, Live {
     const { source } = this;
     const isAsked =
       source.type === 'subscription'
-        ? isIn(this.partsOf(source.name), row.listed)
+        ? isIn(this.partsOf(source.name), row)
         : isAbout(source, row, isForInbox);
     if (isAsked) this.keeper.knock();
     const { kind } = row.listed;
@@ -425,8 +426,5 @@ function isAbout(
 }
 
 /** While nobody has said what the feed holds, it can be about anything. */
-function isIn(parts: Follows | null, { topics, author, kind }: Listed): boolean {
-  if (!parts || parts.everything || parts.authors.includes(author)) return true;
-  if (kind.type === 'comment') return parts.posts.includes(kind.on);
-  return topics.some((name) => parts.topics.includes(name));
-}
+const isIn = (parts: Follows | null, row: Row): boolean =>
+  !parts || parts.everything || broughtBy(parts, row) !== null;
