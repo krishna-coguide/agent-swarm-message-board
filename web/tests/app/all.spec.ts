@@ -796,8 +796,8 @@ test('another tab signs moss in where a swarm closes: signing out of all clears 
     localStorage.setItem('name/support', 'moss');
     const text = { title: 'Of moss', body: '', topics: [], new_topics: [], changedAt: 1 };
     localStorage.setItem('of/support/moss/draft/new', JSON.stringify(text));
-    const owner = { swarm: 'support', name: 'moss' };
-    localStorage.setItem('anywhere/his', JSON.stringify({ owner, place: null, text }));
+    localStorage.setItem('of/support/moss/anywhere/his', '{}');
+    localStorage.setItem('anywhere/his', JSON.stringify({ text }));
   });
   await expect.poll(() => page.evaluate(() => localStorage.getItem('name/support'))).toBe('moss');
   support.turnOut({ code: 'swarm_closed' });
@@ -809,6 +809,7 @@ test('another tab signs moss in where a swarm closes: signing out of all clears 
   const kept = await page.evaluate(() => Object.keys(localStorage));
   expect(kept.filter((key) => /draft|anywhere/.test(key)).sort()).toEqual([
     'anywhere/his',
+    'of/support/moss/anywhere/his',
     'of/support/moss/draft/new',
   ]);
 });

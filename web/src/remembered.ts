@@ -9,7 +9,8 @@
 //   of/atlas/dana/unsaved   she may have lost the only copy of her password
 //   of/atlas/dana/untried   here she made a new password, and nobody has used it
 //   of/atlas/dana/refused   since when atlas does not let her in, in ms
-//   anywhere/ID             a post begun while no swarm was open; its owner stands in it
+//   of/atlas/dana/anywhere/ID   the post with this ID is hers, and its topics if it is to go to atlas
+//   anywhere/ID             a post begun while no swarm was open; it names nobody
 // One entry for each swarm: with one list, two tabs that join at the same moment lose one.
 const nameKey = (swarm: string) => `name/${swarm}`;
 const LAST = 'last';
@@ -62,57 +63,60 @@ export function rememberOpen(swarm: string): void {
 /** Only after the server has answered the signing out: until then the cookie is still there. */
 export function forget({ swarm, name }: Remembered): void {
   dropAll(keyOf(swarm, name, ''));
-  handOn({ swarm, name });
   if (openedLast() === swarm) localStorage.removeItem(LAST);
   // Last, because the other tabs hear of this one.
   localStorage.removeItem(nameKey(swarm));
+  leaveAnywhere({ swarm, name });
 }
 
-/** A post that belongs to no swarm yet outlives signing out of one: it goes to the next that she is
- * still signed in to, and only its topics were of the one that is left. With the last one it goes. */
-function handOn(left: Remembered): void {
-  // Without whoever has signed in there by now.
-  const others = swarms().filter(({ swarm }) => swarm !== left.swarm);
-  const [next] = others;
-  for (const { key, begun } of begunBy([left, ...others])) {
-    if (!next) localStorage.removeItem(key);
-    if (!next || !begun) continue;
-    const place = isSame(left, begun.place) ? null : begun.place;
-    const owner = isSame(left, begun.owner) ? next : begun.owner;
-    try {
-      const text = JSON.stringify({ ...begun, owner, place });
-      localStorage.setItem(key, text);
-    } catch {
-      // The browser has no room, and the old one stays.
-    }
-  }
-}
-
-/** Whether such a post would be lost if these sign out and nobody is left, also one that this page cannot
- * read. */
-export const hasAnywhere = (names: readonly Remembered[]) => begunBy(names).length > 0;
-
-/** Not of somebody else who will come back, as whatever is kept under another name. */
-function begunBy(names: readonly Remembered[]) {
-  return Object.keys(localStorage)
-    .filter((key) => key.startsWith(ANYWHERE))
-    .map((key) => ({ key, begun: parsed(localStorage.getItem(key)) }))
-    .filter(({ begun }) => !begun?.owner || names.some((who) => isSame(who, begun.owner)));
-}
-
-export function isSame({ swarm, name }: Remembered, other: unknown): boolean {
-  const who = (other ?? {}) as Partial<Remembered>;
-  return swarm === who.swarm && name === who.name;
-}
-
-function parsed(text: string | null): Record<string, unknown> | null {
+/** A post that belongs to no swarm yet. False if the browser has no room. */
+export function keepAnywhere(id: string, text: string): boolean {
   try {
-    const value: unknown = JSON.parse(text ?? '');
-    return typeof value === 'object' ? (value as Record<string, unknown> | null) : null;
+    localStorage.setItem(ANYWHERE + id, text);
+    return true;
   } catch {
-    return null;
+    return false;
   }
 }
+
+export const dropAnywhere = (id: string): void => localStorage.removeItem(ANYWHERE + id);
+
+/** Which names point to which post that belongs to no swarm yet. The post itself names nobody, so that
+ * nothing of a swarm is left in it after signing out there, and nobody has to write it then: another tab
+ * may have sent it by now, and it would lie there again. */
+export function pointers(): { id: string; who: Remembered; key: string }[] {
+  return Object.keys(localStorage).flatMap((key) => {
+    const [of, swarm = '', name = '', what, id, more] = key.split('/');
+    return of === 'of' && `${what}/` === ANYWHERE && id !== undefined && more === undefined
+      ? [{ id, who: { swarm, name }, key }]
+      : [];
+  });
+}
+
+/** In every tab that hears of her signing out: a pointer can have been written in that same moment, and
+ * of two tabs that leave the last two swarms each still sees the pointer of the other. A pointer to
+ * nothing is no reason to drop it: a post is written after its pointers. */
+export function leaveAnywhere({ swarm, name }: Remembered): void {
+  const own = Object.keys(localStorage).filter((key) => key.startsWith(keyOf(swarm, name, '')));
+  // She can be in again by now. And a browser without room forgets a name that has not signed out: then
+  // more is left than what was written in this moment.
+  const isLeft = own.every((key) => key.startsWith(keyOf(swarm, name, ANYWHERE)));
+  if (localStorage.getItem(nameKey(swarm)) === name || !isLeft) return;
+  dropAll(keyOf(swarm, name, ANYWHERE));
+  const pointed = new Set(pointers().map(({ id }) => ANYWHERE + id));
+  for (const key of Object.keys(localStorage))
+    if (key.startsWith(ANYWHERE) && !pointed.has(key)) localStorage.removeItem(key);
+}
+
+/** Whether such a post goes if these sign out, also one that this page cannot read. */
+export function losesAnywhere(leaving: readonly Remembered[]): boolean {
+  const staying = pointers().filter(({ who }) => !leaving.some((one) => isSame(one, who)));
+  const kept = new Set(staying.map(({ id }) => ANYWHERE + id));
+  return Object.keys(localStorage).some((key) => key.startsWith(ANYWHERE) && !kept.has(key));
+}
+
+export const isSame = (one: Remembered, other: Remembered): boolean =>
+  one.swarm === other.swarm && one.name === other.name;
 
 type Mark = 'unsaved' | 'untried';
 

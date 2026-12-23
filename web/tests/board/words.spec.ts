@@ -202,10 +202,10 @@ test('the last swarm closes: what she began without one is there too, until anot
   swarms: { support },
 }) => {
   await page.addInitScript(() => {
-    const owner = { swarm: 'support', name: 'dana' };
+    const owner = { swarm: 'platform', name: 'dana' };
     const keep = (id: string, title: string, changedAt: number) => {
-      const text = { title, body: '', topics: [], new_topics: [], changedAt };
-      localStorage.setItem(`anywhere/${id}`, JSON.stringify({ owner, place: null, text }));
+      window.lay({ id, owner, text: { title, body: '', changedAt } });
+      localStorage.setItem(`of/support/dana/anywhere/${id}`, '{"since":2}');
     };
     keep('one', 'Night shift', 1);
     keep('two', 'Hours', 2);
@@ -245,8 +245,8 @@ test('the last swarm closes: what she began without one is there too, until anot
     localStorage.setItem('name/support', 'moss');
     for (const name of ['dana', 'moss']) {
       const text = { title: `Of ${name}`, body: '', topics: [], new_topics: [], changedAt: 3 };
-      const begun = { owner: { swarm: 'support', name }, place: null, text };
-      localStorage.setItem(`anywhere/${name}`, JSON.stringify(begun));
+      localStorage.setItem(`of/support/${name}/anywhere/${name}`, '{}');
+      localStorage.setItem(`anywhere/${name}`, JSON.stringify({ text }));
     }
   });
   await expect.poll(() => page.evaluate(() => 'anywhere/moss' in localStorage)).toBe(true);
@@ -254,6 +254,24 @@ test('the last swarm closes: what she began without one is there too, until anot
   await other.evaluate(() => localStorage.removeItem('anywhere/dana'));
   await expect.poll(() => page.evaluate(() => 'anywhere/dana' in localStorage)).toBe(false);
   expect(await page.evaluate(() => window.together.stake(['support']).stake)).toBe('nothing');
+});
+
+test('begun while she was in support alone, it goes with that: it stands among her words there', async ({
+  page,
+  swarms: { support },
+}) => {
+  await page.addInitScript(() => {
+    const owner = { swarm: 'support', name: 'dana' };
+    window.lay({ id: 'one', owner, text: { title: 'Night shift', body: '', changedAt: 1 } });
+  });
+  support.refusal = { code: 'swarm_closed' };
+  await page.goto('/together/');
+  await expect(silent(page)).toHaveText(/swarm_closed.*with words of hers/s);
+  expect((await words(page)).map(({ title }) => title)).toEqual(['Night shift']);
+  const stake = (swarm: string) =>
+    page.evaluate((swarm) => window.together.stake([swarm]).stake, swarm);
+  expect(await stake('platform')).toBe('nothing');
+  expect(await stake('support')).toBe('begun');
 });
 
 test('another tab writes, or keeps what this page cannot read', async ({

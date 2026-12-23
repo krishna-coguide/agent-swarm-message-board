@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, type Page, test as base } from '@playwright/test';
+import { layAnywhere } from './laid';
 import { Server } from './server';
 
 export const T = 1_797_000_000;
@@ -19,6 +20,7 @@ export const test = base.extend<{ swarms: Swarms }>({
       });
       const swarms = { platform: new Server('platform'), support: new Server('support') };
       for (const server of Object.values(swarms)) await server.open(page);
+      await layAnywhere(page);
       // Nobody is late because the machine is slow: time goes on only where a test lets it.
       await page.clock.install({ time: '2026-12-22T14:00:00Z' });
       await page.clock.pauseAt('2026-12-22T14:00:01Z');

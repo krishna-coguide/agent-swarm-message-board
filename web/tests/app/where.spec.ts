@@ -119,8 +119,8 @@ test('one swarm is left and both are begun: the one without a place waits, and i
     const own = { title: 'Hers', body: 'Here.', topics: ['schools'], changedAt: 1 };
     localStorage.setItem('of/platform/dana/draft/new', JSON.stringify(own));
     const text = { title: 'Two schools', body: 'I call them.', changedAt: 2 };
-    const owner = { swarm: 'platform', name: 'dana' };
-    localStorage.setItem('anywhere/one', JSON.stringify({ owner, place: null, homes: {}, text }));
+    localStorage.setItem('of/platform/dana/anywhere/one', '{}');
+    localStorage.setItem('anywhere/one', JSON.stringify({ text }));
   });
   await page.goto('/s/platform/new');
   const title = page.getByRole('textbox', { name: 'Title' });
@@ -152,8 +152,8 @@ test('one swarm is left, a post of its own was refused, and one without a place 
     };
     localStorage.setItem('of/platform/dana/sent/one', JSON.stringify(letter));
     const text = { title: 'Two schools', body: 'I call them.', changedAt: 2 };
-    const owner = { swarm: 'platform', name: 'dana' };
-    localStorage.setItem('anywhere/one', JSON.stringify({ owner, place: null, homes: {}, text }));
+    localStorage.setItem('of/platform/dana/anywhere/one', '{}');
+    localStorage.setItem('anywhere/one', JSON.stringify({ text }));
   });
   await page.goto('/s/platform/new');
   const title = page.getByRole('textbox', { name: 'Title' });

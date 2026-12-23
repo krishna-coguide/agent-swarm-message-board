@@ -3,7 +3,14 @@
 
 import { untrack } from 'svelte';
 import { createSubscriber, SvelteMap } from 'svelte/reactivity';
-import { forget, onRemembered, refusedSince, type Remembered, swarms } from '../remembered';
+import {
+  forget,
+  leaveAnywhere,
+  onRemembered,
+  refusedSince,
+  type Remembered,
+  swarms,
+} from '../remembered';
 import { Anywhere, LivePlaceless } from './anywhere.svelte';
 import { apart } from './apart.svelte';
 import { LiveBest } from './best.svelte';
@@ -84,7 +91,9 @@ export class LiveTogether implements Together {
           if (me !== undefined) this.giveBack({ swarm: gone, name: me });
           this.end(gone);
         }
-      if (swarm !== null && !isIn && name !== null) this.anywhere.handOn({ swarm, name });
+      if (swarm === null || isIn || name === null) return;
+      this.anywhere.leave({ swarm, name });
+      leaveAnywhere({ swarm, name });
     });
     const { signal } = this.closed;
     const hear = (event: StorageEvent) => {
@@ -177,7 +186,7 @@ export class LiveTogether implements Together {
     if (this.draft.place === who.swarm) this.uploads.goTo(null);
     this.giveBack(who);
     this.end(who.swarm);
-    this.anywhere.handOn(who);
+    this.anywhere.leave(who);
     forget(who);
     this.look();
   }
@@ -196,7 +205,7 @@ export class LiveTogether implements Together {
     const staying = isAll ? [] : leaving.flatMap((swarm) => this.returningFrom(swarm));
     const stakes = leaving.map((swarm) => this.stakeOf(swarm, staying));
     const who = leaving.flatMap((swarm) => this.whoIn(swarm) ?? []);
-    if (isAll && this.anywhere.isBegun(who)) stakes.push('begun');
+    if (this.anywhere.loses(who)) stakes.push('begun');
     const stake = (['unconfirmed', 'begun'] as const).find((one) => stakes.includes(one));
     const files = isAll ? [] : this.anywhere.onlyIn(leaving, this.uploads.bare, staying);
     return { stake: stake ?? 'nothing', files };
@@ -207,8 +216,7 @@ export class LiveTogether implements Together {
     const who = this.whoIn(swarm);
     const there =
       this.sessions.get(swarm)?.mine?.words ?? (who ? wordsOf(new Kept(who.swarm, who.name)) : []);
-    const isLast = who && isEverySwarm([swarm]);
-    return latestFirst(isLast ? [...there, ...this.begunAnywhere(who)] : there);
+    return latestFirst(who ? [...there, ...this.begunAnywhere(who)] : there);
   }
 
   forgetBytes(source: Blob): void {
@@ -216,11 +224,12 @@ export class LiveTogether implements Together {
     for (const { mine } of this.known) mine?.forgetBytes(source);
   }
 
+  /** What was begun while no swarm was open, and goes with this one. */
   private begunAnywhere(who: Remembered): Timed[] {
     // What is kept is not reactive, and whatever is written here changes this one too.
     void this.draft.written;
     const { list } = this.uploads;
-    return this.anywhere.all([who]).map((found) => {
+    return this.anywhere.goingWith(who).map((found) => {
       // Of another one this page has no bytes.
       const files = found.id === this.draft.id ? list : [];
       return wordsAnywhere(
@@ -262,7 +271,7 @@ export class LiveTogether implements Together {
     return who ? new Kept(who.swarm, who.name).returning() : [];
   }
 
-  /** She signs out there. They stay hers as long as she is in another swarm. */
+  /** She signs out there. They stay hers if she is in another swarm. */
   private giveBack(who: Remembered): void {
     const bringBack: BringBack = (letter, drop) => this.anywhere.bringBack(letter, true, who, drop);
     const mine = this.sessions.get(who.swarm)?.mine;
@@ -289,8 +298,11 @@ export class LiveTogether implements Together {
   }
 
   private get unkeptAnywhere(): Unkept {
-    // `unkeptOf` has counted it with the words of the last swarm.
-    if (this.known.some(({ swarm }) => this.isClosed(swarm) && isEverySwarm([swarm]))) return null;
+    // `unkeptOf` has counted it with the words of the swarm that it goes with.
+    const closed = this.known.filter(({ swarm }) => this.isClosed(swarm));
+    const going = closed.flatMap(({ swarm }) => this.whoIn(swarm) ?? []);
+    if (going.some((who) => this.anywhere.goingWith(who).some(({ id }) => id === this.draft.id)))
+      return null;
     const { place } = this.draft;
     if (place === null || !this.isClosed(place)) return this.uploads.unkept;
     return inFiles(this.uploads.list.map(({ upload }) => upload));

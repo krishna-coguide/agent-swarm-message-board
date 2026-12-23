@@ -220,13 +220,8 @@ test('a file of a post without a swarm that only this one has: the question in t
     const file = { file: 'f'.repeat(64), name: 'october.png', size: 9, kind: null, remarks: [] };
     const body = '![](<october.png>)';
     const text = { title: 'Hours', body, topics: [], new_topics: [], files: [file], changedAt: 1 };
-    const begun = {
-      owner: { swarm: 'support', name: 'dana' },
-      place: null,
-      homes: { [file.file]: ['support'] },
-      text,
-    };
-    localStorage.setItem('anywhere/one', JSON.stringify(begun));
+    const homes = { [file.file]: ['support'] };
+    window.lay({ id: 'one', owner: { swarm: 'platform', name: 'dana' }, homes, text });
   });
   await open(page);
   support.turnOut(CLOSED);

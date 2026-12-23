@@ -33,8 +33,7 @@ test('the last swarm is closed: all she began stands at its door, and one press 
       two: { ...EMPTY, body: '[hours.txt](<hours.txt>)', files: [file], changedAt: 2 },
     };
     const owner = { swarm: 'support', name: 'dana' };
-    for (const [id, text] of Object.entries(texts))
-      localStorage.setItem(`anywhere/${id}`, JSON.stringify({ owner, place: null, text }));
+    for (const [id, text] of Object.entries(texts)) window.lay({ id, owner, text });
     const reply = { ...EMPTY, body: 'I can call them', changedAt: 1 };
     localStorage.setItem('of/support/dana/draft/1/5', JSON.stringify(reply));
   });
