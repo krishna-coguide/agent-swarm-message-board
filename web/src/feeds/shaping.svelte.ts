@@ -108,7 +108,10 @@ export class Shaping {
   });
   /** What would happen if she pressed now. While she types, that is the name that fits best. */
   readonly hand = $derived.by((): Hand | null => {
-    if (this.marked || !this.choosing) return this.marked;
+    const { marked } = this;
+    // It can have ended elsewhere, under her hand.
+    if (marked?.type === 'ends' && !this.names.includes(marked.name)) return null;
+    if (marked || !this.choosing) return marked;
     const { best } = this.around;
     return best && { type: 'adds', part: best };
   });

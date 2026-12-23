@@ -37,6 +37,11 @@
 
   const nameOnly = namesOnly((typed, isOdd) => shaping.type(typed, isOdd));
 
+  /** Firefox and Safari report no `blur` of a field that goes, and it goes when there is no room any more. */
+  const takesCaretAlong = () => () => {
+    if (shaping.isNaming) shaping.call(false);
+  };
+
   function point(isOn: boolean): void {
     if (button === 'ends' && name !== null) shaping.point(isOn ? { type: 'ends', name } : null);
   }
@@ -95,7 +100,8 @@
               onfocus={() => shaping.call(true)}
               onblur={() => shaping.call(false)}
               {onkeydown}
-              {@attach nameOnly}></textarea>
+              {@attach nameOnly}
+              {@attach takesCaretAlong}></textarea>
           </div>
         {/if}
         <div
