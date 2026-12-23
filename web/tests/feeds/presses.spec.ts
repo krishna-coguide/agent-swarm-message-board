@@ -363,6 +363,29 @@ test('whatever is still to be asked steps back for a press, and is asked after i
     .toEqual(['feed', 'subscriptions', 'unsubscribe', 'feed', 'feed', 'feed']);
 });
 
+test('a question gives way to a press, and then the line breaks: it is asked all the same', async ({
+  page,
+  server,
+}) => {
+  server.store('heron', null, 'New price', ['pricing']);
+  await visit(page, 'morning');
+  await expect.poll(() => page.evaluate(() => window.visit.rows)).toBe(0);
+  const held = Promise.withResolvers<boolean>();
+  const arrived: string[] = [];
+  server.onCall = ({ type }) => {
+    arrived.push(type);
+    return held.promise;
+  };
+  await take(page, 'pricing');
+  await expect.poll(() => arrived).toEqual(['feed']);
+  await press(page, 'keep');
+  held.resolve(false);
+  await isOffline(page);
+  server.onCall = () => true;
+  await expect.poll(() => page.evaluate(() => window.visit.rows)).toBe(1);
+  expect(topicsOf(server, 'morning')).toEqual(['releases', 'pricing']);
+});
+
 test('handed back after a press has waited, it asks anew', async ({ page, server }) => {
   await visit(page, 'morning');
   await expect.poll(() => page.evaluate(() => window.visit.rows)).toBe(0);

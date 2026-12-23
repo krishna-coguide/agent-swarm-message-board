@@ -252,7 +252,11 @@ export class LiveBoard implements Board {
     const asked: Call = call;
     const count = asked.type === 'vote' ? this.items.get(asked.item)?.votes(asked.vote) : undefined;
     const answer = await this.calls.ask(call, { signal, again: true });
-    if (answer === 'lost') throw new Error('these are sent until there is an answer');
+    if (answer === 'lost') {
+      // Taken back while it was under way, and then the line broke.
+      signal?.throwIfAborted();
+      throw new Error('these are sent until there is an answer');
+    }
     count?.(answer.type === 'voted' ? answer : null);
     this.hear(answer);
     if ('name' in asked && 'holds' in answer && this.feeds) {
