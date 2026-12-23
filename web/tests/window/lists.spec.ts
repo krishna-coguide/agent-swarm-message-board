@@ -4,6 +4,7 @@
 import type { Locator } from '@playwright/test';
 import { ageOf } from '../../src/parts/age';
 import { firstIn, fromFirstFound, piecesOf } from '../../src/window/found';
+import { later } from '../press';
 import { expect, numberOf, test } from './dana';
 
 const CHECKOUT = numberOf('Checkout failed');
@@ -461,6 +462,7 @@ test('what is found while she answers leaves her the post', async ({ dana, page 
 });
 
 test('she sits down where she has written, once it is stored', async ({ dana, page }) => {
+  await page.clock.install();
   await page.setViewportSize({ width: 1440, height: 900 });
   await dana.open(`?item=${CHECKOUT}`);
   const [payments, incidents] = [dana.link(/^payments/), dana.link(/^incidents/)];
@@ -475,6 +477,7 @@ test('she sits down where she has written, once it is stored', async ({ dana, pa
   await expect(payments.locator('.voices')).toHaveText('17');
 
   await page.evaluate(() => (window.board.fate = 'stored'));
+  await later(page);
   await retry.click();
   await expect(payments.locator('.voices')).toHaveText('18');
   await expect(payments.locator('.seat')).toHaveCount(11);
@@ -614,27 +617,6 @@ test('on the phone the list and the post take turns', async ({ dana, page }) => 
   await expect(page.getByRole('link', { name: /^dana/ })).toHaveAttribute('href', /by\/dana$/);
   await page.getByRole('link', { name: /^customers/ }).click();
   await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('customers');
-});
-
-test('on the phone Back takes away what lies on top, and the page under it stays', async ({
-  dana,
-  page,
-}) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await dana.open();
-  await page.getByRole('link', { name: /^Inbox/ }).click();
-  const heading = dana.list.getByRole('heading', { level: 1 });
-  await expect(heading).toHaveText('Inbox');
-  await page.getByRole('button', { name: /^dana, yours/ }).click();
-  await page.getByRole('button', { name: 'Let others into platform' }).click();
-  await expect(page.getByText('qualm join NAME')).toBeVisible();
-
-  await page.goBack();
-  await expect(page.getByText('qualm join NAME')).toBeHidden();
-  await expect(page.getByRole('region', { name: 'Yours' })).toBeVisible();
-  await page.goBack();
-  await expect(heading).toHaveText('Inbox');
-  await expect(page).toHaveURL(/\/inbox$/);
 });
 
 test('a long title takes nothing from the name beside it', async ({ dana }) => {
@@ -1210,7 +1192,7 @@ test('beside a rating the small line takes two at most, and the name stays whole
     });
   };
   expect(await look(1440)).toEqual({ height: 18, isBelow: false, gap: 8 });
-  expect(await look(820)).toEqual({ height: 36, isBelow: true, gap: 6 });
+  await expect.poll(() => look(820)).toEqual({ height: 36, isBelow: true, gap: 6 });
   expect(await cutIn(line.locator('b'))).toEqual([]);
 });
 
@@ -1248,6 +1230,51 @@ test('behind what was found the dots stand whole or not at all', async ({ dana, 
   // Eight pixels are left there.
   await page.setViewportSize({ width: 820, height: 900 });
   await expect.poll(isSeen).toBe(false);
+});
+
+test('what was found stands in the direction of its text, and no words change places', async ({
+  dana,
+  page,
+}) => {
+  const [H, K] = ['\u05d4\u05d1\u05d3\u05d9\u05e7\u05d4', '\u05e0\u05db\u05e9\u05dc\u05d4'];
+  const item = numberOf('Three customers asked');
+  const line = dana.list.locator(`[data-item="${item}"] .hit`);
+  const fromLeftToRight = () =>
+    line.evaluate((line) => {
+      const words: { word: string; left: number }[] = [];
+      const nodes = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+      const range = new Range();
+      while (nodes.nextNode()) {
+        for (const { 0: word, index } of (nodes.currentNode as Text).data.matchAll(/\S+/g)) {
+          range.setStart(nodes.currentNode, index);
+          range.setEnd(nodes.currentNode, index + word.length);
+          words.push({ word, left: range.getBoundingClientRect().left });
+        }
+      }
+      return words
+        .sort((a, b) => a.left - b.left)
+        .map(({ word }) => word)
+        .join(' ');
+    });
+  for (const [body, search, seen] of [
+    [`${K}: backup job failed ${H}`, 'backup', `${H} backup job failed`],
+    [`${K} 40 ms ${H}`, K, `${H} ms 40 ${K}`],
+    [`${H} 40 ms ${K}`, 'ms', `${K} ms 40`],
+    [`${H} 40 ms ${K}`, K, `${K} ms \u2026`],
+    [`The ${H} job failed`, H, `The ${H} job failed`],
+  ] as const) {
+    await dana.open();
+    await page.evaluate(
+      ({ item, body }) => {
+        const post = window.board.items.find((known) => known.item === item);
+        if (post) post.body = body;
+      },
+      { item, body },
+    );
+    await page.keyboard.press('/');
+    await page.keyboard.type(search);
+    await expect.poll(fromLeftToRight, body).toContain(seen);
+  }
 });
 
 test('a row keeps its height when it is read', async ({ dana, page }) => {
@@ -1296,7 +1323,7 @@ test('without room for the beginning of the post, her comment still stands whole
   dana,
   page,
 }) => {
-  await page.setViewportSize({ width: 390, height: 560 });
+  await page.setViewportSize({ width: 390, height: 520 });
   await dana.open('?item=4150');
   await expect(dana.post.locator('[data-comment="4150"]')).toBeInViewport({ ratio: 1 });
   await expect(dana.post.getByRole('button', { name: 'Read the post' })).toBeVisible();

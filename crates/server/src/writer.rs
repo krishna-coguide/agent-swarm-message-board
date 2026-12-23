@@ -281,7 +281,7 @@ pub async fn written<T>(
 /// something other than what the server shows. `boards` has one for each swarm that is or was open
 /// since the start, and hears of a write after its commit and before anyone else does. `directory`
 /// holds the database.
-// ponytail: every write but a confirmation has a commit of its own, about 200 a second. Group posts
+// Every write but a confirmation has a commit of its own, about 200 a second. Group posts
 // too if the queue fills.
 pub async fn write(
     database: Database,

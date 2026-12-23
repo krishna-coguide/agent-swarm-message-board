@@ -23,7 +23,7 @@
   const toFeed = () => goTo(besideAll(''), 'push');
 
   function press(event: KeyboardEvent): void {
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (room.isBehind || event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.key !== 'c' || isTyping(event)) return;
     event.preventDefault();
     goTo(newPostAmong(open), 'push');

@@ -49,9 +49,8 @@ async function write(page: Page, head = TITLE): Promise<void> {
 /** Every New post of hers that belongs to no swarm, as it is kept. */
 const kept = (page: Page) =>
   page.evaluate(() =>
-    Object.keys(localStorage)
-      .filter((key) => key.startsWith('anywhere/'))
-      .map((key) => JSON.parse(localStorage.getItem(key) ?? '{}'))
+    window
+      .lying()
       .map(({ text, place }) => [text.body, place?.swarm ?? null])
       .sort(),
   );
@@ -134,16 +133,15 @@ for (const [what, body, all] of [
     support.takesNothing = NEAR;
     // It goes out without the space.
     await write(page, `${TITLE} `);
-    const [id, left] = await page.evaluate(() => {
-      const { id } = window.together.draft;
-      return [id, localStorage.getItem(`anywhere/${id}`) ?? ''] as const;
-    });
+    const left = await page.evaluate(() => window.lying());
     await button(page, 'Post to support').click();
     await expect(page.getByText('Did you mean #school?')).toBeVisible();
-    await page.evaluate(([key, left]) => localStorage.setItem(key, left), [
-      `anywhere/${id}`,
-      left.replace(BODY, body),
-    ] as const);
+    await page.evaluate(
+      ([left, body]) => {
+        for (const one of left) window.lay({ ...one, text: { ...one.text, body } });
+      },
+      [left, body] as const,
+    );
     await text(page).press('End');
     await page.keyboard.type(' N');
     await expect(text(page)).toHaveValue(`${BODY} N`);
@@ -188,11 +186,15 @@ test('another tab has changed its place: the press sends nothing, and she sees w
   await expect(button(page, 'Post to support')).toBeEnabled();
   // This tab has not heard of it yet.
   await page.evaluate(() => {
-    const key = `anywhere/${window.together.draft.id}`;
-    const begun = JSON.parse(localStorage.getItem(key) ?? '');
-    begun.place = { swarm: 'platform', name: 'dana' };
-    begun.text.changedAt += 1;
-    localStorage.setItem(key, JSON.stringify(begun));
+    const place = { swarm: 'platform', name: 'dana' };
+    for (const one of window.lying()) {
+      localStorage.removeItem(`of/support/dana/anywhere/${one.id}`);
+      window.lay({
+        ...one,
+        place,
+        text: { ...one.text, changedAt: Number(one.text.changedAt) + 1 },
+      });
+    }
   });
   await button(page, 'Post to support').click();
   await expect(button(page, 'Post to platform')).toBeEnabled();

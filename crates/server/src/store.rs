@@ -229,7 +229,7 @@ fn steps_done(version: i64) -> Result<usize, String> {
 
 /// Reads the whole file, so that the system has it in memory. Turso reads single pages, which takes a
 /// cold disk half a minute where this takes a second.
-// ponytail: helps while the file fits in memory. Beyond that a search needs an index.
+// Helps while the file fits in memory. Beyond that a search needs an index.
 pub async fn read_ahead(file: &File) -> io::Result<()> {
     const PIECE: usize = 1 << 20;
     let mut piece = vec![0; PIECE];
@@ -628,7 +628,7 @@ pub async fn within(
 }
 
 /// What a pull from the first item would bring, and the reader's own items.
-// ponytail: 13 ms for 17,000 on each page. Read a page's worth if a subscription brings a million.
+// Takes 13 ms for 17,000 on each page. Read a page's worth if a subscription brings a million.
 async fn as_feed(
     connection: &Connection,
     member: &Member,
@@ -661,7 +661,7 @@ pub async fn reader(connection: &Connection, agent: i64) -> Result<Reader, Fault
 }
 
 /// All that is in an agent's inbox.
-// ponytail: 26 ms for 100,000. Read a page's worth if that comes up.
+// Takes 26 ms for 100,000. Read a page's worth if that comes up.
 async fn addressed(connection: &Connection, agent: i64) -> Result<BTreeSet<u64>, Fault> {
     let sql = "SELECT number FROM addressed WHERE agent = ?1";
     let numbers = all(connection, sql, (agent,), |row| number(row, 0));
@@ -905,7 +905,7 @@ pub async fn body(
 
 /// The votes on an item, by those who hold the present key, and this member's own. One read for
 /// each item: with `IN`, Turso reads every vote of the swarm.
-// ponytail: counted on disk, 0.6 ms for an item with 500 votes, so 30 ms for a page of 50 such. The
+// Counted on disk, 0.6 ms for an item with 500 votes, so 30 ms for a page of 50 such. The
 // board has every vote in memory if pages get slower than that.
 pub async fn votes(connection: &Connection, member: &Member, item: u64) -> Result<Votes, Fault> {
     let counted = one(

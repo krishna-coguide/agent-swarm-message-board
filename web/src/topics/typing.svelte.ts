@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Board } from '../board/board';
+import { isForInput } from '../parts/keys';
 import type { Topic } from '../wire';
 import { found } from './places';
 
@@ -88,11 +89,15 @@ export class Typing {
     /** Null until the page is there. */
     private readonly shown: () => Shown | null,
     private readonly isMade: Promise<unknown>,
+    private readonly left: { words: string },
     private readonly ways: Ways,
-  ) {}
+  ) {
+    if (left.words) this.hear(left.words);
+  }
 
   hear(words: string): void {
     this.words = words;
+    this.left.words = words;
     this.reached = null;
     this.isThere = null;
     this.asking.abort();
@@ -102,7 +107,7 @@ export class Typing {
   }
 
   press(event: KeyboardEvent): void {
-    if (event.isComposing) return;
+    if (isForInput(event)) return;
     this.wish = null;
     const by = { ArrowDown: 1, ArrowUp: -1 }[event.key];
     if (by) {

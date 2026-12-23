@@ -34,6 +34,12 @@ function isNameCut(line: Element): boolean {
   return name !== null && isCut(name);
 }
 
+/** Even alone in its line it has too little room. */
+function isWide(line: Element): boolean {
+  const above = line.querySelector('[data-above=wide]');
+  return above !== null && widthOf(above) - line.getBoundingClientRect().width > 0.02;
+}
+
 /** What stays has found no room beside the part it stands with. */
 function isLow(line: Element): boolean {
   const above = line.querySelector('[data-above]')?.getBoundingClientRect();
@@ -41,6 +47,21 @@ function isLow(line: Element): boolean {
   return [...line.querySelectorAll('[data-stays]')].some(
     (part) => part.textContent?.trim() && part.getBoundingClientRect().top >= above.bottom,
   );
+}
+
+/** How many its parts take, each at most 20 high. */
+function linesIn(line: Element): number {
+  const parts = [...line.children].flatMap((part) =>
+    getComputedStyle(part).display === 'contents' ? [...part.children] : part,
+  );
+  const seen = parts.map((part) => part.getBoundingClientRect()).filter(({ height }) => height > 0);
+  const bottom = Math.max(...seen.map(({ bottom }) => bottom));
+  return Math.ceil((bottom - line.getBoundingClientRect().top) / 20);
+}
+
+function mark(lines: Element[], how: string): void {
+  for (const line of lines)
+    line.setAttribute('data-broken', `${line.getAttribute('data-broken') ?? ''} ${how}`);
 }
 
 function measure(lines: Element[]): void {
@@ -52,9 +73,13 @@ function measure(lines: Element[]): void {
     for (const line of cut) line.setAttribute('data-broken', how);
     fit(cut);
   }
-  const low = lines.filter(isLow);
-  for (const line of low)
-    line.setAttribute('data-broken', `${line.getAttribute('data-broken')} low`);
+  mark(lines.filter(isWide), 'wide');
+  mark(lines.filter(isLow), 'low');
+  const broken = lines.filter((line): line is HTMLElement =>
+    line.matches('[data-broken]:has([data-above=wide])'),
+  );
+  const counts = broken.map(linesIn);
+  for (const [at, line] of broken.entries()) line.style.setProperty('--lines', `${counts[at]}`);
 }
 
 // Neither of the two says what the measuring itself does to a line, or it would run in a circle. One
@@ -84,8 +109,9 @@ function lineAround(node: Node | null): Element | undefined {
  * only if there is too little room even without the others. If a name with `data-breaks` is cut even
  * then, the line gets `data-broken`, and may take two: the second is padding, so that the line itself
  * keeps its size. It gets `all` if the name is cut even so, and then keeps only its age beside it, and
- * `name` as well if even that is too much. It gets `low` if a part with `data-stays` has no room beside
- * the one with `data-above`. All of that is decided when the line is made and at a new width. */
+ * `name` as well if even that is too much. It gets `wide` if a `data-above` that says so is wider than
+ * the line, and `low` if a part with `data-stays` has no room beside the one with `data-above`. All of
+ * that is decided when the line is made and at a new width. */
 export const whole: Attachment = (line) => {
   watched.add(line);
   byWidth.observe(line);

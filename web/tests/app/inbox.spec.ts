@@ -3,7 +3,7 @@
 
 import { expect, type Page } from '@playwright/test';
 import type { Server } from '../board/server';
-import { T, test, titlesFromNow, waitOnce } from '../board/swarms';
+import { scrollTo, T, test, titlesFromNow, waitOnce } from '../board/swarms';
 
 // The Inbox of all her swarms.
 
@@ -228,14 +228,7 @@ for (const [where, inbox, feed] of [
       await page.goto(inbox);
       await expect(title(page)).toHaveText('@dana the plan');
       const box = list(page).locator('.rows');
-      // The page hears of it a little later.
-      await box.evaluate(
-        (box) =>
-          new Promise((done) => {
-            box.addEventListener('scroll', done, { once: true });
-            box.scrollTo(0, 40);
-          }),
-      );
+      await scrollTo(box, 40);
       expect(await box.evaluate((box) => box.scrollTop)).toBe(40);
       const words = ['the plan', 'the other call', 'the call', 'long ago', 'before that'];
       const titles = await titlesFromNow(page);
@@ -324,6 +317,35 @@ for (const [where, start] of [
     await page.keyboard.press('j');
     await expect(title(page)).toHaveText('@dana the plan');
   });
+
+test('a swarm that is closed since last week has its row below what is new', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  await page.addInitScript(() => {
+    const lastWeek = Date.parse('2026-12-15T09:00:00Z');
+    localStorage.setItem('of/support/dana/refused', String(lastWeek));
+  });
+  support.refusal = { code: 'swarm_closed' };
+  call(platform, 'heron', 'the plan', 2);
+  await page.goto('/inbox');
+  const shown = list(page).locator('.rows');
+  await expect(shown).toContainText(/the plan.*support is closed/s);
+  await expect(headings(page)).toHaveCount(0);
+  await expect(title(page)).toHaveText('@dana the plan');
+  await expect(inSide(page)).toHaveAccessibleName('Inbox, 1 new');
+  await lists(page).getByRole('link', { name: 'Feed', exact: true }).click();
+  await expect(inSide(page)).toHaveAccessibleName('Inbox');
+  call(platform, 'heron', 'the other one', 3);
+  await inSide(page).click();
+  await expect(shown).toContainText(/New.*the other one.*support is closed.*Earlier.*the plan/s);
+  // With nothing new it stands first of all.
+  await lists(page).getByRole('link', { name: 'Feed', exact: true }).click();
+  await expect(inSide(page)).toHaveAccessibleName('Inbox');
+  await inSide(page).click();
+  await expect(shown).toContainText(/support is closed.*Earlier.*the other one.*the plan/s);
+  await expect(headings(page)).toHaveText(['Earlier']);
+});
 
 test('not one swarm lets her in: the rows say why, and nobody says that nobody has called her', async ({
   page,

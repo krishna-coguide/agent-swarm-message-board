@@ -20,6 +20,8 @@
     down?: number;
     comments?: number;
     rating?: Rating;
+    /** Its text. As its title if it is left out. */
+    opening?: string;
     /** It is a comment on the post with this title. */
     on?: string;
     topics?: string[];
@@ -33,7 +35,7 @@
   };
 
   // ?rows=[...] says what stands there, ?list=390 how wide, and ?width=phone in which form. With
-  // `bare` no row says its swarm.
+  // `bare` no row says its swarm, and ?words=porto is what was searched.
   const asked = new URLSearchParams(location.search);
   const all = JSON.parse(asked.get('rows') ?? '[]') as Said[];
   const swarmOf = ({ swarm }: Said) => (asked.has('bare') ? null : swarm);
@@ -48,7 +50,7 @@
           ? { type: 'post', title: said.title }
           : { type: 'comment', on: 1, on_title: said.on, to: 1 },
       topics: said.topics ?? (said.topic ? [said.topic] : []),
-      opening: said.title,
+      opening: said.opening ?? said.title,
       body: null,
       files: 0,
       rating: said.rating ?? null,
@@ -69,7 +71,7 @@
       swarm={swarmOf(said)}
       href="#{at}"
       me="dana"
-      words=""
+      words={asked.get('words') ?? ''}
       draft=""
       isOpen={said.isOpen ?? false}
       isUnread={!said.isRead}

@@ -5,7 +5,7 @@ import type { Refusal } from '../wire';
 import type { Draft, DraftFile, Queued, Sent } from './board';
 import type { Calls } from './calls';
 import { LIMITS } from './contract';
-import { Delivery, type Letter } from './delivery';
+import { Delivery, type Letter, LONG_AGO } from './delivery';
 import { isEmpty, joinedWith, type Kept, laterThan, NOTHING, type Text } from './kept';
 import type { Mark } from './named';
 import type { Queue, Text as InQueue, Wait, Waits } from './queue';
@@ -326,7 +326,13 @@ export class LiveSent implements Sent, InQueue {
   }
 
   shutOut(refusal: Refusal): void {
-    if (this.known.type === 'sending') this.delivery.shutOut(refusal);
+    const { type } = this.known;
+    const isClosed =
+      refusal.code === 'swarm_closed' && (type === 'sending' || type === 'unconfirmed');
+    if (isClosed) this.letter.at = LONG_AGO;
+    // Nothing else would keep that while a file it needs is sent once more.
+    if (isClosed) this.hear(type === 'sending' ? this.known : { type: 'unconfirmed', refusal });
+    if (type === 'sending') this.delivery.shutOut(refusal);
   }
 
   /** What would show it is gone. A stored one needs nothing more. */

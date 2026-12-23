@@ -122,10 +122,10 @@
   const atItsPlace: Attachment<HTMLElement> = (box) => {
     // Made anew it begins at the top.
     void topics.page;
-    box.scrollTop = untrack(() => topics.place);
+    box.scrollTop = untrack(() => topics.left.place);
     // What is typed moves the page, and Back should not find that.
     const keep = () => {
-      if (!isTyped) topics.place = box.scrollTop;
+      if (!isTyped) topics.left.place = box.scrollTop;
     };
     box.addEventListener('scroll', keep, { passive: true });
     return () => box.removeEventListener('scroll', keep);
@@ -146,13 +146,15 @@
   // The link "All topics" makes the page anew, also from the page itself, and Back does not: only
   // the history knows which it was.
   onMount(() => {
-    const open = () => {
-      if (pageAt(new URL(location.href)).type !== 'topics' || liesOver('hers')) return;
-      topics.open(window.navigation?.currentEntry?.id, room.moving);
+    const open = (isHere: boolean) => {
+      const at = pageAt(new URL(location.href));
+      if (at.type !== 'topics' || at.swarm !== board.swarm || liesOver('hers')) return;
+      topics.open(window.navigation?.currentEntry?.id, room.moving, isHere);
     };
-    open();
-    window.navigation?.addEventListener('currententrychange', open);
-    return () => window.navigation?.removeEventListener('currententrychange', open);
+    open(false);
+    const pressed = () => open(true);
+    window.navigation?.addEventListener('currententrychange', pressed);
+    return () => window.navigation?.removeEventListener('currententrychange', pressed);
   });
 
   $effect(() => {

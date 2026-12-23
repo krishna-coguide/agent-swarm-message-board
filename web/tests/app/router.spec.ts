@@ -84,8 +84,8 @@ test('an address without a swarm leads into the one it names, or into the last o
 });
 
 test('with several swarms the feed is a page of all of them, and says of what is open where it is', () => {
-  const into = (address: string) =>
-    wayInto(new URL(address, 'http://localhost'), 'atlas', ['atlas', 'support']);
+  const into = (address: string, mine = ['atlas', 'support']) =>
+    wayInto(new URL(address, 'http://localhost'), 'atlas', mine);
   const stays: [string, object][] = [
     ['/', { words: '', open: null }],
     ['/?item=52', { words: '', open: null }],
@@ -101,8 +101,11 @@ test('with several swarms the feed is a page of all of them, and says of what is
   }
   // That one is not hers, and its door says so.
   expect(into('/?in=office&item=52')).toBe('/s/office/?item=52');
-  expect(into('/?in=office')).toBe('/s/office/');
   expect(into('/?words=late&in=support')).toBe('/s/support/?words=late');
+  // Without a post it is one she has signed out of.
+  expect(into('/?in=office')).toBe('/');
+  expect(into('/?in=office', ['atlas'])).toBe('/s/atlas/');
+  expect(into('/?in=office', [])).toBe('/s/office/');
 });
 
 test('the Inbox of all swarms has an address beside none of them, and beside each', () => {
@@ -136,7 +139,8 @@ test('the Inbox of all swarms has an address beside none of them, and beside eac
   for (const address of ['/inbox?in=office&item=52', '/s/atlas/inbox?in=office&item=52'])
     expect(into(address + file), address).toBe(`/s/office/inbox?item=52${file}`);
   expect(into('/s/atlas/inbox?in=atlas&item=7')).toBe('/s/atlas/inbox?item=7');
-  expect(into('/s/atlas/inbox?in=office')).toBe('/s/office/inbox');
+  expect(into('/s/atlas/inbox?in=office')).toBe('/s/atlas/inbox');
+  expect(into('/inbox?in=office')).toBe('/inbox');
   expect(into('/inbox', ['atlas'])).toBe('/s/atlas/inbox');
 });
 

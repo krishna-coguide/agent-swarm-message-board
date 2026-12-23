@@ -3,7 +3,8 @@
 
 import { createHash } from 'node:crypto';
 import { expect, type Page } from '@playwright/test';
-import type { Server } from './server';
+import { type Laid, layAnywhere } from './laid';
+import { Server } from './server';
 import { silent, test } from './swarms';
 
 type Swarms = Record<string, Server>;
@@ -17,6 +18,7 @@ async function open(page: Page): Promise<Page> {
 
 async function another(page: Page, swarms: Swarms): Promise<Page> {
   const tab = await page.context().newPage();
+  await layAnywhere(tab);
   for (const server of Object.values(swarms)) await server.open(tab);
   return open(tab);
 }
@@ -53,7 +55,7 @@ async function meanwhile(page: Page, act: () => Promise<unknown>): Promise<void>
   await page.evaluate(() => {
     const { setItem } = Storage.prototype;
     Storage.prototype.setItem = function (key: string, value: string) {
-      if (key.startsWith('anywhere/')) {
+      if (key.includes('anywhere/')) {
         Storage.prototype.setItem = setItem;
         const request = new XMLHttpRequest();
         // Nothing else happens on the page until the answer is there.
@@ -76,6 +78,28 @@ async function hasHeard(from: Page, to: Page): Promise<void> {
   await from.evaluate((mark) => localStorage.setItem('mark', mark), mark);
   await expect(to).toHaveTitle(mark);
 }
+
+/** The page stands still until `act` is done. Before it hears of that, it signs out of `leaves`. */
+async function stopped(page: Page, act: () => Promise<unknown>, leaves?: string): Promise<void> {
+  await page.route('**/stopped', async (route) => {
+    await act();
+    await route.fulfill();
+  });
+  await page.evaluate((leaves) => {
+    const request = new XMLHttpRequest();
+    request.open('GET', '/stopped', false);
+    request.send();
+    if (leaves) window.together.forget({ swarm: leaves, name: 'dana' });
+  }, leaves);
+}
+/** What the browser keeps with this word in it, in its name or in itself. */
+const left = (page: Page, word: string) =>
+  page.evaluate((word) => {
+    const all = Object.entries(localStorage).map((one) => one.join(' '));
+    return all.filter((one) => one.includes(word));
+  }, word);
+const stakeOf = (page: Page, swarm: string) =>
+  page.evaluate((swarm) => window.together.stake([swarm]).stake, swarm);
 
 /** What New post shows while no swarm is open. */
 const shown = (page: Page) =>
@@ -193,12 +217,11 @@ test('she empties one while another lies there: the next words are a new one', a
   await write(page, { title: 'Second', body: 'Of moss' });
   // As if the first were hers too.
   await page.evaluate(() => {
-    for (const key of Object.keys(localStorage)) {
-      if (!key.startsWith('anywhere/')) continue;
-      const begun = JSON.parse(localStorage.getItem(key) ?? '');
-      const owner = { swarm: 'support', name: 'dana' };
-      localStorage.setItem(key, JSON.stringify({ ...begun, owner }));
-    }
+    const owner = { swarm: 'support', name: 'dana' };
+    const all = window.lying();
+    for (const key of Object.keys(localStorage))
+      if (key.includes('/anywhere/')) localStorage.removeItem(key);
+    for (const one of all) window.lay({ ...one, owner });
   });
   await page.reload();
   await expect(page.getByText('In: dana in support')).toBeVisible();
@@ -240,10 +263,7 @@ test('she empties it before the swarms are there: it stays empty when they come'
 }) => {
   await open(page);
   await write(page, RELEASE_WORDS);
-  await page.evaluate(() => {
-    const [key = ''] = Object.keys(localStorage).filter((key) => key.startsWith('anywhere/'));
-    localStorage.setItem('anywhere/other', localStorage.getItem(key) ?? '');
-  });
+  await page.evaluate(() => window.lying().forEach((one) => window.lay({ ...one, id: 'other' })));
   const { promise, resolve } = Promise.withResolvers<null>();
   for (const server of [platform, support]) server.onHello = () => promise;
   await page.reload();
@@ -384,17 +404,13 @@ test.describe('a post that was begun without a swarm, and that support does not 
     page.evaluate(() => window.together.session('support').board?.unsettled[0]?.takeBack());
   const stake = (page: Page, ...swarms: string[]) =>
     page.evaluate((swarms) => window.together.stake(swarms), swarms);
-  const texts = async (page: Page) => {
-    const keys = await lies(page);
-    return page.evaluate(
-      (keys) =>
-        keys
-          .map((key) => JSON.parse(localStorage.getItem(key) ?? '{}'))
-          .map(({ text, place }) => [text.body, place?.swarm ?? null])
-          .sort(),
-      keys,
+  const texts = (page: Page) =>
+    page.evaluate(() =>
+      window
+        .lying()
+        .map(({ text, place }) => [text.body, place?.swarm ?? null])
+        .sort(),
     );
-  };
   const PLACED = { ...RELEASE, place: 'support', topics: ['release'] };
 
   /** Its ID. */
@@ -448,8 +464,7 @@ test.describe('a post that was begun without a swarm, and that support does not 
           const who = { swarm: 'support', name: 'dana' };
           const text = { title: 'Release ', body, topics: ['release'], new_topics: [], files: [] };
           const rest = { to: null, about: null, awaitsPlace: false, changedAt: 1 };
-          const begun = { owner: who, place: who, homes: {}, text: { ...text, ...rest } };
-          localStorage.setItem(`anywhere/${id}`, JSON.stringify(begun));
+          window.lay({ id, owner: who, place: who, text: { ...text, ...rest } });
         },
         [id, body] as const,
       );
@@ -509,11 +524,14 @@ test.describe('a post that was begun without a swarm, and that support does not 
     swarms: { support },
   }) => {
     const id = await send(page, support);
-    const his = '{"owner":{"swarm":"support","name":"moss"},"text":"of another page"}';
-    await page.evaluate(([key, his]) => localStorage.setItem(key, his), [
-      `anywhere/${id}`,
-      his,
-    ] as const);
+    const his = '{"text":"of another page"}';
+    await page.evaluate(
+      ([id, his]) => {
+        localStorage.setItem(`of/support/moss/anywhere/${id}`, '{}');
+        localStorage.setItem(`anywhere/${id}`, his);
+      },
+      [id, his] as const,
+    );
     await takeBack(page);
     expect(await shown(page)).toEqual(PLACED);
     expect(await page.evaluate((key) => localStorage.getItem(key), `anywhere/${id}`)).toBe(his);
@@ -638,6 +656,138 @@ test.describe('a post that was begun without a swarm, and that support does not 
     expect(await texts(page)).toEqual([['It is out.', null]]);
   });
 
+  /** Of the words that one tab empties step by step the other still sees `seen` when she signs out of
+   * support there, and it goes on only once they are gone. */
+  for (const [seen, isTaken] of [
+    ['Release It is out.', true],
+    [' It is out.', false],
+    [' ', false],
+  ] as const)
+    test(`another tab signs out and still sees "${seen}": ${isTaken ? 'what is posted' : 'half of it'} does not come back`, async ({
+      page,
+      swarms,
+    }) => {
+      const { support } = swarms;
+      const other = await another(page, swarms);
+      if (!isTaken) support.takesNothing = NEAR;
+      await write(page, RELEASE_WORDS);
+      await choose(page, 'support', 'release');
+      await hasHeard(page, other);
+      const wouldWrite = Promise.withResolvers<boolean>();
+      const isEmptied = Promise.withResolvers<boolean>();
+      await meanwhile(other, async () => {
+        wouldWrite.resolve(true);
+        await isEmptied.promise;
+      });
+      let isOut: Promise<unknown> | undefined;
+      const words = (tab: Page) =>
+        tab.evaluate(() => {
+          const key = Object.keys(localStorage).find((key) => key.startsWith('anywhere/')) ?? '';
+          const { text } = JSON.parse(localStorage.getItem(key) ?? '{}');
+          return text && `${text.title} ${text.body}`;
+        });
+      await page.route('**/step', async (route) => {
+        await expect.poll(() => words(other)).toBe(seen);
+        isOut = signOut(other, 'support');
+        await Promise.race([wouldWrite.promise, isOut]);
+        await route.fulfill();
+      });
+      await page.evaluate((seen) => {
+        const { setItem, removeItem } = Storage.prototype;
+        let isDone = false;
+        const step = (key: string) => {
+          const { text } = JSON.parse(localStorage.getItem(key) ?? '{}');
+          if (isDone || !key.startsWith('anywhere/') || `${text.title} ${text.body}` !== seen)
+            return;
+          isDone = true;
+          const request = new XMLHttpRequest();
+          request.open('GET', '/step', false);
+          request.send();
+        };
+        Storage.prototype.setItem = function (key: string, value: string) {
+          step(key);
+          setItem.call(this, key, value);
+        };
+        Storage.prototype.removeItem = function (key: string) {
+          step(key);
+          removeItem.call(this, key);
+        };
+      }, seen);
+      await post(page);
+      isEmptied.resolve(true);
+      await isOut;
+      await hasHeard(other, page);
+      const left = isTaken ? EMPTY : RELEASE;
+      for (const isAnew of [false, true]) {
+        if (isAnew) await page.reload();
+        await expect.poll(() => shown(page)).toEqual(left);
+        expect(await lies(page)).toHaveLength(isTaken ? 0 : 1);
+      }
+    });
+
+  test('another tab signs out and brings it back before this one hears of it: it stays', async ({
+    page,
+    swarms,
+  }) => {
+    const other = await another(page, swarms);
+    await send(page, swarms.support);
+    await hasHeard(page, other);
+    await stopped(page, () => signOut(other, 'support'));
+    await hasHeard(other, page);
+    for (const isAnew of [false, true]) {
+      if (isAnew) await page.reload();
+      await expect.poll(() => shown(page)).toEqual(RELEASE);
+      expect(await lies(page)).toHaveLength(1);
+    }
+  });
+
+  for (const isTaken of [false, true])
+    test(`moss has come in at platform: ${isTaken ? 'taken back' : 'signed out of support'} he does not see it`, async ({
+      page,
+      swarms: { support },
+    }) => {
+      await send(page, support);
+      await page.evaluate(() => localStorage.setItem('name/platform', 'moss'));
+      if (isTaken) await takeBack(page);
+      await signOut(page, 'support');
+      expect(await shown(page)).toEqual(EMPTY);
+      await page.evaluate(() => {
+        localStorage.setItem('name/platform', 'dana');
+        window.together.draft.look();
+      });
+      expect(await shown(page)).toEqual(RELEASE);
+    });
+
+  test('stored or thrown away, nothing says any more whose it was', async ({
+    page,
+    swarms: { support },
+  }) => {
+    const left = () =>
+      page.evaluate(() => Object.keys(localStorage).filter((key) => key.includes('anywhere/')));
+    await write(page, RELEASE_WORDS);
+    await choose(page, 'support', 'release');
+    await post(page);
+    await expect.poll(() => support.items.length).toBe(1);
+    await expect.poll(left).toEqual([]);
+    await send(page, support);
+    expect(await left()).toHaveLength(2);
+    await page.evaluate(() => window.together.session('support').board?.unsettled[0]?.throwAway());
+    expect(await left()).toEqual([]);
+  });
+
+  test('begun in support alone, it goes with that, and she is asked', async ({
+    page,
+    swarms: { support },
+  }) => {
+    const id = await send(page, support);
+    // As if she had come into platform only since.
+    await page.evaluate((id) => localStorage.removeItem(`of/platform/dana/anywhere/${id}`), id);
+    expect((await stake(page, 'support')).stake).toBe('begun');
+    await signOut(page, 'support');
+    expect(await shown(page)).toEqual(EMPTY);
+    expect(await page.evaluate(() => Object.values(localStorage).join())).not.toContain('Release');
+  });
+
   test('support lets nobody in on this page: signing out keeps it all the same', async ({
     page,
     swarms: { support },
@@ -690,6 +840,255 @@ test.describe('a post that was begun without a swarm, and that support does not 
       expect(await isReady(page)).toBe(false);
     });
   });
+});
+
+test('signed out of its place: nothing of that swarm is left, neither by name nor by its files', async ({
+  page,
+  swarms,
+}) => {
+  const other = await another(await open(page), swarms);
+  await write(page, { title: 'Release' });
+  await choose(page, 'support', 'builds');
+  await page.evaluate(async () => {
+    const { draft, uploads } = window.together;
+    await uploads.add([new File(['open'], 'hours.txt')]);
+    draft.body = '[hours.txt](<hours.txt>)';
+    uploads.keep(['hours.txt']);
+  });
+  await expect
+    .poll(() => page.evaluate(() => window.together.uploads.list.map(({ state }) => state)))
+    .toEqual(['there']);
+  await hasHeard(page, other);
+  await signOut(other, 'support');
+  await hasHeard(other, page);
+  await expect.poll(() => shown(page)).toMatchObject({ title: 'Release', place: null, topics: [] });
+  for (const word of ['support', 'builds']) expect(await left(page, word)).toEqual([]);
+});
+
+test('a topic is chosen in support while another tab signs out there: nothing of it is left', async ({
+  page,
+  swarms,
+}) => {
+  const other = await another(await open(page), swarms);
+  await write(page, RELEASE_WORDS);
+  await hasHeard(page, other);
+  await meanwhile(page, () => signOut(other, 'support'));
+  await choose(page, 'support', 'builds');
+  await hasHeard(other, page);
+  await expect.poll(() => shown(page)).toEqual(RELEASE);
+  for (const word of ['support', 'builds']) expect(await left(page, word)).toEqual([]);
+});
+
+test('two tabs choose at the same moment: both show the same, and no topic without its swarm', async ({
+  page,
+  swarms,
+}) => {
+  const other = await another(await open(page), swarms);
+  await write(page, RELEASE_WORDS);
+  await hasHeard(page, other);
+  await meanwhile(page, () => choose(other, 'platform', 'builds'));
+  await choose(page, 'support', 'release');
+  await hasHeard(page, other);
+  await hasHeard(other, page);
+  const seen = await shown(page);
+  const of = { platform: ['builds'], support: ['release'] }[seen.place ?? ''] ?? [];
+  expect(seen).toEqual({ ...RELEASE, place: seen.place, topics: of });
+  expect(await shown(other)).toEqual(seen);
+  await page.reload();
+  expect(await shown(page)).toEqual(seen);
+});
+
+test('two tabs leave two of three swarms at the same moment: it stays until she leaves the third', async ({
+  page,
+  swarms,
+}) => {
+  await open(page);
+  const works = new Server('works');
+  await page.evaluate(() => localStorage.setItem('name/works', 'dana'));
+  const tabs = [
+    await another(page, { ...swarms, works }),
+    await another(page, { ...swarms, works }),
+  ];
+  const [one, two] = tabs as [Page, Page];
+  await page.close();
+  await write(one, RELEASE_WORDS);
+  await choose(one, 'support', 'release');
+  await hasHeard(one, two);
+  await stopped(one, () => signOut(two, 'platform'), 'support');
+  await hasHeard(one, two);
+  await hasHeard(two, one);
+  for (const tab of [one, two]) await expect.poll(() => shown(tab)).toEqual(RELEASE);
+  expect(await lies(one)).toHaveLength(1);
+  expect(await stakeOf(one, 'works')).toBe('begun');
+  await signOut(one, 'works');
+  await expect.poll(() => shown(two)).toEqual(EMPTY);
+  await two.evaluate(() => localStorage.removeItem('mark'));
+  expect(await one.evaluate(() => Object.keys(localStorage))).toEqual([]);
+});
+
+test('two tabs leave the last two swarms at the same moment: nothing stays', async ({
+  page,
+  swarms,
+}) => {
+  const other = await another(await open(page), swarms);
+  await write(page, RELEASE_WORDS);
+  await choose(page, 'support', 'release');
+  await hasHeard(page, other);
+  await stopped(page, () => signOut(other, 'platform'), 'support');
+  await hasHeard(page, other);
+  await hasHeard(other, page);
+  for (const tab of [page, other]) await expect.poll(() => shown(tab)).toEqual(EMPTY);
+  expect(await page.evaluate(() => Object.keys(localStorage))).toEqual(['mark']);
+});
+
+test('moss comes in where she has left: he never sees it, and before it goes she is asked', async ({
+  page,
+}) => {
+  await open(page);
+  await write(page, RELEASE_WORDS);
+  await signOut(page, 'support');
+  await page.evaluate(() => localStorage.setItem('name/support', 'moss'));
+  expect(await stakeOf(page, 'support')).toBe('nothing');
+  expect(await stakeOf(page, 'platform')).toBe('begun');
+  await signOut(page, 'platform');
+  expect(await shown(page)).toEqual(EMPTY);
+  expect(await left(page, 'Release')).toEqual([]);
+});
+
+test('out of support and in again before this tab hears of it: what she has begun there since stays', async ({
+  page,
+  swarms,
+}) => {
+  const other = await another(await open(page), swarms);
+  await write(page, RELEASE_WORDS);
+  await hasHeard(page, other);
+  await stopped(page, async () => {
+    await signOut(other, 'support');
+    await other.evaluate(() => {
+      localStorage.setItem('of/support/dana/in', '');
+      localStorage.setItem('name/support', 'dana');
+      localStorage.setItem('of/support/dana/anywhere/new', '{}');
+      localStorage.setItem('anywhere/new', JSON.stringify({ text: { body: 'Begun since' } }));
+    });
+  });
+  await hasHeard(other, page);
+  expect(await left(page, 'Begun since')).toHaveLength(1);
+  expect(await left(page, 'It is out.')).toHaveLength(1);
+});
+
+for (const [what, isOut, isMossOut] of [
+  ['out of support and in again, then moss is in', true, false],
+  ['out of support and in again, then moss was in', true, true],
+  ['the browser has had no room for the name of moss', false, true],
+] as const)
+  test(`${what}, before this tab hears of it: what is only hers there stays`, async ({
+    page,
+    swarms,
+  }) => {
+    const other = await another(await open(page), swarms);
+    await stopped(page, async () => {
+      if (isOut) await signOut(other, 'support');
+      await other.evaluate((isMossOut) => {
+        // As `remember` does it.
+        localStorage.setItem('of/support/dana/in', '');
+        localStorage.setItem('name/support', 'dana');
+        localStorage.setItem('of/support/dana/anywhere/new', '{}');
+        localStorage.setItem('anywhere/new', JSON.stringify({ text: { body: 'Begun since' } }));
+        if (isMossOut) localStorage.removeItem('name/support');
+        else localStorage.setItem('name/support', 'moss');
+      }, isMossOut);
+    });
+    await hasHeard(other, page);
+    expect(await left(page, 'Begun since')).toHaveLength(1);
+  });
+
+test('this tab writes something of support while another one signs out there: nothing of it stays', async ({
+  page,
+  swarms,
+}) => {
+  const other = await another(await open(page), swarms);
+  await write(page, RELEASE_WORDS);
+  await hasHeard(page, other);
+  await other.route('**/between', async (route) => {
+    // As when the server throws this tab out.
+    await page.evaluate(() => localStorage.setItem('of/support/dana/refused', '1'));
+    await route.fulfill();
+  });
+  await other.evaluate(() => {
+    const { removeItem } = Storage.prototype;
+    Storage.prototype.removeItem = function (key: string) {
+      if (key === 'name/support') {
+        const request = new XMLHttpRequest();
+        request.open('GET', '/between', false);
+        request.send();
+      }
+      removeItem.call(this, key);
+    };
+  });
+  await signOut(other, 'support');
+  await hasHeard(other, page);
+  await hasHeard(page, other);
+  for (const tab of [page, other]) expect(await left(tab, 'of/support/dana/')).toEqual([]);
+  expect(await shown(page)).toEqual(RELEASE);
+});
+
+test('she has left its place, and what is kept is older than what stands here: nothing of it comes back', async ({
+  page,
+}) => {
+  await open(page);
+  await write(page, RELEASE_WORDS);
+  await choose(page, 'support', 'builds');
+  // Another tab did it, and this one has not heard of it.
+  await page.evaluate(() => {
+    for (const { id, text } of window.lying()) {
+      const { title, body } = text;
+      const older = { title, body, changedAt: Number(text.changedAt) - 1 };
+      localStorage.removeItem(`of/support/dana/anywhere/${id}`);
+      localStorage.setItem(`anywhere/${id}`, JSON.stringify({ text: older }));
+    }
+    localStorage.removeItem('name/support');
+  });
+  await write(page, { body: 'It is out, all of it.' });
+  const now = { ...RELEASE, body: 'It is out, all of it.' };
+  expect(await shown(page)).toEqual(now);
+  for (const word of ['builds', 'of/support/dana/anywhere'])
+    expect(await left(page, word)).toEqual([]);
+  await page.reload();
+  expect(await shown(page)).toEqual(now);
+});
+
+test("another tab leaves every swarm between two letters: nothing is written that is nobody's", async ({
+  page,
+  swarms,
+}) => {
+  const other = await another(await open(page), swarms);
+  await write(page, RELEASE_WORDS);
+  await hasHeard(page, other);
+  await meanwhile(page, async () => {
+    await signOut(other, 'platform');
+    await signOut(other, 'support');
+  });
+  await write(page, { body: 'It is out, all of it.' });
+  await hasHeard(other, page);
+  expect(await lies(page)).toEqual([]);
+  // Nobody is in, and no message has come yet.
+  await write(page, { body: 'More' });
+  expect(await lies(page)).toEqual([]);
+  expect(await left(page, 'It is out')).toEqual([]);
+});
+
+test('moss is in where she was, and this tab has not heard of it: her next letter gives him nothing', async ({
+  page,
+}) => {
+  await open(page);
+  await write(page, RELEASE_WORDS);
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage)) if (key !== 'last') localStorage.removeItem(key);
+    localStorage.setItem('name/platform', 'moss');
+  });
+  await write(page, { body: 'It is out. N' });
+  expect(await shown(page)).toEqual(EMPTY);
+  expect(await left(page, 'It is out')).toEqual([]);
 });
 
 test('what signing out would lose: this one only with the last, also from both at once', async ({
@@ -816,11 +1215,10 @@ test.describe('only one swarm is left', () => {
     await write(page, RELEASE_WORDS);
     await signOut(page, 'support');
     const left = await page.evaluate(() => {
-      const key = Object.keys(localStorage).find((key) => key.startsWith('anywhere/')) ?? '';
-      const text = localStorage.getItem(key) ?? '';
+      const [one] = window.lying();
       window.together.takeOver();
-      localStorage.setItem(key, text);
-      return key;
+      if (one) window.lay(one);
+      return `anywhere/${one?.id}`;
     });
     await page.reload();
     expect(await lies(page)).toEqual([left]);
@@ -984,19 +1382,20 @@ test.describe('its files', () => {
     const order = await page.evaluate(() => {
       const order: string[] = [];
       const { request } = navigator.locks;
-      const { setItem } = Storage.prototype;
+      const { removeItem } = Storage.prototype;
       navigator.locks.request = (...args: unknown[]) => {
         order.push(String(args[0]).replace(/[^/]*$/, ''));
         return Reflect.apply(request, navigator.locks, args);
       };
-      Storage.prototype.setItem = function (key: string, value: string) {
+      Storage.prototype.removeItem = function (key: string) {
         order.push(key.replace(/[^/]*$/, ''));
-        setItem.call(this, key, value);
+        removeItem.call(this, key);
       };
       window.together.forget({ swarm: 'support', name: 'dana' });
       return order;
     });
-    expect(order.slice(0, 2)).toEqual(['up/anywhere/', 'anywhere/']);
+    expect(order[0]).toBe('up/anywhere/');
+    expect(order.indexOf('of/support/dana/anywhere/')).toBeGreaterThan(0);
   });
 
   test('the last swarm has it: it is not named, because everything goes', async ({ page }) => {
@@ -1036,12 +1435,11 @@ test.describe('its files', () => {
     await choose(page, 'support', 'release');
     await expect.poll(() => states(page)).toBe('there');
     await page.evaluate((hash) => {
-      const [key = ''] = Object.keys(localStorage).filter((key) => key.startsWith('anywhere/'));
-      const text = (localStorage.getItem(key) ?? '').replaceAll('hours.txt', 'later.txt');
-      const begun = JSON.parse(text);
+      const begun = JSON.parse(
+        JSON.stringify(window.lying()[0]).replaceAll('hours.txt', 'later.txt'),
+      );
       begun.text.changedAt += 5;
-      begun.homes = { [hash]: ['platform'] };
-      localStorage.setItem('anywhere/later', JSON.stringify(begun));
+      window.lay({ ...begun, id: 'later', homes: { [hash]: ['platform'] } });
     }, HASH);
     // On view is the first, and this page has its bytes.
     expect(await onlyIn(page, 'support')).toEqual([]);
@@ -1058,9 +1456,7 @@ test.describe('its files', () => {
     await choose(page, 'support', 'release');
     await expect.poll(() => states(page)).toBe('there');
     await page.evaluate(() => {
-      const [key = ''] = Object.keys(localStorage).filter((key) => key.startsWith('anywhere/'));
-      const text = localStorage.getItem(key) ?? '';
-      for (const other of ['one', 'two']) localStorage.setItem(`anywhere/${other}`, text);
+      for (const one of window.lying()) for (const id of ['one', 'two']) window.lay({ ...one, id });
     });
     expect(await onlyIn(page, 'support')).toEqual(['hours.txt']);
   });
@@ -1068,11 +1464,11 @@ test.describe('its files', () => {
   test('two lie there: each is taken over with its own', async ({ page, swarms }) => {
     await add(page);
     await page.evaluate(() => {
-      const [key = ''] = Object.keys(localStorage).filter((key) => key.startsWith('anywhere/'));
-      const begun = JSON.parse(localStorage.getItem(key) ?? '');
-      const { body, changedAt } = begun.text;
-      const text = { ...begun.text, body: body.replace('See', 'Later'), changedAt: changedAt + 5 };
-      localStorage.setItem('anywhere/later', JSON.stringify({ ...begun, text }));
+      for (const one of window.lying()) {
+        const body = String(one.text.body).replace('See', 'Later');
+        const changedAt = Number(one.text.changedAt) + 5;
+        window.lay({ ...one, id: 'later', text: { ...one.text, body, changedAt } });
+      }
     });
     await signOut(page, 'support');
     await page.evaluate(() => window.together.takeOver());
@@ -1088,19 +1484,18 @@ test.describe('its files', () => {
     await add(page);
     await choose(page, 'support', 'release');
     await expect.poll(() => states(page)).toBe('sending');
-    const homes = (more: object) =>
-      page.evaluate((more) => {
-        const [key = ''] = Object.keys(localStorage).filter((key) => key.startsWith('anywhere/'));
-        const begun = JSON.parse(localStorage.getItem(key) ?? '');
-        Object.assign(begun.homes, more);
-        localStorage.setItem(key, JSON.stringify(begun));
-        return begun.homes;
-      }, more);
-    await homes({ other: ['platform'] });
+    const homes = () => page.evaluate(() => window.lying()[0]?.homes);
+    await page.evaluate(() => {
+      for (const { id } of window.lying())
+        localStorage.setItem(
+          `of/platform/dana/anywhere/${id}/files`,
+          JSON.stringify({ files: ['other'] }),
+        );
+    });
     swarms.support.onCall = () => true;
     answer();
     await expect.poll(() => states(page)).toBe('there');
-    expect(await homes({})).toEqual({ other: ['platform'], [HASH]: ['support'] });
+    expect(await homes()).toEqual({ other: ['platform'], [HASH]: ['support'] });
   });
 
   for (const last of ['the hash', 'her words'])
@@ -1123,11 +1518,7 @@ test.describe('its files', () => {
           draft.choose('platform', ['later'], []);
           draft.title = 'Later';
         });
-      const homes = () =>
-        page.evaluate(() => {
-          const [key = ''] = Object.keys(localStorage).filter((key) => key.startsWith('anywhere/'));
-          return JSON.parse(localStorage.getItem(key) ?? '').homes;
-        });
+      const homes = () => page.evaluate(() => window.lying()[0]?.homes);
       if (last === 'the hash') {
         await meanwhile(page, later);
         gone.resolve(true);
@@ -1143,7 +1534,9 @@ test.describe('its files', () => {
         expect((await shown(tab)).topics).toEqual(['later']);
         await expect.poll(() => states(tab)).toBe('there');
       }
-      await expect.poll(async () => (await homes())[HASH].sort()).toEqual(['platform', 'support']);
+      await expect
+        .poll(async () => (await homes())?.[HASH]?.sort())
+        .toEqual(['platform', 'support']);
       await other.close();
       await page.reload();
       await expect.poll(() => states(page)).toBe('there');
@@ -1156,19 +1549,14 @@ test.describe('its files', () => {
     await add(page);
     await choose(page, 'support', 'release');
     await expect.poll(() => states(page)).toBe('there');
-    const begun = () =>
-      page.evaluate(() => {
-        const [key = ''] = Object.keys(localStorage).filter((key) => key.startsWith('anywhere/'));
-        return { key, ...JSON.parse(localStorage.getItem(key) ?? '') };
-      });
-    const { key, ...older } = await begun();
+    const begun = () => page.evaluate(() => window.lying()[0]);
+    const older = (await begun()) as Laid;
     const other = await another(page, swarms);
     await write(page, { title: 'Later' });
-    const slow = JSON.stringify({ ...older, homes: {} });
-    await other.evaluate(([key, slow]) => localStorage.setItem(key, slow), [key, slow] as const);
+    await other.evaluate((slow) => window.lay(slow), { ...older, homes: {} });
     await other.close();
-    await expect.poll(async () => (await begun()).text.title).toBe('Later');
-    expect((await begun()).homes).toEqual({ [HASH]: ['support'] });
+    await expect.poll(async () => (await begun())?.text.title).toBe('Later');
+    expect((await begun())?.homes).toEqual({ [HASH]: ['support'] });
   });
 
   test('each tab has another text: what one of them writes stays out of the other', async ({
@@ -1182,22 +1570,21 @@ test.describe('its files', () => {
     await expect.poll(() => states(page)).toBe('sending');
     // Its file has the same name, and is another one.
     await page.evaluate(() => {
-      const [key = ''] = Object.keys(localStorage).filter((key) => key.startsWith('anywhere/'));
-      const { owner, text } = JSON.parse(localStorage.getItem(key) ?? '');
-      const files = text.files.map((file: object) => ({ ...file, file: '' }));
-      const second = { ...text, title: 'Second', topics: [], files, changedAt: text.changedAt + 5 };
-      localStorage.setItem('anywhere/second', JSON.stringify({ owner, place: null, text: second }));
+      for (const { owner, text } of window.lying()) {
+        const files = (text.files as object[]).map((file) => ({ ...file, file: '' }));
+        const changedAt = Number(text.changedAt) + 5;
+        window.lay({ id: 'second', owner, text: { ...text, title: 'Second', files, changedAt } });
+      }
     });
     const other = await another(page, swarms);
     const kept = () =>
       page.evaluate(() => {
-        const keys = Object.keys(localStorage).filter((key) => key.startsWith('anywhere/'));
-        const all = keys.map((key) => JSON.parse(localStorage.getItem(key) ?? ''));
-        return all
-          .map(({ place, homes, text: { title, topics, files } }) => {
-            const hashes = files.map(({ file }: { file: string }) => file);
+        return window
+          .lying()
+          .map(({ place, homes = {}, text: { title, topics, files } }) => {
+            const hashes = (files as { file: string }[]).map(({ file }) => file);
             return {
-              title,
+              title: String(title),
               topics,
               place: place?.swarm ?? null,
               homes: Object.keys(homes),
@@ -1237,10 +1624,9 @@ test.describe('its files', () => {
       swarms,
     }) => {
       await write(page, { body: 'Another one' });
-      await page.evaluate(() => {
-        const [key = ''] = Object.keys(localStorage).filter((key) => key.startsWith('anywhere/'));
-        localStorage.setItem('anywhere/other', localStorage.getItem(key) ?? '');
-      });
+      await page.evaluate(() =>
+        window.lying().forEach((one) => window.lay({ ...one, id: 'other' })),
+      );
       await write(page, RELEASE_WORDS);
       const other = await another(page, swarms);
       expect((await shown(other)).title).toBe('Release');

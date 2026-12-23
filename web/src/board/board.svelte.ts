@@ -84,6 +84,7 @@ export class LiveBoard implements Board {
     readonly swarm: string,
     readonly me: string,
     bringBack: BringBack,
+    private readonly hasNoRoom: () => boolean,
   ) {
     const { calls, items } = this;
     const kept = new Kept(swarm, me);
@@ -377,6 +378,10 @@ export class LiveBoard implements Board {
   }
 
   // What the connection brings.
+
+  get isCrowded(): boolean {
+    return this.hasNoRoom();
+  }
 
   connected(connection: Connection, takesFiles: boolean): void {
     this.offlineSince = null;

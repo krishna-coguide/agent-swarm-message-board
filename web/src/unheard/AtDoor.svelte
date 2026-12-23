@@ -5,6 +5,7 @@
   import type { Attachment } from 'svelte/attachments';
   import { MediaQuery } from 'svelte/reactivity';
   import type { Words } from '../board/board';
+  import Brand from '../door/Brand.svelte';
   import { wideHall } from '../door/hall';
   import Room from '../door/Room.svelte';
   import type { Scene } from '../door/scene';
@@ -12,7 +13,6 @@
   import { copyText } from '../parts/copy';
   import Credit from '../parts/Credit.svelte';
   import Icon from '../parts/Icon.svelte';
-  import Word from '../parts/Word.svelte';
   import { clearedBy, type SigningOut } from '../signOut';
   import type { Saving } from './saving.svelte';
   import { allTypedIn } from './taken';
@@ -103,7 +103,7 @@
 
 <main>
   <div class={{ win: true, narrow: narrow.current, left: isLeft }}>
-    <div class="brand"><Word height={18} /></div>
+    <div class="brand"><Brand {swarm} isShutOut narrow={narrow.current} /></div>
     <div class="door">
       <p class="sign"><Icon name="swarm" size={20} /><span>The <b>{swarm}</b> swarm</span></p>
       <h1>

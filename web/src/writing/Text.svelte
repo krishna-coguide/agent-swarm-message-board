@@ -8,6 +8,7 @@
   import Body from '../parts/Body.svelte';
   import { setUnsentOwner } from '../files/shown';
   import type { Pieces } from '../parts/fileLine';
+  import { isForInput } from '../parts/keys';
   import Enclosure from './Enclosure.svelte';
   import { endOf, placeNear, pointIn, scrollerOf } from './copy';
   import Field from './Field.svelte';
@@ -400,7 +401,7 @@
   }
 
   function onkeydown(event: KeyboardEvent): void {
-    if (event.isComposing) return;
+    if (isForInput(event)) return;
     const isCommand = event.ctrlKey || event.metaKey;
     if (across && !event.shiftKey && /^(Arrow|Home|End|Page)/.test(event.key)) {
       if (unmark(event.key, isCommand)) event.preventDefault();
@@ -754,6 +755,7 @@
     {#each pieces.texts as own, index (pieces.files[index - 1]?.name ?? '')}
       {const part = $derived(partOf(index, false))}
       {const file = $derived(pieces.files[index - 1])}
+      {const isBetween = $derived(file?.words === null && pieces.files[index]?.words === null)}
       {#if file}
         {#snippet words()}
           {const part = $derived(partOf(index - 1, true))}
@@ -785,6 +787,7 @@
             state={listed.state}
             home={listed.upload.hash && homeOf(listed.upload.hash)}
             isPlaced={swarm !== null}
+            goesOn={isBetween}
             isMarked={isMarked(index - 1)}
             {isLocked}
             {isStuck}
@@ -800,7 +803,7 @@
             // The note needs the whole of the line it stands in.
             empty: !own && pieces.files.length > 0 && !(note && index === pieces.files.length),
             held: isHeld(part),
-            between: file?.words === null && pieces.files[index]?.words === null,
+            between: isBetween,
           }}
         >
           <Field

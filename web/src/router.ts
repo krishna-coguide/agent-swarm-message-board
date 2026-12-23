@@ -91,8 +91,14 @@ export function wayInto(url: URL, last: string | null, mine: readonly string[]):
       : newPostIn(swarm, open?.swarm === swarm ? open.item : null);
   }
   const open = openIn(url);
-  const at = open?.swarm ?? keptIn(url);
+  const kept = keptIn(url);
+  const at = open?.swarm ?? kept;
   const beside = WINDOW.exec(url.pathname)?.groups;
+  // She has signed out of it, and none of its posts is asked for.
+  if (kept !== null && mine.length > 0 && !mine.includes(kept)) {
+    const without = new URL(url.pathname, url);
+    return wayInto(without, last, mine) ?? without.pathname;
+  }
   if (beside?.inbox && at !== null) {
     if (at !== beside.swarm && mine.length > 1 && mine.includes(at)) return null;
     const list = inboxOf(at, at, open?.item);
@@ -295,8 +301,24 @@ export function followLinks(show: (url: URL) => void): () => void {
       handler: async () => show(new URL(event.destination.url)),
     });
   };
+  // WebKit asks whether she wants to leave before it tells of a pressed link, also of one that stays on
+  // the page. Led there by us it does not ask. Heard after the link's own handlers.
+  const press = (event: MouseEvent) => {
+    if (event.defaultPrevented || event.button !== 0) return;
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const link = event.target instanceof Element && event.target.closest('a');
+    if (!(link instanceof HTMLAnchorElement) || link.target || link.hasAttribute('download'))
+      return;
+    if (link.origin !== location.origin || FILE.test(link.pathname)) return;
+    event.preventDefault();
+    navigation.navigate(link.href);
+  };
   navigation.addEventListener('navigate', follow);
-  return () => navigation.removeEventListener('navigate', follow);
+  window.addEventListener('click', press);
+  return () => {
+    navigation.removeEventListener('navigate', follow);
+    window.removeEventListener('click', press);
+  };
 }
 
 /** For a link that leads back. With one of these keys it opens elsewhere, as every link. */
@@ -304,6 +326,29 @@ export function pressBack(event: MouseEvent, address: string): void {
   if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
   goBackTo(address);
+}
+
+/** For a link out of the door of a swarm. With one of these keys it opens elsewhere, as every link. */
+export function pressOut(event: MouseEvent, address: string, swarm: string): void {
+  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  void leaveFor(address, swarm);
+}
+
+/** Back does not lead to that door again: what she had open in the swarm shows nothing else now. So it
+ * goes back to `address` if that lies behind her, or takes the place of all she had open there last. */
+async function leaveFor(address: string, swarm: string): Promise<void> {
+  if (!('navigation' in window)) return goTo(address, 'replace');
+  const { href } = new URL(address, location.href);
+  const behind = navigation.entries().slice(0, navigation.currentEntry?.index);
+  const there = behind.findLast(({ url, sameDocument }) => sameDocument && url === href);
+  if (there) return void navigation.traverseTo(underneath(there).key);
+  const isInside = ({ url, sameDocument }: NavigationHistoryEntry) =>
+    sameDocument && url !== null && new URL(url).pathname.startsWith(`/s/${swarm}/`);
+  const first = behind[behind.findLastIndex((entry) => !isInside(entry)) + 1];
+  // If that comes to nothing, she still gets out.
+  if (first) await navigation.traverseTo(first.key).finished?.catch(() => {});
+  goTo(address, 'replace');
 }
 
 /** Out of something, to what lies behind it. If she came from there it is the browser's Back, and
@@ -322,6 +367,17 @@ export function returnTo(entry: NavigationHistoryEntry): void {
   const { key, url, sameDocument } = underneath(entry);
   if (sameDocument || !url) navigation.traverseTo(key);
   else goTo(url, 'push');
+}
+
+/** The page of all topics, if what she looks for now was typed there. */
+export function topicsBefore(): NavigationHistoryEntry | null {
+  if (!('navigation' in window)) return null;
+  const pages = navigation
+    .entries()
+    .slice(0, navigation.currentEntry?.index ?? 0)
+    .map((entry) => ({ entry, page: pageAt(new URL(entry.url ?? location.href)) }));
+  const before = pages.findLast(({ page }) => !(page.type === 'all' && page.words));
+  return before?.page.type === 'topics' ? before.entry : null;
 }
 
 /** The page itself: what lay over it has entries of its own behind it, at the same address. */

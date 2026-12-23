@@ -1,7 +1,7 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, type Page } from '@playwright/test';
@@ -258,13 +258,8 @@ test('a file of a post without a swarm that only this one has: the question in t
     const file = { file: 'f'.repeat(64), name: 'october.png', size: 9, kind: null, remarks: [] };
     const body = '![](<october.png>)';
     const text = { title: 'Hours', body, topics: [], new_topics: [], files: [file], changedAt: 1 };
-    const begun = {
-      owner: { swarm: 'support', name: 'dana' },
-      place: null,
-      homes: { [file.file]: ['support'] },
-      text,
-    };
-    localStorage.setItem('anywhere/one', JSON.stringify(begun));
+    const homes = { [file.file]: ['support'] };
+    window.lay({ id: 'one', owner: { swarm: 'platform', name: 'dana' }, homes, text });
   });
   await open(page);
   support.turnOut(CLOSED);
@@ -300,12 +295,12 @@ for (const isSent of [false, true])
     // It reads the file as it is now.
     if (browserName === 'firefox') return;
     writeFileSync(path, `${BYTES}<p>More`);
+    // WebKit knows it by the whole second in which it was written.
+    const later = new Date(Date.now() + 5_000);
+    utimesSync(path, later, later);
+    await save.click();
     const says = room(page).getByText('october.html was changed or moved on your computer.');
-    // WebKit still reads one that was changed within the same second.
-    await expect(async () => {
-      if (await save.isVisible()) await save.click();
-      await expect(says).toBeVisible({ timeout: 500 });
-    }).toPass();
+    await expect(says).toBeVisible();
     await expect(save).toHaveCount(0);
     expect(await page.evaluate(() => window.together.unkept)).toBeNull();
     await page.evaluate(() => (location.hash = ''));
