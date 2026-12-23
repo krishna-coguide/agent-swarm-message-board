@@ -122,9 +122,10 @@ export const lineOf = ({ name, size, state }: File) =>
 
 type Piece = { first: Shown; small: Shown[] | null };
 
-/** Files directly after one another. The first two pictures stand beside their sentences, the rest
- * small in one line. One that is gone or waits is nothing but its sentence, so it is never small. One
- * that was taken back still counts, or a small one would grow, and stands below the line. */
+/** Files directly after one another, in the order of the author. The first two pictures stand large, the
+ * rest small: each with a sentence beside it, those without one in a line. One that is gone or waits is
+ * nothing but its sentence, so it is never small. One that was taken back still counts, or a small one
+ * would grow. */
 export function inPieces(run: Shown[]): Piece[] {
   const pieces: Piece[] = [];
   let pictures = 0;
@@ -133,16 +134,14 @@ export function inPieces(run: Shown[]): Piece[] {
     const { kind, state } = shown.file;
     const isPicture = kind.type === 'picture';
     const isSeen = isPicture && state === 'there' && !shown.waits;
-    if (!isPicture) {
-      pictures = 0;
-      line = null;
-    } else if (isSeen || state === 'taken_back') pictures += 1;
-    if (pictures > 2 && !line) {
-      line = [];
-      pieces.push({ first: shown, small: line });
+    if (!isPicture) pictures = 0;
+    else if (isSeen || state === 'taken_back') pictures += 1;
+    const small = isSeen && pictures > 2 ? [shown] : null;
+    if (small && line && !shown.sentence) line.push(shown);
+    else {
+      pieces.push({ first: shown, small });
+      line = shown.sentence ? null : small;
     }
-    if (isSeen && line) line.push(shown);
-    else pieces.push({ first: shown, small: null });
   }
-  return pieces.filter(({ small }) => small?.length !== 0);
+  return pieces;
 }

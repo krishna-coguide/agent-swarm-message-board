@@ -176,24 +176,71 @@ test('a picture that is there and did not come can be tried again', async ({ pag
   expect(post.asked).toHaveLength(2);
 });
 
-test('of many pictures two stand with their sentence, and one that is gone keeps it too', async ({
+test('of many pictures two stand large, and each has its sentence beside it', async ({
   page,
   post,
 }) => {
   await post.open([
     shown('1.png', {}, 'The first.'),
-    shown('4.png', { state: 'expired' }, 'The fourth.'),
-    shown('2.png', {}, 'The second.'),
+    shown('expired.png', { state: 'expired' }, 'The one that is gone.'),
+    shown('2.png'),
     shown('3.png', {}, 'The third.'),
+    shown('4.png'),
     shown('5.png'),
+    shown('6.png', {}, 'The sixth.'),
+    shown('back.png', { state: 'taken_back' }),
+    shown('7.png'),
   ]);
-  for (const words of ['The first.', 'The second.', 'The fourth.', '4.png, 240 KB, no longer kept'])
+  for (const words of [
+    'The first.',
+    'The one that is gone.',
+    'expired.png, 240 KB, no longer kept',
+  ])
     await expect(page.getByText(words)).toBeVisible();
-  await expect(page.getByText('The third.')).toHaveCount(0);
-  for (const name of ['The third.', '5.png']) {
-    const small = await page.getByRole('img', { name, exact: true }).boundingBox();
-    expect(small?.height, name).toBe(76);
-  }
+  const boxOf = async (name: string) => {
+    const box = await page.locator(`img[src$="/${name}"]`).boundingBox();
+    return box ?? expect(box, name).not.toBeNull();
+  };
+  const [third, fourth, fifth, sixth, seventh] = await Promise.all(
+    ['3.png', '4.png', '5.png', '6.png', '7.png'].map(boxOf),
+  );
+  for (const small of [third, fourth, fifth, sixth, seventh]) expect(small?.height).toBe(76);
+  // Without words they share a line, and all stand in the order of the author.
+  expect(fourth?.y).toBe((third?.y ?? 0) + 100);
+  expect(fifth?.y).toBe(fourth?.y);
+  expect(sixth?.y).toBe((fourth?.y ?? 0) + 100);
+  const back = await page.getByText('back.png, 240 KB, taken back').boundingBox();
+  expect(back?.y).toBeGreaterThan(sixth?.y ?? 0);
+  expect(seventh?.y).toBeGreaterThan(back?.y ?? 0);
+  const words = await page.getByText('The third.').boundingBox();
+  expect(words?.x).toBe((third?.x ?? 0) + (third?.width ?? 0) + 16);
+  // Said once: the picture beside its words has no others.
+  await expect(page.getByRole('img', { name: 'The third.' })).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Show large', description: 'The third.' }),
+  ).toHaveCount(1);
+  await expect(page.getByRole('img', { name: '4.png', exact: true })).toBeVisible();
+});
+
+test('where a small one leaves no room for words beside it they stand below', async ({
+  page,
+  post,
+}) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  const wide: File['kind'] = { type: 'picture', width: 1900, height: 760, moves: false };
+  await post.open([
+    shown('1.png'),
+    shown('2.png'),
+    shown('3.png', { kind: wide }, 'The third.'),
+    shown('4.png', {}, 'The fourth.'),
+  ]);
+  const picture = await page.locator('img[src$="/3.png"]').boundingBox();
+  const words = await page.getByText('The third.').boundingBox();
+  expect(words?.x).toBe(picture?.x);
+  expect(words?.y).toBeGreaterThan((picture?.y ?? 0) + 76);
+  const next = await page.locator('img[src$="/4.png"]').boundingBox();
+  const beside = await page.getByText('The fourth.').boundingBox();
+  expect(beside?.x).toBe((next?.x ?? 0) + (next?.width ?? 0) + 16);
 });
 
 test('large: a long sentence leaves half of the room to its picture', async ({ page, post }) => {
@@ -328,7 +375,7 @@ test('a file is taken back only on purpose, and the page says what the server ha
   });
   const [a, b, c, d] = pictures as [Shown, Shown, Shown, Shown];
   await post.open(pictures, [a, b, { ...c, file: { ...c.file, state: 'taken_back' } }, d]);
-  await page.getByRole('button', { name: 'What c shows.' }).click();
+  await page.getByRole('button', { name: 'Show large', description: 'What c shows.' }).click();
   const large = page.getByRole('dialog');
   const offer = large.getByRole('button', { name: 'Take back c.png' });
   await offer.focus();
@@ -352,7 +399,7 @@ test('a file is taken back only on purpose, and the page says what the server ha
   await expect(lines).toContainText('platform still has it: it could not be deleted.');
   await expect(lines).toContainText('Whoever in platform has the link can still open it.');
   // Nothing small grows because another one has gone.
-  const small = await page.getByRole('img', { name: 'What d shows.' }).boundingBox();
+  const small = await page.locator('img[src$="/d.png"]').boundingBox();
   expect(small?.height).toBe(76);
 
   await page.getByRole('button', { name: 'Retry' }).click();
