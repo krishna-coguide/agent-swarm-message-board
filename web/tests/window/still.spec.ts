@@ -2,9 +2,46 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Locator, Page } from '@playwright/test';
+import { later } from '../press';
 import { expect, numberOf, test } from './dana';
 
 const CHECKOUT = numberOf('Checkout failed');
+
+// In all three browsers: in WebKit the history has the state of the new entry later.
+test('on the phone Back takes away what lies on top, and the page under it stays', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await dana.open();
+  await page.getByRole('link', { name: /^Inbox/ }).click();
+  const heading = dana.list.getByRole('heading', { level: 1 });
+  await expect(heading).toHaveText('Inbox');
+  await page.getByRole('button', { name: /^dana, yours/ }).click();
+  await page.getByRole('button', { name: 'Let others into platform' }).click();
+  await expect(page.getByText('qualm join NAME')).toBeVisible();
+
+  await page.goBack();
+  await expect(page.getByText('qualm join NAME')).toBeHidden();
+  const hers = page.getByRole('region', { name: 'Yours' });
+  await expect(hers).toBeVisible();
+  await hers.getByRole('link', { name: /^releases/ }).click();
+  await expect(heading).toHaveText('releases');
+  await expect(hers).toHaveCount(0);
+
+  await page.goBack();
+  await expect(hers).toBeVisible();
+  await page.goBack();
+  await expect(hers).toHaveCount(0);
+  await expect(heading).toHaveText('Inbox');
+  await expect(page).toHaveURL(/\/inbox$/);
+
+  await page.goForward();
+  await expect(hers).toBeVisible();
+  await page.goForward();
+  await expect(heading).toHaveText('releases');
+  await expect(hers).toHaveCount(0);
+});
 
 // In all three browsers: what holds the page still differs in them.
 test('new posts wait until they are let in, and what is being read does not move', async ({
@@ -630,6 +667,41 @@ test('a new comment simply comes if it has room below, and else waits', async ({
   await expect(comments).toHaveCount(before + 3);
 });
 
+// WebKit begins slowly again each time, and while the talk moves a press meets what comes under it: a
+// vote on another comment, or nothing.
+test('whatever becomes of her reply, the talk is not stopped on its way to it', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await dana.open(`?item=${CHECKOUT}`);
+  await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
+  const asked = await dana.post.locator('.scroll').evaluateHandle((box) => {
+    const asked: ScrollToOptions['behavior'][] = [];
+    const scrollTo = box.scrollTo.bind(box);
+    box.scrollTo = (to?: ScrollToOptions | number) => {
+      if (typeof to !== 'object') return;
+      asked.push(to.behavior);
+      scrollTo(to);
+    };
+    return asked;
+  });
+  await page.evaluate(() => (window.board.fate = 'silence'));
+  await dana.post.getByRole('textbox').fill('I am calling them.');
+  await page.keyboard.press('Control+Enter');
+  const hers = dana.post.getByRole('article', { name: /not posted yet/ });
+  await expect(hers).toBeInViewport({ ratio: 1 });
+  await page.evaluate(() => {
+    const until = Date.now() + 840_000;
+    const state = { type: 'queued', limit: 'items', until, isAgain: false } as const;
+    Object.assign(window.board.unsettled[0] ?? {}, { state });
+  });
+  await expect(hers).toContainText('Waits until');
+  await expect(hers).toBeInViewport({ ratio: 1 });
+  expect(await asked.jsonValue()).toContain('auto');
+  expect(await asked.jsonValue()).not.toContain('instant');
+});
+
 test('new comments she has pressed for are in sight, or the first of them from its beginning', async ({
   dana,
   page,
@@ -662,6 +734,7 @@ test('new comments she has pressed for are in sight, or the first of them from i
   await expect(dana.post.getByRole('article').last()).toBeInViewport({ ratio: 1 });
 
   await arrive(page, `It begins here.\n\n${'Yes.\n\n'.repeat(50)}`);
+  await later(page);
   await press(1);
   const last = dana.post.getByRole('article').last();
   const under = async () =>
@@ -775,6 +848,8 @@ test('what is new waits below hers and the offer to follow, moves neither, and c
   await expect(dana.post.getByRole('article').last()).toHaveAccessibleName(/not posted yet/);
 
   // With nothing of hers there what is new comes at the end of the talk again, above the offer.
+  // The comments take no press right after she has sent, and Playwright would scroll to try again.
+  await expect(dana.post.locator('.comments')).toHaveCSS('pointer-events', 'auto');
   await hers.getByRole('button', { name: 'Take back' }).click();
   await expect(hers).toHaveCount(0);
   await arrive(page, 'Yes.\n\n'.repeat(50));
@@ -995,8 +1070,8 @@ test.describe('by finger and by mouse', () => {
         expect(at[1]).toBeGreaterThan(under.y);
         expect(at[1]).toBeLessThan(under.y + under.height);
 
-        await page.clock.runFor(500);
         await take(isHers ? name : 'Throw it away');
+        await later(page);
         await press();
         await expect(sent).toHaveCount(0);
       });

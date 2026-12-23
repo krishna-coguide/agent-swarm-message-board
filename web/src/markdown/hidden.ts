@@ -9,6 +9,9 @@ import { MAX_TURNS } from './bounds';
 // Most control characters have neither width nor ink in Firefox. U+0085 is drawn as a space.
 const RUN = /(?:\p{Default_Ignorable_Code_Point}|[^\P{Cc}\s\x85])+/gu;
 
+/** They have a width and no ink, and a browser closes up only the spaces among them. No other sign
+ * of our fonts, or of those behind them, is like that. */
+export const BLANK = String.raw`\s\u2800\u3164\uffa0\u115f\u1160\u{13441}\u{13442}\u{16fe4}\u{16910}`;
 const RTL = String.raw`\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}`;
 const JOINED = String.raw`\p{Script=Arabic}\p{Script=Syriac}\p{Script=Nko}\p{Script=Mongolian}\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}\p{Script=Oriya}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Sinhala}`;
 const UNSPACED = String.raw`\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}`;
@@ -76,6 +79,10 @@ const PAIRED = /[\u202a-\u202e\u2066-\u2069]/;
 const IN_PAIRS = new RegExp(PAIRED, 'g');
 const HAS_RTL = new RegExp(RTL_LETTER, 'u');
 export const isRightToLeft = (text: string) => HAS_RTL.test(text);
+export const firstRightToLeft = (text: string) => text.search(HAS_RTL);
+/** By its first letter, as a browser decides it. */
+export const directionOf = (text: string) =>
+  isRightToLeft(/\p{L}/u.exec(text)?.[0] ?? '') ? 'rtl' : 'ltr';
 
 /** Quick, also for a long text. */
 export const mayTurn = (text: string) => text.search(TURNS) >= 0;

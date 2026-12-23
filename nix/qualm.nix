@@ -77,7 +77,7 @@ let
     dontFixup = true;
     outputHashMode = "recursive";
     # Changes with web/bun.lock, and can with Bun. `nix build .#page` then says the new one.
-    outputHash = "sha256-Dlj7s3wThklJW6cAiV1p/czS01RZHyeW5Wm6OxA4o1g=";
+    outputHash = "sha256-v6NiB3l4mtzpwXjd5Lh8VfHNcmEXU/RdujSuJJSfpIY=";
   };
 in
 rec {

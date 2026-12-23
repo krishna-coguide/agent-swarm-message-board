@@ -4,13 +4,24 @@
 import type { Attachment } from 'svelte/attachments';
 
 // What lies over a page has an entry of its own in the history, so that Back takes it away and not
-// the page under it. The names of all that lies there stand in the entry.
-const laid = (): string[] => (history.state as { over?: string[] } | null)?.over ?? [];
+// the page under it. The names of all that lies there stand in the entry. Of a step to another page
+// WebKit tells, and lets that be made, before `history.state` is right.
+const laid = (): string[] => {
+  const state = 'navigation' in window ? navigation.currentEntry?.getState() : history.state;
+  return coming ?? (state as { over?: string[] } | null | undefined)?.over ?? [];
+};
+/** A new entry is told of before anything can stand in it. */
+let coming: string[] | null = null;
 
 export const liesOver = (name: string): boolean => laid().includes(name);
 
 export function layOver(name: string): void {
-  if (!liesOver(name)) history.pushState({ over: [...laid(), name] }, '');
+  if (liesOver(name)) return;
+  coming = [...laid(), name];
+  const state = { over: coming };
+  history.pushState(state, '');
+  window.navigation?.updateCurrentEntry({ state });
+  coming = null;
 }
 
 /** Goes back to the page under all of it. Whoever laid it hears of that. */

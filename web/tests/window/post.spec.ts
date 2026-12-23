@@ -156,6 +156,57 @@ test('single keys do nothing while somebody types', async ({ dana, page }) => {
   await expect(dana.list.locator('[aria-current] .mine')).toHaveText(/15$/);
 });
 
+test.describe('by finger and by mouse', () => {
+  test.use({ hasTouch: true });
+
+  for (const [hand, width] of [
+    ['mouse', 1440],
+    ['finger', 390],
+  ] as const)
+    test(`a second press where the number was is for the same button, by ${hand}`, async ({
+      dana,
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      const item = numberOf('Checksums for the 4.2 files');
+      await dana.open();
+      const sent = await page.evaluateHandle((item) => {
+        const { board } = window;
+        const post = board.items.find((known) => known.item === item);
+        if (post) post.votes = { up: 0, down: 0, mine: 'none' };
+        const ask = board.ask.bind(board);
+        const sent: string[] = [];
+        board.ask = (call) => {
+          if ('vote' in call) sent.push(call.vote);
+          return ask(call);
+        };
+        return sent;
+      }, item);
+      await dana.goTo(item);
+      const agree = dana.post.getByRole('button', { name: /^Agree/ }).first();
+      await agree.click();
+      await expect(agree).toHaveText('1');
+
+      const at = await agree.evaluate((button) => {
+        const number = new Range();
+        number.selectNodeContents(button);
+        const { right, top, height } = number.getBoundingClientRect();
+        return [right - 1, top + height / 2] as const;
+      });
+      const press = async (clickCount: number) => {
+        if (hand === 'finger') return page.touchscreen.tap(...at);
+        await page.mouse.move(...at);
+        await page.mouse.down({ clickCount });
+        await page.mouse.up({ clickCount });
+      };
+      await press(1);
+      await expect(agree).toHaveText('');
+      await press(2);
+      await expect(agree).toHaveText('1');
+      expect(await sent.jsonValue()).toEqual(['up', 'none', 'up']);
+    });
+});
+
 test('a link in a post to another site opens a new tab, and one to this site stays in this tab', async ({
   dana,
   page,
@@ -643,7 +694,7 @@ test('once she has sent, a second press meets no button of a comment and leaves 
     .evaluate(async (arrow: HTMLElement) => {
       const comments = arrow.closest('section')?.querySelector('.comments');
       const press = () => new MouseEvent('mousedown', { bubbles: true, cancelable: true });
-      // An event keeps the time at which it was made, however long the page then takes.
+      // Both are made at once, or on a slow machine the second would come too late to be one.
       const [first, second] = [press(), press()];
       arrow.dispatchEvent(first);
       arrow.click();

@@ -22,7 +22,7 @@
 <button type="button" data-key="Enter" {onclick} disabled={!post}>
   {#if author}<Bird name={author} size={36} grey={post?.rating?.badly} />{:else}<i></i>{/if}
   <span class="words">
-    <b>{title}</b>
+    <b><bdi>{title}</bdi></b>
     <span class="facts">
       <span class="about">
         <span class="name">{author}</span>

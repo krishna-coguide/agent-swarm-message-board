@@ -8,13 +8,13 @@
   import type { Board } from '../board/board';
   import Icon from '../parts/Icon.svelte';
   import { intoWords } from '../parts/intoWords';
-  import { SEND_KEYS } from '../parts/keys';
+  import { isForInput, SEND_KEYS } from '../parts/keys';
   import { clockOf } from '../parts/age';
   import { lateOf, waitOf } from '../parts/busy';
-  import { onlyFirst } from '../parts/double';
+  import { isRepeated, keepWriting, onlyFirst } from '../parts/double';
   import { commentProblem, titleProblem } from '../parts/limits';
   import { joinPieces } from '../parts/fileLine';
-  import { namesOnly } from '../parts/name';
+  import { NAME_LETTERS, namesOnly } from '../parts/name';
   import Outdated from '../parts/Outdated.svelte';
   import { reasonOf } from '../parts/refusal';
   import { sleeps } from '../parts/sleeps';
@@ -148,6 +148,8 @@
     watch.observe(status);
     return () => watch.disconnect();
   };
+  /** The last letter she typed in the topic cannot stand there. */
+  let isOdd = $state(false);
   /** She has chosen a topic herself, or taken it away. */
   let hasChosen = $state(false);
   /** Where nobody has posted yet, a hello needs no choice. It is not in the draft, or it would stand
@@ -289,6 +291,12 @@
   const isNarrow = $derived(isPhone || (mine !== null && mine < LONG_LINE));
   /** What is said takes the place of the topic. */
   const isTopicOut = $derived(near || isUnsure || (isPhone && (isFull || isOutdated)));
+  const ROOM_BESIDE_PX = 410;
+  /** What stands in the topic while it is empty. A tap marks the whole name, so a letter that cannot
+   * stand there often leaves it empty, and on a small phone nothing fits beside it. */
+  const unnamed = $derived(
+    isPhone && isOdd && width < ROOM_BESIDE_PX ? NAME_LETTERS : 'Name a topic',
+  );
   /** More than the name of somebody. */
   const hasWords = $derived(holds !== null || line.replace(/^\s*@[a-z0-9-]+,?/, '').trim() !== '');
   const canSend = $derived(
@@ -464,7 +472,7 @@
   /** A post stays for good, so a mere Enter only goes on: to the topic, and from there to the
    * button. */
   function press(event: KeyboardEvent): void {
-    if (event.key !== 'Enter' || event.isComposing) return;
+    if (event.key !== 'Enter' || isForInput(event)) return;
     if (event.ctrlKey || event.metaKey) send(event);
     else if (event.target === topicField) {
       event.preventDefault();
@@ -497,7 +505,8 @@
     document.execCommand(edit.words ? 'insertText' : 'delete', false, edit.words);
   }
 
-  const topicOnly = namesOnly((name) => {
+  const topicOnly = namesOnly((name, odd) => {
+    isOdd = odd;
     if (isOtherBegun) return onnewpost?.();
     if (!regain()) {
       // It can be the same as before, and then nobody else takes her letter out.
@@ -538,7 +547,7 @@
   };
 </script>
 
-<div class="table">
+<div class="table" {@attach keepWriting}>
   <form
     data-drop
     class={{
@@ -669,7 +678,7 @@
                    elsewhere: a field has no dots. -->
               <span aria-hidden="true">
                 {#each isPhone ? linesOf(topic, width) : [topic] as part, at (at)}
-                  <span>{part || 'Name a topic'}</span>
+                  <span>{part || unnamed}</span>
                 {/each}
               </span>
               <textarea
@@ -677,7 +686,7 @@
                 cols="1"
                 enterkeyhint="next"
                 aria-label="Topic"
-                placeholder="Name a topic"
+                placeholder={unnamed}
                 autocomplete="off"
                 autocapitalize="off"
                 spellcheck="false"
@@ -686,6 +695,7 @@
                 onkeydown={press}
                 onmousedown={onlyLead}
                 onfocus={({ currentTarget }) => markAll(currentTarget)}
+                onblur={() => (isOdd = false)}
                 bind:this={topicField}
                 {@attach topicOnly}></textarea>
             </label>
@@ -719,6 +729,9 @@
             {:else if isOffline}
               <b>No connection.</b>
               <span>{isNarrow ? 'It' : 'Go on writing, it'} is kept here.</span>
+            {:else if isOdd}
+              <!-- Each part shows if it fits whole. -->
+              <span class="fits"><span>{NAME_LETTERS}</span><span>, nothing else.</span></span>
             {:else if unheard}
               <b>{unheard.name} may miss this</b>
             {:else if holds !== null}
@@ -776,8 +789,8 @@
             <button
               type="button"
               class="send other"
-              onclick={({ detail }) => {
-                if (detail < 2) void change();
+              onclick={() => {
+                if (!isRepeated()) void change();
               }}
               onkeydown={ignoreHeld}
             >
@@ -795,7 +808,7 @@
               Retry
             </button>
           {:else}
-            {#if canSend && !isPhone && !unheard && !isOutdated && !isHeld}
+            {#if canSend && !isPhone && !unheard && !isOdd && !isOutdated && !isHeld}
               <span class="how">{SEND_KEYS}</span>
             {/if}
             <button
@@ -1047,6 +1060,27 @@
     > span,
     .keeps > span {
       display: inline-block;
+    }
+
+    &:has(> .fits) {
+      flex: 1;
+      min-width: 0;
+    }
+
+    /* What has no room goes to a second row, and that is not shown. */
+    > .fits {
+      display: flex;
+      flex-wrap: wrap;
+      overflow: hidden;
+      height: 20px;
+      line-height: 20px;
+      white-space: nowrap;
+
+      &::before {
+        width: 1px;
+        height: 20px;
+        content: '';
+      }
     }
 
     /* Where only loading the page again helps, that button stands in the place of hers. */
@@ -1493,6 +1527,11 @@
       max-width: calc(100% - 117px);
       padding-block: 12px;
       font-size: 16px;
+
+      /* Beside an empty one there is only Post. */
+      &:not(.named) {
+        max-width: calc(100% - 85px);
+      }
     }
 
     .send {
