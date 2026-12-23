@@ -176,7 +176,10 @@ test('Enter held in the name keeps it once', async ({ page }) => {
   await open(page, 'made');
   await page.evaluate(() => {
     const follows = window.opened.wants;
-    window.opened.answer = () => ({ type: 'taken', follows });
+    window.opened.answer = ({ name }) => {
+      window.opened.feeds.set(name, follows);
+      return { type: 'taken', follows };
+    };
   });
   await page.getByLabel('Call it').fill('morning');
   await page.keyboard.down('Enter');
