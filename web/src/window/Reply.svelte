@@ -363,29 +363,37 @@
   {:else if problem}
     {const [what, ...how] = $derived(problem.split(/(?<=\.) /))}
     <p class="hint" role="status"><b>{what}</b> {how.join(' ')}</p>
-  {:else if (draft.body || isOpen) && isOffline}
-    <p class="hint">
-      {#if board.isOutdated}
-        <Outdated unkept={board.unkept} />
-      {:else}
-        No connection. {draft.body
-          ? 'What you wrote stays here.'
-          : 'Go on writing, it is kept here.'}
-      {/if}
-    </p>
   {:else if draft.body || isOpen || isFileRefused}
-    <div class="hint" bind:this={hint}>
-      <div>
-        <p role="status">
-          {#if isFileRefused}<b>This server takes no files.</b>{:else}{@render whoIsTold()}{/if}
+    {const isCut = $derived(isOffline && (draft.body !== '' || isOpen))}
+    <!-- What stands there with a connection and without one. From her first letter on both have the same
+      place, or the field above them would jump under her hand when it goes or comes back. -->
+    <div class="either">
+      {#if draft.body || !isCut}
+        <div class="hint" bind:this={hint} style:visibility={isCut ? 'hidden' : null}>
+          <div>
+            <p role="status">
+              {#if isFileRefused}<b>This server takes no files.</b>{:else}{@render whoIsTold()}{/if}
+            </p>
+            <p>
+              {uploads.list.length
+                ? 'Words stay for good, so no secrets. Files stay while there is room.'
+                : 'It stays for good, so no secrets.'}
+            </p>
+          </div>
+          <span class="how">{SEND_KEYS}</span>
+        </div>
+      {/if}
+      {#if draft.body || isCut}
+        <p class="hint" style:visibility={isCut ? null : 'hidden'}>
+          {#if isCut && board.isOutdated}
+            <Outdated unkept={board.unkept} />
+          {:else}
+            No connection. {draft.body
+              ? 'What you wrote stays here.'
+              : 'Go on writing, it is kept here.'}
+          {/if}
         </p>
-        <p>
-          {uploads.list.length
-            ? 'Words stay for good, so no secrets. Files stay while there is room.'
-            : 'It stays for good, so no secrets.'}
-        </p>
-      </div>
-      <span class="how">{SEND_KEYS}</span>
+      {/if}
     </div>
   {/if}
 </form>
@@ -572,6 +580,16 @@
       cursor: default;
       /* A press goes to what is around it, and leads into the words. */
       pointer-events: none;
+    }
+  }
+
+  .either {
+    display: grid;
+    flex-basis: 100%;
+    align-items: start;
+
+    > * {
+      grid-area: 1 / 1;
     }
   }
 
