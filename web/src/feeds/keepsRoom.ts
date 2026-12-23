@@ -12,16 +12,17 @@ export function isBeyondRoom(child: HTMLElement): boolean {
 }
 
 /** So many lines more are free below its only child, and what stands under it stays where it is while the
- * child gets longer and shorter. If that needs more, the room grows once and stays so. */
+ * child gets longer and shorter. If that needs more, the room grows once and stays so, at this width. */
 export const keepsRoom =
   (lines: number): Attachment<HTMLElement> =>
   (element) => {
     const child = element.firstElementChild;
     if (!child) return;
-    const height = () => child.getBoundingClientRect().height;
-    let room = height() + lines * LINE_PX;
+    let [room, wide] = [0, 0];
     const keep = () => {
-      room = Math.max(room, height());
+      const { width, height } = child.getBoundingClientRect();
+      room = width === wide ? Math.max(room, height) : height + lines * LINE_PX;
+      wide = width;
       element.style.minHeight = `${room}px`;
     };
     keep();

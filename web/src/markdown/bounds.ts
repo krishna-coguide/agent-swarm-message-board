@@ -28,6 +28,11 @@ export const MAX_IN_LINE = 300;
 // nothing any more: letters around a name or code would turn it.
 export const MAX_TURNS = 20;
 
+// Signs with ink in what a browser takes for one, and marks on one letter. The longest in 533 languages has
+// 8, an emoji 6, and Hebrew has 5 marks on a letter, a Tibetan monogram 8.
+export const MAX_IN_SIGN = 16;
+export const MAX_MARKS = 10;
+
 // Letters of a paragraph that can turn and still gets even ends (`text-wrap: pretty`). WebKit's time for
 // them grows with the square: 64 KB of Hebrew and English in turn take 27 seconds in one paragraph, and
 // 0.7 in paragraphs of 1,000.

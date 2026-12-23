@@ -82,8 +82,8 @@
   const read = (item: Pick<Item, 'item' | 'posted_at'>): Attachment =>
     function watch(element) {
       const watcher = new IntersectionObserver(
-        ([entry]) => {
-          if (entry?.isIntersecting && element.scrollHeight <= element.clientHeight + 2)
+        (entries) => {
+          if (entries.at(-1)?.isIntersecting && element.scrollHeight <= element.clientHeight + 2)
             board.markRead(item);
         },
         { threshold: 1 },

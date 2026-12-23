@@ -13,6 +13,7 @@
   import { reasonOf } from '../parts/refusal';
   import { clockOf } from '../parts/age';
   import Branch from './Branch.svelte';
+  import { isShort } from './drawn';
   import { whole, widthOf } from './whole';
 
   type Props = {
@@ -23,11 +24,14 @@
     /** Both as they will be once it is stored. */
     step: number;
     lines: number[];
+    /** Sent or tried again from here. */
+    isJustSent: boolean;
     onretry: () => void;
     ontakeback: () => void;
     onthrowaway: () => void;
   };
-  let { board, sent, answers, step, lines, onretry, ontakeback, onthrowaway }: Props = $props();
+  let { board, sent, answers, step, lines, isJustSent, onretry, ontakeback, onthrowaway }: Props =
+    $props();
 
   setUnsentOwner(() => sent.uploads);
 
@@ -73,7 +77,10 @@
 </script>
 
 <article
-  class={{ quiet: isLate || sent.state.type === 'queued' }}
+  class={{
+    sent: isJustSent && isShort(sent.call.body),
+    quiet: isLate || sent.state.type === 'queued',
+  }}
   style:--step={step}
   aria-label="Your comment, not posted yet"
 >

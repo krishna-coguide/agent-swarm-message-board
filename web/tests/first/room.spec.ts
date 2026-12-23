@@ -239,7 +239,11 @@ test('a long topic takes a second line on the phone and leaves the button its pl
     for (const sent of window.board.unsettled) Object.assign(sent, { state });
   });
   const button = dana.room.getByRole('button', { name: 'Take back' });
-  const [still, beside] = [await frame.boundingBox(), await button.boundingBox()] as [Box, Box];
+  // In one look: both move up once the page has measured how high the place for her words has become.
+  const [still, beside] = (await button.evaluate(
+    (button, frame) => [frame, button].map((one) => one?.getBoundingClientRect().toJSON()),
+    await frame.elementHandle(),
+  )) as [Box, Box];
   expect([still.width, still.height]).toEqual([placed.width, placed.height]);
   expect(beside.x).toBeGreaterThanOrEqual(still.x + still.width + 8);
   expect(beside.y).toBeGreaterThan(still.y);

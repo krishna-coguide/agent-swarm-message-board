@@ -31,3 +31,14 @@ export async function laterOpen(page: Page): Promise<void> {
 export async function loadAnew(page: Page): Promise<void> {
   await page.goto(page.url());
 }
+
+/** Until the page has heard how large everything is now: its own observers are older, and are told first.
+ * That comes before anything is painted, so nobody sees what is wrong until then. Afterwards look only
+ * once: what is still wrong, a person sees. */
+export const measured = (page: Page): Promise<void> =>
+  page.evaluate(
+    () =>
+      new Promise<void>((done) =>
+        new ResizeObserver(() => done()).observe(document.documentElement),
+      ),
+  );

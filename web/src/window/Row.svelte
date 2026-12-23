@@ -158,9 +158,9 @@
   const needsText: Attachment = (element) => {
     if (!isFurtherDown) return;
     let leave: (() => void) | undefined;
-    const watcher = new IntersectionObserver(([entry]) => {
+    const watcher = new IntersectionObserver((entries) => {
       leave?.();
-      leave = entry?.isIntersecting ? onneed() : undefined;
+      leave = entries.at(-1)?.isIntersecting ? onneed() : undefined;
     });
     watcher.observe(element);
     return () => {

@@ -321,6 +321,8 @@
     };
     const watcher = new ResizeObserver(() => {
       height = box.clientHeight;
+      // Until it is known what has room only she moves the page, or she would seem to have scrolled.
+      if (isComment && !isTried) return;
       if (isWhole && hidden() > 0) box.scrollBy({ top: hidden(), behavior: 'instant' });
     });
     watcher.observe(box);
@@ -594,11 +596,15 @@
     let elsewhere: ScrollBehavior = 'instant';
     const watcher = new ResizeObserver(toEnd);
     watcher.observe(comments);
+    // The offer to follow can come in below them later, and with the next text the page would jump.
+    const others = new MutationObserver(toEnd);
+    others.observe(box, { childList: true });
     // The last text may grow below the edge, and of that nobody tells the watcher. What is folded in
     // it gets its button only now.
     const stop = onceDrawn(comments, () => {
       elsewhere = 'auto';
       watcher.disconnect();
+      others.disconnect();
       flushSync();
       toEnd();
       ledTo = undefined;
@@ -608,6 +614,7 @@
     endWay = () => {
       leaving.abort();
       watcher.disconnect();
+      others.disconnect();
       stop();
       return elsewhere;
     };
@@ -743,9 +750,9 @@
   /** From the top of the page, with the margin that it has above the field. */
   function isInSight(): boolean {
     const hers = findHers();
-    scroll?.scrollTo({ top: 0, behavior: 'instant' });
     if (!scroll || !hers) return true;
-    return hers.getBoundingClientRect().bottom + GAP_PX <= scroll.getBoundingClientRect().bottom;
+    const bottom = hers.getBoundingClientRect().bottom + scroll.scrollTop;
+    return bottom + GAP_PX <= scroll.getBoundingClientRect().bottom;
   }
 
   /** Where hers stood on the screen until the conversation came, and how high the head was. */
@@ -806,7 +813,6 @@
       stop();
       settle();
       flushSync();
-      box.scrollTo({ top: 0, behavior: 'instant' });
       isPushedOut = answersPost && !isInSight();
       stop = onceDrawn(box, () => (isComing = false));
     }, PATIENCE_MS);
@@ -847,8 +853,8 @@
 
   /** A comment counts as read once it has stood on the screen. */
   const readOnceSeen = (comment: Item) => (element: HTMLElement) => {
-    const watcher = new IntersectionObserver(([entry]) => {
-      if (!entry?.isIntersecting) return;
+    const watcher = new IntersectionObserver((entries) => {
+      if (!entries.at(-1)?.isIntersecting) return;
       read(comment);
       watcher.disconnect();
     });
@@ -883,6 +889,7 @@
       answers={authorOf(toComment(sent))}
       step={steps[end + index] ?? 0}
       lines={linesAt(steps, end + index)}
+      isJustSent={own.includes(sent)}
       onretry={() => unlessRepeated(() => retry(sent))}
       ontakeback={() => unlessRepeated(() => takeBack(sent))}
       onthrowaway={() => unlessRepeated(() => sent.throwAway())}
@@ -1490,6 +1497,22 @@
     );
 
     padding-top: 20px;
+  }
+
+  /* A short one of hers comes only once it is drawn: for a frame its source would stand there, at another
+   * height. If it is not drawn by then she sees the source. Its head measures itself and needs a box. */
+  .comments :global(.sent:has(.first:not([hidden]))) {
+    animation: unseen 0.1s;
+  }
+
+  @keyframes unseen {
+    from,
+    to {
+      overflow: hidden;
+      height: 0;
+      padding: 0;
+      visibility: hidden;
+    }
   }
 
   /* It ends the talk, and is not in the column of its comments: there it would be about whoever spoke

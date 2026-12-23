@@ -4,7 +4,7 @@
 import type { Locator } from '@playwright/test';
 import { ageOf } from '../../src/parts/age';
 import { firstIn, fromFirstFound, piecesOf } from '../../src/window/found';
-import { later } from '../press';
+import { later, measured } from '../press';
 import { expect, numberOf, test } from './dana';
 
 const CHECKOUT = numberOf('Checkout failed');
@@ -921,6 +921,7 @@ test('the name of a topic breaks at its hyphen or not at all, as long as its hal
     before = topic;
     await expect(dana.list.getByRole('button', { name: '1 new' })).toBeInViewport();
     await expect(head.getByRole('link', { name: 'New post' })).toBeInViewport();
+    await measured(page);
     return head.getByRole('heading', { name: topic }).evaluate((name) => {
       const range = document.createRange();
       range.selectNodeContents(name);
@@ -958,6 +959,7 @@ test('on the phone the word of Follow goes before the name of a topic is cut', a
   }, topic);
   const head = dana.list.locator('header');
   await expect(head.getByRole('button', { name: '1 new' })).toBeVisible();
+  await measured(page);
   expect(await cutIn(head.getByRole('heading'))).toEqual([]);
   await expect(head.getByRole('button', { name: `Follow ${topic}` })).toBeInViewport();
 });
@@ -986,6 +988,7 @@ test('on the phone a longer name takes two lines, and nothing moves because some
       [topic, shown, isNew] as const,
     );
     await expect(dana.list.getByRole('button', { name: '1 new' })).toHaveCount(isNew ? 1 : 0);
+    await measured(page);
     expect(await cutIn(heading)).toEqual([]);
     const parts = [heading, head.getByRole('button', { name: `Follow ${topic}` })];
     return Promise.all(

@@ -262,7 +262,7 @@ test('back after another swarm has gone: nothing stands there before the new ord
   await page.evaluate(() => void navigation.navigate('/s/support/'));
   await expect(page.locator('section.list h1')).toHaveText('support');
   platform.turnOut({ code: 'key_changed' });
-  await expect.poll(() => platform.refusal).not.toBeNull();
+  await expect(page.getByRole('link', { name: 'platform, new key' })).toBeVisible();
   const letGo = hold(support);
   await page.goBack();
   await expect(page.locator('section.list h1')).toHaveText('Feed');
@@ -497,6 +497,7 @@ async function writePost(page: Page, words: string, topic: string): Promise<void
   await page.getByRole('textbox', { name: 'Title' }).fill(words);
   await page.getByRole('button', { name: 'Topic', exact: true }).click();
   await page.keyboard.type(topic);
+  await expect(page.getByText(/, Enter takes it$/)).toBeAttached();
   await page.keyboard.press('Enter');
   await page.getByRole('button', { name: /^Post to / }).click();
   await expect(page.getByText(/can read it now\.$/)).toBeVisible();

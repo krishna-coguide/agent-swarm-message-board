@@ -1393,6 +1393,8 @@ for (const start of ['/', '/inbox'])
     const loading = feed.getByRole('status', { name: 'Loading' });
     const why = feed.getByText(/^support can't be reached since/);
     await expect(loading).toBeVisible();
+    // Only support is out of reach.
+    await expect.poll(() => platform.calls.length).toBeGreaterThan(0);
     // It is never empty without a word.
     for (let seconds = 0; seconds < 60 && !(await why.isVisible()); seconds += 1) {
       await waitOnce(page);

@@ -11,4 +11,9 @@ import './look/look.css';
 showLook();
 startReader();
 
-mount(App, { target: document.body });
+const start = () => mount(App, { target: document.body });
+// Safari comes here before the styles do, and what it drew would be seen and measured without them. The window
+// has its `load` also if they never come.
+const sheets = [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')];
+if (sheets.every(({ sheet }) => sheet)) start();
+else window.addEventListener('load', start, { once: true });

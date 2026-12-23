@@ -107,6 +107,29 @@ test('sent away for a moment, she finds the post she read and its place, and tha
   expect(await list.evaluate((box) => box.scrollTop)).toBe(0);
 });
 
+test('older rows come at the end of the list, also when the browser tells late what is in sight', async ({
+  page,
+  server,
+}) => {
+  for (let day = 1; day <= 60; day += 1) server.store('heron', null, `Day ${day}`);
+  server.mostRows = 30;
+  // As when it is busy: that the end was out of sight it only says once it is in sight.
+  await page.addInitScript(() => {
+    window.IntersectionObserver = class extends IntersectionObserver {
+      constructor(tell: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+        const untold: IntersectionObserverEntry[] = [];
+        super((entries, watcher) => {
+          untold.push(...entries);
+          if (entries.at(-1)?.isIntersecting) tell(untold.splice(0), watcher);
+        }, options);
+      }
+    };
+  });
+  await page.goto('/s/atlas/');
+  for (const oldest of ['Day 31', 'Day 1', 'Refunds fail'])
+    await page.locator('.rows a').getByText(oldest, { exact: true }).scrollIntoViewIfNeeded();
+});
+
 test('while another tab holds a new password this one says so, and only as long as it waits', async ({
   page,
   server,

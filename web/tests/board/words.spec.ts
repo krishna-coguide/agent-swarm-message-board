@@ -59,13 +59,14 @@ test('closed: what she had begun and what was refused, the latest first, also lo
     const all = { ...call, topics: ['x'], new_topics: [], files: [] };
     window.together.session('support').board?.send(all, null);
   });
-  await expect.poll(async () => (await words(page)).length).toBe(2);
+  const out = { isReply: false, title: 'Out', body: 'It is.', files: [], isUnconfirmed: false };
+  // Until it is refused it may have been posted.
+  await expect.poll(() => words(page)).toContainEqual(out);
   await page.clock.runFor(1_000);
   await page.evaluate(() => {
     const draft = window.together.session('support').board?.draft(1);
     if (draft) draft.body = 'I can call the hotel';
   });
-  const out = { isReply: false, title: 'Out', body: 'It is.', files: [], isUnconfirmed: false };
   const all = (source: number | null) => [
     REPLY,
     out,

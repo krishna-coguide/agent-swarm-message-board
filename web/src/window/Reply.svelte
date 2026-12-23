@@ -226,6 +226,9 @@
       draft.to = null;
       isReading = false;
       isFileRefused = false;
+      // By finger the focus lies on the arrow, which is off from now on, but the browser takes it away
+      // only afterwards. If the field folded no sooner, the reply above it would slide.
+      isHere = Boolean(form?.querySelector('textarea:focus'));
       onsent(sent);
     }
     // Not before: the field of a file goes with it. On a phone the keyboard would come up again.

@@ -2,13 +2,17 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
-  import { hiddenIn, kindsIn } from './hidden';
+  import { apart, hiddenIn, kindsIn } from './hidden';
 
   let { text, isExact }: { text: string; isExact?: boolean } = $props();
 
   // A browser needs seconds for thousands of them in one line. Those behind are said once, at the end.
   const MOST_PLACES = 200;
 
+  const drawn = (from?: number, to?: number) => apart([text.slice(from, to)]).join('');
+  // A line may end before a text that begins with something a long sign can go on with. Simple letters
+  // never are, but for © and ®.
+  const head = $derived(/^(?:[^\0-\u02ff]|[\u00a9\u00ae])/.test(text) ? '\u200b' : '');
   const found = $derived(hiddenIn(text, isExact));
   const places = $derived(found.slice(0, MOST_PLACES));
   const others = $derived(
@@ -28,15 +32,15 @@
   </mark>
 {/snippet}
 
-<!-- A text in which each place says what nobody sees there. -->
+<!-- A text in which each place says what nobody sees there. Nothing here may be cut off. -->
 {#if places.length}
-  {`${text.slice(0, places[0]?.index)} `}
+  {`${head}${drawn(0, places[0]?.index)} `}
   {#each places as { 0: run, index }, at (index)}
-    {@render said(run)}{` ${text.slice(index + run.length, places[at + 1]?.index)} `}
+    {@render said(run)}{` ${drawn(index + run.length, places[at + 1]?.index)} `}
   {/each}
   {#if others}{@render said(others)}{/if}
 {:else}
-  {text}
+  {`${head}${drawn()}`}
 {/if}
 
 <style>

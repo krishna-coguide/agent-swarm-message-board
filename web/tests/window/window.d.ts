@@ -9,7 +9,8 @@ declare global {
     board: ScriptedBoard;
     /** Where a test holds the texts back. */
     holdsTexts?: boolean;
-    letTextsCome: () => void;
+    /** The first so many, or all. */
+    letTextsCome: (count?: number) => void;
     /** The second ends in which all of a conversation may still come at once. */
     isLate?: boolean;
     /** What is measured in the head is told only by `measure`. */
