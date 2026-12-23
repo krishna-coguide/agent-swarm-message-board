@@ -4,9 +4,9 @@
 <script lang="ts">
   import Finished from '../../src/jump/Finished.svelte';
   import { actOf } from '../../src/jump/keys';
-  import { type Act, answersIn, follow, type Goal, type Light, litIn } from '../../src/jump/light';
+  import { type Act, follow, type Goal, isSameGoal, type Light, litIn } from '../../src/jump/light';
   import { idOf } from '../../src/jump/option';
-  import { members, type Place } from '../../src/jump/places';
+  import { IN_WINDOW, type Place } from '../../src/jump/places';
   import Places, { type About } from '../../src/jump/Places.svelte';
   import { ABOUT, HERS, ME, PAGES, swarmsFor } from './dana';
 
@@ -32,21 +32,24 @@
       swarms,
       below: () => ({ typed, found: [] }),
       stood: null,
+      cut: IN_WINDOW,
     });
     return before;
   });
-  const { other, names } = $derived(answersIn({ typed, swarms }));
-  const shown = $derived([
-    ...(light.found ?? []).slice(0, other ? 4 : 5),
-    ...(other ? [other] : []),
-  ]);
-  const below = $derived(members(typed, names, light.found ?? [], shown));
-  const rows = $derived<Place[]>([...shown, ...below]);
+  const { shown, called } = $derived(light);
+  const rows = $derived<Place[]>([...shown, ...(called ?? [])]);
   const lit = $derived<Goal | null>((!act && reached && rows[reached]) || litIn(light));
 
   const hrefOf = ({ kind, swarm, name }: Place) => `#${kind}/${swarm}/${name}`;
   const about = ({ kind, swarm, name }: Place): About =>
     (swarm === ME.swarm && ABOUT[`${kind} ${name}`]) || {};
+
+  const optionOf = (goal: Goal) =>
+    ({
+      id: idOf(LIST, goal),
+      role: 'option',
+      'aria-selected': lit !== null && isSameGoal(goal, lit),
+    }) as const;
 
   function press(event: KeyboardEvent): void {
     act = actOf(event, rows, lit) ?? act;
@@ -63,14 +66,13 @@
 
 <div role="listbox" id={LIST} aria-label="Found">
   <Places
-    list={LIST}
     {typed}
     places={shown}
-    members={below}
-    {lit}
+    members={called ?? []}
     swarm={ME.swarm}
     {about}
     {hrefOf}
+    {optionOf}
   />
 </div>
 <form onsubmit={enter}>

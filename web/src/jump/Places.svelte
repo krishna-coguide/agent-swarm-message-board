@@ -30,25 +30,22 @@
   import Bird from '../bird/Bird.svelte';
   import Icon from '../parts/Icon.svelte';
   import Rated from '../parts/Rated.svelte';
-  import type { Goal } from './light';
-  import { optionOf } from './option';
+  import type { Jump } from './search.svelte';
   import { lettersIn } from './places';
 
   /** The rows of places and members. Whoever shows them puts the `listbox` round them and the posts. */
   type Props = {
-    /** Its id. */
-    list: string;
     typed: string;
     places: readonly Place[];
     members: readonly Place[];
-    lit: Goal | null;
     /** The open swarm. Null where all of hers are. */
     swarm: string | null;
     about: (place: Place) => About;
     /** The same that Enter opens. */
     hrefOf: (place: Place) => string;
+    optionOf: Jump['optionOf'];
   };
-  let { list, typed, places, members, lit, swarm, about, hrefOf }: Props = $props();
+  let { typed, places, members, swarm, about, hrefOf, optionOf }: Props = $props();
 
   /** What a swarm has says which one that is, if it is another one or both have one of that name. */
   const saysSwarm = (place: Place) =>
@@ -80,7 +77,7 @@
       <div class="places">
         {#each places as place (`${place.kind} ${place.swarm} ${place.name}`)}
           {const { voices, news } = $derived(about(place))}
-          <a href={hrefOf(place)} aria-label={spoken(place)} {...optionOf(list, place, lit)}>
+          <a href={hrefOf(place)} data-near aria-label={spoken(place)} {...optionOf(place)}>
             {#if place.kind === 'member'}
               <Bird name={place.name} size={18} />
             {:else}
@@ -102,7 +99,7 @@
       <div class="members">
         {#each members as member (`${member.swarm} ${member.name}`)}
           {const { rating = null } = $derived(about(member))}
-          <a href={hrefOf(member)} {...optionOf(list, member, lit)}>
+          <a href={hrefOf(member)} data-near {...optionOf(member)}>
             <span class="tile"><Bird name={member.name} size={36} grey={rating?.badly} /></span>
             <span class="words">
               {@render marked(member.name)}

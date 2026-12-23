@@ -16,10 +16,9 @@
 </script>
 
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, onMount, tick } from 'svelte';
   import Icon from '../parts/Icon.svelte';
   import Finished from '../jump/Finished.svelte';
-  import type { Goal } from '../jump/light';
   import { idOf } from '../jump/option';
   import type { Jump } from '../jump/search.svelte';
   import { isForInput } from '../parts/keys';
@@ -36,9 +35,6 @@
       /** Where the letters lead. */
       jump?: Jump;
       isPhone?: boolean;
-      /** The `listbox` in which they are found. Then the field says where Enter goes, and its keys go
-       * through the rows. */
-      list?: { readonly id: string; readonly rows: readonly Goal[] };
     };
   let {
     words,
@@ -51,11 +47,12 @@
     isAsked = false,
     jump,
     isPhone = false,
-    list,
   }: Props = $props();
 
   let field = $state<HTMLInputElement>();
-  const lit = $derived(list ? (jump?.lit ?? null) : null);
+  /** Then the field says where Enter goes, and its keys go through the rows. */
+  const list = $derived(jump?.list ?? null);
+  const lit = $derived(jump?.lit ?? null);
 
   export function focus(): void {
     field?.focus();
@@ -97,22 +94,34 @@
     if (entered) entered.isInField = false;
   });
 
+  /** At the end of her word. On the phone the keyboard would come up over what she comes back to. */
+  async function returnCaret(): Promise<void> {
+    await tick();
+    if (isPhone || !field || !jump?.takesCaret()) return;
+    field.focus();
+    field.setSelectionRange(field.value.length, field.value.length);
+  }
+  // The page is made anew if she was in another swarm.
+  onMount(returnCaret);
+
   function send(event: SubmitEvent): void {
     // Or the page would be loaded anew.
     event.preventDefault();
     if (list) jump?.enter();
-    // As it did without a form: the list comes in sight.
+    // Or its keyboard may stay over the list. Not tried on a phone.
     else if (isPhone) field?.blur();
   }
 
   function hearKey(event: KeyboardEvent): void {
     press?.(event);
-    if (list) jump?.press(event, list.rows);
+    jump?.press(event);
     if (event.key !== 'Escape' || !onleave || isForInput(event)) return;
     event.preventDefault();
     onleave();
   }
 </script>
+
+<svelte:window onpopstate={returnCaret} />
 
 <search>
   <!-- Round the field alone: a button in a form takes the caret out of a reply. -->

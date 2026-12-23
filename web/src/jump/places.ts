@@ -83,8 +83,16 @@ export function elsewhere(typed: string, topics: readonly TopicIn[]): Place | nu
   return best && fitOf(best.name, lettersOf(typed)) !== 'contains' ? best : null;
 }
 
-/** At most so many, below the places. */
-const MEMBERS = 3;
+/** How many of what was found are shown. */
+export type Cut = {
+  readonly places: number;
+  /** Below them. */
+  readonly members: number;
+  /** The last place is kept for a topic of another swarm. Else it only gets one that is left. */
+  readonly keepsLast: boolean;
+};
+export const IN_WINDOW: Cut = { places: 5, members: 3, keepsLast: true };
+export const IN_TOPICS: Cut = { places: 3, members: 1, keepsLast: false };
 
 /** Those who stand below the places. `names` is what the servers know by the beginning of a name, in
  * their order. Who was found and has no room among those shown stands here, or he is nowhere. */
@@ -96,7 +104,7 @@ export function members(
 ): Place[] {
   const cut = found.filter(({ kind }) => kind === 'member').filter((one) => !shown.includes(one));
   const others = names.filter((member) => !found.some((place) => isSame(place, member)));
-  return exactFirst(typed, [...cut, ...others]).slice(0, MEMBERS);
+  return exactFirst(typed, [...cut, ...others]);
 }
 
 export function exactFirst(typed: string, all: readonly Place[]): Place[] {

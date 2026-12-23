@@ -15,15 +15,28 @@ import { isName, Names } from '../writing/told.svelte';
 import { actOf } from './keys';
 import {
   type Act,
-  answersIn,
+  asksPosts,
   follow,
   type Goal,
   type Heard,
+  isSameGoal,
   type Light,
   litIn,
   type Now,
 } from './light';
-import { lettersOf, type Place } from './places';
+import { idOf } from './option';
+import { type Cut, lettersOf, type Place } from './places';
+
+/** What stands in the list, from the top. */
+type Found = {
+  readonly id: string;
+  readonly places: readonly Place[];
+  /** Null until they have come for these letters, and so is what stands below. */
+  readonly members: readonly Place[] | null;
+  readonly below: readonly Below[] | null;
+  /** All of them. */
+  readonly rows: readonly Goal[];
+};
 
 /** So long nobody has pressed a key: a name is whole then, and only that is asked for. */
 const REST_MS = 300;
@@ -31,7 +44,10 @@ const REST_MS = 300;
 type Below = Exclude<Goal, Place>;
 /** What was lit when an Enter led out of a search, by its step in the history of the browser: she may
  * have searched for something else before she comes Back. */
-export type Lit = Record<string, Now['stood']>;
+export type Lit = Record<
+  string,
+  (NonNullable<Now['stood']> & { readonly takesCaret: boolean }) | null
+>;
 /** It stays the same while she types. */
 const step = () => window.navigation?.currentEntry?.key ?? '';
 
@@ -50,7 +66,12 @@ type Around = {
    * for posts. */
   readonly below: () => readonly Below[] | null;
   readonly hrefBelow: (goal: Below) => string;
+  /** Hears where an Enter leads, before it does. */
+  readonly onenter?: (address: string) => void;
+  /** The `listbox` under the field. Without one nothing is lit. */
+  readonly list?: { readonly id: string; readonly cut: Cut };
 };
+const NO_CUT: Cut = { places: 0, members: 0, keepsLast: false };
 
 const always = () => true;
 /** None waits for another, and each answer counts at once: `follow` says what has to be waited for. */
@@ -68,7 +89,7 @@ const placeOf = ({ board, source: { type, name } }: Followed): Place => ({
   swarm: board.swarm,
 });
 
-/** Where the letters in the field lead. Whoever shows it reads `light`, and only as long as somebody
+/** Where the letters in the field lead. Whoever shows it reads `list`, and only as long as somebody
  * does is anything asked for it. */
 export class Jump {
   readonly #around: Around;
@@ -176,10 +197,17 @@ export class Jump {
         return found && { typed, found };
       },
       stood: together.lit[step()] ?? null,
+      cut: this.#around.list?.cut ?? NO_CUT,
     });
     return this.#before;
   });
   readonly #goes = $derived.by(() => this.#light.goes);
+  readonly #found = $derived.by(() => {
+    const light = this.#light;
+    const { shown: places, called: members } = light;
+    const below = asksPosts(light) ? this.#around.below() : [];
+    return { places, members, below, rows: [...places, ...(members ?? []), ...(below ?? [])] };
+  });
 
   readonly #attend = createSubscriber(() => {
     const stop = $effect.root(() => {
@@ -216,28 +244,45 @@ export class Jump {
     this.#around = around;
   }
 
-  get light(): Light {
+  /** All that is found, as it stands in the list. Null where there is none. */
+  get list(): Found | null {
+    const { list } = this.#around;
+    if (!list) return null;
     this.#attend();
-    return this.#light;
+    return { id: list.id, ...this.#found };
   }
 
+  /** Where Enter leads. Only while the caret is in the field: elsewhere it is for something else. */
   get lit(): Goal | null {
-    return litIn(this.light);
+    return this.list && this.isInField ? litIn(this.#light) : null;
   }
 
-  /** For the rows below the places. */
-  get answers(): ReturnType<typeof answersIn> {
-    this.#attend();
-    return answersIn({ typed: this.#around.words(), swarms: this.#swarms });
+  /** What makes a link a row that the field leads to. Without the caret there it is one like any other. */
+  optionOf(goal: Goal) {
+    const { list, lit } = this;
+    if (!list || !this.isInField) return {};
+    const isLit = lit !== null && isSameGoal(goal, lit);
+    return { id: idOf(list.id, goal), role: 'option', 'aria-selected': isLit } as const;
   }
 
-  /** A key in the field, before the field hears it. `rows`: all that stands in the list. */
-  press(event: KeyboardEvent, rows: readonly Goal[]): void {
-    this.#act = actOf(event, rows, this.lit) ?? this.#act;
+  /** A key in the field, before the field hears it. */
+  press(event: KeyboardEvent): void {
+    if (!this.list || !this.#letters) return;
+    this.#act = actOf(event, this.#found.rows, this.lit) ?? this.#act;
   }
 
   enter(): void {
-    this.#act = { type: 'enter' };
+    if (this.#letters) this.#act = { type: 'enter' };
+  }
+
+  /** She has come back to where an Enter led out of the field, and writes on there. Said once: later she
+   * may have left by a link. */
+  takesCaret(): boolean {
+    const { lit } = this.#around.together;
+    const left = lit[step()];
+    if (!left?.takesCaret) return false;
+    lit[step()] = { ...left, takesCaret: false };
+    return true;
   }
 
   /** She types. What she left lit here is only for whoever comes back. */
@@ -295,10 +340,13 @@ export class Jump {
   }
 
   #go(to: Goal): void {
-    this.#around.together.lit[step()] = { typed: this.#around.words(), found: to };
+    const { onenter, together, words } = this.#around;
+    together.lit[step()] = { typed: words(), found: to, takesCaret: true };
     // As after a click: the next key is for what has opened.
     const field = document.activeElement;
     if (field instanceof HTMLElement && field.matches('search input')) field.blur();
-    goTo(this.hrefOf(to), 'push');
+    const address = this.hrefOf(to);
+    onenter?.(address);
+    goTo(address, 'push');
   }
 }

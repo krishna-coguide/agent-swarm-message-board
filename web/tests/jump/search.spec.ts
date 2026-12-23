@@ -52,7 +52,7 @@ test('an Enter waits for each swarm, and Back lights what she left', async ({ pa
   await open(page);
   await field(page).pressSequentially('kestrel');
   await field(page).press('Enter');
-  await expect(lit(page)).toHaveText('nothing, waits');
+  await expect(lit(page)).toHaveText('nothing');
   resolve(true);
   await expect(page).toHaveURL('/s/support/by/kestrel');
   await expect(field(page)).not.toBeFocused();
@@ -88,7 +88,7 @@ test('a swarm that says nothing holds nobody up once it cannot answer any more',
   await open(page);
   await field(page).fill('kes');
   await field(page).press('Enter');
-  await expect(lit(page)).toHaveText('nothing, waits');
+  await expect(lit(page)).toHaveText('nothing');
   support.away = page;
   await support.cut();
   await expect(lit(page)).toHaveText('kestrel-care in platform');
@@ -165,6 +165,9 @@ test('whoever looks again begins anew: nothing is waited for in vain, and no Ent
   await show.click();
   await expect(lit(page)).toHaveCount(0);
   await show.click();
+  // Without the caret Enter is for what she reads.
+  await expect(lit(page)).toHaveText('nothing');
+  await field(page).focus();
   await expect(lit(page)).toHaveText('post');
   await expect(page).toHaveURL(next);
 });
@@ -273,4 +276,91 @@ test('one that comes late, or whose line breaks, takes nothing of it', async ({
   await expect.poll(() => support.visitors).toBe(0);
   await page.goBack();
   await expect(lit(page)).toHaveText('releases in platform');
+});
+
+const caret = (page: Page) =>
+  field(page).evaluate((field: HTMLInputElement) => [field.selectionStart, field.selectionEnd]);
+
+for (const width of [1440, 820])
+  test(`${width} wide, Back after an Enter puts the caret at the end of her word, and once`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 700 });
+    await open(page);
+    await field(page).fill('re');
+    await expect(lit(page)).toHaveText('refunds in platform');
+    await field(page).press('ArrowDown');
+    await field(page).press('Home');
+    await field(page).press('Enter');
+    await expect(page).toHaveURL('/s/platform/topic/releases');
+    await expect(page).toHaveTitle('/s/platform/topic/releases');
+    await page.goBack();
+    await expect(field(page)).toBeFocused();
+    expect(await caret(page)).toEqual([2, 2]);
+    await expect(lit(page)).toHaveText('releases in platform');
+
+    // Now she leaves by a link.
+    await page.getByRole('option', { name: 'refunds' }).click();
+    await expect(page).toHaveURL('/s/platform/topic/refunds');
+    await field(page).blur();
+    await page.goBack();
+    await expect(page).toHaveURL('/?words=re');
+    await expect(field(page)).not.toBeFocused();
+    await expect(lit(page)).toHaveText('nothing');
+
+    // A post leaves her words as they are.
+    await field(page).fill('invoice');
+    await expect(lit(page)).toHaveText('post');
+    await field(page).press('Home');
+    await field(page).press('Enter');
+    await expect(page).toHaveURL('/?words=invoice&in=platform&item=7');
+    await expect(field(page)).not.toBeFocused();
+    await page.goBack();
+    await expect(field(page)).toBeFocused();
+    expect(await caret(page)).toEqual([7, 7]);
+    await expect(lit(page)).toHaveText('post');
+  });
+
+test('on the phone Back leaves the keyboard away, and the row is lit once she is in the field', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await open(page);
+  await field(page).fill('re');
+  await field(page).press('ArrowDown');
+  await field(page).press('Enter');
+  await expect(page).toHaveURL('/s/platform/topic/releases');
+  await page.goBack();
+  await expect(page.getByRole('link', { name: 'releases' })).toBeVisible();
+  await expect(field(page)).not.toBeFocused();
+  await expect(lit(page)).toHaveText('nothing');
+  await field(page).focus();
+  await expect(lit(page)).toHaveText('releases in platform');
+});
+
+test('Tab leads from the field to what was found, which is a link like any other then', async ({
+  page,
+}) => {
+  await open(page);
+  await field(page).fill('re');
+  await expect(page.getByRole('option', { name: 'refunds' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await field(page).press('Tab');
+  await expect(page.getByRole('link', { name: 'refunds' })).toBeFocused();
+  await expect(page.getByRole('option')).toHaveCount(0);
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL('/s/platform/topic/refunds');
+});
+
+test('in the empty field a key is not for the list', async ({ page }) => {
+  await open(page);
+  await field(page).focus();
+  const isLeft = await field(page).evaluate((field) =>
+    field.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }),
+    ),
+  );
+  expect(isLeft).toBe(true);
 });

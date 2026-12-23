@@ -8,11 +8,12 @@ import {
   follow,
   type Goal,
   type Heard,
+  isSameGoal,
   type Light,
   litIn,
   type Now,
 } from '../../src/jump/light';
-import type { Place } from '../../src/jump/places';
+import { IN_TOPICS, IN_WINDOW, type Place } from '../../src/jump/places';
 
 const place = (kind: Place['kind'], name: string, swarm = 'platform'): Place => ({
   kind,
@@ -27,7 +28,9 @@ const HERS = [RELEASES, place('member', 'heron')];
 
 type Swarms = { platform: Heard; support: Heard };
 /** What has changed, also in one of the swarms. */
-type Step = Partial<Omit<Now, 'swarms'>> & { [swarm in keyof Swarms]?: Partial<Heard> };
+type Step = Partial<Omit<Now, 'swarms'>> & {
+  [swarm in keyof Swarms | 'office']?: Partial<Heard>;
+};
 
 /** Nothing has come yet. She is in platform. */
 const NOBODY: Omit<Heard, 'swarm' | 'isOpen'> = {
@@ -50,6 +53,7 @@ const begun = (typed: string, stood: Goal | null): Omit<Now, 'swarms'> => ({
   pages: [place('inbox', 'Inbox'), ME],
   below: () => null,
   stood: stood && { typed, found: stood },
+  cut: IN_WINDOW,
 });
 
 type Case = {
@@ -99,8 +103,8 @@ function run(typed: string, steps: Step[], stood: Goal | null = null, begin = SW
   let light = follow(null, now);
   return [
     light,
-    ...steps.map(({ platform, support, ...rest }) => {
-      const said: Record<string, Partial<Heard> | undefined> = { platform, support };
+    ...steps.map(({ platform, support, office, ...rest }) => {
+      const said: Record<string, Partial<Heard> | undefined> = { platform, support, office };
       const swarms = now.swarms.map((heard) => ({ ...heard, ...said[heard.swarm] }));
       now = { ...now, ...rest, swarms };
       light = follow(light, now);
@@ -115,6 +119,13 @@ function run(typed: string, steps: Step[], stood: Goal | null = null, begin = SW
 const ledTo = (lights: Light[]) =>
   [...new Set(lights.map(({ goes }) => goes))].flatMap((goes) => (goes ? [goes.to] : []));
 const enter = (): Step => ({ act: { type: 'enter' } });
+
+/** What is lit stands in the list. */
+function hasRow(light: Light | undefined): boolean {
+  const lit = light && litIn(light);
+  if (!lit || !('name' in lit)) return true;
+  return [...light.shown, ...(light.called ?? [])].some((row) => isSameGoal(row, lit));
+}
 
 const kestrel = place('member', 'kestrel-care');
 const CASES: Record<string, Case> = {
@@ -228,7 +239,7 @@ for (const [name, one] of Object.entries(CASES)) {
       const lit = runs(steps).map(litIn);
       const shown = lit.filter((place, at) => place !== lit[at - 1]);
       // Once it is lit it stands.
-      const isRight = isDeepStrictEqual(shown, [null, ...goal]);
+      const isRight = isDeepStrictEqual(shown, [null, ...goal]) && hasRow(runs(steps).at(-1));
       const led = [...steps, null].map((_, at) => ledTo(runs(insertAt(steps, at, enter()))));
       return isRight && led.every((to) => isDeepStrictEqual(to, goal)) ? [] : saysOf(steps);
     });
@@ -409,4 +420,89 @@ test('one letter searches no posts as long as it leads anywhere', () => {
   expect(asks('x')).toEqual([false, false, false, false, true, true]);
   for (const typed of ['re', '4', '\u4e2d']) expect(asks(typed), typed).not.toContain(false);
   expect(asks(' ')).not.toContain(true);
+});
+
+test('what is shown stands from the letter on, and what comes late takes no place away', () => {
+  const names = (light: Light | undefined) => light?.shown.map(({ name }) => name).join(' ');
+  const known = (...topics: string[]): Step => ({
+    platform: { topics: topics.map((name) => topicIn(name)) },
+  });
+  const support: Step = { support: { topics: [topicIn('road', 'support')] } };
+  const older: Step = { platform: { older: { typed: 'ro', found: 'ro' } } };
+  const six = known('roa', 'rob', 'roc', 'rod', 'roe', 'rof');
+  const table: [string, Step[], string][] = [
+    ['known at the letter, it has the last place', [support, six], 'roa rob roc rod road'],
+    ['late, five stand', [six, support], 'roa rob roc rod roe'],
+    ['late, three stand', [known('roa', 'rob', 'roc'), support], 'roa rob roc road'],
+    ['only support has one', [known(), support], 'road'],
+    // It was typed whole, and nothing else leads there.
+    ['an older one below five', [six, older], 'roa rob roc rod roe ro'],
+    ['an older one alone', [known(), older], 'ro'],
+    ['both late', [known('roa'), older, support], 'roa ro road'],
+  ];
+  for (const [says, steps, shown] of table) expect(names(ends('ro', steps)), says).toBe(shown);
+
+  // With the next letter each has its place again.
+  const next: Step = { typed: 'roa' };
+  expect(names(ends('ro', [six, support, next]))).toBe('roa road');
+  // On the page of all topics nothing is kept free for another swarm.
+  const topics: Step = { cut: IN_TOPICS };
+  expect(names(ends('ro', [topics, support, six]))).toBe('roa rob roc');
+  expect(names(ends('ro', [topics, support, known('roa', 'rob')]))).toBe('roa rob road');
+  // The row she left had the fifth place, before support was known, or the last, since it was.
+  const back = (left: Place, ...steps: Step[]) => names(run('ro', steps, left).at(-1));
+  expect(back(place('topic', 'roe'), support, six)).toBe('roa rob roc rod road roe');
+  expect(back(place('topic', 'road', 'support'), six, support)).toBe('roa rob roc rod roe road');
+
+  // Of a third swarm.
+  const office = (...topics: string[]): Step => ({
+    office: {
+      topics: topics.map((name) => topicIn(name, 'office')),
+      names: { typed: 'ro', found: [] },
+    },
+  });
+  const all = { ...SWARMS, office: { ...NOBODY, swarm: 'office', isOpen: false } };
+  const inThree = (...steps: Step[]) => run('ro', steps, null, all).at(-1);
+  expect(names(inThree(known('roa'), office('road-2'), support))).toBe('roa road-2');
+  // Nothing fits here, and what fits best comes last.
+  const nobody: Partial<Heard> = {
+    older: { typed: 'ro', found: null },
+    names: { typed: 'ro', found: [] },
+  };
+  const none: Step = { platform: { topics: [], ...nobody } };
+  const best: Step = { support: { ...support.support, ...nobody } };
+  const light = inThree(none, office('road-2'), best);
+  expect(light?.first).toEqual(place('topic', 'road', 'support'));
+  expect(names(light)).toBe('road-2 road');
+});
+
+test('the members of the open swarm come at once, and keep their rows', () => {
+  const names = (light: Light | undefined) => light?.called?.map(({ name }) => name).join(' ');
+  const called = (swarm: keyof Swarms, ...found: string[]): Step => ({
+    [swarm]: { topics: [], hasAllTopics: true, names: { typed: 'ro', found } },
+  });
+  const late = called('support', 'ro', 'rolf');
+  expect(names(ends('ro', [late]))).toBe(undefined);
+  expect(names(ends('ro', [late, called('platform', 'rosa')]))).toBe('ro rosa rolf');
+  expect(names(ends('ro', [called('platform', 'rosa'), late]))).toBe('rosa ro rolf');
+  const three = called('platform', 'robin', 'roger', 'rosa');
+  expect(names(ends('ro', [three, called('support', 'rolf')]))).toBe('robin roger rosa');
+  // The letters lead to him.
+  expect(names(ends('ro', [three, late]))).toBe('robin roger rosa ro');
+  expect(names(ends('ro', [{ cut: IN_TOPICS }, three]))).toBe('robin');
+  // Nobody waits for a swarm without a line.
+  const off: Step[] = [{ platform: { topics: [] } }, drops('platform'), late];
+  expect(names(ends('ro', off))).toBe('ro rolf');
+});
+
+test('an older topic that comes late leaves the light where an arrow has led', () => {
+  const answers = answersTo({ typed: 're', older: 're', names: ['reed-9'] });
+  const { known, older, below, names } = answers;
+  for (const goal of [place('member', 'reed-9'), post(40)]) {
+    const reach: Step = { act: { type: 'reach', goal } };
+    const lights = run('re', [known, names, below, reach, older, enter()]);
+    expect(lights.at(-2)?.shown.map(({ name }) => name)).toContain('re');
+    expect(lights.at(-2)).toMatchObject({ reached: goal });
+    expect(ledTo(lights)).toEqual([goal]);
+  }
 });

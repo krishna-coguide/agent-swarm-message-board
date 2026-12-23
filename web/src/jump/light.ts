@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import {
+  type Cut,
   elsewhere,
   exactFirst,
   isSame,
@@ -60,6 +61,7 @@ export type Now = {
   readonly below: () => For<readonly Goal[]> | null;
   /** What was lit when she left the search for these letters. */
   readonly stood: For<Goal> | null;
+  readonly cut: Cut;
 };
 
 export type Light = {
@@ -70,6 +72,10 @@ export type Light = {
   readonly lines: readonly string[];
   /** In the open swarms, as they were ordered at the letter. Null until they are known. */
   readonly found: readonly Place[] | null;
+  /** Of these and of what was asked for beside them, the ones that have a row. It only gets more. */
+  readonly shown: readonly Place[];
+  /** The members below them, all at once. Null until every open swarm has said whom it has. */
+  readonly called: readonly Place[] | null;
   /** The place or member that the letters lead to. Null until it is decided. */
   readonly place: Place | 'none' | null;
   /** What is lit without an arrow. */
@@ -100,6 +106,9 @@ export function follow(before: Light | null, now: Now): Light {
   const place = stands?.place ?? placeOf(found, now);
   const below = belowIn(place, now);
   const row = whereSheStood(found ?? [], below ?? [], now);
+  const leads = { found, place, row: row ?? null };
+  const shown = shownIn(stands?.found ? stands.shown : null, leads, now);
+  const called = calledIn(stands?.called ?? null, shown, leads, now);
   const isOwed =
     now.swarms.some((swarm) => owes(swarm, now)) ||
     (below === undefined && now.swarms.some(({ isOpen, hasLine }) => isOpen && hasLine));
@@ -110,7 +119,7 @@ export function follow(before: Light | null, now: Now): Light {
   if (isNewAct && act?.type === 'reach') reached = act.goal;
   else if (!stands?.first && first) reached ??= row ?? null;
 
-  const light = { typed, address, act, lines, found, place, first, reached };
+  const light = { typed, address, act, lines, found, shown, called, place, first, reached };
   const isPressed = isNewAct && act?.type === 'enter';
   const waits = !isNewAct && stands?.isWaiting && now.isInField && !hasLost;
   if (!isPressed && !waits) {
@@ -137,6 +146,60 @@ function foundIn({ typed, hers, pages, swarms }: Now): Place[] | null {
   return places(typed, { hers, pages, topics: open.flatMap(({ topics }) => topics ?? []) });
 }
 
+/** The rows of places. What has one keeps it until the next letter, whatever comes. */
+function shownIn(before: readonly Place[] | null, leads: Leads, now: Now): readonly Place[] {
+  const { found } = leads;
+  if (!found) return [];
+  const { older, other } = answersIn(now);
+  const { places: most, keepsLast } = now.cut;
+  const first = before ?? found.slice(0, other && keepsLast ? most - 1 : most);
+  const isElsewhere = ({ kind, swarm }: Place) =>
+    kind === 'topic' && now.swarms.some((heard) => heard.swarm === swarm && !heard.isOpen);
+  const hasRoom = first.length < most && !first.some(isElsewhere);
+  const others = other ? [other] : [];
+  return withMore(first, [
+    // Typed whole, and nothing else leads there: it has a row even below the last place.
+    ...older,
+    ...(hasRoom ? others : []),
+    ...[...found, ...others].filter((place) => isLedTo(place, leads)),
+  ]);
+}
+
+/** The rows of members, below them. All at once, as soon as the open swarms have said whom they have.
+ * Null until then. */
+function calledIn(
+  before: readonly Place[] | null,
+  shown: readonly Place[],
+  leads: Leads,
+  now: Now,
+): readonly Place[] | null {
+  const isAwaited = now.swarms.some(
+    ({ isOpen, hasLine, names }) => isOpen && hasLine && answerIn(names, now) === undefined,
+  );
+  if (!leads.found || (!before && isAwaited)) return null;
+  const all = members(now.typed, answersIn(now).names, leads.found, shown);
+  const first = before ?? all.slice(0, now.cut.members);
+  const others = all.filter((one) => !first.some((member) => isSame(member, one)));
+  return withMore(first, [
+    ...others.slice(0, Math.max(0, now.cut.members - first.length)),
+    ...others.filter((member) => isLedTo(member, leads)),
+  ]);
+}
+
+/** Where the letters lead, and the row she left. Each has a row in any case. */
+type Leads = Pick<Light, 'found' | 'place'> & { readonly row: Goal | null };
+const isLedTo = (one: Place, { place, row }: Leads) =>
+  (row !== null && isSameGoal(one, row)) ||
+  (place && place !== 'none' ? isSame(one, place) : false);
+
+/** The same object if there is nothing new. */
+function withMore(rows: readonly Place[], more: readonly Place[]): readonly Place[] {
+  const isNew = (place: Place, at: number, all: readonly Place[]) =>
+    [...rows, ...all.slice(0, at)].every((one) => !isSame(one, place));
+  const added = more.filter(isNew);
+  return added.length > 0 ? [...rows, ...added] : rows;
+}
+
 /** If nothing in the open swarms fits, everybody who can has to answer first. */
 function placeOf(found: readonly Place[] | null, now: Now): Light['place'] {
   if (!found) return null;
@@ -159,8 +222,8 @@ const owes = (swarm: Heard, now: Now) => swarm.hasLine && !hasAnswered(swarm, no
 const belowIn = (place: Light['place'], now: Now): readonly Goal[] | undefined =>
   asksPosts({ typed: now.typed, place }) ? answerIn(now.below(), now) : [];
 
-/** What the swarms were asked for and have answered, for the rows below the places. */
-export function answersIn(now: Pick<Now, 'typed' | 'swarms'>) {
+/** What the swarms were asked for and have answered. */
+function answersIn(now: Pick<Now, 'typed' | 'swarms'>) {
   const { typed } = now;
   // Her own first.
   const swarms = [true, false].flatMap((open) =>

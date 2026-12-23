@@ -118,7 +118,7 @@ test('of another swarm one topic fits best, also if one here has the same name',
   expect(elsewhere('unds', [topicIn('refunds', 3, 'office')])).toBe(null);
 });
 
-test('below the places stand three members at most, whoever found no room above among them', () => {
+test('below the places stand the members, whoever found no room above first', () => {
   const names = ['kestrel-care', 'kestrel-db', 'kestrel-ops', 'kestrel-qa'];
   const follows = ['kestrel-db', 'old-kestrel'].map((name) => place('member', name));
   const found = places('kestrel', { hers: follows, pages: [], topics: [] });
@@ -127,7 +127,10 @@ test('below the places stand three members at most, whoever found no room above 
     members('kestrel', called(...names), found, shown).map(({ name }) => name);
   expect(below(found)).toEqual(['kestrel-care', 'kestrel-ops', 'kestrel-qa']);
   // No room among the places, and the server does not find him by a later part.
-  expect(below(found.slice(0, 1))).toEqual(['old-kestrel', 'kestrel-care', 'kestrel-ops']);
+  expect(below(found.slice(0, 1))).toEqual([
+    'old-kestrel',
+    ...names.filter((name) => name !== 'kestrel-db'),
+  ]);
   const exact = members('kestrel', called('kestrel', ...names), found, found.slice(0, 1));
   expect(exact[0]?.name).toBe('kestrel');
   // Her own page is no exception. In support that is somebody else, and she has another name.
