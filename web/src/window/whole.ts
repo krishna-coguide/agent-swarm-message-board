@@ -62,6 +62,16 @@ function isLow(line: Element): boolean {
   );
 }
 
+/** Something in the part that clips has no room there, and it is not one that may go. */
+function isClipped(line: Element): boolean {
+  const clip = line.querySelector('[data-clips]');
+  const box = clip?.getBoundingClientRect();
+  if (!clip || !box?.height) return false;
+  return [...clip.querySelectorAll(':scope > :not([data-gives])')].some(
+    (part) => part.textContent?.trim() && part.getBoundingClientRect().top >= box.bottom,
+  );
+}
+
 /** How many its parts take, each at most 20 high. */
 function linesIn(line: Element): number {
   const parts = [...line.children].flatMap((part) =>
@@ -104,9 +114,8 @@ function measure(lines: Element[]): void {
   mark(sunk.filter(isApart), 'apart');
   mark(lines.filter(isWide), 'wide');
   mark(lines.filter(isLow), 'low');
-  const broken = lines.filter((line): line is HTMLElement =>
-    line.matches('[data-broken]:has([data-above=wide])'),
-  );
+  mark(lines.filter(isClipped), 'clipped');
+  const broken = lines.filter((line): line is HTMLElement => line.matches('[data-broken]'));
   const counts = broken.map(linesIn);
   for (const [at, line] of broken.entries()) line.style.setProperty('--lines', `${counts[at]}`);
 }
@@ -142,7 +151,9 @@ function lineAround(node: Node | null): Element | undefined {
  * the line, and `low` if a part with `data-stays` has no room beside the one with `data-above`. It gets
  * `aged` if a part with `data-sinks` is cut beside the name and the age: then the age goes down. If it is
  * cut even so it gets `sunk`, and that part goes down with the age, and `apart` if the two would not stand
- * side by side there. All of that is decided when the line is made and at a new width. */
+ * side by side there. It gets `clipped` if something in a part with `data-clips` has no room in it,
+ * unless that has `data-gives`. All of that is decided when the line is made and at a new width, and
+ * `--lines` says how many it takes. */
 export const whole: Attachment = (line) => {
   watched.add(line);
   byWidth.observe(line);

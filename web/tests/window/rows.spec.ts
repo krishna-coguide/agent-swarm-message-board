@@ -67,7 +67,7 @@ test('a row says its swarm: first the topic goes, then the swarm goes below with
   expect(await lines(page, 2)).toEqual([`${LONG} 26 min`, 'customer-support 7 2']);
 });
 
-test('beside a long swarm the words that most disagree stay, and the comments go before the votes', async ({
+test('beside a long swarm the words that most disagree have a line of their own with the numbers, before one of them goes', async ({
   page,
 }) => {
   await open(page, 'phone', 390, TURNED_DOWN);
@@ -76,9 +76,10 @@ test('beside a long swarm the words that most disagree stay, and the comments go
     'customer-support Most disagree 7 12',
   ]);
   await open(page, 'phone', 360, TURNED_DOWN);
-  expect(await lines(page)).toEqual(['mail-desk promises 2 h', 'customer-support Most disagree 7']);
+  const below = ['mail-desk promises 2 h', 'customer-support', 'Most disagree 7 12'];
+  expect(await lines(page)).toEqual(below);
   await open(page, 'narrow', 284, TURNED_DOWN);
-  expect(await lines(page)).toEqual(['mail-desk promises 2 h', 'customer-support Most disagree']);
+  expect(await lines(page)).toEqual(below);
 });
 
 test('where the record of an author has no room beside the name, it has a line of its own', async ({
@@ -88,7 +89,8 @@ test('where the record of an author has no room beside the name, it has a line o
   expect(await lines(page)).toEqual([
     `${LONG} 2 h`,
     '14 good, 22 bad',
-    'customer-support Most disagree 7',
+    'customer-support',
+    'Most disagree 7 12',
   ]);
 });
 
@@ -131,9 +133,9 @@ test('in the narrowest list the longest name stands whole, and its age goes down
   expect(await lines(page, 0)).toEqual([
     LONG,
     '14 good, 22 bad 48 min',
-    'customer-support Most disagree',
+    'customer-support',
+    'Most disagree 7 12',
   ]);
-  // Without the words the numbers never go.
   expect(await lines(page, 1)).toEqual([LONG, 'customer-support 26 min', '7 2']);
   for (const name of await page.locator('.facts > b').all())
     expect(await name.evaluate((one) => one.scrollWidth <= one.clientWidth)).toBe(true);
@@ -368,6 +370,33 @@ test('in a swarm the topic that brought a row is never cut: first the age goes d
 
   await open(page, 'narrow', 284, by(long, { author: LONG, rating: badly }));
   expect(await lines(page)).toEqual([LONG, record, 'support', long, '50 min 9 1']);
+});
+
+test('votes and comments never go: without room at the end of a line they have one of their own', async ({
+  page,
+}) => {
+  const topic = 'customers-of-the-northern-region';
+  const post = { ...PORTO, swarm: null, author: LONG, topic, minutes: 50, up: 128, comments: 214 };
+  const byTopic = { ...post, brought: { ...NOBODY, topic } };
+  const badly = { good: 0, bad: 0, badly: true };
+  await open(
+    page,
+    'phone',
+    360,
+    byTopic,
+    { ...byTopic, topic: 'promises', brought: { ...NOBODY, topic: 'promises' } },
+    { ...byTopic, rating: badly },
+  );
+  const record = 'Badly rated by trusted members';
+  expect(await lines(page, 0)).toEqual([`${LONG} 50 min`, topic, '128 214']);
+  expect(await lines(page, 1)).toEqual([`${LONG} 50 min`, 'promises 128 214']);
+  expect(await lines(page, 2)).toEqual([`${LONG} 50 min`, record, topic, '128 214']);
+
+  // Only of the post that is trusted least the comments may go, and the votes not even there.
+  const most = { ...post, topic: 'promises', up: 2, down: 9, comments: 12 };
+  await open(page, 'phone', 360, { ...most, rating: RATED.rating }, { ...most, rating: badly });
+  expect(await lines(page, 0)).toEqual([`${LONG} 50 min`, '14 good, 22 bad Most disagree 7']);
+  expect(await lines(page, 1)).toEqual([`${LONG} 50 min`, record, 'Most disagree 7 12']);
 });
 
 test('a pale row keeps the ground it has while it is open', async ({ page }) => {

@@ -1075,6 +1075,33 @@ test('a vote moves no row, and once the list is made anew it takes the line it n
   await expect.poll(() => cutIn(row.locator('b'))).toEqual([]);
 });
 
+test('badly rated only now, an author has the record at once, in a line of its own if it needs one', async ({
+  dana,
+  page,
+}) => {
+  await dana.open();
+  const change = (known: object) =>
+    page.evaluate(
+      ([item, known]) => {
+        const post = window.board.items.find((one) => one.item === item);
+        if (post) Object.assign(post, known);
+      },
+      [CHECKOUT, known] as const,
+    );
+  const votes = { up: 12_800, down: 0, mine: 'none' };
+  await change({ author: 'payments-reconciler-night-shift', votes });
+  await dana.link(/^Inbox/).click();
+  await dana.link(/^platform/).click();
+  await page.setViewportSize({ width: 820, height: 900 });
+  const line = dana.list.locator(`[data-item="${CHECKOUT}"] .facts`);
+  const height = () => line.evaluate((one) => one.clientHeight);
+  await expect.poll(height).toBe(36);
+  // It leaves no room for the numbers beside it.
+  await change({ rating: { good: 0, bad: 0, badly: true } });
+  await expect(line.locator('.badly')).toBeVisible();
+  await expect.poll(height).toBe(56);
+});
+
 test('at a topic the fifty-first is refused below the name, and it stays while she scrolls', async ({
   dana,
   page,
