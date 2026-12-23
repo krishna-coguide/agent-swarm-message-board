@@ -41,6 +41,9 @@ type Found = {
   readonly late: readonly Place[];
   /** All of them, in this order. */
   readonly rows: readonly Goal[];
+  /** Where every topic that could be called so is known, the oldest ones too: in the open swarm, or in
+   * all of hers. Null as long as nobody can say. */
+  readonly knows: 'here' | 'everywhere' | null;
 };
 
 /** So long nobody has pressed a key: a name is whole then, and only that is asked for. */
@@ -74,6 +77,8 @@ type Around = {
   readonly onenter?: (address: string) => void;
   /** The `listbox` under the field. Without one nothing is lit. */
   readonly list?: { readonly id: string; readonly cut: Cut };
+  /** What the arrows go through where it is not drawn. */
+  readonly ways?: () => readonly Goal[] | null;
 };
 const NO_CUT: Cut = { places: 0, members: 0, keepsLast: false };
 
@@ -105,6 +110,7 @@ export class Jump {
   #isAsked = false;
   /** The letters whose rows wait for nobody any more, as the names that were asked for with them. */
   #due = $state.raw<unknown>(null);
+  #stop: (() => void) | null = null;
   /** Another one each time somebody looks again after nobody did. */
   #round = $state(0);
 
@@ -145,15 +151,17 @@ export class Jump {
   readonly #older = $derived.by(() => {
     void this.#round;
     const name = this.#letters;
-    return each(
+    return each<'there' | 'nowhere' | 'unsaid'>(
       () => this.#lacking,
       async (board, signal) => {
         await new Promise((done) => setTimeout(done, REST_MS));
-        if (signal.aborted) return false;
+        if (signal.aborted) return 'unsaid';
         const source = { type: 'topic', name } as const;
         const call = { type: 'feed', source, words: null, before: null } as const;
         const answer = await board.ask(call, signal).catch(() => null);
-        return answer?.type === 'feed' && answer.rows.length > 0;
+        // Refused, nobody has said anything to it, and nobody has to wait for more.
+        if (answer?.type !== 'feed') return 'unsaid';
+        return answer.rows.length > 0 ? 'there' : 'nowhere';
       },
     );
   });
@@ -176,7 +184,8 @@ export class Jump {
         hasLine: together.hears(swarm),
         topics: known && known.topics.map(({ name, posts }) => ({ name, posts, swarm })),
         hasAllTopics: board !== undefined && known !== null && !this.#lacking.includes(board),
-        older: isThere === null ? null : { typed: letters, found: isThere ? letters : null },
+        older:
+          isThere === null ? null : { typed: letters, found: isThere === 'there' ? letters : null },
         names: names && { typed: letters, found: names },
       };
     });
@@ -213,19 +222,33 @@ export class Jump {
     return this.#before;
   });
   readonly #goes = $derived.by(() => this.#light.goes);
+  readonly #knows = $derived.by((): Found['knows'] => {
+    const { boards } = this.#around.together;
+    const isWhole = ({ swarm }: Heard) => {
+      const board = boards.find((board) => board.swarm === swarm);
+      const known = board && this.#topicsOf(board);
+      if (!known) return false;
+      const isAll = known.total <= known.topics.length;
+      const isNone = this.#older.of(board) === 'nowhere';
+      return isAll || (this.#isOpen(swarm) && (isNone || !isName(this.#letters)));
+    };
+    if (!this.#swarms.filter(({ isOpen }) => isOpen).every(isWhole)) return null;
+    const isHeard = (heard: Heard) => heard.isOpen || (heard.hasLine && isWhole(heard));
+    return this.#swarms.every(isHeard) ? 'everywhere' : 'here';
+  });
   readonly #found = $derived.by(() => {
     const light = this.#light;
     const { shown: places, called: members, below } = light;
     const late = light.late ?? [];
     const rows = [...places, ...(members ?? []), ...rowsOf(below), ...late];
-    return { places, members, below, late, rows };
+    return { places, members, below, late, rows, knows: this.#knows };
   });
   readonly #others = $derived.by(() =>
     othersIn(this.#light, { typed: this.#around.words(), swarms: this.#swarms }),
   );
 
   readonly #attend = createSubscriber(() => {
-    const stop = $effect.root(() => {
+    this.#stop = $effect.root(() => {
       $effect(() => {
         if (this.isInField && this.#isAsked) untrack(() => void this.#topics.again());
       });
@@ -254,7 +277,7 @@ export class Jump {
       });
     });
     return () => {
-      stop();
+      this.close();
       // What was under way will not come, and an old Enter leads nowhere any more.
       this.#act = null;
       this.#before = null;
@@ -264,6 +287,12 @@ export class Jump {
 
   constructor(around: Around) {
     this.#around = around;
+  }
+
+  /** The page that made it goes. Nothing here may look at that any more. */
+  close(): void {
+    this.#stop?.();
+    this.#stop = null;
   }
 
   /** All that is found, as it stands in the list. Null where there is none. */
@@ -292,6 +321,11 @@ export class Jump {
     return list.rows.some((row) => isSameGoal(row, lit)) ? idOf(list.id, lit) : undefined;
   }
 
+  /** Whether it is still one of those that let her in. */
+  isHers(swarm: string): boolean {
+    return this.#around.together.boards.some((board) => board.swarm === swarm);
+  }
+
   /** What makes a link a row that the field leads to. Without the caret there it is one like any other. */
   optionOf(goal: Goal) {
     const { list, lit } = this;
@@ -303,7 +337,8 @@ export class Jump {
   /** A key in the field, before the field hears it. */
   press(event: KeyboardEvent): void {
     if (!this.list || !this.#letters) return;
-    this.#act = actOf(event, this.#found.rows, this.lit) ?? this.#act;
+    const ways = this.#around.ways?.() ?? this.#found.rows;
+    this.#act = actOf(event, ways, this.lit) ?? this.#act;
   }
 
   enter(): void {

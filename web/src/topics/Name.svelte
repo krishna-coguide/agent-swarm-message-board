@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
-  import { lettersIn } from './places';
+  import { lettersIn } from '../jump/places';
   import type { Typing } from './typing.svelte';
 
   /** The name of a topic, with the letters in it that somebody types. */
@@ -13,7 +13,7 @@
 </script>
 
 <!-- prettier-ignore -->
-<span class={{ name: true, hit: isHit, best: typing.best === name }}
+<span class={{ name: true, hit: isHit, best: typing.lit === name }}
   >{before}{#if letters}<mark>{letters}</mark>{/if}{after}</span
 >
 

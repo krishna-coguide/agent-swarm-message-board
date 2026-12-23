@@ -4,6 +4,8 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import Frame from '../../src/frame/Frame.svelte';
+  import { IN_TOPICS } from '../../src/jump/places';
+  import { Jump } from '../../src/jump/search.svelte';
   import { addressOf, followLinks, type Go, goTo, pageAt } from '../../src/router';
   import AllTopics from '../../src/topics/AllTopics.svelte';
   import Below from '../../src/topics/Below.svelte';
@@ -18,13 +20,31 @@
   const page = $derived(pageAt(url));
   $effect(() => followLinks((next) => (url = next)));
 
-  const topics = untrack(() => new Topics(board));
+  const topics = untrack(() => new Topics(board, () => jump));
   const choice = untrack(() => new Choice(board));
   const { typing } = topics;
+  const jump: Jump = untrack(
+    () =>
+      new Jump({
+        together: { boards: [board], hears: () => board.offlineSince === null, lit: {} },
+        open: board.swarm,
+        at: () => board,
+        words: () => typing.words,
+        address: () => page.type,
+        isTopics: () => true,
+        below: () => (typing.canSearch ? [{ kind: 'search' }] : []),
+        hrefBelow: () =>
+          addressOf(board.swarm, { source: { type: 'swarm' }, words: typing.words, item: null }),
+        get list() {
+          return page.type === 'topics' ? { id: 'found', cut: IN_TOPICS } : undefined;
+        },
+        ways: () => typing.ways,
+      }),
+  );
   const go: Go = (view, history) => goTo(addressOf(board.swarm, view), history);
 </script>
 
-{#snippet below()}<Below {typing} isPhone={innerWidth < 761} within={null} />{/snippet}
+{#snippet below()}<Below {typing} {jump} isPhone={innerWidth < 761} within={null} />{/snippet}
 
 <Frame
   boards={[board]}
@@ -43,6 +63,7 @@
     stake: () => ({ stake: 'nothing', hasFeed: false, changed: [], files: [] }),
     out: async () => true,
   }}
+  {jump}
   finding={page.type === 'topics'
     ? {
         words: typing.words,

@@ -58,7 +58,7 @@
         {#each topics as { name, news, voices } (name)}
           <li>
             <a
-              class={{ news, best: typing.best === name }}
+              class={{ news, best: typing.lit === name }}
               href={hrefOf(name)}
               data-topic={name}
               aria-label={[name, voices && `${voices} talking`, news].filter(Boolean).join(', ')}

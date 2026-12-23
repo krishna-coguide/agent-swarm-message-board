@@ -83,14 +83,7 @@
     if (headWidth - 36 - nameEnd - birdWidth < FRESH_PX) return 'over';
     return nameHeight > 30 ? 'second' : null;
   });
-  const going = untrack(
-    () =>
-      new Going(
-        typing,
-        () => isPhone,
-        () => room.search.isAtHead,
-      ),
-  );
+  const going = untrack(() => new Going(typing, () => room.search.isAtHead));
 
   let box = $state<HTMLElement>();
   let height = $state(0);
@@ -146,9 +139,6 @@
     const birds = (page?.talking ?? []).map(({ topic }) => birdSize(voicesOf(topic), isPhone));
     return Math.max(isPhone ? 36 : 40, ...birds);
   });
-  $effect(() => {
-    if (!typing.canSearch) typing.wish = null;
-  });
   const REST_MS = 500;
   /** For a screen reader, once typing rests. */
   let found = $state('');
@@ -159,6 +149,10 @@
     const timer = setTimeout(() => (found = isSaid ? says : ''), REST_MS);
     return () => clearTimeout(timer);
   });
+  /** Said of the topics on this page. */
+  const count = $derived(
+    isTyped && !typing.isUnsure ? `${typing.hits.length} of ${total}` : String(total ?? 99),
+  );
   const hrefOf = (name: string) =>
     addressOf(board.swarm, { source: { type: 'topic', name }, words: '', item: null });
   const ageAt = ({ topic }: Said) => ageOf(topic.last, now());
@@ -170,10 +164,7 @@
     // Made anew it begins at the top.
     void topics.page;
     box.scrollTop = untrack(() => topics.left.place);
-    // What is typed moves the page, and Back should not find that.
-    const keep = () => {
-      if (!isTyped) topics.left.place = box.scrollTop;
-    };
+    const keep = () => (topics.left.place = box.scrollTop);
     box.addEventListener('scroll', keep, { passive: true });
     return () => box.removeEventListener('scroll', keep);
   };
@@ -245,6 +236,23 @@
   </Piece>
 {/snippet}
 
+{#snippet away()}
+  {#if typing.away && !isPhone}
+    <!-- The field keeps the focus. -->
+    <button
+      class="away"
+      onpointerdown={(event) => event.preventDefault()}
+      onclick={typing.away.show}
+    >
+      {typing.away.says} <i>{typing.away.arrow}</i>
+    </button>
+  {/if}
+{/snippet}
+
+{#snippet instead()}
+  <div style:margin-left="{count.length - String(total ?? 99).length}ch">{@render away()}</div>
+{/snippet}
+
 {#snippet news()}
   {#if topics.spoken && board.offlineSince === null && !room.search.isAtHead}
     <button class={['fresh', freshAt]} style:--bird="{birdWidth}px" onclick={again}>
@@ -284,7 +292,7 @@
           style:width={hasOthers ? `${String(total ?? 99).length}ch` : null}
           style:visibility={page ? null : 'hidden'}
         >
-          {isTyped && !typing.isUnsure ? `${typing.hits.length} of ${total}` : (total ?? 99)}
+          {count}
         </span>
       {/if}
       {#if isSeveral && isPhone}
@@ -301,8 +309,16 @@
         onfocus={room.search.onfocus}
         onblur={() => typing.words || room.search.leave()}
         jump={room.search.jump}
+        hasRows={false}
       />
-      <Beside {typing} total={total ?? 0} within={isSeveral ? board.swarm : null} />
+      {#if room.search.jump}
+        <Beside
+          {typing}
+          jump={room.search.jump}
+          total={total ?? 0}
+          within={isSeveral ? board.swarm : null}
+        />
+      {/if}
     {/if}
     <p role="status">{found}</p>
     {#if hasOthers}
@@ -314,8 +330,10 @@
         onunfold={() => (isUnfolded = true)}
         isOffline={board.offlineSince !== null}
         {news}
+        {instead}
       />
     {:else}
+      {#if !room.search.isAtHead}{@render away()}{/if}
       {@render news()}
     {/if}
     <NewPostLink href={newPostIn(board.swarm, null)} isPale={!page} isSign={room.search.isAtHead} />
@@ -503,6 +521,28 @@
     font-variant-numeric: tabular-nums;
     font-weight: 500;
     white-space: nowrap;
+  }
+
+  .away {
+    height: 30px;
+    padding: 0 9px;
+    border-radius: 8px;
+    color: var(--text-2);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 500;
+    white-space: nowrap;
+
+    &:hover {
+      background: var(--hover);
+      color: var(--text-1);
+    }
+
+    i {
+      margin-left: 4px;
+      color: var(--text-3);
+      font-style: normal;
+    }
   }
 
   .offline {

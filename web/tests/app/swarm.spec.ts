@@ -1434,7 +1434,7 @@ test('all topics, one of them, and back to the page as it was', async ({ page, s
   await page.goto('/s/atlas/');
   await page.getByRole('link', { name: 'All topics' }).click();
   await expect(page).toHaveURL(/\/s\/atlas\/topics$/);
-  const field = page.getByRole('textbox', { name: 'Search' });
+  const field = page.getByPlaceholder('Search');
   await field.fill('gard');
   await expect(page).toHaveURL(/\/s\/atlas\/topics$/);
   await page

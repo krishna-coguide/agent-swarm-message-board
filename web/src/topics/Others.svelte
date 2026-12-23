@@ -19,10 +19,12 @@
     onunfold: () => void;
     /** Behind them it is said that nothing can be reached. No name says it once more. */
     isOffline: boolean;
+    /** In their place meanwhile, as far behind the number as that gets wider. */
+    instead: Snippet;
     /** Comes and goes by itself, behind them. */
     news: Snippet;
   };
-  let { others, made, isAway, isUnfolded, onunfold, isOffline, news }: Props = $props();
+  let { others, made, isAway, isUnfolded, onunfold, isOffline, instead, news }: Props = $props();
 
   /** Before the first of them, and before what comes by itself. */
   const GAP_PX = 8;
@@ -85,30 +87,33 @@
     <span class="one" bind:offsetWidth={moreWidth}>{others.length} more</span>
     <span class="longest" bind:offsetWidth={newsWidth}>No connection since 30 September 20:00</span>
   </div>
-  <nav
-    class={{ unfolded: isUnfolded }}
-    style:max-width={isUnfolded && !isTight ? `${free}px` : null}
-    style:visibility={isAway ? 'hidden' : null}
-    aria-label="Topics of other swarms"
-    bind:this={row}
-  >
-    {#each shown as { name, word } (name)}
-      {#if word}
-        <span class="one unheard" title={words[name] ? undefined : word}>
-          {@render said(name, words[name])}{#if !words[name]}<span class="spoken">
-              , {word}
-            </span>{/if}
-        </span>
-      {:else}
-        <a class="one" href={topicsOf(name)} aria-label="Topics in {name}">
-          {@render said(name, words[name])}
-        </a>
+  <div class="place">
+    <nav
+      class={{ unfolded: isUnfolded }}
+      style:max-width={isUnfolded && !isTight ? `${free}px` : null}
+      style:visibility={isAway ? 'hidden' : null}
+      aria-label="Topics of other swarms"
+      bind:this={row}
+    >
+      {#each shown as { name, word } (name)}
+        {#if word}
+          <span class="one unheard" title={words[name] ? undefined : word}>
+            {@render said(name, words[name])}{#if !words[name]}<span class="spoken">
+                , {word}
+              </span>{/if}
+          </span>
+        {:else}
+          <a class="one" href={topicsOf(name)} aria-label="Topics in {name}">
+            {@render said(name, words[name])}
+          </a>
+        {/if}
+      {/each}
+      {#if hasMore}
+        <button class="one" onclick={unfold}>{others.length - shown.length} more</button>
       {/if}
-    {/each}
-    {#if hasMore}
-      <button class="one" onclick={unfold}>{others.length - shown.length} more</button>
-    {/if}
-  </nav>
+    </nav>
+    {#if isAway}{@render instead()}{/if}
+  </div>
   <div class={{ news: true, over: isOver }} bind:offsetWidth={shownWidth}>{@render news()}</div>
 </div>
 
@@ -144,6 +149,16 @@
     font-size: 13px;
     font-variant-numeric: tabular-nums;
     font-weight: 500;
+  }
+
+  .place {
+    display: grid;
+    align-items: center;
+    min-width: 0;
+
+    > :global(*) {
+      grid-area: 1 / 1;
+    }
   }
 
   nav {

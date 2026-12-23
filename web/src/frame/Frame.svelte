@@ -357,6 +357,7 @@
           press={finding.press}
           below={finding.below}
           {jump}
+          isPhone
         />
       </div>
     {/if}

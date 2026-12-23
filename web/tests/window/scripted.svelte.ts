@@ -137,10 +137,10 @@ export class ScriptedBoard implements Board {
   }
 
   answer(): void {
-    const { topics, busy, following } = this.data;
+    const { topics, busy, following, older = 0 } = this.data;
     this.isAnswered = true;
     this.#answered.resolve(true);
-    this.topics = { type: 'topics', topics, total: topics.length };
+    this.topics = { type: 'topics', topics, total: topics.length + older };
     this.busy = busy;
     this.following = following;
   }

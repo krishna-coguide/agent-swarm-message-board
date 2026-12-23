@@ -4,24 +4,26 @@
 <script lang="ts">
   import { whole } from '../window/whole';
 
-  /** As long as only this swarm is asked for its topics, nobody can say that there is none in the others.
-   * One line in any case, or it would push down what stands below: the first sentence that fits. */
+  /** One line in any case, or it would push down what stands below: the first sentence that fits. */
   type Props = {
     words: string;
-    within: string;
+    /** The only swarm of which that is known. Null if it is of all of hers. */
+    within: string | null;
     /** The field stands in the place of the head, so nothing else says which swarm it is. */
     isAtHead?: boolean;
   };
   let { words, within, isAtHead = false }: Props = $props();
+
+  const start = $derived(within ? `No topic in ${within} is called` : 'No topic is called');
 </script>
 
 <!-- Measured anew with each letter. -->
-{#key words}
+{#key [words, within]}
   <span class="none" {@attach whole}>
-    <span data-whole>No topic in {within} is called <b>{words}</b></span>
-    <span class="short" data-whole="last">No topic in {within} is called that</span>
+    <span data-whole>{start} <b>{words}</b></span>
+    <span class="short" data-whole="last">{start} that</span>
     <span class={{ shortest: true, two: isAtHead }}>
-      {isAtHead ? `No topic in ${within}` : 'No topic here is called that'}
+      {isAtHead && within ? `No topic in ${within}` : 'No topic here is called that'}
     </span>
   </span>
 {/key}

@@ -87,6 +87,15 @@ export function elsewhere(typed: string, topics: readonly TopicIn[]): Place[] {
   return found.filter(({ name }) => fitOf(name, lettersOf(typed)) !== 'contains');
 }
 
+/** What a swarm has says which one that is, if it is another one or both have one of that name. `swarm`: the
+ * open one, null where all of hers are. */
+export const saysSwarm = (place: Place, rows: readonly Place[], swarm: string | null) =>
+  ['topic', 'member', 'feed'].includes(place.kind) &&
+  (place.swarm !== swarm ||
+    rows.some(
+      (other) => other.kind === place.kind && other.name === place.name && other !== place,
+    ));
+
 /** How many of what was found are shown. */
 export type Cut = {
   readonly places: number;

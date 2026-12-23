@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
-  import { onMount, tick, untrack } from 'svelte';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
   import type { Renewing } from './door/renewal';
   import type { LiveSession } from './board/session.svelte';
   import type { LiveTogether } from './board/together.svelte';
@@ -19,6 +19,7 @@
   import { FOLLOWING } from './frame/leads';
   import { swarmsOf } from './frame/swarm';
   import { followWidth } from './frame/width';
+  import { IN_TOPICS } from './jump/places';
   import { Jump } from './jump/search.svelte';
   import { isForInput, isTyping } from './parts/keys';
   import Elsewhere from './parts/Elsewhere.svelte';
@@ -99,7 +100,7 @@
       return made;
     });
   });
-  const topics = $derived(shown && untrack(() => new Topics(shown, board?.stood)));
+  const topics = $derived(shown && untrack(() => new Topics(shown, () => jump, board?.stood)));
   /** A name in the address that nobody has. */
   const nobody = $derived.by(() => {
     if (view?.source.type !== 'author' || view.words) return null;
@@ -192,7 +193,7 @@
   const searched = () =>
     page.type === 'topics' ? (topics?.typing.words ?? '') : (view?.words ?? '');
   /** Where two letters lead, from whatever page of this swarm. */
-  const jump = untrack(
+  const jump: Jump = untrack(
     () =>
       new Jump({
         together,
@@ -219,8 +220,15 @@
             ? besideAll(words)
             : addressOf(swarm, { source: FEED, words, item: null });
         },
+        onenter: (address) => enter(new URL(address, location.href)),
+        get list() {
+          return page.type === 'topics' ? { id: 'found', cut: IN_TOPICS } : undefined;
+        },
+        ways: () => (page.type === 'topics' ? (topics?.typing.ways ?? null) : null),
       }),
   );
+
+  onDestroy(() => jump.close());
 
   const go: Go = (next, history) => goTo(addressOf(swarm, next), history);
   // What she reads beside the Inbox stays beside the feed, in which she searches from there. One of
@@ -235,7 +243,7 @@
    * it was. */
   function enter(address: URL): void {
     const next = pageAt(address);
-    if (next.type === 'all') common().isPressed = true;
+    if (next.type === 'all' && !next.words) common().isPressed = true;
     if (next.type !== 'window') return;
     if (next.view.source.type === 'inbox' && isSeveral) {
       common().inbox.isPressed = true;
@@ -359,7 +367,12 @@
 {#snippet invite()}<Invite {swarm} />{/snippet}
 {#snippet below()}
   {#if topics}
-    <Below typing={topics.typing} isPhone={width() === 'phone'} within={isSeveral ? swarm : null} />
+    <Below
+      typing={topics.typing}
+      {jump}
+      isPhone={width() === 'phone'}
+      within={isSeveral ? swarm : null}
+    />
   {/if}
 {/snippet}
 

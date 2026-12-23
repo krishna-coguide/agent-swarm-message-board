@@ -15,7 +15,7 @@
     rating?: Rating | null;
   };
 
-  const ICONS: Record<Exclude<Place['kind'], 'member'>, IconName> = {
+  export const ICONS: Record<Exclude<Place['kind'], 'member'>, IconName> = {
     topic: 'hash',
     feed: 'feed',
     swarm: 'swarm',
@@ -31,7 +31,7 @@
   import Icon from '../parts/Icon.svelte';
   import Rated from '../parts/Rated.svelte';
   import type { Jump } from './search.svelte';
-  import { lettersIn } from './places';
+  import { lettersIn, saysSwarm } from './places';
 
   /** The rows of places and members. Whoever shows them puts the `listbox` round them and the posts. */
   type Props = {
@@ -47,18 +47,12 @@
   };
   let { typed, places, members, swarm, about, hrefOf, optionOf }: Props = $props();
 
-  /** What a swarm has says which one that is, if it is another one or both have one of that name. */
-  const saysSwarm = (place: Place) =>
-    ['topic', 'member', 'feed'].includes(place.kind) &&
-    (place.swarm !== swarm ||
-      [...places, ...members].some(
-        (other) => other.kind === place.kind && other.name === place.name && other !== place,
-      ));
+  const says = (place: Place) => saysSwarm(place, [...places, ...members], swarm);
   const amount = (news: number | 'many') => (news === 'many' ? '50+' : news);
 
   function spoken(place: Place): string {
     const { voices, news } = about(place);
-    const name = saysSwarm(place) ? `${place.name} in ${place.swarm}` : place.name;
+    const name = says(place) ? `${place.name} in ${place.swarm}` : place.name;
     return [name, voices && `${voices} talking`, news && `${amount(news)} new`]
       .filter(Boolean)
       .join(', ');
@@ -84,7 +78,7 @@
               <Icon name={ICONS[place.kind]} size={18} />
             {/if}
             {@render marked(place.name)}
-            {#if saysSwarm(place)}
+            {#if says(place)}
               <span class="swarm"><Icon name="swarm" size={13} /><span>{place.swarm}</span></span>
             {/if}
             {#if voices}<span>{voices}</span>{/if}
@@ -104,7 +98,7 @@
             <span class="words">
               {@render marked(member.name)}
               <span class="what">
-                Member<Rated {rating} />{#if saysSwarm(member)}
+                Member<Rated {rating} />{#if says(member)}
                   <span class="swarm">
                     <Icon name="swarm" size={12} /><span class="spoken">in </span>
                     <span>{member.swarm}</span>

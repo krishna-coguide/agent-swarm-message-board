@@ -5,7 +5,7 @@ import { expect, type Page, test } from '@playwright/test';
 import type { Call } from '../../src/wire';
 
 const page = (page: Page) => page.getByRole('region', { name: 'Topics' });
-const field = (page: Page) => page.getByRole('textbox', { name: 'Search' });
+const field = (page: Page) => page.getByPlaceholder('Search');
 // Not below a role: Playwright would read it in two worlds of the page, and Firefox dies of that.
 const names = (of: Page) => of.locator('article h2 a').allTextContents();
 
@@ -14,14 +14,19 @@ async function open(at: Page, address: string): Promise<void> {
   await expect(page(at).getByRole('link', { name: 'accessibility', exact: true })).toBeVisible();
 }
 
-test('typing goes to the topic that fits best, and Enter opens it', async ({ page: at }) => {
+test('the page stands still while she types, and Enter opens the topic that fits best', async ({
+  page: at,
+}) => {
   await open(at, '');
   await at.keyboard.press('/');
   await at.keyboard.type('web');
   const webhooks = page(at).getByRole('link', { name: 'webhooks', exact: true });
-  await expect(webhooks).toBeInViewport();
   await expect(webhooks.locator('mark')).toHaveText('web');
   await expect(page(at).getByText('1 of 191')).toBeVisible();
+  await expect(webhooks).not.toBeInViewport();
+  await page(at).getByRole('button', { name: 'webhooks ↓' }).click();
+  await expect(webhooks).toBeInViewport();
+  await expect(field(at)).toBeFocused();
   await field(at).press('Enter');
   await expect(at).toHaveURL(/\/topic\/webhooks$/);
 });
@@ -30,9 +35,11 @@ test('the arrows go through what stands under the field', async ({ page: at }) =
   await open(at, '');
   await at.keyboard.press('/');
   await at.keyboard.type('re');
-  const second = at.getByRole('search').getByRole('button').nth(2);
-  const name = (await second.innerText()).trim();
+  const ways = at.getByRole('option');
+  await expect(ways.last()).toHaveText('Search posts');
+  const name = (await ways.nth(1).innerText()).trim();
   await field(at).press('ArrowDown');
+  await expect(ways.nth(1)).toHaveAttribute('aria-selected', 'true');
   await field(at).press('Enter');
   await expect(at).toHaveURL(new RegExp(`/topic/${name}$`));
 });
@@ -53,14 +60,15 @@ test('a name nobody has: Enter searches the posts, Escape brings the page back',
   await expect(at).toHaveURL(/\?words=invoicing$/);
 });
 
-test('an old topic comes above what is lit, Enter opens what is lit, and the next key is for the topic', async ({
+test('an old topic comes below what stands, Enter opens what is lit, and the next key is for the topic', async ({
   page: at,
 }) => {
   await open(at, '?case=old');
   await at.keyboard.press('/');
   await at.keyboard.type('pricing');
-  const ways = at.getByRole('search').locator('.below button');
-  await expect(ways).toHaveText(['pricing', /^pricing-pages\s*↵$/, 'Search posts']);
+  const ways = at.getByRole('option');
+  await expect(ways).toHaveText(['pricing-pages', 'Search posts', 'pricing']);
+  await expect(ways.first()).toHaveAttribute('aria-selected', 'true');
   await field(at).press('Enter');
   await expect(at).toHaveURL(/\/topic\/pricing-pages$/);
   await expect(field(at)).not.toBeFocused();
@@ -188,10 +196,12 @@ test('in the strip the page has the field itself, and nothing opens over it', as
   await expect(page(at).getByText('2 of 191')).toBeVisible();
   const other = page(at).getByRole('link', { name: 'delivery-times', exact: true });
   await expect(other).not.toBeInViewport();
-  await page(at).getByRole('button', { name: 'delivery-times ↑' }).click();
+  await page(at).getByRole('button', { name: '2 below ↓' }).click();
   await expect(other).toBeInViewport();
   await expect(field(at)).toBeFocused();
-  // What she sees is what Enter opens, and the arrow goes on.
+  // Only the page has moved. The arrows go through the names as they stand there, and the page along.
+  await at.keyboard.press('ArrowUp');
+  await expect(other).toBeInViewport();
   await at.keyboard.press('ArrowDown');
   await at.keyboard.press('Enter');
   await expect(at).toHaveURL(/\/topic\/timezones$/);
@@ -212,9 +222,8 @@ test('on the phone what is found and out of sight is one press away', async ({ p
   await at.keyboard.press('/');
   await at.keyboard.type('time');
   const other = page(at).getByRole('link', { name: 'delivery-times', exact: true });
-  await expect(page(at).getByRole('link', { name: 'timezones', exact: true })).toBeInViewport();
   await expect(other).not.toBeInViewport();
-  await at.getByRole('button', { name: 'delivery-times ↑' }).click();
+  await at.getByRole('button', { name: '2 below ↓' }).click();
   await expect(other).toBeInViewport();
   await expect(field(at)).toBeFocused();
 });
@@ -226,15 +235,15 @@ test('in the strip an old topic has its name at the field, and the arrows reach 
   await open(at, '?case=old');
   await at.keyboard.press('/');
   await at.keyboard.type('pricing');
-  const old = page(at).getByRole('button', { name: '#pricing' });
+  const old = page(at).getByRole('link', { name: '#pricing' });
   await expect(old).toHaveText('#pricing');
   const newer = page(at).getByRole('link', { name: 'pricing-pages', exact: true });
   await expect(newer).toHaveClass(/best/);
-  await field(at).press('ArrowUp');
-  await expect(old).toHaveText(/↵/);
   await field(at).press('ArrowDown');
-  await expect(newer).toHaveClass(/best/);
+  await expect(old).toHaveClass(/lit/);
   await field(at).press('ArrowUp');
+  await expect(newer).toHaveClass(/best/);
+  await field(at).press('ArrowDown');
   await field(at).press('Enter');
   await expect(at).toHaveURL(/\/topic\/pricing$/);
 });
@@ -246,6 +255,6 @@ test('on the phone an old topic is one press away, also with a newer one that fi
   await open(at, '?case=old');
   await at.keyboard.press('/');
   await at.keyboard.type('pricing');
-  await at.getByRole('button', { name: '#pricing' }).click();
+  await at.getByRole('link', { name: '#pricing' }).click();
   await expect(at).toHaveURL(/\/topic\/pricing$/);
 });
