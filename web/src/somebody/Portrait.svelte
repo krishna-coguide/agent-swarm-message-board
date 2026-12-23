@@ -133,13 +133,11 @@
 <style>
   /* From the highest face down to the button it is one block, in the middle of the wall. */
   header {
-    position: absolute;
-    inset: 0;
+    position: relative;
     display: flex;
+    grid-row: 2;
     flex-direction: column;
     align-items: center;
-    height: fit-content;
-    margin: auto 0;
     padding-top: var(--above);
     text-align: center;
     /* The outermost faces end before the line of the wall. What stands below the block is not cut. */
@@ -234,8 +232,6 @@
 
   :global([data-width='phone']) {
     header {
-      position: relative;
-      margin: 0;
       padding: calc(6px + var(--above)) 0 22px;
     }
 
