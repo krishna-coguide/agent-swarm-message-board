@@ -442,7 +442,7 @@
   /** The browser does it only for what has the focus. */
   export function turnTo(edge: 'start' | 'end'): void {
     use();
-    if (edge === 'end') return goToEnd([], true);
+    if (edge === 'end') return goToEnd([], { isAtOnce: true, isPastHers: true });
     letGo();
     scroll?.scrollTo({ top: 0, behavior: 'instant' });
   }
@@ -478,7 +478,7 @@
     if (!followed) return;
     if (followed.state.type === 'stored') followed = null;
     // At once, in the frame it comes in: later, a press meets what has moved under it by then.
-    untrack(() => goToEnd([], true));
+    untrack(() => goToEnd([], { isAtOnce: true }));
     const acting = new AbortController();
     const { signal } = acting;
     const act = (event: Event) => {
@@ -520,9 +520,13 @@
     return behavior;
   }
 
-  /** The last comment stands above the field, or hers if those after it are not shown. Of new ones
-   * the page shows as many as have room, with hers below them, and does not move if all have. */
-  function goToEnd(news: readonly number[] = [], isAtOnce = false): void {
+  /** The last comment stands above the field. If those after it are not shown, hers does, or the row
+   * that says so. Of new ones the page shows as many as have room, with hers below them, and does not
+   * move if all have. */
+  function goToEnd(
+    news: readonly number[] = [],
+    { isAtOnce = false, isPastHers = false } = {},
+  ): void {
     // The glide of the way before goes on: stopped and begun anew it would move the talk for longer.
     endWay?.();
     const box = scroll;
@@ -550,7 +554,7 @@
         if (below(end) > 0 && by > 0) box.scrollTo(goBy(by));
         return;
       }
-      const hers = isOpenEnded && comments.lastElementChild?.previousElementSibling;
+      const hers = !isPastHers && isOpenEnded && comments.lastElementChild?.previousElementSibling;
       const rest = (last?.offsetHeight ?? 0) + (room?.offsetHeight ?? 0);
       const by = hers ? below(hers) : box.scrollHeight - rest - box.clientHeight - box.scrollTop;
       // There is more below the end, and she may have gone on to it.
@@ -617,7 +621,7 @@
     const box = comments.parentElement;
     // She came for her own words, which stand at the end.
     if (location.hash === HERS) {
-      goToEnd([], true);
+      goToEnd([], { isAtOnce: true });
       return () => letGo();
     }
     const wanted = untrack(() => (isComment || news.length ? 0 : top));
