@@ -142,8 +142,9 @@ export class Common {
   isPressed = $state(false);
   /** She has chosen to read the feed best first. */
   isBest = $state(false);
-  /** That order is still on its way, and until it is there the list stands as it was. */
-  isHeld = $state(false);
+  /** What stood there when she chose it while another order was on its way. As long as that is so, the
+   * list stands as it was. */
+  heldOver = $state.raw<object | null>(null);
   readonly gathered: Gathered;
   readonly inbox: CommonInbox;
   readonly places: Stood['places'] = {};

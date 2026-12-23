@@ -144,6 +144,10 @@ test('she reads Best and presses `n` while support is slow: the old order stands
   await page.keyboard.press('n');
   await expect(page.getByRole('button', { name: '1 new' })).toHaveCount(0);
   await expect(titles(page)).toHaveText(BY_RANK);
+  // Pressed once more it has nothing to say.
+  await word(page, 'Best').click();
+  await page.clock.runFor(100);
+  await expect(titles(page)).toHaveText(BY_RANK);
   letGo();
   await expect(titles(page)).toHaveText(['Lock', 'Last', 'Promises', 'Refunds', 'Letter', 'Night']);
 });

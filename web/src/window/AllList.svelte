@@ -73,14 +73,13 @@
   // after the other.
   const best = $derived(words || !groups ? null : together.best);
   const ranked = $derived(best?.rows ?? null);
+  const orderNow = $derived(best?.order ?? null);
+  const isHeld = $derived(common.heldOver !== null && common.heldOver === orderNow);
   /** The order on view. */
-  const isBest = $derived(best !== null && common.isBest && !common.isHeld);
+  const isBest = $derived(best !== null && common.isBest && !isHeld);
   const long = $derived(isBest ? (groups?.below(ranked ?? []) ?? []) : (groups?.rest ?? []));
   // Counted is the whole list, and the way back to Newest stays: what stands above changes.
   const hasOrders = $derived((list.rows?.length ?? 0) > (common.isBest ? 0 : 1));
-  $effect(() => {
-    if (best && !best.isComing) common.isHeld = false;
-  });
 
   const lit = $derived.by(() => {
     const inFeed = groups ? [...groups.calls, ...groups.each, ...long] : [];
@@ -103,32 +102,30 @@
     return woven(groups?.each ?? [], groups?.further ?? 0, unheard);
   });
 
+  /** What stood there when she came, if another order was on its way then. */
+  const foundOld = untrack(() => (best?.isComing ? orderNow : null));
   const isShown = $derived.by(() => {
     if (words) return found.groups !== null;
     // Whoever comes to it does not see an order that is about to change, and without one her place in the
     // list would be lost. With no line it may never come.
-    const isAwaitedHere = isBest && (!ranked || (best?.isComing && !hasStood));
+    const isAwaitedHere = isBest && (!ranked || (foundOld !== null && foundOld === orderNow));
     if (isAwaitedHere && offlineSince === null) return false;
     if (isEmpty && !each.length) return !isAwaited(together, { type: 'swarm' });
     return groups !== null;
-  });
-  let hasStood = $state(false);
-  $effect(() => {
-    if (isShown) hasStood = true;
   });
   const head = $derived(words ? found.head : 'Feed');
 
   let isPressed = false;
   function choose(isChosen: boolean): void {
+    if (isChosen === common.isBest) return;
     common.places[isChosen ? BEST_PLACE : placeOf('')] = 0;
     common.isBest = isChosen;
-    common.isHeld = isChosen && Boolean(best?.isComing);
+    common.heldOver = isChosen && best?.isComing ? orderNow : null;
     isPressed = true;
   }
   // The list is drawn anew, perhaps only later, and the hand stays on the word it has pressed.
   $effect(() => {
     void [common.isBest, isBest];
-    const { isHeld } = common;
     if (!isPressed) return;
     isPressed = isHeld;
     if (document.activeElement !== document.body) return;

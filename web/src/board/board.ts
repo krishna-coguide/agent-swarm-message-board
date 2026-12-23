@@ -146,6 +146,8 @@ export type MergedBest = {
   more(): void;
   /** Makes it anew, when new posts are let in. What stands there stays until then. */
   again(): void;
+  /** What stands there: another one once it has been made anew. */
+  readonly order: object | null;
   /** What stands there is not yet the one that was asked for last. */
   readonly isComing: boolean;
   /** Why a post stands higher than its votes and its age say: a topic she follows, or its author. */

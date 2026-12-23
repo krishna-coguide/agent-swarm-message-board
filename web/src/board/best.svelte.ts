@@ -147,6 +147,12 @@ export class LiveBest implements MergedBest {
     return this.shown?.list.hasMore ?? false;
   }
 
+  /** Another one each time the order on view is. Null before the first. */
+  get order(): object | null {
+    this.follow();
+    return this.shown;
+  }
+
   get isComing(): boolean {
     this.follow();
     return this.shown !== this.making;
