@@ -3,7 +3,7 @@
 
 import type { Together } from '../board/board';
 import { timeOf } from '../parts/age';
-import { wordFor } from '../parts/silence';
+import { UNREACHED, wordFor } from '../parts/silence';
 
 export type Silent = Together['silent'][number];
 
@@ -39,7 +39,7 @@ export function saysOf(one: Silent & { readonly back?: number | null }, now: num
     }
     case 'unreached': {
       const small = `since ${timeOf(silence.since / 1000, now)}, trying again`;
-      return { first: `${swarm} can't be reached`, small, way: null };
+      return { first: `${swarm} ${UNREACHED}`, small, way: null };
     }
     case 'refused': {
       const word = wordFor(silence);

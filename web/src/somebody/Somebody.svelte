@@ -20,12 +20,14 @@
 
   type Props = {
     board: Board;
+    /** Of all her swarms. */
+    among: readonly Board[];
     choice: Choice;
     /** Another name is another page: made anew with `{#key}`. */
     name: string;
     room: Room;
   };
-  let { board, choice, name, room }: Props = $props();
+  let { board, among, choice, name, room }: Props = $props();
 
   const source = $derived({ type: 'author', name } as const);
   const list = $derived(board.list(source, ''));
@@ -232,7 +234,7 @@
       </section>
     {/if}
   </div>
-  <OfflineFoot {board} />
+  <OfflineFoot {board} {among} />
 </div>
 
 <style>

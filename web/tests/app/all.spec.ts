@@ -1,7 +1,7 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { Server } from '../board/server';
 import { press, T, test, waitOnce } from '../board/swarms';
 import { later } from '../press';
@@ -891,9 +891,10 @@ test('out of the first and not out of the second: that one is named, and what sh
 
 const LONGEST = 'payments-reconciliation-europe-2';
 
-for (const [where, swarm, list] of [
-  ['swarm', LONGEST, `/s/${LONGEST}/`],
-  ['topic', 'support', `/s/support/topic/${LONGEST}`],
+for (const [where, swarm, list, says] of [
+  // Its name has no room whole there.
+  ['swarm', LONGEST, `/s/${LONGEST}/`, "can't be reached"],
+  ['topic', 'support', `/s/support/topic/${LONGEST}`, "support can't be reached"],
 ] as const)
   test(`on the phone nothing moves under her when the line drops, beside the longest name of a ${where}`, async ({
     page,
@@ -913,13 +914,17 @@ for (const [where, swarm, list] of [
     const top = await topOf();
     server.onHello = () => false;
     await server.cut();
-    const offline = post(page).getByText(/^No connection since/);
+    const offline = post(page)
+      .getByText(/be reached$/)
+      .filter({ visible: true });
     await expect(async () => {
       await waitOnce(page);
       await expect(offline).toBeInViewport({ ratio: 1, timeout: 100 });
     }).toPass();
+    await expect(offline).toHaveText(says);
     // It ends in dots before it.
     const [way, line] = [await back.boundingBox(), await offline.boundingBox()];
+    expect(way?.width).toBeGreaterThanOrEqual(44);
     expect((way?.x ?? 0) + (way?.width ?? 0)).toBeLessThanOrEqual(line?.x ?? 0);
     expect(await topOf()).toBe(top);
     server.onHello = () => true;
@@ -1072,3 +1077,60 @@ for (const start of ['/', '/inbox'])
     await expect(feed.getByText(/^support/)).toHaveCount(0);
     await expect(feed.getByText('Nobody has')).toHaveCount(0);
   });
+
+/** Until the page has noticed. */
+async function drop(page: Page, server: Server, says: Locator): Promise<void> {
+  server.onHello = () => false;
+  await server.cut();
+  await expect(async () => {
+    await waitOnce(page);
+    await expect(says).toBeVisible({ timeout: 100 });
+  }).toPass();
+}
+
+for (const width of [1440, 390])
+  test(`${width} wide, on the pages of support: it is named as long as another swarm can be reached`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    store(platform, 'Refunds fail', 1);
+    store(support, 'Promises', 2);
+    const says = page.getByRole('status').filter({ hasText: /be reached|No connection/ });
+    await page.setViewportSize({ width, height: 700 });
+    await page.goto('/s/support/');
+    await expect(row(page, 'Promises')).toBeVisible();
+    await drop(page, support, says);
+    for (const address of [
+      '/s/support/',
+      '/s/support/topic/talk',
+      '/s/support/topics',
+      '/s/support/by/heron',
+    ]) {
+      await goTo(page, address);
+      await expect(says).toHaveText(/^\s*support can't be reached, since \d\d:\d\d\s*$/);
+    }
+    await goTo(page, '/s/platform/');
+    await expect(row(page, 'Refunds fail')).toBeVisible();
+    await expect(says).toHaveCount(0);
+    await goTo(page, '/s/support/');
+    await drop(page, platform, page.getByText(/^No connection since/));
+    for (const address of ['/s/support/', '/s/support/topics']) {
+      await goTo(page, address);
+      await expect(says).toHaveText(/^No connection since \d\d:\d\d$/);
+    }
+  });
+
+test('a new post in support, which has never answered: that one is named, and not the whole window', async ({
+  page,
+  swarms: { support },
+}) => {
+  support.onHello = () => false;
+  await page.goto('/s/support/new');
+  const says = page.getByRole('status', { name: 'Loading' });
+  await expect(async () => {
+    await waitOnce(page);
+    await expect(says).toHaveText(/^\s*support can't be reached, since \d\d:\d\d\s*$/, {
+      timeout: 100,
+    });
+  }).toPass();
+});
