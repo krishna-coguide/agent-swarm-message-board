@@ -76,6 +76,12 @@
 
   let input = $state.raw<HTMLInputElement>();
 
+  /** The list of files is made anew with each letter and with each part that goes up, and whatever is
+   * read through `upload` and `file` counts as changed then. Only another picture may start the
+   * drawing again: a large one takes a slow machine long. */
+  const source = $derived(upload.source);
+  const name = $derived(file.name);
+
   /** From her own machine, before anything has gone up. Our policy takes no address of a blob, so it
    * is drawn. */
   function draw(source: Blob): Attachment<HTMLCanvasElement> {
@@ -143,10 +149,10 @@
         style:--wide={shape?.width}
         style:--high={shape?.height}
       >
-        {#if upload.source}
-          <canvas {@attach draw(upload.source)}></canvas>
+        {#if source}
+          <canvas {@attach draw(source)}></canvas>
         {:else if upload.hash}
-          <img src={addressOf(swarm, { file: upload.hash })} alt="" {@attach onGround(file.name)} />
+          <img src={addressOf(swarm, { file: upload.hash })} alt="" {@attach onGround(name)} />
         {/if}
         {@render way()}
       </div>
