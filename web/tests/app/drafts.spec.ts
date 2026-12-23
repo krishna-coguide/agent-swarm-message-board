@@ -516,6 +516,29 @@ test('a photo stands behind the word that she corrects while it is read', async 
   await expect(text.first()).toHaveValue('Fix it');
 });
 
+test('a photo taken out while the next one is read leaves her sentence whole', async ({ page }) => {
+  await new Server().open(page);
+  await page.goto('/s/atlas/new');
+  await page.getByRole('textbox', { name: 'Text' }).click();
+  const read = await holdPhotos(page);
+  const choose = (name: string) =>
+    page.locator('input[type=file]').setInputFiles({ ...PHOTO, name });
+  await choose('one.png');
+  await read('one.png');
+  const words = page.getByRole('textbox', { name: 'What one.png shows' });
+  await words.fill('The tills are red since noon');
+  await page.getByRole('textbox', { name: 'Text below one.png' }).fill('Two of them.');
+  await words.click();
+  await choose('two.png');
+  await page.getByRole('button', { name: 'Take out one.png' }).click();
+  await read('two.png');
+  const below = page.getByRole('textbox', { name: 'Text below two.png' });
+  await expect(below).toHaveValue('Two of them.');
+  await expect(page.getByRole('textbox', { name: 'Text' }).first()).toHaveValue(
+    'The tills are red since noon',
+  );
+});
+
 test('whoever writes on while a photo is read stays in her word, and beside the picture she describes', async ({
   page,
 }) => {

@@ -122,11 +122,14 @@ export function without({ texts, files }: Pieces, index: number): [Pieces, Spot]
   ];
 }
 
-/** Where a place in a text is once something else in it has changed. */
+/** Where a place in a text is once something else in it has changed: behind that, if it was in it. */
 export function placeAfter(before: string, after: string, place: number): number {
   let same = 0;
   while (same < place && before[same] === after[same]) same += 1;
-  return same === place ? place : Math.max(0, place + after.length - before.length);
+  if (same === place) return place;
+  let rest = 0;
+  while (rest < before.length - place && before.at(-1 - rest) === after.at(-1 - rest)) rest += 1;
+  return Math.max(same, after.length - rest);
 }
 
 /** From the words of a picture on it is the place below that picture, and below all that lie directly
