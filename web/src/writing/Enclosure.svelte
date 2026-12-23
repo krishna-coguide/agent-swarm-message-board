@@ -82,30 +82,47 @@
   const source = $derived(upload.source);
   const name = $derived(file.name);
 
+  /** No place shows one wider. */
+  const WIDEST_PX = 320;
+
   /** From her own machine, before anything has gone up. Our policy takes no address of a blob, so it
-   * is drawn. */
+   * is drawn. Once more only if it is shown wider than it was drawn, as once a phone is turned. */
   function draw(source: Blob): Attachment<HTMLCanvasElement> {
     return (canvas) => {
       let isGone = false;
-      createImageBitmap(source).then(
-        (picture) => {
-          if (!isGone) {
-            const { width, height } = picture;
-            flushSync(() => (drawn = { width, height }));
-            const scale = Math.min(1, (canvas.clientWidth * devicePixelRatio) / width);
-            canvas.width = Math.round(width * scale);
-            canvas.height = Math.round(height * scale);
-            const pen = canvas.getContext('2d');
-            if (pen) pen.imageSmoothingQuality = 'high';
-            pen?.drawImage(picture, 0, 0, canvas.width, canvas.height);
-            canvas.style.background = groundOf(picture);
-          }
-          picture.close();
-        },
-        // Changed on the disk meanwhile: the state says so.
-        () => {},
-      );
-      return () => (isGone = true);
+      // One that waits behind another file has no width, and is there at once when its turn comes.
+      const widthOf = (width: number) =>
+        Math.round(Math.min(width, (canvas.clientWidth || WIDEST_PX) * devicePixelRatio));
+      const watch = new ResizeObserver(() => {
+        if (!canvas.clientWidth || widthOf(drawn?.width ?? 0) <= canvas.width) return;
+        watch.disconnect();
+        paint();
+      });
+      const paint = () =>
+        void createImageBitmap(source).then(
+          (picture) => {
+            if (!isGone) {
+              const { width, height } = picture;
+              flushSync(() => (drawn = { width, height }));
+              canvas.width = widthOf(width);
+              canvas.height = Math.round((canvas.width * height) / width);
+              const pen = canvas.getContext('2d');
+              if (pen) pen.imageSmoothingQuality = 'high';
+              pen?.drawImage(picture, 0, 0, canvas.width, canvas.height);
+              canvas.style.background = groundOf(picture);
+              // It also calls at once, so what has changed meanwhile is not missed.
+              watch.observe(canvas);
+            }
+            picture.close();
+          },
+          // Changed on the disk meanwhile: the state says so.
+          () => {},
+        );
+      paint();
+      return () => {
+        isGone = true;
+        watch.disconnect();
+      };
     };
   }
 </script>

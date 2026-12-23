@@ -647,6 +647,28 @@ test('a picture is drawn once, however much she writes, and another one of its n
   expect([await times('hours.png'), await times('days.png')]).toEqual([4, 2]);
 });
 
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3 });
+
+  test('a picture is as sharp once the phone is turned', async ({ page, poster }) => {
+    await page.routeWebSocket('**/s/platform/socket', () => {});
+    await poster.open();
+    await poster.text.evaluate(async (field) => {
+      const canvas = new OffscreenCanvas(1600, 900);
+      canvas.getContext('2d');
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(new File([await canvas.convertToBlob()], 'hours.png'));
+      field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true }));
+    });
+    const canvas = page.getByRole('figure', { name: 'hours.png' }).locator('canvas');
+    const widths = () =>
+      canvas.evaluate((canvas: HTMLCanvasElement) => [canvas.clientWidth, canvas.width]);
+    await expect.poll(widths).toEqual([140, 420]);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect.poll(widths).toEqual([320, 960]);
+  });
+});
+
 test.describe('with a finger', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 
