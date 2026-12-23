@@ -25,5 +25,7 @@
 </script>
 
 {#if isReady}
-  <NewPost board={null} {together} topic={null} {opened} {...rest} />
+  {#key together.draft.sheet}
+    <NewPost board={null} {together} topic={null} {opened} {...rest} />
+  {/key}
 {/if}

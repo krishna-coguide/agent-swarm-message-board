@@ -563,6 +563,105 @@ for (const place of [null, 'support'] as const)
     expect(await away.boundingBox()).toEqual(before);
   });
 
+test.describe('whoever wrote on the sheet has gone', () => {
+  /** In another tab, and the page has not lost a line yet. */
+  async function signIn(
+    page: Page,
+    names: Record<string, string>[],
+    swarms: Record<string, Server>,
+  ) {
+    const other = await page.context().newPage();
+    await other.route('**/other', (route) => route.fulfill({ contentType: 'text/html', body: '' }));
+    await other.goto('/other');
+    for (const [swarm, name] of names.flatMap(Object.entries)) {
+      const server = swarms[swarm];
+      if (server) server.name = name;
+    }
+    await other.evaluate((names) => {
+      for (const [swarm, name] of names.flatMap(Object.entries)) {
+        localStorage.setItem(`of/${swarm}/${name}/in`, '');
+        localStorage.setItem(`name/${swarm}`, name);
+      }
+    }, names);
+    await other.close();
+  }
+  const undo = async (page: Page) => {
+    await title(page).click();
+    await page.keyboard.press('ControlOrMeta+z');
+    return title(page).inputValue();
+  };
+  async function begin(page: Page) {
+    await page.goto('/new');
+    await letIn(page);
+    await title(page).click();
+    await page.keyboard.type('Only for me');
+  }
+  async function empty(page: Page) {
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press('Delete');
+    await expect(title(page)).toHaveValue('');
+  }
+
+  test('undo gives moss nothing of hers', async ({ page, swarms }) => {
+    await begin(page);
+    await empty(page);
+    await signIn(page, [{ platform: 'moss', support: 'moss' }], swarms);
+    // Once: a second one would lead back to before she wrote.
+    expect(await undo(page)).toBe('');
+    expect(await kept(page)).not.toContain('Only for me');
+  });
+
+  test('moss has begun one of his own: it stands there, whole, and nothing of hers is in it', async ({
+    page,
+    swarms,
+  }) => {
+    await begin(page);
+    await empty(page);
+    await page.evaluate(() => {
+      const owner = { swarm: 'platform', name: 'moss' };
+      window.lay({ id: 'his', owner, text: { title: 'His own', body: 'All of it', changedAt: 2 } });
+    });
+    await signIn(page, [{ platform: 'moss', support: 'moss' }], swarms);
+    await expect(title(page)).toHaveValue('His own');
+    await expect(text(page)).toHaveValue('All of it');
+    expect(await undo(page)).toBe('His own');
+    expect(await kept(page)).toContain('All of it');
+    expect(await kept(page)).not.toContain('Only for me');
+  });
+
+  test("'Bring it back' does not either", async ({ page, swarms }) => {
+    await begin(page);
+    await button(page, 'Close').click();
+    await later(page);
+    await page.keyboard.press('c');
+    await button(page, 'Throw it away').click();
+    await expect(button(page, 'Bring it back')).toBeVisible();
+    await signIn(page, [{ platform: 'moss', support: 'moss' }], swarms);
+    await expect(button(page, 'Bring it back')).toHaveCount(0);
+    await expect(title(page)).toHaveValue('');
+  });
+
+  test('moss is in at support only: undo still works', async ({ page, swarms }) => {
+    await begin(page);
+    await empty(page);
+    await signIn(page, [{ support: 'moss' }], swarms);
+    expect(await undo(page)).toBe('Only for me');
+  });
+
+  test('what she has not emptied goes from view, and is there when she comes back', async ({
+    page,
+    swarms,
+  }) => {
+    await begin(page);
+    await signIn(page, [{ platform: 'moss', support: 'moss' }], swarms);
+    await expect(title(page)).toHaveValue('');
+    expect(await undo(page)).toBe('');
+    await signIn(page, [{ platform: 'dana', support: 'dana' }], swarms);
+    await page.goto('/new');
+    await expect(title(page)).toHaveValue('Only for me');
+  });
+});
+
 test.describe('by finger', () => {
   test.use({ viewport: { width: 390, height: 792 }, hasTouch: true });
   test('a double tap on Retry posts it once, and leaves her with what she has posted', async ({
