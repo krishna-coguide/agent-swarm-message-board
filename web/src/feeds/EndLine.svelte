@@ -11,11 +11,14 @@
     hasNew: boolean;
     /** Something new has come since, and that nothing is new would be untrue. */
     isWaiting: boolean;
+    /** Whether she has read by now what was unread below it when the list was made. Null: nothing
+     * was. */
+    below: 'unread' | 'read' | null;
     /** There are some that she has read, and she has not asked for them yet. */
     hasEarlier: boolean;
     onearlier: () => void;
   };
-  let { since, hasNew, isWaiting, hasEarlier, onearlier }: Props = $props();
+  let { since, hasNew, isWaiting, below, hasEarlier, onearlier }: Props = $props();
 
   const now = getNow();
   const line = $derived(endLineOf(since, hasNew, now()));
@@ -23,7 +26,12 @@
 
 {#if line}
   <div class="end">
-    <p class={{ unseen: isWaiting && !hasNew }}>{line}</p>
+    <p class={{ unseen: isWaiting && !hasNew }}>
+      {line}
+      {#if below}
+        <span class={{ whole: true, unseen: below === 'read' }}>Some are still unread.</span>
+      {/if}
+    </p>
     {#if hasEarlier}
       <p class="earlier">
         <button type="button" onclick={onearlier}>Earlier ones</button>
@@ -44,6 +52,10 @@
   /* No row moves up for it. */
   .unseen {
     visibility: hidden;
+  }
+
+  .whole {
+    white-space: nowrap;
   }
 
   .earlier {

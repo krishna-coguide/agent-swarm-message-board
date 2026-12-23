@@ -40,6 +40,7 @@
       since={place.since}
       hasNew={place.hasNew}
       isWaiting={false}
+      below={null}
       hasEarlier={place.hasEarlier}
       onearlier={() => place.showEarlier()}
     />

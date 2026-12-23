@@ -204,11 +204,43 @@ test('nothing new, until something comes: then it says no more that there is not
   await expect(place(page).getByText(/everything new since/)).toBeVisible();
 });
 
+test('nothing new, and some below are unread: it says so until the last is read, and nothing moves', async ({
+  page,
+  server,
+}) => {
+  await page.setViewportSize({ width: 820, height: 900 });
+  server.feeds.set('morning', about(['releases'], ['kestrel']));
+  await page.goto(MORNING);
+  await expect(rows(page)).toHaveText([/New one of hers/, /New release/]);
+  await loadAnew(page);
+  const line = place(page).getByText(/^Nothing new since/);
+  const still = line.getByText('Some are still unread.');
+  await expect(rows(page)).toHaveCount(4);
+  await expect(still).toBeVisible();
+  const top = async () => (await rows(page).first().boundingBox())?.y ?? 0;
+  const before = await top();
+  for (const name of ['New release', 'Old one of hers', 'Old release', 'New one of hers']) {
+    await expect(still).toBeVisible();
+    await rows(page).filter({ hasText: name }).click();
+    await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+  }
+  await expect(still).toBeHidden();
+  await expect(line).toBeVisible();
+  expect(await top()).toBe(before);
+  await loadAnew(page);
+  await expect(rows(page)).toHaveCount(4);
+  await expect(line).toBeVisible();
+  await expect(still).toHaveCount(0);
+  expect(await top()).toBeLessThan(before);
+});
+
 test('she has looked, and the next time it says when', async ({ page }) => {
   await page.goto(MORNING);
   await expect(rows(page)).toHaveText([/New release/]);
   await page.reload();
-  await expect(place(page).getByText(/^Nothing new since \d\d:\d\d\.$/)).toBeVisible();
+  await expect(
+    place(page).getByText(/^Nothing new since \d\d:\d\d\. Some are still unread\.$/),
+  ).toBeVisible();
 });
 
 test('she opens a post and comes back: the same rows, though she has read them', async ({
