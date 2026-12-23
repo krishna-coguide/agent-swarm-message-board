@@ -644,6 +644,17 @@ test('the word for a swarm with a long name stands below it, but no row changes 
   const height = async () => (await row.boundingBox())?.height;
   const heard = () => expect(row).toHaveAccessibleName('customer-support-eu');
   const lost = () => expect(row).toHaveAccessibleName('customer-support-eu, no connection');
+  // WebKit tells the page of the pointer only a little later.
+  const pointAtSide = async () => {
+    const isTold = lists(page).evaluate(
+      (side) =>
+        new Promise<void>((done) =>
+          side.addEventListener('pointerenter', () => done(), { once: true }),
+        ),
+    );
+    await lists(page).hover();
+    await isTold;
+  };
   await heard();
   expect(await height()).toBe(32);
   const longest = lists(page).getByRole('link', { name: /^the-support-desk/ });
@@ -651,14 +662,14 @@ test('the word for a swarm with a long name stands below it, but no row changes 
   await long.cut();
   await lost();
   expect(await height()).toBe(48);
-  await lists(page).hover();
+  await pointAtSide();
   await waitOnce(page);
   await heard();
   expect(await height()).toBe(48);
   await page.mouse.move(800, 400);
   await expect.poll(height).toBe(32);
 
-  await lists(page).hover();
+  await pointAtSide();
   await long.cut();
   await lost();
   await expect(row).toContainText('no connection');

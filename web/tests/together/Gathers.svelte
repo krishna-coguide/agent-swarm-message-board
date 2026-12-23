@@ -12,7 +12,6 @@
   let open = $state.raw<Placed | null>(null);
   const gathered = untrack(() => new Gathered(together, () => open));
   $effect(() => gathered.follow());
-  $effect(() => () => gathered.close());
   const feed = $derived(together.list({ type: 'swarm' }, ''));
   const groups = $derived(gathered.groups);
   const said = ({ board, row }: PlacedRow) => {
