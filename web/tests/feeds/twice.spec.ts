@@ -109,3 +109,23 @@ test.describe('with a finger', () => {
     expect(await pressed(page)).toEqual([]);
   });
 });
+
+test.describe('by finger', () => {
+  test.use({ hasTouch: true });
+
+  // Its word stays if the server refuses at once, and only Chromium counts the taps of a finger.
+  test('a double tap on Bring it back brings it back once', async ({ page }) => {
+    await page.goto('/place/?list=344&width=middle&case=two');
+    await page.evaluate(() => {
+      window.place.stands = { type: 'ended', isResting: false, said: null };
+      window.place.bringBack = () => window.place.pressed.push('bringsBack');
+    });
+    await laterOpen(page);
+    await button(page, 'Bring it back').tap();
+    await button(page, 'Bring it back').tap();
+    expect(await page.evaluate(() => [...window.place.pressed])).toEqual(['bringsBack']);
+    await laterOpen(page);
+    await button(page, 'Bring it back').tap();
+    expect(await page.evaluate(() => window.place.pressed.length)).toBe(2);
+  });
+});
