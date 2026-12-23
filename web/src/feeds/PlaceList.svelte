@@ -14,6 +14,7 @@
   import Late from '../window/Late.svelte';
   import { nameOf } from '../window/List.svelte';
   import { wayBack } from '../somebody/way';
+  import { wayToHers } from '../somebody/wayToHers';
   import Orders from '../window/Orders.svelte';
   import Row from '../window/Row.svelte';
   import Shelf from '../window/Shelf.svelte';
@@ -59,7 +60,7 @@
   const since = $derived(typeof looked === 'number' ? { at: looked } : looked);
   let isFreshBelow = $state(false);
   /** Where she came from, for the phone. It stays while a post covers the list. */
-  const way = untrack(() => wayBack(board.swarm));
+  const way = untrack(() => wayToHers(board.me) ?? wayBack(board.swarm));
 
   /** The whole feed in the other order: without the line, for it says nothing of what is new. */
   const best = $derived.by(() => {

@@ -176,6 +176,82 @@ test('from a page that she opened from the feed of all, the way back leads there
   await expect(page).toHaveURL('/');
 });
 
+test('what she opened from behind her bird leads back there, but her own page and New post do not', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  support.name = 'dana-s';
+  await page.addInitScript(() => localStorage.setItem('name/support', 'dana-s'));
+  store(support, 'Promises', 2);
+  store(platform, 'Refunds fail', 1);
+  for (const { feeds } of [platform, support])
+    feeds.set('following', { topics: [], authors: ['heron'], posts: [], everything: false });
+  const hers = page.getByRole('region', { name: 'Yours' });
+  const open = () => page.getByRole('button', { name: /, yours/ }).click();
+  await page.goto('/s/support/');
+  await open();
+  await hers.getByRole('link', { name: /^heron/ }).click();
+  await expect(page).toHaveURL('/s/support/by/heron');
+  await expect(hers).toHaveCount(0);
+  await press(page, 'dana-s');
+  await expect(hers).toBeVisible();
+
+  await hers.getByRole('link', { name: /^dana-s/ }).click();
+  await press(page, 'support');
+  await expect(page).toHaveURL('/s/support/');
+  await expect(hers).toHaveCount(0);
+
+  await open();
+  await page.getByRole('link', { name: 'New post' }).click();
+  await press(page, 'Close');
+  await expect(page).toHaveURL('/s/support/');
+  await expect(hers).toHaveCount(0);
+
+  // At the feed of all it is the name in the swarm she was in last, and once she comes back that is another.
+  await page.getByRole('link', { name: 'Feed' }).click();
+  await open();
+  await expect(hers.locator('.her b')).toHaveText('dana-s');
+  await hers.getByRole('link', { name: 'heron in platform' }).click();
+  await press(page, 'dana');
+  await expect(page).toHaveURL('/');
+  await expect(hers.locator('.her b')).toHaveText('dana');
+});
+
+test('on the phone the heading behind her bird opens Following, a row its feed, and both lead back there', async ({
+  page,
+  swarms: { support },
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const about = { topics: ['talk'], authors: [], posts: [], everything: false };
+  store(support, 'Promises', 2);
+  support.feeds.set('following', about);
+  support.feeds.set('morning', about);
+  const hers = page.getByRole('region', { name: 'Yours' });
+  await page.goto('/s/support/');
+  await page.getByRole('button', { name: /^dana, yours/ }).click();
+  for (const [name, address] of [
+    ['Following', '/s/support/following'],
+    ['morning', '/s/support/feed/morning'],
+  ] as const) {
+    await hers.getByRole('link', { name }).click();
+    await expect(page).toHaveURL(address);
+    await expect(row(page, 'Promises')).toBeVisible();
+    await press(page, 'dana');
+    await expect(hers).toBeVisible();
+  }
+  // From a post to whoever wrote it, and back: the page is made anew while the post lies open.
+  await hers.getByRole('link', { name: 'morning' }).click();
+  await row(page, 'Promises').click();
+  await post(page).getByRole('link', { name: 'heron' }).first().click();
+  await expect(page).toHaveURL('/s/support/by/heron');
+  await page.goBack();
+  await expect(title(page)).toHaveText('Promises');
+  await page.goBack();
+  await press(page, 'dana');
+  await expect(hers).toBeVisible();
+});
+
 test('on the phone too the feed of one swarm has its name, and so has the way back to it', async ({
   page,
   swarms: { support },

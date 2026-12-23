@@ -10,7 +10,11 @@ const laid = (): string[] => (history.state as { over?: string[] } | null)?.over
 export const liesOver = (name: string): boolean => laid().includes(name);
 
 export function layOver(name: string): void {
-  if (!liesOver(name)) history.pushState({ over: [...laid(), name] }, '');
+  if (liesOver(name)) return;
+  const state = { over: [...laid(), name] };
+  history.pushState(state, '');
+  // `history` tells only of the open entry, and the way back asks the one before.
+  window.navigation?.updateCurrentEntry({ state });
 }
 
 /** Goes back to the page under all of it. Whoever laid it hears of that. */
