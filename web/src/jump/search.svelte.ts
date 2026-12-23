@@ -139,8 +139,9 @@ export class Jump {
     const letters = this.#letters;
     const { hasPosts, together } = this.#around;
     const { met } = together;
-    // A line answers one question after the other, and posts given up weigh more than a name that waits. So
-    // names come behind the posts of the same swarm, wherever the letters ask for posts from the start.
+    // A line answers one question after the other, and of two that wait it takes names first. So on a slow one
+    // the posts would come later by that answer. Names are asked for only once the same swarm has said its
+    // posts, wherever the letters ask for posts from the start.
     const isBehind = asksPosts({ typed: letters, place: null }) === true;
     return each(
       () =>

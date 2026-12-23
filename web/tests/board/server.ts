@@ -350,7 +350,12 @@ export class Server {
         return { type: 'topics', topics, total: all.length };
       }
       case 'names':
-        return { type: 'names', names: this.members.filter((name) => name.startsWith(call.start)) };
+        return {
+          type: 'names',
+          names: this.members
+            .filter((name) => name.startsWith(call.start))
+            .slice(0, examples.limits.names_max),
+        };
       case 'swap':
         return { type: 'swapped' };
       case 'swarm':

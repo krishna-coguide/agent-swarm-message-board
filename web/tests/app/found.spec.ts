@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, type Locator, type Page } from '@playwright/test';
+import examples from '../../../crates/wire/examples.json' with { type: 'json' };
 import { Server } from '../board/server';
 import { scrollTo, T, test, titlesFromNow, waitOnce } from '../board/swarms';
 
@@ -999,15 +1000,26 @@ test('names are asked for behind the posts of the same swarm, and alone for one 
 }) => {
   store(platform, 'Refunds fail', 1);
   store(support, 'Refunds take nine days', 2);
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  let held = 0;
+  for (const server of [platform, support])
+    server.onCall = ({ type }) => {
+      if (type !== 'names') return true;
+      held += 1;
+      return promise;
+    };
   await page.goto('/s/platform/');
   await expect(rows(page)).toHaveCount(1);
-  await field(page).fill('r');
-  for (const server of [platform, support])
-    await expect.poll(() => searchedIn(server)).toEqual(['names r']);
+  await field(page).fill('t');
+  await expect.poll(() => held).toBe(2);
+  // Both wait for the line now, and of two that wait names would go first.
   await field(page).fill('refunds');
+  await expect(page).toHaveURL('/s/platform/search?words=refunds');
+  await rest(page);
+  resolve(true);
   await expect(rows(page)).toHaveCount(2);
   for (const server of [platform, support])
-    expect(searchedIn(server)).toEqual(['names r', 'refunds', 'names refunds']);
+    await expect.poll(() => searchedIn(server)).toEqual(['names t', 'refunds', 'names refunds']);
 });
 
 test('on Topics names are asked for with the letters, and no posts', async ({
@@ -1101,11 +1113,12 @@ for (const [width, address] of [
       expect(platform.calls).toHaveLength(length);
     }).toPass();
     const { length } = feeds();
+    const searched = searchedIn(platform);
     // It leads to platform itself, and then to a topic that she follows.
-    for (const letters of ['p', 'pay']) {
-      await field(page).fill(letters);
-      await expect.poll(() => searchedIn(platform)).toContain(`names ${letters}`);
-    }
+    await field(page).fill('p');
+    await expect.poll(() => searchedIn(platform)).toEqual([...searched, 'names p']);
+    await field(page).fill('pay');
+    await expect.poll(() => searchedIn(platform)).toEqual([...searched, 'names p', 'pay']);
     await expect(rows(page)).toHaveCount(2);
     await expect(list(page).getByRole('option', { name: /^payments/ })).toBeVisible();
     expect(feeds().slice(length)).toEqual([]);
@@ -1117,16 +1130,18 @@ test('until the answer comes the members of the letter before are not lit, and e
 }) => {
   await page.addInitScript(() => localStorage.removeItem('name/support'));
   store(platform, 'Night shift', 1);
-  platform.members = ['polly', 'promises-bot'];
+  // More than one answer has, so with further letters it is asked again.
+  const others = Array.from({ length: examples.limits.names_max }, (_, at) => `pump-${at}`);
+  platform.members = ['polly', 'promises-bot', ...others];
   await page.goto('/s/platform/');
   await expect(rows(page)).toHaveCount(1);
   await field(page).fill('p');
   const members = list(page).locator('a[href*="/by/"]');
-  await expect(members).toHaveCount(2);
+  await expect(members).toHaveCount(3);
   const { promise, resolve } = Promise.withResolvers<boolean>();
   platform.onCall = ({ type }) => (type === 'names' ? promise : true);
   await field(page).fill('pro');
-  await expect(members.locator('mark')).toHaveText(['p', 'pro']);
+  await expect(members.locator('mark')).toHaveText(['p', 'pro', 'p']);
   await expect(list(page).locator('[aria-selected="true"]')).toHaveCount(0);
   resolve(true);
   await expect(members).toHaveText([/promises-bot/]);

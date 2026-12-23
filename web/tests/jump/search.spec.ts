@@ -384,10 +384,11 @@ test('in no swarm one that says nothing holds up what the others have only for a
   await expect(lit(page)).toHaveText('kestrel-care in platform');
   // With other letters all have their moment again.
   await field(page).fill('kest');
-  await expect.poll(() => asked(platform, 'names')).toBe(2);
   await expect(shown(page)).toHaveCount(0);
   await page.clock.runFor(1_100);
   await expect(shown(page)).toHaveCount(2);
+  // Whom platform has it has said already.
+  expect(asked(platform, 'names')).toBe(1);
 });
 
 test('nor does the one she is in', async ({ page, swarms: { platform, support } }) => {

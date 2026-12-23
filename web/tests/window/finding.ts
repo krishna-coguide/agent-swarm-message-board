@@ -3,6 +3,7 @@
 
 import { aboutIn } from '../../src/window/about';
 import { IN_WINDOW } from '../../src/jump/places';
+import { LIMITS } from '../../src/board/contract';
 import { Met } from '../../src/jump/met';
 import { Jump } from '../../src/jump/search.svelte';
 import { addressOf, type View } from '../../src/router';
@@ -24,7 +25,7 @@ export function findIn(board: ScriptedBoard, view: () => View | null): Hits {
       boards: [board],
       hears: () => board.offlineSince === null,
       lit: {},
-      met: new Met(),
+      met: new Met(LIMITS),
     },
     open: swarm,
     at: () => board,

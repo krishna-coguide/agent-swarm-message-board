@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, type Locator, type Page } from '@playwright/test';
+import examples from '../../../crates/wire/examples.json' with { type: 'json' };
 import { Server } from '../board/server';
 import { scrollTo, T, test, waitOnce } from '../board/swarms';
 import { later } from '../press';
@@ -705,7 +706,9 @@ test('by finger, a press on a member opens nobody who comes into his place meanw
   swarms: { platform },
 }) => {
   platform.store('heron', null, 'Paid', ['payments'], T);
-  platform.members = ['reed-9', 'refactor-bot'];
+  // More than one answer has, so with a further letter it is asked again.
+  const others = Array.from({ length: examples.limits.names_max }, (_, at) => `reel-${at}`);
+  platform.members = ['reed-9', 'refactor-bot', ...others];
   const { promise, resolve } = Promise.withResolvers<boolean>();
   platform.onCall = (call) => (call.type === 'names' && call.start === 'ref' ? promise : true);
   await page.goto('/s/platform/topics');
@@ -1666,4 +1669,47 @@ for (const width of [1440, 820, 360])
     await field(page).blur();
     await expect(field(page)).toHaveCSS('text-overflow', 'ellipsis');
     await expect.poll(() => field(page).evaluate((field) => field.scrollLeft)).toBe(0);
+  });
+
+for (const [width, address] of [
+  [390, '/s/platform/topics'],
+  [820, '/s/platform/topics'],
+] as const)
+  test(`${width} wide, at ${address} a member of support who answers a moment later is lit from then on, with every letter`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    platform.store('heron', null, 'Paid', ['payments'], T);
+    support.members = ['kestrel-nine'];
+    await page.setViewportSize({ width, height: 700 });
+    await page.goto(address);
+    await expect(page.getByRole('main').getByText('Paid').first()).toBeAttached();
+    const after = (ms: number) => () =>
+      new Promise<boolean>((done) => setTimeout(() => done(true), ms));
+    [platform.onCall, support.onCall] = [after(60), after(80)];
+    await page.clock.resume();
+    if (width === 820) await page.keyboard.press('/');
+    else await field(page).focus();
+    // What is lit in each frame.
+    const frames = await page.evaluateHandle(() => {
+      const seen: string[] = [];
+      const look = () => {
+        const lit = document.querySelectorAll(
+          ':is(.ways, .beside) .lit, [role=option][aria-selected=true]',
+        );
+        seen.push([...lit].map((one) => one.textContent?.replace(/\s+/g, ' ').trim()).join());
+        requestAnimationFrame(look);
+      };
+      look();
+      return seen;
+    });
+    await page.keyboard.type('k');
+    await page.waitForFunction((frames) => frames.at(-1), frames);
+    await page.keyboard.type('estrel', { delay: 150 });
+    await page.waitForTimeout(400);
+    const all = await frames.jsonValue();
+    const lit = all.slice(all.findIndex(Boolean));
+    expect(new Set(lit)).toEqual(new Set([expect.stringMatching(/kestrel-nine.*support/)]));
+    const asked = support.calls.flatMap((call) => (call.type === 'names' ? call.start : []));
+    expect(asked).toEqual(['k']);
   });

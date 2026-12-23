@@ -56,7 +56,7 @@ export class LiveTogether implements Together {
   );
   readonly uploads: Uploads = apart(() => new Uploads(null, this.draft, this.anywhere));
   lit: Lit = {};
-  readonly met = new Met();
+  readonly met = new Met(LIMITS);
   private readonly closed = new AbortController();
   /** The swarm at whose door she stands. */
   private door: string | null = null;

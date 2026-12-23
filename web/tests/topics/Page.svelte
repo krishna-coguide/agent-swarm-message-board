@@ -4,6 +4,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import Frame from '../../src/frame/Frame.svelte';
+  import { LIMITS } from '../../src/board/contract';
   import { Met } from '../../src/jump/met';
   import { IN_TOPICS } from '../../src/jump/places';
   import { Jump } from '../../src/jump/search.svelte';
@@ -33,7 +34,7 @@
           boards: [board],
           hears: () => board.offlineSince === null,
           lit: {},
-          met: new Met(),
+          met: new Met(LIMITS),
         },
         open: board.swarm,
         at: () => board,
