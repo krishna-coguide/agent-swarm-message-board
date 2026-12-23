@@ -888,6 +888,7 @@
       answers={authorOf(toComment(sent))}
       step={steps[end + index] ?? 0}
       lines={linesAt(steps, end + index)}
+      isJustSent={own.includes(sent)}
       onretry={() => unlessRepeated(() => retry(sent))}
       ontakeback={() => unlessRepeated(() => takeBack(sent))}
       onthrowaway={() => unlessRepeated(() => sent.throwAway())}
@@ -1490,6 +1491,22 @@
     );
 
     padding-top: 20px;
+  }
+
+  /* A short one of hers comes only once it is drawn: for a frame its source would stand there, at another
+   * height. If it is not drawn by then she sees the source. Its head measures itself and needs a box. */
+  .comments :global(.sent:has(.first:not([hidden]))) {
+    animation: unseen 0.1s;
+  }
+
+  @keyframes unseen {
+    from,
+    to {
+      overflow: hidden;
+      height: 0;
+      padding: 0;
+      visibility: hidden;
+    }
   }
 
   /* It ends the talk, and is not in the column of its comments: there it would be about whoever spoke

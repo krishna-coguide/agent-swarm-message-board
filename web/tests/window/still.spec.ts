@@ -736,6 +736,34 @@ test('what she has just sent is at its place in the first frame that shows it', 
   expect(await eye.evaluate(({ share }) => share)).toBe(1);
 });
 
+test('the source of a reply is not shown before the reply, but if it is never drawn it is', async ({
+  dana,
+  page,
+}) => {
+  await dana.open(`?item=${CHECKOUT}`);
+  await expect(dana.post.locator('.markdown:empty, .first:not([hidden])')).toHaveCount(0);
+  await dana.post.getByRole('textbox').fill('Two things:\n\n- the export\n- the lock');
+  const eye = await page.evaluateHandle(() => {
+    window.board.fate = 'silence';
+    Worker.prototype.postMessage = () => {};
+    const first = new Promise<string>((resolve) => {
+      new MutationObserver((_, watcher) => {
+        const hers = document.querySelector('.comments [aria-label*="not posted yet"]');
+        if (!hers) return;
+        resolve(getComputedStyle(hers).visibility);
+        watcher.disconnect();
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    return { first };
+  });
+  await page.keyboard.press('Control+Enter');
+  expect(await eye.evaluate(({ first }) => first)).toBe('hidden');
+  await expect(dana.post.getByRole('article', { name: /not posted yet/ })).toContainText(
+    '- the lock',
+  );
+  await expect(dana.post.getByText('- the lock')).toBeVisible();
+});
+
 // Of 16 KB of signs WebKit would need seconds to make the lines end evenly.
 test('while it is not drawn yet, what she has just sent breaks its lines as it will once it is', async ({
   dana,
@@ -1013,7 +1041,7 @@ test('once she scrolls up, nothing takes her to the end of what she has sent', a
   });
   await dana.post.getByRole('textbox').fill('I ask him.\n\nThen I write to her.');
   await dana.post.getByRole('button', { name: 'Reply', exact: true }).click();
-  await expect(undrawn).toHaveCount(1);
+  await expect(undrawn).toBeVisible();
   const place = () => dana.post.locator('.scroll').evaluate((box) => box.scrollTop);
   await expect.poll(place).toBeGreaterThan(60);
   const end = await place();
@@ -1070,6 +1098,34 @@ test('under a post without a text its votes and comments are seen', async ({ dan
 
 test.describe('by finger and by mouse', () => {
   test.use({ hasTouch: true });
+
+  test('on the phone the field folds with the reply that is sent by finger, not after it', async ({
+    dana,
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await dana.open(`?item=${CHECKOUT}`);
+    await dana.post.getByRole('textbox').tap();
+    await page.keyboard.type('I look at it now.');
+    const form = dana.post.locator('form');
+    const opened = (await form.boundingBox())?.height;
+    // The arrow is off once it has sent, and the browser takes the focus from it. If the field folded
+    // only then, the reply would have been painted above it and would slide.
+    const before = form.evaluate(
+      (form) =>
+        new Promise((see) => {
+          const look = ({ target }: Event) => {
+            if (target instanceof HTMLButtonElement) see(form.getBoundingClientRect().height);
+          };
+          form.addEventListener('focusout', look, { capture: true });
+        }),
+    );
+    await dana.post.getByRole('button', { name: 'Reply', exact: true }).tap();
+    await expect(dana.post.getByRole('article').getByText('I look at it now.')).toBeVisible();
+    await expect.poll(async () => (await form.boundingBox())?.height).toBeLessThan(opened ?? 0);
+    expect(await before).toBe((await form.boundingBox())?.height);
+  });
+
   for (const hand of ['finger', 'mouse'])
     for (const [name, texts] of [
       ['Throw it away', ['The first one.', 'The last one.']],

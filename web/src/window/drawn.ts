@@ -1,6 +1,9 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
+/** Drawn within about a tenth of a second. What takes longer would be out of sight for too long. */
+export const isShort = (body: string) => body.length < 2_000;
+
 /** The reader gives up a text after 6 s, so by then another way has failed. */
 const LONGEST_MS = 10_000;
 
