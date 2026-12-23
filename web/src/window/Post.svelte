@@ -998,7 +998,7 @@
 </div>
 {#if known}<div class="field"></div>{/if}
 {#if post}
-  <Until swarm={board.swarm} sents={unsettled} />
+  <Until {board} sents={unsettled} />
   <Reply
     bind:this={reply}
     {board}

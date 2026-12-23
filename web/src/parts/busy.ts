@@ -41,6 +41,10 @@ export function waitOf({ limit, until, isAgain }: Queued, whose: Whose): [string
       ];
 }
 
+/** It has waited, and goes out no more by itself. */
+export const hasWaited = (state: Sent['state']): boolean =>
+  state.type === 'refused' && state.refusal.code === 'over_limit';
+
 /** Why a text is not posted yet, once it no longer waits. */
 export const lateOf = (limit: Limit, whose: Whose): string =>
   limit === 'items'

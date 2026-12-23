@@ -158,6 +158,8 @@ export type Board = {
   readonly me: string;
   /** Since when there is no connection, in ms. Null while there is one, and before the first. */
   readonly offlineSince: number | null;
+  /** There is none because this name is open as often as may be. She can close one herself. */
+  readonly isCrowded: boolean;
   /** Whether files can go with a text here. False until the server has said so. */
   readonly takesFiles: boolean;
 

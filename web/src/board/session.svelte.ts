@@ -119,7 +119,7 @@ export class LiveSession implements Session {
           else this.last?.close();
           this.last =
             this.left.find(({ me }) => me === name) ??
-            new LiveBoard(this.swarm, name, this.bringBack);
+            new LiveBoard(this.swarm, name, this.bringBack, () => this.isCrowded);
           this.left = this.left.filter((board) => board !== this.last);
         }
         this.board = this.last;

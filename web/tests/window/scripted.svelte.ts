@@ -76,6 +76,7 @@ export class ScriptedBoard implements Board {
   readonly swarm: string;
   readonly me: string;
   offlineSince = $state<number | null>(null);
+  isCrowded = $state(false);
   isOutdated = $state(false);
   isBadlyRated = $state(false);
   unkept = $state<Board['unkept']>(null);
