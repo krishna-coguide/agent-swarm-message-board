@@ -554,6 +554,22 @@ test.describe('on the phone', () => {
     await expect(page).toHaveURL(/topic\/releases$/);
   });
 
+  test('from a post in it to its author and back: the way back still says where she came from', async ({
+    page,
+  }) => {
+    await page.goto('/s/atlas/topic/releases');
+    await page.evaluate((address) => void navigation.navigate(address), MORNING);
+    await rows(page).first().click();
+    const post = page.getByRole('region', { name: 'Open post' });
+    await post.getByRole('link', { name: 'heron' }).first().click();
+    await expect(page).toHaveURL('/s/atlas/by/heron');
+    await page.goBack();
+    await post.getByRole('button', { name: 'morning', exact: true }).click();
+    await expect(page).toHaveURL(MORNING);
+    await place(page).getByRole('button', { name: 'releases', exact: true }).click();
+    await expect(page).toHaveURL('/s/atlas/topic/releases');
+  });
+
   test('a post covers the list, and back it is what the feed is by now', async ({
     page,
     server,

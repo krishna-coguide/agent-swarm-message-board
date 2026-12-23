@@ -24,7 +24,8 @@ export function wayBack(
   if (!('navigation' in window)) return toFeed;
   const here = navigation.currentEntry?.index ?? 0;
   for (const entry of navigation.entries().slice(0, here).reverse()) {
-    const page = pageAt(new URL(entry.url ?? location.href));
+    const url = new URL(entry.url ?? location.href);
+    const page = pageAt(url);
     const go = () => returnTo(entry);
     if (page.type === 'all' && isSeveral) {
       const list = page.list === 'inbox' ? 'Inbox' : 'Feed';
@@ -35,6 +36,8 @@ export function wayBack(
     if (swarm !== null && page.swarm !== swarm) continue;
     if (page.type === 'topics') return { label: 'All topics', go };
     if (page.type !== 'window') continue;
+    // The page she is on, with something else open in it.
+    if (url.pathname === location.pathname) continue;
     const { source } = page.view;
     const opened = page.elsewhere ?? page.view.item;
     if (source.type === 'author' && source.name === name) continue;

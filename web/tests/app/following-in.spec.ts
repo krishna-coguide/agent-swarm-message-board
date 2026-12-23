@@ -58,6 +58,29 @@ test('the head says whose it is, and its list leads to Following of another swar
   await expect(yours(page)).toBeHidden();
 });
 
+test('on the phone: to another swarm and Back, the way back above her Following does not lead to itself', async ({
+  page,
+  swarms,
+}) => {
+  fill(swarms);
+  await page.setViewportSize({ width: 390, height: 760 });
+  await page.goto(FOLLOWING);
+  await expect(rows(page)).toHaveCount(2);
+  const way = list(page).getByRole('button', { name: 'platform', exact: true });
+  await expect(way).toBeVisible();
+  await arrow(page).click();
+  await yours(page).getByRole('link', { name: 'support' }).click();
+  await expect(heading(page)).toHaveAccessibleName('Following in support');
+  await page.goBack();
+  await expect(heading(page)).toHaveAccessibleName('Following in platform');
+  await expect(way).toBeVisible();
+  await page.reload();
+  await expect(way).toBeVisible();
+  await later(page);
+  await way.click();
+  await expect(page).toHaveURL('/s/platform/');
+});
+
 test('the window gets narrower while the list is open: it closes, and opens anew at its place', async ({
   page,
   swarms,
