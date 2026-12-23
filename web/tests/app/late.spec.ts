@@ -125,15 +125,20 @@ test('a reply that nobody can confirm is named beside other posts, until it is s
   await page.goto('/s/platform/?item=1');
   const reply = openPost(page).getByRole('textbox');
   await reply.fill('Same here');
-  platform.onCall = ({ type }) => type !== 'comment';
+  // The line breaks with it, and as long as nobody is let in, it is not sent once more.
+  platform.onCall = ({ type }) => {
+    if (type === 'comment') platform.onHello = () => false;
+    return type !== 'comment';
+  };
   await reply.press('Control+Enter');
   const elsewhere = list(page).getByRole('link', { name: /Night shift/ });
-  // As long as the clock stands still, it is not sent once more.
   await expect(openPost(page).getByText('Not confirmed yet')).toBeVisible();
   await elsewhere.click();
   const strip = list(page).getByRole('status').filter({ hasText: 'not confirmed' });
   await expect(title(page)).toHaveText('Night shift');
   await expect(strip).toHaveCount(0);
+  platform.onCall = ({ type }) => type !== 'comment';
+  platform.onHello = () => true;
   await expect(async () => {
     await page.clock.runFor(60_000);
     await expect(strip).toContainText('Your answer to heron is not confirmed.', { timeout: 100 });

@@ -262,8 +262,9 @@ test('after more than can be counted what is new stands under New as well', asyn
   await inSide(page).click();
   await expect(rows(page)).toHaveCount(2);
   await expect(headings(page)).toHaveText(['Earlier']);
-  await platform.cut();
+  await platform.stayCut();
   for (let at = 2; at < 12; at += 1) call(platform, 'heron', `number ${at}`, at);
+  platform.onHello = () => true;
   const fresh = list(page).getByRole('button', { name: '200+ new' });
   await expect(async () => {
     await waitOnce(page);
