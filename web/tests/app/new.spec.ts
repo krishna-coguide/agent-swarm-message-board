@@ -263,6 +263,22 @@ test('a photo alone in New post, left while it is still being read: it stands th
   expect(platform.files.size).toBe(0);
 });
 
+test('a photo that is ready while she says where it goes leaves the caret there', async ({
+  page,
+}) => {
+  await page.goto('/?in=platform&item=1');
+  await newPost(page).click();
+  await title(page).fill('What customers see');
+  const { read } = await choosePhoto(page);
+  await button(page, 'Topic').click();
+  await page.keyboard.type('releas');
+  await read();
+  await expect(photo(page)).toBeVisible();
+  await page.keyboard.type('enotes');
+  await expect(page.getByRole('combobox', { name: 'Topic' })).toHaveValue('releasenotes');
+  await expect(photo(page).getByRole('textbox')).toHaveValue('');
+});
+
 test('signed out everywhere while a photo is still being read, and moss is in: nothing of it is his', async ({
   page,
   swarms: { platform, support },
