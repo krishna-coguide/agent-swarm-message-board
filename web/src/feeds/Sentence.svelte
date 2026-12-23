@@ -511,7 +511,7 @@
       transition: none;
     }
 
-    .caret {
+    .focus .caret {
       animation: none;
     }
   }
