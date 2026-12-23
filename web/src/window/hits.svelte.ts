@@ -149,8 +149,16 @@ export class Hits {
     return words ? this.searched.list(words).rows : null;
   });
   readonly #unanswered = $derived.by(() => this.#unansweredFor(this.words));
+  /** Those that have not said yet whom they have. */
+  readonly #nameless = $derived.by(() =>
+    this.searched.names.filter(
+      (swarm) => !this.#silent.includes(swarm) && this.jump.owesNames(swarm),
+    ),
+  );
+  /** Not while somebody can still be called so. */
   readonly #isNowhere = $derived.by(
-    () => this.words !== '' && this.#settled(this.words)?.length === 0,
+    () =>
+      this.words !== '' && this.#nameless.length === 0 && this.#settled(this.words)?.length === 0,
   );
   readonly #apart = $derived.by(() => {
     if (!this.#isNowhere) return null;
@@ -176,9 +184,14 @@ export class Hits {
     // For places and members only as it was with the letter.
     return untrack(() => this.#silent);
   });
-  readonly #owing = $derived.by(() =>
-    this.jump.asksPosts ? this.#unanswered.filter((swarm) => !this.#silent.includes(swarm)) : [],
-  );
+  readonly #owing = $derived.by(() => {
+    if (!this.jump.asksPosts) return [];
+    const [unanswered, nameless] = [this.#unanswered, this.#nameless];
+    return this.searched.names.filter(
+      (swarm) =>
+        nameless.includes(swarm) || (unanswered.includes(swarm) && !this.#silent.includes(swarm)),
+    );
+  });
   /** All of it has come, or nobody waits any longer. */
   readonly #isThere = $derived.by(() => {
     const { list, asksPosts } = this.jump;

@@ -332,6 +332,12 @@ export class Jump {
     return this.#letters ? this.#light.asks : false;
   }
 
+  /** Whom it has for these letters has not been said yet. */
+  owesNames(name: string): boolean {
+    this.#attend();
+    return this.#swarms.some(({ swarm, names }) => swarm === name && names === null);
+  }
+
   /** What was found and has no row in the list, topics before members. No Enter leads there. */
   get others(): readonly Place[] {
     this.#attend();

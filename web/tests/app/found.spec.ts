@@ -283,6 +283,39 @@ test('a member who is found: the warning stands there, and the way back is to th
   await expect(page).toHaveURL('/?words=magpie');
 });
 
+for (const [title, count] of [
+  ['Refunds fail', 1],
+  ['Promises', 0],
+] as const)
+  test(`one that has said its posts and not yet whom it has is still searched: ${count} found`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    store(platform, title, 1);
+    support.members = ['refunds-desk'];
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    let isAsked = false;
+    support.onCall = ({ type }) => {
+      if (type !== 'names') return true;
+      isAsked = true;
+      return promise;
+    };
+    await page.goto('/');
+    await field(page).fill('refunds');
+    await expect.poll(() => isAsked).toBe(true);
+    await expect(async () => {
+      await waitOnce(page);
+      await expect(said(page)).toHaveText('Still searching support', { timeout: 100 });
+    }).toPass({ intervals: [10] });
+    await expect(rows(page)).toHaveCount(count);
+    for (let seconds = 0; seconds < 3; seconds += 1) await waitOnce(page);
+    await expect(said(page)).toHaveText('Still searching support');
+    resolve(true);
+    await expect(said(page).filter({ hasText: 'Still searching' })).toHaveCount(0);
+    if (count) await expect(page.getByRole('button', { name: '1 new' })).toBeVisible();
+    else await expect(list(page).getByRole('option', { name: /^refunds-desk/ })).toBeVisible();
+  });
+
 test('nowhere is said only when all have answered, however long one takes', async ({
   page,
   swarms: { platform, support },
