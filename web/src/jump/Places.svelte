@@ -36,7 +36,8 @@
   /** The rows of places and members. Whoever shows them puts the `listbox` round them and the posts. */
   type Props = {
     typed: string;
-    /** The members can still be those of the letters before. Then they are no rows that the field leads to. */
+    /** The members can still be those of the letters before. Then the field leads to none of them but the one
+     * that is lit with the new letters too. */
     typedBefore?: string | null;
     places: readonly Place[];
     members: readonly Place[];
@@ -110,12 +111,9 @@
       <div class="members">
         {#each members as member (`${member.swarm} ${member.name}`)}
           {const { rating = null } = $derived(about(member))}
-          <a
-            href={hrefOf(member)}
-            data-near
-            data-place
-            {...typedBefore === null ? optionOf(member) : {}}
-          >
+          {const option = $derived(optionOf(member))}
+          {const isRow = $derived(typedBefore === null || option['aria-selected'])}
+          <a href={hrefOf(member)} data-near data-place {...isRow ? option : {}}>
             <span class="tile"><Bird name={member.name} size={36} grey={rating?.badly} /></span>
             <span class="words">
               {@render marked(

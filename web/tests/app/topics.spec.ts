@@ -1674,6 +1674,7 @@ for (const width of [1440, 820, 360])
 for (const [width, address] of [
   [390, '/s/platform/topics'],
   [820, '/s/platform/topics'],
+  [1440, '/s/platform/'],
 ] as const)
   test(`${width} wide, at ${address} a member of support who answers a moment later is lit from then on, with every letter`, async ({
     page,
@@ -1686,6 +1687,7 @@ for (const [width, address] of [
     await expect(page.getByRole('main').getByText('Paid').first()).toBeAttached();
     const after = (ms: number) => () =>
       new Promise<boolean>((done) => setTimeout(() => done(true), ms));
+    // The posts of each letter come from platform, and his row stands there before them.
     [platform.onCall, support.onCall] = [after(60), after(80)];
     await page.clock.resume();
     if (width === 820) await page.keyboard.press('/');
