@@ -410,6 +410,31 @@ test.describe('on the phone', () => {
     await expect(place(page).getByText(/^Nothing new since/)).toBeVisible();
   });
 
+  test('what is new stands beside Newest and Best, clear of the plus and of the first row', async ({
+    page,
+    server,
+  }) => {
+    await page.goto(MORNING);
+    await expect(order(page, 'Best')).toBeEnabled();
+    const top = () => rows(page).first().boundingBox();
+    const before = await top();
+    server.store('heron', null, 'Newest release', ['releases']);
+    const news = place(page)
+      .getByRole('group', { name: 'Order' })
+      .getByRole('button', { name: '1 new' });
+    await expect(news).toBeVisible();
+    expect(await top()).toEqual(before);
+    // What a finger meets in a column through its middle, from the sentence down to the first row.
+    const met = await news.evaluate((button) => {
+      const { left, width, top, bottom } = button.getBoundingClientRect();
+      const at = (y: number) => document.elementFromPoint(left + width / 2, y);
+      return [top + 1, bottom + 3].map((y) => at(y) === button);
+    });
+    expect(met).toEqual([true, true]);
+    await news.click();
+    await expect(rows(page)).toHaveText([/Newest release/, /New release/]);
+  });
+
   test('the way back says where she came from, and leads there', async ({ page }) => {
     await page.goto('/s/atlas/topic/releases');
     await page.evaluate((address) => navigation.navigate(address), MORNING);

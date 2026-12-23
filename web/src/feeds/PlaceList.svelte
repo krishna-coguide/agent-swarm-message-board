@@ -27,6 +27,7 @@
     board: Board;
     /** Of all her swarms. */
     boards: readonly Board[];
+    isPhone: boolean;
     choice: Choice;
     reading: Reading;
     view: View;
@@ -42,6 +43,7 @@
   let {
     board,
     boards,
+    isPhone,
     choice,
     reading,
     view,
@@ -81,16 +83,23 @@
     )?.item;
   });
 
+  const hasNews = $derived(above !== null && reading.waiting !== 0 && board.offlineSince === null);
+  /** On the phone it would lie right above the plus of the sentence, so it stands beside Newest and Best. */
+  const isNearThumb = $derived(
+    hasNews && isPhone && reading.name !== 'following' && reading.hasOrders,
+  );
+
   let shelf = $state<Shelf>();
   export function toTop(): void {
     shelf?.toTop();
   }
 </script>
 
+{#snippet news()}
+  {#if hasNews}<Fresh waiting={reading.waiting} {letIn} />{/if}
+{/snippet}
 {#snippet fresh()}
-  {#if above && reading.waiting && board.offlineSince === null}
-    <Fresh waiting={reading.waiting} {letIn} />
-  {/if}
+  {#if !isNearThumb}{@render news()}{/if}
   <Offline {board} />
 {/snippet}
 
@@ -159,6 +168,7 @@
       onchoose={choose}
     >
       {#if isFreshBelow}{@render fresh()}{/if}
+      {#if isNearThumb}{@render news()}{/if}
     </Orders>
   {:else if isFreshBelow}
     <Orders chosen={null}>{@render fresh()}</Orders>

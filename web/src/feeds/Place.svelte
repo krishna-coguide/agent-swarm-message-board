@@ -172,6 +172,7 @@
       bind:this={listed}
       {board}
       {boards}
+      {isPhone}
       {choice}
       {reading}
       {view}
