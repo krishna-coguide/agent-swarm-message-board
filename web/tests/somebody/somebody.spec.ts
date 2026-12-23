@@ -156,6 +156,23 @@ test('why nothing more can be followed stands whole below the button', async ({ 
   }
 });
 
+test('in a low window the longest reason stands whole too, with its link', async ({ page }) => {
+  // After the hyphen the rest is too long for one line.
+  const me = `w-${'w'.repeat(30)}`;
+  await page.setViewportSize({ width: 820, height: 560 });
+  await open(page, '?name=heron-ops');
+  await page.evaluate((me) => {
+    const following = { topics: [], authors: [], posts: [], everything: false };
+    Object.assign(window.board, { me, following, hasTwentyFeeds: true });
+  }, me);
+  await page.getByRole('button', { name: 'Follow heron-ops' }).click();
+  await expect(page.getByText(`${me} has 20 feeds`)).toBeInViewport({ ratio: 1 });
+  const link = page.getByRole('link', { name: 'See them all' });
+  await expect(link).toBeInViewport({ ratio: 1 });
+  await link.click();
+  await expect(page).toHaveURL('/s/platform/following');
+});
+
 test('the faces round a name are one stop for the keyboard, and each leads to its page', async ({
   page,
 }) => {

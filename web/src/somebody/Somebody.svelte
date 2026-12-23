@@ -289,6 +289,7 @@
   }
 
   .somebody {
+    container-type: inline-size;
     position: relative;
     flex: 1;
     min-height: 0;
@@ -308,9 +309,10 @@
     background: var(--list);
     box-shadow: inset -1px 0 var(--edge);
 
-    /* Room for three lines about why she can't follow. */
+    /* Kept for why she can't follow, with its link: five lines at most, and three from a wall of 360 px on.
+     * It is as wide where the page has 1060, for its width is 100% - 700px. */
     &:has(:global(.follow)) {
-      --below: 82px;
+      --below: clamp(82px, (1060px - 100cqw) * 999, 106px);
     }
   }
 
