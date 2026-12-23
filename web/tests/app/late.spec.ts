@@ -3,7 +3,7 @@
 
 import { expect, type Page } from '@playwright/test';
 import type { Server } from '../board/server';
-import { T, test } from '../board/swarms';
+import { T, test, waitOnce } from '../board/swarms';
 
 const list = (page: Page) => page.locator('section.list');
 const openPost = (page: Page) => page.getByRole('region', { name: 'Open post' });
@@ -282,7 +282,7 @@ for (const start of ['/', '/s/support/'])
     });
     const before = tries();
     await expect(async () => {
-      await page.clock.runFor(5_000);
+      await waitOnce(page);
       expect(tries()).toBeGreaterThan(before + 1);
     }).toPass({ intervals: [20] });
     await page.clock.runFor(1_000);

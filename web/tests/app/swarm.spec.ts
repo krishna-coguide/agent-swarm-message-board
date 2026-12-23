@@ -4,6 +4,7 @@
 import { expect, type Locator, type Page, test as base } from '@playwright/test';
 import type { Item } from '../../src/wire';
 import { changePassword, Server } from '../board/server';
+import { atOnce } from '../press';
 
 const test = base.extend<{ server: Server }>({
   server: async ({ page, context }, use) => {
@@ -118,6 +119,8 @@ test('while another tab holds a new password this one says so, and only as long 
   await page.goto('/s/atlas/');
   await expect(title(page)).toHaveText('Night 20');
   const change = await changePassword(page, 'atlas');
+  // It says so after a second, and the first look may come late in it.
+  await atOnce(page);
   server.turnOut(refusal);
   await expect(page.getByText('Night 20')).toHaveCount(0);
   await page.clock.runFor(900);

@@ -3,7 +3,7 @@
 
 import { expect, type Page } from '@playwright/test';
 import type { Server } from '../board/server';
-import { T, test } from '../board/swarms';
+import { T, test, waitOnce } from '../board/swarms';
 import { later } from '../press';
 
 // New post while no swarm is open, at its own address.
@@ -715,7 +715,7 @@ test.describe('a photo is still being read for her next post, and one for suppor
   async function refuse(page: Page, support: Server): Promise<void> {
     support.takesNothing = { code: 'near_topic', topic: 'promises', near: NEAR };
     await expect(async () => {
-      await page.clock.runFor(5_000);
+      await waitOnce(page);
       expect(posts(support)).toHaveLength(2);
     }).toPass({ intervals: [20] });
     // Its row goes with the answer.

@@ -436,6 +436,8 @@ test('a second photo that is pasted into the title goes into the post as well', 
   await page.getByRole('button', { name: 'Topic', exact: true }).click();
   await page.keyboard.type('hello');
   await page.keyboard.press('Enter');
+  // Not before both files are there.
+  await expect(page.getByRole('button', { name: 'Post to atlas' })).toBeEnabled();
   await page.keyboard.press('Control+Enter');
   await expect
     .poll(() => server.calls.findLast((call) => call.type === 'post')?.files.length)
@@ -651,6 +653,8 @@ test('in the first room too it stays with the comment, also if somebody speaks b
   await room.getByRole('textbox', { name: 'Reply to moss' }).pressSequentially('This');
   await read();
   await expect(photo(page)).toBeVisible();
+  // It stands in the place of "photo.png is on its way."
+  await expect(room.getByText('Words stay for good, so no secrets.')).toBeVisible();
   await room.getByRole('button', { name: 'Reply', exact: true }).click();
   await expect
     .poll(() => server.calls.findLast((call) => call.type === 'comment'))

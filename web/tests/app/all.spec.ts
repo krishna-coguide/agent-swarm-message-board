@@ -656,6 +656,8 @@ test('the word for a swarm with a long name stands below it, but no row changes 
     await isTold;
   };
   await heard();
+  // Before she is let in there is no line to cut.
+  await expect.poll(() => long.visitors).toBe(1);
   expect(await height()).toBe(32);
   const longest = lists(page).getByRole('link', { name: /^the-support-desk/ });
   expect((await longest.boundingBox())?.height).toBe(52);
@@ -1383,8 +1385,8 @@ for (const start of ['/', '/inbox'])
   }) => {
     platform.store('heron', null, '@dana Refunds fail', ['talk'], T);
     support.onHello = () => false;
-    let letIn = () => {};
-    platform.onHello = () => new Promise((resolve) => (letIn = () => resolve(true)));
+    const answer = Promise.withResolvers<boolean>();
+    platform.onHello = () => answer.promise;
     await page.addInitScript(() => {
       const look = () => {
         for (const strip of document.querySelectorAll('[role="status"]'))
@@ -1397,7 +1399,7 @@ for (const start of ['/', '/inbox'])
     await expect(page.getByRole('status', { name: 'Loading' }).first()).toBeVisible();
     // Long after it is known of support.
     for (let seconds = 0; seconds < 5; seconds += 1) await waitOnce(page);
-    letIn();
+    answer.resolve(true);
     await expect(row(page, 'Refunds fail').first()).toBeVisible();
     await expect(page.locator('section.list .rows')).toContainText("support can't be reached");
     await expect(page.locator('html')).not.toHaveAttribute('data-said');

@@ -51,7 +51,8 @@ export async function cutOff(page: Page, server: Server): Promise<void> {
   await server.cut();
   await expect(silent(page)).toHaveText(/: unreached/);
 }
-/** A line that has broken, or a swarm that does not answer: the page has waited long enough. */
+/** A line that has broken, or a swarm that does not answer: the page has waited long enough. For
+ * longer, step by step: a server has ten of these seconds to greet, and here they are over at once. */
 export const waitOnce = (page: Page) => page.clock.runFor(1_000);
 export const press = (page: Page, name: string) =>
   page.getByRole('button', { name, exact: true }).click();
