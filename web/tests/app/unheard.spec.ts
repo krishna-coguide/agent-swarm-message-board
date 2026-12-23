@@ -418,6 +418,43 @@ test('both are back at once: both rows stay until the other order is chosen', as
   await expect(list(page)).not.toContainText('is back');
 });
 
+for (const comes of [true, false])
+  test(`Best is pressed while its order is still on its way: the row of support ${comes ? 'comes' : 'goes'} only with it`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    const office = new Server('office');
+    await office.open(page);
+    await page.addInitScript(() => localStorage.setItem('name/office', 'dana'));
+    for (const title of ['Keys', 'Chairs']) post(office, 'wren', title, T + 5);
+    if (!comes) support.refusal = NEW_KEY;
+    await page.goto('/');
+    await expect(row(page, /^Keys/)).toBeVisible();
+    await expect(list(page).getByRole('button', { name: 'Best', exact: true })).toBeEnabled();
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    office.onCall = ({ type }) => type !== 'ranked' || promise;
+    post(platform, 'heron', 'Night shift', T + 20);
+    await list(page).getByRole('button', { name: '1 new' }).click();
+    await expect(row(page, /^Night shift/)).toBeVisible();
+    if (comes) {
+      support.onHello = () => false;
+      await support.cut();
+      await expect(page.getByRole('link', { name: 'support, no connection' })).toBeVisible();
+    } else {
+      support.refusal = null;
+      await goInElsewhere(page);
+      await expect(list(page)).toContainText('support is back');
+    }
+    const seen = await film(page, ['support ', 'Night shift', 'Keys']);
+    await list(page).getByRole('button', { name: 'Best', exact: true }).click();
+    await page.clock.runFor(100);
+    expect(await seen()).toHaveLength(1);
+    resolve(true);
+    const says = expect(list(page));
+    if (comes) await says.toContainText("support can't be reached");
+    else await says.not.toContainText('support is back');
+  });
+
 test('nothing stands there yet: the row says that support is back, and its posts come below', async ({
   page,
   swarms: { platform, support },
