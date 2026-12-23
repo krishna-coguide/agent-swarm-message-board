@@ -16,6 +16,7 @@
   import Said from './Said.svelte';
   import Way from './Way.svelte';
   import { wayBack } from './way';
+  import { wayToHers } from './wayToHers';
 
   type Props = {
     board: Board;
@@ -36,7 +37,11 @@
   /** Beside an open post the same list stands in another form, with a place of its own. */
   const place = $derived(`page of ${name}`);
 
-  const way = untrack(() => wayBack(board.swarm, name));
+  const way = untrack(() => {
+    // Above her own name it would read as if she were there already.
+    const hers = name === board.me ? null : wayToHers(board.me);
+    return hers ?? wayBack(board.swarm, name);
+  });
 
   let round = $state(0);
   const isKnown = $derived(isLoaded && room.moving.answerOf(board) !== null);

@@ -80,16 +80,6 @@
     if (open !== null) choice.lastOpen = open;
   });
 
-  // Whoever presses its row in the side has seen the number, and comes for what is new.
-  $effect.pre(() => {
-    if (choice.pressed !== keyOf(view)) return;
-    choice.pressed = null;
-    untrack(() => {
-      letGo();
-      void letIn();
-    });
-  });
-
   /** Its sentence stands open in the place of the list. */
   let isOpened = $state.raw(false);
   // Out of her sight it may become what the feed is by now.
@@ -201,6 +191,17 @@
     const newest = reading.fresh?.find(({ listed }) => listed.author !== board.me);
     if (newest) columns?.showFresh(addressOf(board.swarm, { ...view, item: newest.listed.item }));
   }
+
+  // Whoever presses its row in the side has seen the number, and comes for what is new. It runs at once
+  // when the page is made by that press, so it stands below all that it needs.
+  $effect.pre(() => {
+    if (choice.pressed !== keyOf(view)) return;
+    choice.pressed = null;
+    untrack(() => {
+      letGo();
+      void letIn();
+    });
+  });
 
   const closed = $derived(addressOf(board.swarm, { ...view, item: null }));
   const newPost = $derived(newPostIn(board.swarm, open));

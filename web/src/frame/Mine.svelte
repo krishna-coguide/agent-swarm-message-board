@@ -7,13 +7,14 @@
   import type { Board } from '../board/board';
   import { chooseLook, chosenLook, LOOKS } from '../look/look';
   import Credit from '../parts/Credit.svelte';
-  import Icon, { type IconName } from '../parts/Icon.svelte';
+  import Icon from '../parts/Icon.svelte';
   import type { SigningOut } from '../signOut';
   import type { Renewing } from '../door/renewal';
   import Both from './Both.svelte';
-  import { followedIn, isTwice, keyOf } from './followed';
-  import { leadTo } from './leads';
+  import { type Followed, followedIn, isTwice, keyOf, signOf } from './followed';
+  import { FOLLOWING, leadTo } from './leads';
   import NewPassword from './NewPassword.svelte';
+  import { Seen } from './seen';
   import SignOut from './SignOut.svelte';
   import type { Swarm } from './swarm';
   import SwarmName from './SwarmName.svelte';
@@ -35,24 +36,25 @@
   let ways: Ways;
 
   const followed = $derived(followedIn(boards));
+  const seen = new Seen();
   // The rows have made room for these. What comes later has to do without until she opens it again.
   const atFirst = untrack(() => swarms);
 </script>
 
-{#snippet row(
-  name: string,
-  swarm: string | null,
-  href: string,
-  icon: IconName | null,
-  news: number | 'many',
-  isQuiet: boolean,
-)}
+{#snippet row(one: Followed)}
+  {const { board, source } = $derived(one)}
+  {const { name } = $derived(source)}
+  {const icon = $derived(signOf(one))}
+  {const swarm = $derived(isTwice(one, followed) ? board.swarm : null)}
   {const full = $derived(swarm ? `${name} in ${swarm}` : name)}
+  {const news = $derived(seen.mayAsk(one) && board.list(source, '').news)}
   {const count = $derived(news === 'many' ? '50+' : news)}
+  {const isQuiet = $derived(swarms.some((other) => other.word && other.name === board.swarm))}
   <a
     class={{ row: true, quiet: isQuiet, tall: swarm }}
-    {href}
+    href={leadTo(board.swarm, source)}
     aria-label={count ? `${full}, ${count} new` : full}
+    {@attach seen.watch(one)}
   >
     {#if icon}<Icon name={icon} size={18} />{:else}<Bird {name} size={18} isMuted={isQuiet} />{/if}
     {#if swarm}<Both {name} {swarm} />{:else}<span class="name">{name}</span>{/if}
@@ -94,17 +96,11 @@
     {/each}
   {/if}
   {#if followed.length}
-    <h2>Following</h2>
+    <h2>
+      <a href={leadTo(at.swarm, FOLLOWING)}>Following<Icon name="next" size={12} /></a>
+    </h2>
     {#each followed as one (keyOf(one))}
-      {const { board, source } = $derived(one)}
-      {@render row(
-        source.name,
-        isTwice(one, followed) ? board.swarm : null,
-        leadTo(board.swarm, source),
-        source.type === 'topic' ? 'hash' : null,
-        board.list(source, '').news,
-        swarms.some(({ name, word }) => word && name === board.swarm),
-      )}
+      {@render row(one)}
     {/each}
   {/if}
   <div class="own">
@@ -180,6 +176,29 @@
     font-size: 13.5px;
     font-weight: 500;
     line-height: 16px;
+  }
+
+  h2 {
+    position: relative;
+
+    /* As far as the rows above and below it, for the thumb. */
+    > a::after {
+      position: absolute;
+      inset: -16px 0 -5px;
+      content: '';
+    }
+  }
+
+  h2 a {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    color: inherit;
+    text-decoration: none;
+
+    &:active {
+      color: var(--text-1);
+    }
   }
 
   .row {
