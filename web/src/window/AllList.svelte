@@ -94,13 +94,12 @@
   );
   const standing = new Standing(
     untrack(() => together),
-    () => (groups || isUnheard(together) ? common.round : null),
+    // Another order is another list too.
+    () => (groups || isUnheard(together) ? `${common.round} ${common.isBest}` : null),
     () => isEmpty,
+    () => offlineSince !== null || together.isTooOld,
   );
-  const each = $derived.by(() => {
-    const unheard = standing.rowsBeside(offlineSince !== null || together.isTooOld);
-    return woven(groups?.each ?? [], groups?.further ?? 0, unheard);
-  });
+  const each = $derived(woven(groups?.each ?? [], groups?.further ?? 0, standing.rows));
 
   /** What stood there when she came, if another order was on its way then. */
   const foundOld = untrack(() => (best?.isComing ? orderNow : null));

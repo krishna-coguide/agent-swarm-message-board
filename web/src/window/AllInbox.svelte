@@ -71,12 +71,20 @@
       ? [{ name: '', rows: found[0].rows }]
       : found;
   });
+  let hasStood = false;
+  /** From then on. An empty list is not known for a moment when a swarm comes in, and what says so may
+   * not go meanwhile. */
+  const isMade = $derived.by(() => {
+    hasStood ||= isLoaded || isUnheard(together);
+    return hasStood;
+  });
   const standing = new Standing(
     untrack(() => together),
-    () => (isLoaded || isUnheard(together) ? inbox.round : null),
+    () => (isMade ? inbox.round : null),
     () => isEmpty,
+    () => offlineSince !== null || together.isTooOld,
   );
-  const unheard = $derived(standing.rowsBeside(offlineSince !== null || together.isTooOld));
+  const unheard = $derived(standing.rows);
   /** From its second day on such a row stands below what is new, if anything is. */
   const below = $derived(
     groups?.length && groups[0]?.name !== 'Earlier' ? unheard.filter(({ isOld }) => isOld) : [],
@@ -84,7 +92,7 @@
   const above = $derived(unheard.filter((one) => !below.includes(one)));
   const isShown = $derived.by(() => {
     if (isEmpty && !unheard.length) return !isAwaited(together, { type: 'inbox' });
-    return isLoaded || isUnheard(together);
+    return isMade && (isLoaded || unheard.length > 0);
   });
   const lit = $derived(litAmong(groups?.flatMap(({ rows }) => rows) ?? [], open));
 

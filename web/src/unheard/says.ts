@@ -25,8 +25,11 @@ export const openTen = (swarm: string, name: string) => ({
   second: 'Close one and I let you in',
 });
 
-/** `now` in Unix seconds. */
-export function saysOf({ swarm, name, silence, hasWords }: Silent, now: number): Says {
+/** `now` in Unix seconds. `back`: it is heard again since then, in ms. */
+export function saysOf(one: Silent & { readonly back?: number | null }, now: number): Says {
+  const { swarm, name, silence, hasWords, back } = one;
+  if (back)
+    return { first: `${swarm} is back`, small: `since ${timeOf(back / 1000, now)}`, way: null };
   switch (silence.type) {
     case 'crowded':
       return { ...openTen(swarm, name), small: null, way: null };
