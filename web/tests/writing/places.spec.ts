@@ -154,7 +154,8 @@ test('in the row of a phone each swarm has its first before any has its second',
   const row = (known: Known[], most: number) =>
     rowOf(typing('', known).groups, most).map(({ swarm, topics }) => [swarm, ...topics].join(' '));
   expect(row(ALL, 4)).toEqual(['platform releases customers', 'support promises', 'office lease']);
-  expect(row(ALL, 2)).toEqual(['platform releases', 'support promises']);
+  // However little room there is, none is missing.
+  expect(row(ALL, 2)).toEqual(['platform releases', 'support promises', 'office lease']);
   expect(row([PLATFORM, refused, OFFICE], 4)).toEqual([
     'platform releases customers',
     'support',

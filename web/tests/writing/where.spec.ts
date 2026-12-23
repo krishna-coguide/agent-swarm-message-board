@@ -1,8 +1,8 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { expect, type Page } from '@playwright/test';
-import type { Server } from '../board/server';
+import { expect, type Locator, type Page } from '@playwright/test';
+import { Server } from '../board/server';
 import { test, waitOnce } from '../board/swarms';
 import { later } from '../press';
 
@@ -431,10 +431,105 @@ test('on a phone they stand above the keyboard, whole, and her word is completed
   );
   expect(Math.max(...edges)).toBeLessThanOrEqual(360 - 8);
 
-  await page.keyboard.type('prom');
+  // Once she types, none of what fits is left out, and the row goes on to the side.
+  await page.keyboard.type('p');
+  await expect(offers).toHaveCount(5);
+  await page.keyboard.type('rom');
   await expect(page.getByText('ises', { exact: true })).toBeVisible();
   await button(page, 'promises in support').click();
   expect(await place(page)).toEqual(['support', 'promises']);
+});
+
+/** She is in so many more, and each of them has the topic. */
+async function join(page: Page, names: readonly string[], topic: string): Promise<Server[]> {
+  const servers = names.map((name) => new Server(name));
+  for (const server of servers) {
+    server.store('heron', null, topic, [topic]);
+    await server.open(page);
+  }
+  await page.addInitScript((names) => {
+    for (const name of names) localStorage.setItem(`name/${name}`, 'dana');
+  }, names);
+  return servers;
+}
+/** All of it, and not under the soft edge of 48. Safari counts in parts of a pixel. */
+const isInSight = (offer: Locator) =>
+  offer.evaluate((offer) => {
+    const row = offer.parentElement;
+    if (!row) return false;
+    const [inner, outer] = [offer.getBoundingClientRect(), row.getBoundingClientRect()];
+    const isFirst = row.scrollLeft < 1;
+    const isLast = row.scrollLeft + row.clientWidth > row.scrollWidth - 1;
+    const [before, after] = [isFirst ? -1 : 47, isLast ? -1 : 47];
+    return inner.left >= outer.left + before && inner.right <= outer.right - after;
+  });
+const scrolled = (page: Page) => list(page).evaluate((row) => row.scrollLeft);
+
+for (const width of [360, 390])
+  test(`${width} wide, each swarm she can mean stands in the row, however many they are`, async ({
+    page,
+    swarms,
+  }) => {
+    for (const server of Object.values(swarms)) server.store('heron', null, 'Hello', ['general']);
+    await join(page, ['atlas', 'office', 'web'], 'general');
+    await page.setViewportSize({ width, height: 640 });
+    await open(page);
+    const inEach = (topic: string) =>
+      ['atlas', 'office', 'platform', 'support', 'web'].map((swarm) => `${topic} in ${swarm}`);
+    const names = () =>
+      list(page)
+        .getByRole('button')
+        .evaluateAll((all) => all.map((one) => one.ariaLabel));
+    await expect.poll(names).toEqual(inEach('general'));
+    for (const word of ['general', 'brandnew']) {
+      await line(page).fill(word);
+      await expect.poll(names).toEqual(inEach(word));
+    }
+
+    // What an arrow leads to is in sight, and with the next letter the row begins anew.
+    await expect.poll(() => scrolled(page)).toBe(0);
+    for (const swarm of ['atlas', 'office', 'platform', 'support', 'web']) {
+      await page.keyboard.press('ArrowDown');
+      const offer = button(page, `brandnew in ${swarm}`);
+      await expect(offer).toHaveClass(/taken/);
+      await expect.poll(() => isInSight(offer)).toBe(true);
+    }
+    expect(await scrolled(page)).toBeGreaterThan(0);
+    await page.keyboard.type('s');
+    await expect(button(page, 'brandnews in atlas')).toBeVisible();
+    expect(await scrolled(page)).toBe(0);
+    await button(page, 'brandnews in web').click();
+    expect(await place(page)).toEqual(['web', 'brandnews']);
+  });
+
+test('on a phone the row stays where she has moved it, whatever the swarms say meanwhile', async ({
+  page,
+  swarms,
+}) => {
+  for (const server of Object.values(swarms)) server.store('heron', null, 'Hello', ['general']);
+  const [, , , zoo] = await join(page, ['atlas', 'office', 'web', 'zoo'], 'general');
+  await page.setViewportSize({ width: 360, height: 640 });
+  await open(page);
+  await page.keyboard.type('general');
+  await expect(button(page, 'general in zoo')).toBeAttached();
+  await list(page).evaluate((row) => row.scrollTo(20, 0));
+  expect(await scrolled(page)).toBe(20);
+  zoo?.turnOut({ code: 'key_changed' });
+  await expect(button(page, 'general in zoo')).toHaveCount(0);
+  expect(await scrolled(page)).toBe(20);
+});
+
+test('on a phone a swarm out of reach stands in the row, also as the last of many', async ({
+  page,
+  swarms,
+}) => {
+  fill(swarms);
+  const [, web] = await join(page, ['office', 'web', 'zoo'], 'customers-of-the-north');
+  if (web) web.refusal = { code: 'key_changed' };
+  await page.setViewportSize({ width: 360, height: 640 });
+  await open(page);
+  await expect(list(page).getByText('new key')).toHaveCount(1);
+  await expect(list(page).getByRole('button', { name: 'in zoo' })).toHaveCount(1);
 });
 
 test.describe('by finger', () => {
