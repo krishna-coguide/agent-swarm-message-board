@@ -4,7 +4,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { Server } from '../board/server';
 import { press, T, test, waitOnce } from '../board/swarms';
-import { later } from '../press';
+import { later, measured } from '../press';
 
 const store = (server: Server, title: string, at: number, up = 0) => {
   const item = server.store('heron', null, title, ['talk'], T + at);
@@ -738,6 +738,8 @@ test('Moving gives way for a word below its swarm, and comes back only when it i
       });
   await page.setViewportSize({ width: 1280, height: 720 - (await room()) });
   await expect.poll(room).toBe(0);
+  // With its new height the page makes Moving anew once more, and hears of that only now.
+  await measured(page);
   await expect(topics).toHaveCount(4);
   // Only the word is asked about here. With the new line comes once more what she follows there, and with
   // that Moving is made anew.
