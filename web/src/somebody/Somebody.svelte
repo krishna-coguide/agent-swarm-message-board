@@ -17,6 +17,7 @@
   import { getAddressOf, isCommon } from '../parts/common';
   import Icon from '../parts/Icon.svelte';
   import { isTyping } from '../parts/keys';
+  import { turnPage } from '../parts/turn';
   import { goTo, newPostAmong, newPostIn } from '../router';
   import { type Choice, keyOf, rowsOf } from '../window/choice.svelte';
   import OfflineFoot from '../window/OfflineFoot.svelte';
@@ -189,7 +190,7 @@
     does();
   }
 
-  function actionOf({ key }: KeyboardEvent): (() => void) | undefined {
+  function actionOf({ key, shiftKey, target }: KeyboardEvent): (() => void) | undefined {
     switch (key) {
       case 'j':
       case 'ArrowDown':
@@ -197,6 +198,10 @@
       case 'k':
       case 'ArrowUp':
         return () => step(-1);
+      case ' ':
+        // A button does its own work with it.
+        if (target instanceof Element && target.closest('button')) return;
+        return () => box && turnPage(box, shiftKey ? -1 : 1);
       case 'n':
         return letIn;
       case 'c':
@@ -209,7 +214,8 @@
 
 <svelte:window onkeydown={press} />
 
-<div class={{ page: true, whole: isSilent }}>
+<!-- `?` says at the foot of the wall what nothing on this page has: New post. -->
+<div class={{ page: true, whole: isSilent }} data-keys={isSilent ? 'c' : undefined}>
   <div class={{ somebody: true, silent: isSilent }} bind:this={page}>
     {#if isPhone}
       <Way
@@ -221,7 +227,7 @@
         onup={() => page?.scrollTo(0, 0)}
       />
     {/if}
-    <div class="wall">
+    <div class="wall" data-keys={isSilent ? undefined : 'c'}>
       <Portrait
         {board}
         {name}
@@ -235,6 +241,7 @@
       <section
         class="words"
         aria-label="What {name} has said"
+        data-key="Space"
         bind:this={words}
         onpointermove={({ target, pointerType }) => {
           // Not when the page alone has moved, under the keys.
