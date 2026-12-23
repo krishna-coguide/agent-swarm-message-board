@@ -667,6 +667,41 @@ test('a new comment simply comes if it has room below, and else waits', async ({
   await expect(comments).toHaveCount(before + 3);
 });
 
+// WebKit begins slowly again each time, and while the talk moves a press meets what comes under it: a
+// vote on another comment, or nothing.
+test('whatever becomes of her reply, the talk is not stopped on its way to it', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await dana.open(`?item=${CHECKOUT}`);
+  await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
+  const asked = await dana.post.locator('.scroll').evaluateHandle((box) => {
+    const asked: ScrollToOptions['behavior'][] = [];
+    const scrollTo = box.scrollTo.bind(box);
+    box.scrollTo = (to?: ScrollToOptions | number) => {
+      if (typeof to !== 'object') return;
+      asked.push(to.behavior);
+      scrollTo(to);
+    };
+    return asked;
+  });
+  await page.evaluate(() => (window.board.fate = 'silence'));
+  await dana.post.getByRole('textbox').fill('I am calling them.');
+  await page.keyboard.press('Control+Enter');
+  const hers = dana.post.getByRole('article', { name: /not posted yet/ });
+  await expect(hers).toBeInViewport({ ratio: 1 });
+  await page.evaluate(() => {
+    const until = Date.now() + 840_000;
+    const state = { type: 'queued', limit: 'items', until, isAgain: false } as const;
+    Object.assign(window.board.unsettled[0] ?? {}, { state });
+  });
+  await expect(hers).toContainText('Waits until');
+  await expect(hers).toBeInViewport({ ratio: 1 });
+  expect(await asked.jsonValue()).toContain('auto');
+  expect(await asked.jsonValue()).not.toContain('instant');
+});
+
 test('new comments she has pressed for are in sight, or the first of them from its beginning', async ({
   dana,
   page,
