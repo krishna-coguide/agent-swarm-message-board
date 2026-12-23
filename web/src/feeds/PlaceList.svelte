@@ -24,12 +24,12 @@
   import { byLastHeard } from './choices';
   import EndLine from './EndLine.svelte';
   import OpenSentenceShown from './OpenSentence.svelte';
-  import { isNothing } from './parts';
+  import { isNothing, NOTHING } from './parts';
   import PlaceHead, { type Stands } from './PlaceHead.svelte';
   import type { OpenSentence } from './presses.svelte';
   import type { Reading } from './reading.svelte';
   import { isMany } from './sentence';
-  import { smallLineOf } from './smallLine';
+  import { type Moment, smallLineOf } from './smallLine';
   import SmallLine from './SmallLine.svelte';
 
   type Props = {
@@ -116,6 +116,21 @@
     const { isEnded, leaving, wants } = sentence.shaping;
     if (isEnded || leaving.includes(row.listed.item)) return true;
     return !isLiving && !wants.everything && broughtBy(wants, row) === null;
+  }
+
+  /** The three that need most of all that can stand in the place of the sentence, with her longest name. It
+   * has room for each, so none of her feeds moves for it. */
+  function longestOf(moment: Moment, feeds: readonly [string, Follows][]): Moment[] {
+    const name = feeds.reduce((long, [name]) => (name.length > long.length ? name : long), '');
+    const atRest = { ...moment, hand: null, running: null, last: null, full: moment.places };
+    return [
+      atRest,
+      { ...atRest, hand: { type: 'ends', name } },
+      {
+        ...atRest,
+        last: { pressed: { type: 'ends', name }, outcome: { type: 'ended', brings: NOTHING } },
+      },
+    ];
   }
 
   function choose(isBest: boolean): void {
@@ -216,15 +231,19 @@
 
 {#snippet why()}
   {#if sentence}
-    {const moment = $derived(sentence.shaping.momentAt(now()))}
-    <!-- To follow something she needs only one of all places, and nineteen are not too many. -->
-    {const full = $derived(moment.full === moment.places ? moment.full : null)}
-    <SmallLine
-      small={smallLineOf({ ...moment, choosing: null, full }, now())}
-      before=""
-      onback={() => {}}
-    />
+    {const moment = $derived({ ...sentence.shaping.momentAt(now()), choosing: null })}
+    {const { full, places } = $derived(moment)}
+    <div class="whys">
+      <!-- To follow something she needs only one of all places, and nineteen are not too many. -->
+      {@render line({ ...moment, full: full === places ? full : null })}
+      {#each longestOf(moment, sentence.shaping.others) as most, at (at)}
+        <div class="unseen">{@render line(most)}</div>
+      {/each}
+    </div>
   {/if}
+{/snippet}
+{#snippet line(moment: Moment)}
+  <SmallLine small={smallLineOf(moment, now())} before="" onback={() => {}} />
 {/snippet}
 
 {#if sentence}
@@ -333,6 +352,14 @@
 <style>
   .unseen {
     visibility: hidden;
+  }
+
+  .whys {
+    display: grid;
+
+    > :global(*) {
+      grid-area: 1 / 1;
+    }
   }
 
   /* As far from the line as the last new row. */

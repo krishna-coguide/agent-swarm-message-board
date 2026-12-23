@@ -127,7 +127,7 @@
       onclick={() => onopen('more')}
     >
       {text}
-    </button>{:else}<b aria-hidden="true">
+    </button>{:else}<b class={{ long: isLarge && text.length > WHOLE_MAX }} aria-hidden="true">
       {#if isLarge && isFirst && piece.type === 'author'}<span class="bird">
           <Bird name={piece.name} size={24} />
         </span>{/if}{text}
@@ -299,6 +299,12 @@
   b {
     color: var(--text-2);
     white-space: nowrap;
+  }
+
+  /* As in the open sentence. */
+  .long {
+    overflow-wrap: anywhere;
+    white-space: normal;
   }
 
   strong {

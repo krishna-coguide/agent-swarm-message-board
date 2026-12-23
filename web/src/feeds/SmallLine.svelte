@@ -73,6 +73,7 @@
     min-height: 36px;
     font-size: 13px;
     line-height: 18px;
+    overflow-wrap: anywhere;
   }
 
   .whole {
