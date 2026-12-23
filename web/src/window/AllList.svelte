@@ -212,7 +212,7 @@
       {#if hasOrders}
         <Orders
           chosen={isBest ? 'best' : 'newest'}
-          canBest={isBest || Boolean(ranked?.length)}
+          canBest={isBest || Boolean(ranked?.length && !best?.isComing)}
           onchoose={choose}
         />
       {:else if groups?.calls.length || each.length}

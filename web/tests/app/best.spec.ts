@@ -97,6 +97,26 @@ for (const chosen of ['Best', 'Newest'] as const)
     ]);
   });
 
+test('`n` under Newest while support is slow: Best rests until the new order is there', async ({
+  page,
+  swarms: { support },
+}) => {
+  await page.goto('/?in=platform&item=1');
+  await expect(word(page, 'Best')).toBeEnabled();
+  store(support, 'Last', 7, 8);
+  await expect(page.getByRole('button', { name: '1 new' })).toBeVisible();
+  let answer = () => {};
+  support.onCall = ({ type }) =>
+    type !== 'ranked' || new Promise((resolve) => (answer = () => resolve(true)));
+  await page.keyboard.press('n');
+  await expect(row(page, 'Last')).toBeVisible();
+  await expect(word(page, 'Best')).toBeDisabled();
+  support.onCall = () => true;
+  answer();
+  await readBest(page);
+  await expect(titles(page)).toHaveText(['Lock', 'Last', 'Promises', 'Refunds', 'Letter', 'Night']);
+});
+
 test('back from a swarm: Best is still chosen, in the same order and at the same place', async ({
   page,
   swarms: { platform, support },

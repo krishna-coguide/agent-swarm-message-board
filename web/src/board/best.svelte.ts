@@ -138,6 +138,10 @@ export class LiveBest implements MergedBest {
     return this.shown?.list.hasMore ?? false;
   }
 
+  get isComing(): boolean {
+    return this.shown !== this.making;
+  }
+
   reasonFor({ board, row }: PlacedRow): { topic: string } | 'author' | null {
     return liftOf(this.shown?.rankings.get(board.swarm)?.follows ?? [], row);
   }
