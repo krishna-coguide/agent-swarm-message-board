@@ -16,6 +16,7 @@
   import type { Seat } from './first/seat';
   import type { Finding } from './frame/Find.svelte';
   import Frame, { type Room } from './frame/Frame.svelte';
+  import { FOLLOWING } from './frame/leads';
   import { swarmsOf } from './frame/swarm';
   import { followWidth } from './frame/width';
   import { isTyping } from './parts/keys';
@@ -102,9 +103,11 @@
     if (view?.source.type !== 'author' || view.words) return null;
     return shown?.list(view.source, '').rows === 'gone' ? view.source.name : null;
   });
-  /** Nor has she a feed of that name. */
+  /** Nor has she a feed of that name. Following is a place also while she follows nothing. */
   const isNoFeed = $derived(
-    view?.source.type === 'subscription' && shown?.list(view.source, '').rows === 'gone',
+    view?.source.type === 'subscription' &&
+      view.source.name !== FOLLOWING.name &&
+      shown?.list(view.source, '').rows === 'gone',
   );
   // An address that names something shows it, also on the first morning.
   const isFeed = $derived(view?.source.type === 'swarm' && !view.words && view.item === null);
