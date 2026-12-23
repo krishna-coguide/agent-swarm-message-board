@@ -3,6 +3,7 @@
 
 <script lang="ts">
   import { onDestroy } from 'svelte';
+  import Bird from '../bird/Bird.svelte';
   import { type Goal, isSameGoal } from '../jump/light';
   import type { Place } from '../jump/places';
   import type { Jump } from '../jump/search.svelte';
@@ -67,6 +68,7 @@
     aria-label={isOther ? `${place.name} in ${place.swarm}` : undefined}
   >
     <span class="ground">
+      {#if place.kind === 'member'}<Bird name={place.name} size={18} />{/if}
       <span class={{ name: true, long: isLong(place.name) }}>
         {place.kind === 'topic' ? '#' : ''}{place.name}
       </span>
@@ -91,7 +93,7 @@
 >
   {#if isAlone}
     <!-- It says more than that there is none here. -->
-  {:else if words && isNone}
+  {:else if words && isNone && apart.length === 0}
     {const visibility = $derived(typing.saysNone ? null : 'hidden')}
     {#if within}
       <div class="within" style:visibility>
@@ -107,7 +109,7 @@
   {/if}
   {#if away}
     <button
-      class={{ away: true, leads: isAwayLed }}
+      class={{ away: true, leads: isAwayLed, lit: away.says === typing.lit }}
       data-whole={isAwayLed ? undefined : 'last'}
       onpointerdown={stay}
       onclick={away.show}
@@ -205,7 +207,7 @@
       box-shadow: inset 0 0 0 1px var(--edge-strong);
     }
 
-    /* Before Enter led there it had none. */
+    /* A part that Enter has come to has just lost its `data-whole`, so `whole` does not show it again. */
     &:global([hidden]):not(.leads) {
       display: none;
     }
@@ -221,8 +223,10 @@
     border-radius: 8px;
   }
 
-  .away > .ground {
-    margin-left: 2px;
+  .ground > :global(svg) {
+    flex: none;
+    align-self: center;
+    margin-right: 7px;
   }
 
   .name {
