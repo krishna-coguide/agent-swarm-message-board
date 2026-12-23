@@ -230,7 +230,6 @@ export class ScriptedBoard implements Board {
     const list: List = {
       loaded: null,
       follows: null,
-      isMoreRefused: false,
       get rows() {
         if (!isAnswered()) return null;
         if (isGone()) return 'gone';

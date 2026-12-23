@@ -4,6 +4,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { Server } from '../board/server';
 import { scrollTo, T, test, waitOnce } from '../board/swarms';
+import { later } from '../press';
 
 // The page of all topics of one swarm, for whoever is in several.
 
@@ -360,12 +361,42 @@ test('on the phone her swarms lie over the page, which stays as it is', async ({
     await expect(yours).toBeHidden();
     await expect(page).toHaveURL('/s/platform/topics');
     expect(await place(page)).toBe(200);
+    await later(page);
   }
   expect(asked()).toBe(before);
   await page.getByRole('button', { name: 'Other swarms' }).click();
   await yours.getByRole('link', { name: 'support' }).click();
   await expect(page).toHaveURL('/s/support/topics');
   await expect(yours).toBeHidden();
+});
+
+test.describe('by finger', () => {
+  test.use({ viewport: { width: 390, height: 792 }, hasTouch: true });
+  for (const [on, part] of [
+    ['the name', (page: Page) => head(page)],
+    ['the arrow', (page: Page) => page.getByRole('button', { name: 'Other swarms' })],
+  ] as const)
+    test(`a double tap on ${on} opens the list of her swarms, and leaves it open`, async ({
+      page,
+      swarms,
+    }) => {
+      fill(swarms);
+      await page.goto('/s/platform/topics');
+      await expect(total(page)).toHaveText('90');
+      const place = await part(page).boundingBox();
+      if (!place) throw new Error('It has no place.');
+      const at = [place.x + place.width / 2, place.y + place.height / 2] as const;
+      const yours = page.getByRole('navigation', { name: 'Topics of your swarms' });
+      await page.touchscreen.tap(...at);
+      await expect(yours).toBeVisible();
+      await page.clock.runFor(180);
+      await page.touchscreen.tap(...at);
+      await page.clock.runFor(180);
+      await expect(yours).toBeVisible();
+      await later(page);
+      await page.touchscreen.tap(...at);
+      await expect(yours).toBeHidden();
+    });
 });
 
 test('on the phone "Topics" below her own page empties the field too', async ({ page, swarms }) => {
@@ -536,16 +567,10 @@ for (const width of [390, 1024])
     await platform.cut();
     await expect(async () => {
       await waitOnce(page);
-      await expect(page.locator('.offline').getByText(/^No connection since/)).toBeVisible({
-        timeout: 100,
-      });
+      await expect(page.getByText("can't be reached,")).toBeVisible({ timeout: 100 });
     }).toPass();
     expect([await sentence.boundingBox(), await first.boundingBox()]).toEqual(stood);
-    if (width !== 390 || !name) return;
-
-    // The name makes room, and a thumb that was on its way to it still meets it.
-    await page.mouse.click(100, name.y + name.height - 3);
-    await expect(page.getByRole('navigation', { name: 'Topics of your swarms' })).toBeVisible();
+    expect(await head(page).boundingBox()).toEqual(name);
   });
 
 test('a swarm she leaves in another tab goes from the head, and what is said of the next one stays with it', async ({
@@ -563,6 +588,33 @@ test('a swarm she leaves in another tab goes from the head, and what is said of 
   await other.evaluate(() => localStorage.removeItem('name/office'));
   await expect(others(page)).toHaveText(/^\s*research\s*new key\s*support\s*$/);
 });
+
+/** Every plain object has something by this name already. */
+const INHERITED = 'constructor';
+
+for (const when of ['from the start', 'while the page is open'])
+  test(`a swarm called ${INHERITED}, there ${when}, stands in the head like any other`, async ({
+    page,
+    swarms,
+    context,
+  }) => {
+    fill(swarms);
+    const server = new Server(INHERITED);
+    await server.open(page);
+    const come = (page: Page) =>
+      page.evaluate((name) => localStorage.setItem(`name/${name}`, 'dana'), INHERITED);
+    await page.goto('/s/platform/topics');
+    await expect(others(page)).toHaveText(/^\s*support\s*$/);
+    if (when === 'from the start') {
+      await come(page);
+      await page.reload();
+    } else {
+      const other = await context.newPage();
+      await other.goto('/index.html');
+      await come(other);
+    }
+    await expect(others(page)).toHaveText(new RegExp(`^\\s*${INHERITED}\\s*support\\s*$`));
+  });
 
 for (const [width, swarm, says, onLines] of [
   [1024, 'platform', 'No topic in platform is called promises-of-spring', 1],

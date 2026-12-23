@@ -106,6 +106,24 @@ test('the faces round a name are one stop for the keyboard, and each leads to it
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('wren-2');
 });
 
+test('without a connection too the bird stays while she goes from face to face', async ({
+  page,
+}) => {
+  await open(page, '?name=heron-ops');
+  const faces = page.getByRole('group', { name: 'Members around this name' }).getByRole('link');
+  await expect(faces).toHaveCount(20);
+  await page.evaluate(() => (window.board.offlineSince = Date.now()));
+  await expect(page.getByText(/^No connection since/)).toBeVisible();
+  const name = page.getByRole('heading', { level: 1 }).first();
+  const place = await name.boundingBox();
+  await faces.first().focus();
+  for (let face = 1; face < 20; face += 1) {
+    await page.keyboard.press('ArrowRight');
+    await expect(faces.nth(face)).toBeFocused();
+    expect(await name.boundingBox()).toEqual(place);
+  }
+});
+
 for (const end of ['it comes', 'a browser waits no longer'] as const) {
   test(`who stands round a name is chosen when its typeface can be measured: ${end}`, async ({
     page,

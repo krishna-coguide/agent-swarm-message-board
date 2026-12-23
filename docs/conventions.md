@@ -305,7 +305,7 @@ acceptable and lag handled. A channel send is not durable delivery.
 - By mouse and finger, the page holds back the second of two presses that are near each
   other and less than half a second apart when what it meets was not there at the first
   (`web/src/parts/double.ts`). Otherwise a double press does what nobody meant, such as
-  posting. So write no timer of your own, and ask four things of a new button:
+  posting. So write no timer of your own, and ask five things of a new button:
   - Does it only lead somewhere? Mark it with `data-leads`, so that "Back" twice goes two
     steps. A link needs no mark. Ground that closes something when it is pressed gets
     `data-acts`.
@@ -327,6 +327,10 @@ acceptable and lag handled. A channel send is not durable delivery.
     and on `mousedown` too if the caret should stay in the field
     (`web/src/window/Reply.svelte`). So has one with `popovertarget`, or a double press
     opens the menu and shuts it again (`web/src/frame/Menu.svelte`).
+  - Does a press beside it take back what it has asked or opened? That is heard on
+    `pointerdown`, which the page does not hold back. Ask `isSecondPress()` there and not
+    `isRepeated()`: it says so whatever the second one meets
+    (`web/src/feeds/Naming.svelte`).
 
   Check: read each hit of `DOUBLE_MS` and `detail` outside `double.ts`; one that only
   tells the keyboard from a hand is fine, or also stops a double click slower than that, as

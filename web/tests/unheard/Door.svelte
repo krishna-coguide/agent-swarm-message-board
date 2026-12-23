@@ -4,7 +4,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import type { LiveTogether } from '../../src/board/together.svelte';
-  import { signOutOf } from '../../src/signOut';
+  import { signingOut } from '../../src/signOut';
   import AtDoor from '../../src/unheard/AtDoor.svelte';
   import { Saving } from '../../src/unheard/saving.svelte';
 
@@ -19,17 +19,7 @@
     swarm={one.swarm}
     name={one.name}
     all={together.wordsIn(one.swarm)}
-    signOut={{
-      swarms: [one.swarm],
-      isSeveral: false,
-      stake: () => together.stake([one.swarm]),
-      async out(swarm) {
-        const who = together.whoIn(swarm);
-        const isOut = await signOutOf(swarm);
-        if (isOut && who) together.forget(who);
-        return isOut;
-      },
-    }}
+    signOut={signingOut(together, [one.swarm], false)}
     {saving}
   />
 {/if}

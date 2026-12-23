@@ -455,19 +455,14 @@ test('refused, she can ask for the older ones again', async ({ page, server }) =
   server.mostRows = 1;
   await readIn(page, 'releases: New release');
   server.givesNoRows = { code: 'cannot_store' };
-  const refused = { isEarlierRefused: true, hasEarlier: true, goesOn: false, earlier: [] };
-  await page.evaluate(() => window.atFeed.reading.more());
-  await expect.poll(() => now(page)).toMatchObject({ isEarlierRefused: false, isWhole: false });
+  const asked = () => server.calls.filter(({ type }) => type === 'feed').length;
+  const before = asked();
   await showEarlier(page);
-  await expect.poll(() => now(page)).toMatchObject(refused);
+  await expect.poll(asked).toBeGreaterThan(before);
+  expect(await now(page)).toMatchObject({ hasEarlier: false, goesOn: true, earlier: [] });
   server.givesNoRows = null;
-  const release = hold(server);
   await showEarlier(page);
-  expect(await now(page)).toMatchObject({ isEarlierRefused: false, earlier: [] });
-  release();
-  await expect
-    .poll(() => now(page))
-    .toMatchObject({ isEarlierRefused: false, hasEarlier: false, earlier: ['Old release'] });
+  await expect.poll(() => now(page)).toMatchObject({ goesOn: false, earlier: ['Old release'] });
 });
 
 test('made anew behind a post it has not been looked at, until she is back', async ({

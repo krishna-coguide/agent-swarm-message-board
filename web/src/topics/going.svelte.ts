@@ -11,6 +11,8 @@ export class Going {
     private readonly isAtHead: () => boolean,
     /** Under the field, and all that is found stands in it. */
     private readonly hasList: () => boolean,
+    /** The line about the connection lies over the end of the box. */
+    private readonly isCut: () => boolean,
   ) {}
 
   readonly follow: Attachment<HTMLElement> = (box) => {
@@ -34,6 +36,7 @@ export class Going {
       box.scrollTop = placeFor(below ?? first, box);
     };
     const look = () => {
+      void this.isCut();
       const isNamed = (name: string) => !this.hasList() && typing.isUnsaid(name);
       typing.away = beyond(box, found, isNamed, (name) => typing.show?.(name));
       const seen = [...found].flatMap(([name, links]) => {
@@ -58,8 +61,6 @@ export class Going {
 const standingOf = (link: HTMLElement): Standing =>
   link.closest('.register') ? 'register' : 'above';
 
-const lowerEdgeOf = (box: HTMLElement) => box.getBoundingClientRect().bottom;
-
 /** Its name is what she looks for. All else of it can be cut off. */
 const nameOf = (link: HTMLElement) => (link.querySelector('.name') ?? link).getBoundingClientRect();
 
@@ -68,11 +69,16 @@ function isSeen(link: HTMLElement, box: HTMLElement): boolean {
   return top >= box.getBoundingClientRect().top && bottom <= lowerEdgeOf(box);
 }
 
+/** Of what can be seen. What lies over the end of the box is its `scroll-padding`. */
+const lowerEdgeOf = (box: HTMLElement) =>
+  box.getBoundingClientRect().bottom - (parseFloat(getComputedStyle(box).scrollPaddingBottom) || 0);
+
 /** The top, if it can be seen from there, and else a third down from the edge. */
 function placeFor(link: HTMLElement, box: HTMLElement): number {
   const from = nameOf(link).top - box.getBoundingClientRect().top + box.scrollTop;
-  if (from + nameOf(link).height < box.clientHeight) return 0;
-  return from - box.clientHeight * 0.3;
+  const inSight = lowerEdgeOf(box) - box.getBoundingClientRect().top;
+  if (from + nameOf(link).height < inSight) return 0;
+  return from - inSight * 0.3;
 }
 
 /** Counted is what lies where the arrow points. A name can stand on the page twice. `isNamed`: said by its

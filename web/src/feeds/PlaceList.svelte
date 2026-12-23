@@ -4,9 +4,12 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import type { Board } from '../board/board';
+  import { followedIn, isTwice } from '../frame/followed';
   import { FOLLOWING } from '../frame/leads';
+  import type { Swarm } from '../frame/swarm';
+  import type { Width } from '../frame/width';
   import { getNow } from '../parts/clock.svelte';
-  import Offline from '../parts/Offline.svelte';
+  import BackLine from '../parts/BackLine.svelte';
   import { begunIn } from '../parts/said';
   import { addressOf, type View } from '../router';
   import type { Follows, Row as RowOf } from '../wire';
@@ -15,6 +18,7 @@
   import { litAmong, postOf } from '../window/gathered.svelte';
   import Late from '../window/Late.svelte';
   import { nameOf } from '../window/List.svelte';
+  import OfflineFoot from '../window/OfflineFoot.svelte';
   import type { WayBack } from '../somebody/way';
   import Orders from '../window/Orders.svelte';
   import Row from '../window/Row.svelte';
@@ -29,14 +33,18 @@
   import type { OpenSentence } from './presses.svelte';
   import type { Reading } from './reading.svelte';
   import { isMany } from './sentence';
-  import { smallLineOf } from './smallLine';
+  import { longestOf, type Moment, smallLineOf } from './smallLine';
   import SmallLine from './SmallLine.svelte';
+  import Whose from './Whose.svelte';
 
   type Props = {
     board: Board;
-    /** Of all her swarms. */
+    /** Of all her swarms, while the page is not still: then only this one. */
     boards: readonly Board[];
-    isPhone: boolean;
+    /** Of all her swarms. */
+    among: readonly Board[];
+    swarms: readonly Swarm[];
+    width: Width;
     choice: Choice;
     reading: Reading;
     view: View;
@@ -54,6 +62,8 @@
     isFollowing: boolean;
     /** Twenty feeds with a name, and nothing followed: only by ending one she has room. */
     isCrowded: boolean;
+    /** No list lies behind the open sentence. */
+    isAlone: boolean;
     /** The list stays whole below the open sentence. */
     isLiving: boolean;
     /** Where she came from, for the phone. */
@@ -66,7 +76,9 @@
   let {
     board,
     boards,
-    isPhone,
+    among,
+    swarms,
+    width,
     choice,
     reading,
     view,
@@ -78,12 +90,32 @@
     out,
     isFollowing,
     isCrowded,
+    isAlone,
     isLiving,
     way,
     onopen,
     onbringback,
     letIn,
   }: Props = $props();
+
+  const isPhone = $derived(width === 'phone');
+  /** With one swarm the page says it everywhere else. */
+  const whose = $derived(isFollowing && swarms.length > 1 ? { swarm: board.swarm, swarms } : null);
+  // Decided once every swarm that is heard has said which feeds she has there: one that is made while she
+  // reads would move the rows under her eyes. It remembers that itself, as `first` in Place does: a swarm
+  // she enters meanwhile has not said it yet, and what is told would go and come back.
+  let isTold = false;
+  let told: string | null = null;
+  const twin = $derived.by(() => {
+    if (isTold) return told;
+    isTold = swarms.every(
+      ({ name, word }) =>
+        word || boards.some(({ swarm, feeds }) => swarm === name && feeds !== null),
+    );
+    const one = { board, source: { type: 'subscription', name: reading.name } } as const;
+    told = !isFollowing && isTwice(one, followedIn(boards, one)) ? board.swarm : null;
+    return told;
+  });
 
   const now = getNow();
   const texts = $derived(new Texts(board));
@@ -190,7 +222,9 @@
 {/snippet}
 {#snippet fresh()}
   {#if !isNearThumb}{@render news()}{/if}
-  <Offline {board} />
+{/snippet}
+{#snippet besideWay()}
+  {#if !isFreshBelow}{@render fresh()}{/if}
 {/snippet}
 
 {#snippet head()}
@@ -198,6 +232,9 @@
     name={nameOf(view)}
     follows={said ?? reading.follows}
     isLarge={isFollowing}
+    {whose}
+    {twin}
+    {width}
     isLate={said === null}
     instead={isCrowded && sentence ? why : undefined}
     back={way}
@@ -214,17 +251,28 @@
   />
 {/snippet}
 
+{#snippet title()}
+  {#if whose}
+    {#if isPhone}<BackLine {...way} />{/if}
+    <div class="whose"><Whose {...whose} {width} /></div>
+  {/if}
+{/snippet}
+
 {#snippet why()}
   {#if sentence}
-    {const moment = $derived(sentence.shaping.momentAt(now()))}
-    <!-- To follow something she needs only one of all places, and nineteen are not too many. -->
-    {const full = $derived(moment.full === moment.places ? moment.full : null)}
-    <SmallLine
-      small={smallLineOf({ ...moment, choosing: null, full }, now())}
-      before=""
-      onback={() => {}}
-    />
+    {const moment = $derived({ ...sentence.shaping.momentAt(now()), choosing: null })}
+    {const { full, places } = $derived(moment)}
+    <div class="whys">
+      <!-- To follow something she needs only one of all places, and nineteen are not too many. -->
+      {@render line({ ...moment, full: full === places ? full : null })}
+      {#each longestOf(moment, sentence.shaping.names) as most, at (at)}
+        <div class="unseen">{@render line(most)}</div>
+      {/each}
+    </div>
   {/if}
+{/snippet}
+{#snippet line(moment: Moment)}
+  <SmallLine small={smallLineOf(moment, now())} before="" onback={() => {}} />
 {/snippet}
 
 {#if sentence}
@@ -234,12 +282,13 @@
     offered={sentence.offered}
     name={nameOf(view)}
     back={out}
-    beside={isLiving ? (isFreshBelow ? undefined : fresh) : offline}
+    beside={isLiving ? besideWay : undefined}
+    title={isAlone && whose ? title : undefined}
     instead={isCrowded ? head : undefined}
     living={isLiving && above ? rows : null}
     end={best ? reading.best.next : reading.end}
     more={() => void (best ? reading.best.more() : reading.more())}
-    foot={late}
+    {foot}
     {open}
     openedAt={(name) => {
       const at = board.lastOpened(name)?.looked;
@@ -262,13 +311,15 @@
     end={best ? reading.best.next : reading.end}
     more={() => void (best ? reading.best.more() : reading.more())}
     children={above ? rows : null}
-    foot={late}
+    {foot}
   />
 {/if}
 
-{#snippet offline()}<Offline {board} />{/snippet}
 {#snippet beside()}{/snippet}
-{#snippet late()}<Late {boards} open={placedOpen} />{/snippet}
+{#snippet foot()}
+  <OfflineFoot {board} {among} />
+  <Late {boards} open={placedOpen} />
+{/snippet}
 
 {#snippet group(some: readonly RowOf[])}
   {#each some as row (row.listed.item)}
@@ -322,7 +373,6 @@
         hasNew={above.length > 0}
         isWaiting={reading.waiting !== 0}
         hasEarlier={reading.hasEarlier}
-        isRefused={reading.isEarlierRefused}
         onearlier={() => reading.showEarlier()}
       />
     {/if}
@@ -333,6 +383,25 @@
 <style>
   .unseen {
     visibility: hidden;
+  }
+
+  .whys {
+    display: grid;
+
+    > :global(*) {
+      grid-area: 1 / 1;
+    }
+  }
+
+  /* As high as beside New post. */
+  .whose {
+    position: relative;
+    display: flex;
+    margin: -1px -2px 12px 0;
+  }
+
+  :global([data-width='phone']) .whose {
+    margin: 0 0 12px;
   }
 
   /* As far from the line as the last new row. */

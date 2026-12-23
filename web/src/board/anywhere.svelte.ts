@@ -33,9 +33,28 @@ export class Anywhere implements Shelf, Moving {
   /** Those that this browser has no room for. */
   private readonly unkept = new SvelteMap<string, Found>();
   private letGo: (() => void) | null = null;
+  /** Who was in when something was written here last, or emptied. Undo can still bring that back. */
+  private wrote: Found['names'] = [];
+  /** Goes up when nobody of them is in any more. */
+  sheet = $state(0);
 
-  /** Whether the one with this ID was sent, and may still come back. */
-  constructor(private readonly isOnItsWay: (id: string) => boolean) {}
+  constructor(
+    /** Whether the one with this ID was sent, and may still come back. */
+    private readonly isOnItsWay: (id: string) => boolean,
+    /** Nobody of them is in any more. */
+    private readonly left: () => void,
+  ) {}
+
+  /** Before anything is written, and whenever somebody may have come in or signed out. What is kept has
+   * names of its own. This is about what only the page still has. False if nobody is left of them. */
+  seeWhoIsLeft(): boolean {
+    if (this.wrote.length === 0) this.wrote = swarms();
+    if (this.wrote.length === 0 || this.wrote.some(isIn)) return true;
+    this.wrote = swarms();
+    this.sheet += 1;
+    this.left();
+    return false;
+  }
 
   /** Reactive. */
   get hasUnkept(): boolean {
@@ -83,11 +102,13 @@ export class Anywhere implements Shelf, Moving {
 
   keep(text: Text | null): void {
     if (!text) {
+      this.wrote = this.names;
       this.drop(this.id);
       this.goTo(null);
       return;
     }
     this.names = (this.names.length > 0 ? this.names : swarms()).filter(isIn);
+    this.wrote = this.names;
     const { id, names, place, homes } = this;
     // Another tab has signed out everywhere, and this one is about to hear of it.
     if (names.length > 0) this.write({ id, names, place, homes, text });
@@ -152,17 +173,16 @@ export class Anywhere implements Shelf, Moving {
     return this.all([...swarms(), left]).filter(goesWith([left]));
   }
 
-  /** The files, in every text of hers that stays, that only the servers of these swarms have. `bare`:
-   * those on view that this page has no bytes of. Of another text it never has any, nor of the
-   * `returning` ones that come here from these swarms. */
+  /** The files, in every text of hers that stays, that only the servers of these swarms have. Not
+   * those that this page `has`. Of the `returning` ones, that come here from these swarms, it has none. */
   onlyIn(
     leaving: readonly string[],
-    bare: readonly string[],
+    has: (id: string, name: string) => boolean,
     returning: readonly Letter[],
   ): string[] {
     const files = this.all().flatMap(({ id, names, text, homes }) =>
       (names.every(({ swarm }) => leaving.includes(swarm)) ? [] : text.files)
-        .filter(({ name }) => id !== this.id || bare.includes(name))
+        .filter(({ name }) => !has(id, name))
         .filter(({ file }) => {
           const known = hereOf(homes, file);
           return known.length > 0 && known.every((home) => leaving.includes(home));
@@ -184,6 +204,10 @@ export class Anywhere implements Shelf, Moving {
   }
 
   // Of its files.
+
+  placeOf(id: string): Remembered | null | undefined {
+    return this.all().find((found) => found.id === id)?.place;
+  }
 
   begin(): () => boolean {
     const names = swarms();
@@ -307,12 +331,18 @@ export class LivePlaceless extends LiveDraft implements Placeless {
   constructor(
     private readonly anywhere: Anywhere,
     arrived: () => void,
+    /** By her own hand, and from then on it is another one. */
+    private readonly emptied: () => void,
   ) {
     super(anywhere, arrived);
   }
 
   get id(): string {
     return this.anywhere.id;
+  }
+
+  get sheet(): number {
+    return this.anywhere.sheet;
   }
 
   get place(): string | null {
@@ -352,12 +382,14 @@ export class LivePlaceless extends LiveDraft implements Placeless {
 
   protected override write(change: Partial<Text>): void {
     // The field hands over all that stands in it, and that must not become a text of whoever is in now.
-    const isLeft = this.anywhere.isLeft;
+    const isLeft = !this.anywhere.seeWhoIsLeft() || this.anywhere.isLeft;
     this.catchUp();
     if (isLeft && !this.written) return;
     const { topics = this.topics, new_topics = this.new_topics } = change;
     const isPlaced = this.place !== null && topics.length + new_topics.length > 0;
     if (!isPlaced) this.anywhere.place = null;
+    const { id } = this;
     super.write(isPlaced ? change : { ...change, topics: [], new_topics: [], about: null });
+    if (id !== this.id) this.emptied();
   }
 }

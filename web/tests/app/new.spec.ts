@@ -340,6 +340,328 @@ test('signing out of all says that a photo goes which is still being read', asyn
   expect(await kept(page)).not.toContain('photo.png');
 });
 
+/** Title and text of what belongs to no swarm yet. */
+const begun = (page: Page) =>
+  page.evaluate(() =>
+    Object.keys(localStorage)
+      .filter((key) => key.startsWith('anywhere/'))
+      .map((key) => JSON.parse(localStorage.getItem(key) ?? '').text)
+      .map(({ title, body }) => `${title}: ${body}`)
+      .sort(),
+  );
+
+test.describe('a photo is still being read for her next post, and one for support stands before it', () => {
+  const NEAR = { name: 'releases', posts: 41, last: 1 };
+  const isHeld = async (page: Page) => {
+    await expect(title(page)).toHaveValue('Day 21');
+    await expect(title(page)).not.toBeEditable();
+  };
+
+  /** 'Day 21' waits for its hour, and she has begun the next one. */
+  async function begin(page: Page, support: Server, next: string) {
+    await page.goto('/new');
+    support.takesNothing = { code: 'over_limit', limit: 'items', seconds: 60 };
+    await write(page, 'Day 21');
+    await choose(page, 'promises', 'support');
+    await button(page, 'Post to support').click();
+    await expect(button(page, 'Take back')).toBeVisible();
+    await button(page, 'Close').click();
+    await page.keyboard.press('c');
+    await expect(title(page)).toHaveValue('');
+    if (next) await title(page).fill(next);
+    const { read } = await choosePhoto(page);
+    await button(page, 'Close').click();
+    return { read };
+  }
+  async function refuse(page: Page, support: Server): Promise<void> {
+    support.takesNothing = { code: 'near_topic', topic: 'promises', near: NEAR };
+    await expect(async () => {
+      await page.clock.runFor(5_000);
+      expect(posts(support)).toHaveLength(2);
+    }).toPass({ intervals: [20] });
+    // Its row goes with the answer.
+    await expect(page.getByRole('link', { name: /Day 21/ })).toHaveCount(0);
+    await page.keyboard.press('c');
+    await expect(page.getByText('Did you mean #releases?')).toBeVisible();
+  }
+  for (const next of ['Restores', ''])
+    test(`not taken: each keeps what is its own, ${next ? 'with a title' : 'the photo alone'}`, async ({
+      page,
+      swarms: { support },
+    }) => {
+      const { read } = await begin(page, support, next);
+      await refuse(page, support);
+      await isHeld(page);
+      await page.keyboard.press('ControlOrMeta+Enter');
+      await read();
+      await title(page).fill('Day 21, at night');
+      expect(await begun(page)).toEqual(
+        ['Day 21, at night: Day 21.', `${next}: ![](<photo.png>)`].sort(),
+      );
+      expect(posts(support)).toHaveLength(2);
+    });
+
+  test('she can leave meanwhile, and one that cannot be read holds nothing up', async ({
+    page,
+    swarms: { support },
+  }) => {
+    await page.addInitScript(() => {
+      window.createImageBitmap = () => Promise.reject(new Error('It is broken.'));
+    });
+    const { read } = await begin(page, support, 'Restores');
+    await refuse(page, support);
+    for (const leave of [() => button(page, 'Close').click(), () => page.goBack()]) {
+      await isHeld(page);
+      await page.clock.runFor(10_000);
+      await isHeld(page);
+      await later(page);
+      await leave();
+      await expect(title(page)).toHaveCount(0);
+      await page.keyboard.press('c');
+    }
+    await isHeld(page);
+    await read().catch(() => {});
+    await title(page).fill('Day 21, at night');
+    expect(await begun(page)).toEqual([
+      'Day 21, at night: Day 21.',
+      'Restores: [photo.png](<photo.png>)',
+    ]);
+  });
+
+  test('it waits for its hour: she takes it back once the photo is read', async ({
+    page,
+    swarms: { support },
+  }) => {
+    const { read } = await begin(page, support, 'Restores');
+    await page
+      .getByRole('link', { name: /Day 21/ })
+      .first()
+      .click();
+    await isHeld(page);
+    await expect(button(page, 'Take back')).toBeDisabled();
+    await read();
+    await later(page);
+    await button(page, 'Take back').click();
+    await expect(title(page)).toBeEditable();
+    expect(await begun(page)).toEqual(['Day 21: Day 21.', 'Restores: ![](<photo.png>)']);
+  });
+
+  test('a photo that she adds to the one that was not taken goes with that one', async ({
+    page,
+    swarms: { support },
+  }) => {
+    const next = await begin(page, support, 'Restores');
+    await next.read();
+    await refuse(page, support);
+    const { read } = await choosePhoto(page);
+    await expect(title(page)).toBeEditable();
+    await read();
+    await expect(page.getByRole('figure')).toHaveCount(1);
+    expect(await begun(page)).toEqual([
+      'Day 21: Day 21.\n\n![](<photo.png>)',
+      'Restores: ![](<photo.png>)',
+    ]);
+  });
+
+  test('that one is posted meanwhile: the photo stays with the next one', async ({
+    page,
+    swarms: { support },
+  }) => {
+    const { read } = await begin(page, support, 'Restores');
+    await refuse(page, support);
+    support.takesNothing = null;
+    await later(page);
+    await button(page, 'Post in #releases').click();
+    await expect(page.getByText('Everyone in support can read it now.')).toBeVisible();
+    await read();
+    expect(posts(support).at(-1)).toMatchObject({ title: 'Day 21', files: [] });
+    await page.keyboard.press('c');
+    await expect(title(page)).toHaveValue('Restores');
+    await expect(photo(page)).toBeVisible();
+    await expect(button(page, 'Add it again')).toHaveCount(0);
+  });
+
+  test('both have a picture of one name: each is posted with its own', async ({
+    page,
+    swarms: { support },
+  }) => {
+    const other = {
+      ...PHOTO,
+      buffer: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+        'base64',
+      ),
+    };
+    const add = async (file: typeof PHOTO) => {
+      await page.locator('input[type=file]').setInputFiles(file);
+      await expect(page.getByRole('figure')).toHaveCount(1);
+    };
+    await page.goto('/new');
+    support.takesNothing = { code: 'over_limit', limit: 'items', seconds: 60 };
+    await title(page).fill('Day 21');
+    await add(other);
+    await choose(page, 'promises', 'support');
+    await button(page, 'Post to support').click();
+    await expect(button(page, 'Take back')).toBeVisible();
+    await button(page, 'Close').click();
+    await page.keyboard.press('c');
+    await title(page).fill('Restores');
+    await add(PHOTO);
+    await button(page, 'Close').click();
+    await page
+      .getByRole('link', { name: /Day 21/ })
+      .first()
+      .click();
+    await later(page);
+    await button(page, 'Take back').click();
+    support.takesNothing = null;
+    const asks = page.waitForEvent('dialog');
+    await page.evaluate(() => void setTimeout(() => location.reload()));
+    await page.clock.runFor(10);
+    await (await asks).dismiss();
+    await later(page);
+    await button(page, 'Post to support').click();
+    await expect(page.getByText('Everyone in support can read it now.')).toBeVisible();
+    await later(page);
+    await page.keyboard.press('c');
+    await expect(title(page)).toHaveValue('Restores');
+    await expect(photo(page)).toBeVisible();
+    await expect(button(page, 'Add it again')).toHaveCount(0);
+    await choose(page, 'promises', 'support');
+    await later(page);
+    await button(page, 'Post to support').click();
+    await expect.poll(() => support.items.at(-1)?.kind).toMatchObject({ title: 'Restores' });
+    const files = posts(support)
+      .slice(-2)
+      .map((call) => 'files' in call && call.files[0]?.file);
+    expect(new Set(files).size).toBe(2);
+    expect(support.files.size).toBe(2);
+  });
+});
+
+for (const place of [null, 'support'] as const)
+  test(`her draft from before, ${place ? `for ${place}` : 'without a place'}: it says that the connection is gone, and nothing moves`, async ({
+    page,
+    swarms,
+  }) => {
+    await page.goto('/new');
+    await write(page, 'Restores');
+    if (place) await choose(page, 'promises', place);
+    await button(page, 'Close').click();
+    await later(page);
+    await page.keyboard.press('c');
+    const away = button(page, 'Throw it away');
+    await expect(away).toBeVisible();
+    const before = await away.boundingBox();
+    for (const server of Object.values(swarms)) {
+      server.onHello = () => false;
+      await server.cut();
+    }
+    await page.clock.runFor(3_000);
+    await expect(page.getByText('No connection. Nobody has seen this.')).toBeVisible();
+    await expect(page.getByText('Only this browser has it.')).toBeHidden();
+    expect(await away.boundingBox()).toEqual(before);
+  });
+
+test.describe('whoever wrote on the sheet has gone', () => {
+  /** In another tab, and the page has not lost a line yet. */
+  async function signIn(
+    page: Page,
+    names: Record<string, string>[],
+    swarms: Record<string, Server>,
+  ) {
+    const other = await page.context().newPage();
+    await other.route('**/other', (route) => route.fulfill({ contentType: 'text/html', body: '' }));
+    await other.goto('/other');
+    for (const [swarm, name] of names.flatMap(Object.entries)) {
+      const server = swarms[swarm];
+      if (server) server.name = name;
+    }
+    await other.evaluate((names) => {
+      for (const [swarm, name] of names.flatMap(Object.entries)) {
+        localStorage.setItem(`of/${swarm}/${name}/in`, '');
+        localStorage.setItem(`name/${swarm}`, name);
+      }
+    }, names);
+    await other.close();
+  }
+  const undo = async (page: Page) => {
+    await title(page).click();
+    await page.keyboard.press('ControlOrMeta+z');
+    return title(page).inputValue();
+  };
+  async function begin(page: Page) {
+    await page.goto('/new');
+    await letIn(page);
+    await title(page).click();
+    await page.keyboard.type('Only for me');
+  }
+  async function empty(page: Page) {
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press('Delete');
+    await expect(title(page)).toHaveValue('');
+  }
+
+  test('undo gives moss nothing of hers', async ({ page, swarms }) => {
+    await begin(page);
+    await empty(page);
+    await signIn(page, [{ platform: 'moss', support: 'moss' }], swarms);
+    // Once: a second one would lead back to before she wrote.
+    expect(await undo(page)).toBe('');
+    expect(await kept(page)).not.toContain('Only for me');
+  });
+
+  test('moss has begun one of his own: it stands there, whole, and nothing of hers is in it', async ({
+    page,
+    swarms,
+  }) => {
+    await begin(page);
+    await empty(page);
+    await page.evaluate(() => {
+      const owner = { swarm: 'platform', name: 'moss' };
+      window.lay({ id: 'his', owner, text: { title: 'His own', body: 'All of it', changedAt: 2 } });
+    });
+    await signIn(page, [{ platform: 'moss', support: 'moss' }], swarms);
+    await expect(title(page)).toHaveValue('His own');
+    await expect(text(page)).toHaveValue('All of it');
+    expect(await undo(page)).toBe('His own');
+    expect(await kept(page)).toContain('All of it');
+    expect(await kept(page)).not.toContain('Only for me');
+  });
+
+  test("'Bring it back' does not either", async ({ page, swarms }) => {
+    await begin(page);
+    await button(page, 'Close').click();
+    await later(page);
+    await page.keyboard.press('c');
+    await button(page, 'Throw it away').click();
+    await expect(button(page, 'Bring it back')).toBeVisible();
+    await signIn(page, [{ platform: 'moss', support: 'moss' }], swarms);
+    await expect(button(page, 'Bring it back')).toHaveCount(0);
+    await expect(title(page)).toHaveValue('');
+  });
+
+  test('moss is in at support only: undo still works', async ({ page, swarms }) => {
+    await begin(page);
+    await empty(page);
+    await signIn(page, [{ support: 'moss' }], swarms);
+    expect(await undo(page)).toBe('Only for me');
+  });
+
+  test('what she has not emptied goes from view, and is there when she comes back', async ({
+    page,
+    swarms,
+  }) => {
+    await begin(page);
+    await signIn(page, [{ platform: 'moss', support: 'moss' }], swarms);
+    await expect(title(page)).toHaveValue('');
+    expect(await undo(page)).toBe('');
+    await signIn(page, [{ platform: 'dana', support: 'dana' }], swarms);
+    await page.goto('/new');
+    await expect(title(page)).toHaveValue('Only for me');
+  });
+});
+
 test.describe('by finger', () => {
   test.use({ viewport: { width: 390, height: 792 }, hasTouch: true });
   test('a double tap on Retry posts it once, and leaves her with what she has posted', async ({

@@ -31,8 +31,6 @@
   /** The row that her pointer has moved to. */
   let over = $state<string | null>(null);
 
-  const rows: Record<string, HTMLElement> = $state({});
-
   /** It ends only what the line has said will end, whatever she presses with. */
   function press(name: string, wasSaid: boolean): void {
     if (ended.has(name)) onbringback(name);
@@ -43,7 +41,8 @@
   /** A finger that scrolls ends in `pointercancel`. */
   function touchElsewhere({ pointerType, target }: PointerEvent): void {
     if (pointerType !== 'touch' || meant === null || running) return;
-    if (!(target instanceof Node && rows[meant]?.contains(target))) onpoint(null);
+    const row = target instanceof Element ? target.closest<HTMLElement>('[data-feed]') : null;
+    if (row?.dataset.feed !== meant) onpoint(null);
   }
 </script>
 
@@ -55,7 +54,7 @@
     {const isEnded = $derived(ended.has(name))}
     {const isHere = $derived(!isEnded && [over, meant, running?.name].includes(name))}
     <li
-      bind:this={rows[name]}
+      data-feed={name}
       class={{ here: isHere, ended: isEnded }}
       onpointermove={(event) => {
         if (pointsAt(event)) over = name;

@@ -8,7 +8,6 @@ const LIST: List = {
   rows: null,
   loaded: null,
   follows: null,
-  isMoreRefused: false,
   talksWith: null,
   waiting: 0,
   hasMore: false,

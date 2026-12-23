@@ -197,10 +197,7 @@ const LINES: [string, Partial<Moment>][] = [
     'morning ends as soon as the connection is back.',
     { isOffline: true, running: morning('ends'), hand: { type: 'ends', name: 'morning' } },
   ],
-  [
-    'morning comes back as soon as the connection does.',
-    { isOffline: true, running: morning('bringsBack') },
-  ],
+  ['morning comes back with the connection.', { isOffline: true, running: morning('bringsBack') }],
   ['11 in the last 7 days, 8 of them today.', { name: 'morning', isOffline: true }],
   ['11 in the last 7 days, 8 of them today.', { name: 'morning', running: morning('ends') }],
   [

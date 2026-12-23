@@ -5,7 +5,6 @@
   import type { Board } from '../board/board';
   import Bird from '../bird/Bird.svelte';
   import Icon from '../parts/Icon.svelte';
-  import Offline from '../parts/Offline.svelte';
   import Rated from '../parts/Rated.svelte';
   import { pressBack } from '../router';
   import { rowsOf } from '../window/choice.svelte';
@@ -59,7 +58,6 @@
   <div class="name">
     <h1 tabindex="-1">{name}</h1>
     <span class="rating"><Rated {rating} /></span>
-    <Offline {board} />
   </div>
   {#if full}<p role="status"><FullNote {full} /></p>{/if}
 </header>

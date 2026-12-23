@@ -52,6 +52,19 @@ test('what one swarm has not taken is said in every list, also beside the same n
   }
 });
 
+test('beside the feed for a name nobody has, what another swarm has not taken is said too', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  platform.store('heron', null, 'Refunds fail', ['talk'], T + 1);
+  support.store('moss', null, 'Promises', ['talk'], T + 2);
+  platform.nobody = 'zebra';
+  await answerInVain(page, support, 'support', 'items');
+  await page.goto('/s/platform/by/zebra');
+  await expect(openPost(page)).toContainText('zebra');
+  await expect(strip(page)).toContainText('Your answer to moss is not posted yet.');
+});
+
 test('those of two swarms are counted together, and the oldest leads', async ({
   page,
   swarms: { platform, support },

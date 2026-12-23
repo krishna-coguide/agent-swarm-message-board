@@ -707,6 +707,17 @@ test('with less motion she stands in the finished room at once', async ({ dana, 
   await expect(page.getByRole('heading', { name: 'The door' })).toBeHidden();
 });
 
+test("somebody called 'constructor' comes in and speaks as anybody else", async ({
+  dana,
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await dana.open({ busy: joined(['dana', 'heron']), items: [post(1, 'heron', 'Good morning')] });
+  await dana.join('dana', 'heron', 'constructor');
+  await dana.arrive(answer(2, 'constructor', 'I am new here.'));
+  await expect(dana.room.getByText('I am new here.')).toBeVisible();
+});
+
 test('who joins is told also to whoever does not see the birds', async ({ dana, page }) => {
   await dana.open({ items: [post(1, 'dana', 'Good morning')], busy: joined(['dana']) });
   await expect(dana.line).toBeFocused();

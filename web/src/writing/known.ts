@@ -6,11 +6,8 @@ import { wordFor } from '../parts/silence';
 import { swarms } from '../remembered';
 import type { Known } from './places';
 
-/** Every swarm of hers, in the order of the side. `isLoaded`: nothing more comes that would change it. */
-export function knownIn({
-  boards,
-  silent,
-}: Pick<Together, 'boards' | 'silent'>): (Known & { isLoaded: boolean })[] {
+/** Every swarm of hers, in the order of the side. */
+export function knownIn({ boards, silent }: Pick<Together, 'boards' | 'silent'>): Known[] {
   // One that is only just coming in is in neither of them, and may have the same topic.
   const names = once([...boards, ...silent, ...swarms()].map(({ swarm }) => swarm));
   return names.sort().map((swarm) => {

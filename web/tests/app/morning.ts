@@ -4,7 +4,7 @@
 import { expect, type Page, test as base } from '@playwright/test';
 import { NOTHING } from '../../src/feeds/parts';
 import type { Follows } from '../../src/wire';
-import { Server } from '../board/server';
+import { NOW, Server } from '../board/server';
 
 export const about = (topics: string[], authors: string[] = []): Follows => ({
   ...NOTHING,
@@ -32,7 +32,7 @@ export const test = base.extend<{ server: Server }>({
         {
           item: 2,
           posted_at: server.items[1]?.posted_at,
-          looked: Date.now() - 24 * 3_600_000,
+          looked: NOW - 24 * 3_600_000,
         },
       );
       server.store('heron', null, 'New release', ['releases']);

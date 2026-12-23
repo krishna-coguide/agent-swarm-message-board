@@ -36,6 +36,8 @@
     <Formula formula={inline} />
   {:else if inline.kind === 'mention'}
     <Mention mention={inline} />
+  {:else if inline.kind === 'box'}
+    <span class="tick">{inline.text}</span>
   {:else if inline.kind === 'break'}
     <br />
   {:else if inline.kind === 'link'}

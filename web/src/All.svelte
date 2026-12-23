@@ -229,7 +229,6 @@
         <AllWindow
           {together}
           {common}
-          {at}
           {room}
           words={page.words}
           open={page.open}

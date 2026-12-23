@@ -3,7 +3,7 @@
 
 import { expect, test } from '@playwright/test';
 import { ListKeeper, type Rows } from '../../src/board/list';
-import { type Merged, Merger, type Placed } from '../../src/board/merged';
+import { type Merged, Merger, type Part, type Placed } from '../../src/board/merged';
 import { isIn, type Named } from '../../src/board/named';
 import { everyPromise, randomFrom } from './random';
 
@@ -142,6 +142,7 @@ class History {
       this.list,
       () => this.swarms.filter(({ isOut }) => !isOut),
       ({ post }) => post.author === US,
+      PAGE,
     );
   }
 
@@ -163,19 +164,23 @@ class History {
     await this.settle();
     this.merger.letIn();
     await this.settle();
-    for (
-      let rounds = 0;
-      this.swarms.some(({ hasMore, isMany }) => hasMore || isMany);
-      rounds += 1
-    ) {
-      if (rounds === 100) throw new Error('never at the end');
-      this.merger.more();
-      await this.settle();
-    }
+    await this.goToEnd();
+    // What has waited meanwhile comes in too.
     this.merger.letIn();
+    await this.goToEnd();
     this.expectWhole();
     const all = this.swarms.flatMap(({ stored }) => stored);
     expect(this.shown.length).toBe(all.length);
+  }
+
+  private async goToEnd(): Promise<void> {
+    for (let rounds = 0; this.list.hasMore; rounds += 1) {
+      if (rounds === 100) throw new Error('never at the end');
+      const { length } = this.shown;
+      this.merger.more();
+      await this.settle();
+      if (this.shown.length > length + PAGE) throw new Error('too many at once');
+    }
   }
 
   private async letIn(): Promise<void> {
@@ -242,6 +247,7 @@ class History {
     this.expectWhole();
     this.expectStill(before, chance < 0.4);
     this.expectStored();
+    this.expectBrought();
     if (this.list.waiting.some(({ post }) => this.seen.has(post))) throw new Error('seen, and new');
     const isShown = (post: Post) => this.shown.some((placed) => placed.post === post);
     const inside = this.swarms.filter(({ isOut }) => !isOut);
@@ -301,6 +307,16 @@ class History {
     if (!loaded.filter(isHers).every(isShown)) throw new Error('her own does not stand there');
   }
 
+  private expectBrought(): void {
+    const waiting = new Set(this.list.waiting.map(({ post }) => post));
+    const brought = new Set(this.merger.brought().map(({ post }) => post));
+    const inside = this.swarms.filter(({ isOut }) => !isOut);
+    const loaded = inside.flatMap(({ loaded }) => loaded ?? []);
+    const due = this.list.shown ? loaded.filter((post) => !waiting.has(post)) : [];
+    if (brought.size !== due.length || !due.every((post) => brought.has(post)))
+      throw new Error('brought is not all that waits no more');
+  }
+
   private expectStored(): void {
     const isLost = ({ post }: Placed<Post>) => {
       const swarm = this.swarms.find((other) => other.swarm === post.swarm);
@@ -344,4 +360,48 @@ test('through any history of several swarms nothing moves, and nothing is missin
       throw new Error(`history ${seed}`, { cause: error });
     }
   }
+});
+
+/** All that it has, each a second after one of another swarm. */
+function partOf(swarm: string, at: number): Part<Named> {
+  const loaded = Array.from({ length: PAGE }, (_, back) => ({
+    item: PAGE - back,
+    author: 'heron',
+    posted_at: 1_000 - SWARMS.length * back - at,
+    kind: { type: 'post', title: 'a' } as const,
+  }));
+  const isThere = { hasMore: false, isMany: false, isAwaited: true };
+  return { swarm, loaded, ...isThere, more: () => {}, startAnew: () => {} };
+}
+
+test('of all that three swarms have brought one page stands there, and one more comes each time', () => {
+  const all = SWARMS.map(partOf);
+  let parts = all.map((part) =>
+    part.swarm === 'support' ? { ...part, loaded: null, isAwaited: false } : part,
+  );
+  const list: Merged<Named> = { shown: null, waiting: [], hasMore: false };
+  const merger = new Merger(
+    list,
+    () => parts,
+    () => false,
+    PAGE,
+  );
+  merger.changed();
+  expect(list.shown).toHaveLength(PAGE);
+  expect(list.hasMore).toBe(true);
+  const first = list.shown;
+  // The late one answers in between.
+  parts = all;
+  merger.changed();
+  expect(list.shown).toEqual(first);
+  merger.more();
+  expect(list.shown).toHaveLength(2 * PAGE);
+  expect(list.shown?.slice(0, PAGE)).toEqual(first);
+  // Let in, and still as far down as before.
+  merger.letIn();
+  expect(list.shown).toHaveLength(2 * PAGE);
+  expect(list.waiting).toEqual([]);
+  while (list.hasMore) merger.more();
+  const seconds = Array.from({ length: SWARMS.length * PAGE }, (_, back) => 1_000 - back);
+  expect(list.shown?.map(({ post }) => post.posted_at)).toEqual(seconds);
 });

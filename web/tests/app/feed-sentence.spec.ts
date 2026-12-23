@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, type Page } from '@playwright/test';
-import type { Server } from '../board/server';
+import { NOW, type Server } from '../board/server';
 import { laterOpen } from '../press';
 import { about, hearFeeds, MORNING, place, rows, sentence, test } from './morning';
 
@@ -260,7 +260,7 @@ test('Enter held down on Keep keeps it once, and does not open the sentence agai
   page,
   server,
 }) => {
-  await page.clock.install();
+  await page.clock.install({ time: NOW });
   await open(page, server);
   await place(page).locator('[data-word]', { hasText: 'kestrel' }).hover();
   await button(page, 'Take kestrel out').click();
@@ -280,7 +280,7 @@ test('Enter twice on the way out leaves the sentence closed, and opens it later'
   page,
   server,
 }) => {
-  await page.clock.install();
+  await page.clock.install({ time: NOW });
   await open(page, server);
   await button(page, 'morning').focus();
   for (let at = 0; at < 2; at += 1) await page.keyboard.press('Enter');

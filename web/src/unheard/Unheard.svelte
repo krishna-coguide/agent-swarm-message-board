@@ -2,6 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Bird from '../bird/Bird.svelte';
   import { HOST } from '../door/hall';
   import SignOut from '../frame/SignOut.svelte';
@@ -11,7 +12,7 @@
   import { isClosed, saysOf, type Silent } from './says';
 
   type Props = {
-    one: Silent;
+    one: Silent & { readonly back?: number | null };
     /** Where what she had begun there is seen. */
     href: string;
     isOpen: boolean;
@@ -21,8 +22,14 @@
 
   const now = getNow();
   const says = $derived(saysOf(one, now()));
+  const isBack = $derived(Boolean(one.back));
   /** Nothing can be opened but her own words. */
-  const isLink = $derived(one.hasWords && isClosed(one));
+  const isLink = $derived(one.hasWords && isClosed(one) && !isBack);
+  const first = untrack(() => says.first);
+  const isAnother = $derived(says.first !== first);
+  let height = $state(0);
+  /** What it says by now may be shorter, and nothing below it may move. */
+  const heldHeight = $derived(isAnother ? untrack(() => height) : null);
 </script>
 
 {#snippet inside()}
@@ -50,17 +57,32 @@
 {/snippet}
 
 {#if isLink}
-  <a class="row" {href} aria-current={isOpen ? 'true' : undefined} data-swarm={one.swarm}>
+  <a
+    class="row"
+    {href}
+    aria-current={isOpen ? 'true' : undefined}
+    data-swarm={one.swarm}
+    style:min-height={heldHeight && `${heldHeight}px`}
+    bind:offsetHeight={height}
+  >
     {@render inside()}
   </a>
 {:else}
-  <div class="row">{@render inside()}</div>
+  <div
+    class={{ row: true, back: isBack }}
+    style:min-height={heldHeight && `${heldHeight}px`}
+    bind:offsetHeight={height}
+  >
+    {@render inside()}
+  </div>
 {/if}
 
 <style>
   .row {
     display: grid;
     grid-template-columns: 36px 1fr;
+    /* Higher than what it says, it says that where it did before. */
+    align-content: start;
     gap: 0 14px;
     padding: 12px 20px 12px 14px;
     border-radius: 11px 0 0 11px;
@@ -128,6 +150,12 @@
     > span {
       display: inline-block;
     }
+  }
+
+  /* As a row that she has read. */
+  .back .title {
+    color: var(--text-2);
+    font-weight: 400;
   }
 
   .small {

@@ -14,14 +14,12 @@
   import AllList from './AllList.svelte';
   import { rowsOf } from './choice.svelte';
   import Columns from './Columns.svelte';
-  import type { Common } from './common.svelte';
+  import { type Common, othersSince } from './common.svelte';
   import type { Placed } from './gathered.svelte';
 
   type Props = {
     together: LiveTogether;
     common: Common;
-    /** Of the swarm she was in last. */
-    at: Board;
     room: Room;
     /** Empty if nothing is searched. */
     words: string;
@@ -37,7 +35,6 @@
   let {
     together,
     common,
-    at,
     room,
     words,
     open: asked,
@@ -120,12 +117,11 @@
 
   /** Also what the key `n` does. */
   function letIn(words: string): void {
+    const before = together.list(FEED, words).rows ?? [];
     const count = common.letIn(words);
     if (count === 0) return;
     listed?.toTop();
-    const newest = together
-      .list(FEED, words)
-      .rows?.find(({ board, row }) => row.listed.author !== board.me);
+    const [newest] = othersSince(before, together.list(FEED, words).rows ?? []);
     // After too many the list only begins to load.
     if (newest && count !== 'many')
       columns?.showFresh(besideAll(words, newest.board.swarm, newest.row.listed.item));
@@ -140,12 +136,13 @@
   open={open && { ...open, file }}
   instead={closed ? { view: herWords, turn: (pages) => hers?.turn(pages) } : null}
   closed={besideAll(words)}
-  beside={besideAll(words, open?.board.swarm ?? at.swarm)}
+  beside={besideAll(words, open?.board.swarm)}
   back={null}
   isSearch={words !== ''}
   isUnasked={asked === null}
   isInbox={false}
   isSeveral
+  among={together.boards}
   author={null}
   {newPost}
   letIn={() => letIn(words)}

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, type Page } from '@playwright/test';
-import type { Server } from '../board/server';
+import { Server } from '../board/server';
 import { post, press, T, test, waitOnce } from '../board/swarms';
 import { later } from '../press';
 
@@ -22,6 +22,15 @@ async function another(page: Page): Promise<Page> {
   await other.route('**/other', (route) => route.fulfill({ contentType: 'text/html', body: '' }));
   await other.goto('/other');
   return other;
+}
+/** Another tab of hers has gone in there. A page hears of it only if something changes. */
+async function goInElsewhere(page: Page, swarm = 'support'): Promise<void> {
+  const other = await another(page);
+  await other.evaluate((swarm) => {
+    localStorage.setItem(`name/${swarm}`, 'moss');
+    localStorage.setItem(`name/${swarm}`, 'dana');
+  }, swarm);
+  await other.close();
 }
 const keep = (page: Page, key: string, title: string) =>
   page.evaluate(
@@ -114,23 +123,25 @@ test('support lets her in again while her words are open: she stays, and nothing
   page,
   swarms: { support },
 }) => {
-  await page.goto('/');
-  await expect(row(page, /^Promises/)).toBeVisible();
+  await page.goto('/?in=support&item=1');
+  await reply(page).fill('I can call them');
   await keep(page, 'of/support/dana/draft/new', 'Hours');
   support.turnOut(CLOSED);
   await words(page).click();
-  await expect(open(page).getByRole('article')).toBeVisible();
+  await expect(open(page).getByRole('article')).toHaveCount(2);
   support.refusal = null;
-  await (
-    await another(page)
-  ).evaluate(() => {
-    localStorage.removeItem('name/support');
-    localStorage.setItem('name/support', 'dana');
-  });
+  await goInElsewhere(page);
   await expect(page.getByRole('link', { name: 'support', exact: true })).toBeVisible();
   await expect(words(page)).toHaveCount(0);
+  await expect(list(page)).toContainText('support is back');
+  await expect(row(page, /^support/)).toHaveCount(0);
   await expect(open(page)).toBeEmpty();
   await expect(page).toHaveURL('/?in=support');
+  // What stood there is where she can go on with it.
+  await page.goto('/?in=support&item=1');
+  await expect(reply(page)).toHaveValue('I can call them');
+  await page.goto('/s/support/new');
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('Hours');
 });
 
 test('the address of her words in a swarm that is not closed leads into it, once that is known', async ({
@@ -200,6 +211,10 @@ test('it refuses her since yesterday: its row stands last, and another day begin
   await page.reload();
   await expect(list(page)).toContainText(/each swarm.*Hours.*platform has a new key.*Newest/s);
   expect(await since()).toBe(first);
+  // Also when something else changes.
+  await support.cut();
+  await expect(page.getByRole('link', { name: 'support, no connection' })).toBeVisible();
+  await expect(list(page)).toContainText(/each swarm.*Hours.*platform has a new key.*Newest/s);
 
   post(support, 'mail-desk', 'Shifts', T + 30);
   platform.refusal = null;
@@ -238,7 +253,7 @@ test('all are open as often as may be: no list comes, and the rows say why', asy
   await expect(list(page).getByRole('status', { name: 'Loading' })).toHaveCount(0);
 });
 
-test('one refuses her and the other cannot be reached: the head says that, and only the first has a row', async ({
+test('one refuses her and the other cannot be reached: the foot says that, and only the first has a row', async ({
   page,
   swarms: { platform, support },
 }) => {
@@ -268,5 +283,229 @@ test('the last list is made while one is dropped: its row stands right above its
   await press(page, '1 new');
   await expect(list(page)).toContainText(/support can't be reached.*Promises/s);
   await waitOnce(page);
-  await expect(list(page)).not.toContainText("can't be reached");
+  await expect(list(page)).toContainText(/support is back.*Promises/s);
+});
+
+/** Where each of these stands, whenever that changes: seen at every frame. */
+async function film(page: Page, texts: readonly string[]): Promise<() => Promise<string[]>> {
+  const seen = await page.evaluateHandle((texts) => {
+    const seen: string[] = [];
+    const look = () => {
+      const all = [...document.querySelectorAll('section.list :is(h2, .title)')];
+      const tops = texts.map((text) => {
+        const one = all.find(({ textContent }) => textContent?.includes(text));
+        return one ? Math.round(one.getBoundingClientRect().top) : 'nowhere';
+      });
+      if (seen.at(-1) !== tops.join()) seen.push(tops.join());
+      requestAnimationFrame(look);
+    };
+    look();
+    return seen;
+  }, texts);
+  return () => seen.evaluate((seen) => seen);
+}
+async function isBack(page: Page): Promise<void> {
+  await expect(async () => {
+    await waitOnce(page);
+    await expect(list(page)).toContainText(/support is back\s*since \d\d:\d\d/, { timeout: 100 });
+  }).toPass();
+}
+const TEN = { code: 'over_limit', limit: 'connections', seconds: 45 } as const;
+const REASONS = [
+  ['its line', null, "support can't be reached"],
+  ['a new key', NEW_KEY, 'support has a new key'],
+  ['her password', { code: 'bad_credential' }, 'support needs your password again'],
+  ['ten open windows', TEN, 'support is open ten times'],
+  ['a closed door', CLOSED, 'support is closed'],
+] as const;
+for (const width of [1440, 390])
+  for (const [reason, refusal, says] of REASONS)
+    test(`${width} wide, after ${reason} the row says that support is back, and nothing moves`, async ({
+      page,
+      swarms: { platform, support },
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      if (refusal) support.refusal = refusal;
+      else support.onHello = () => false;
+      await page.goto('/');
+      await expect(list(page)).toContainText(says);
+      await expect(row(page, /^Refunds fail/)).toBeVisible();
+      const seen = await film(page, ['From each swarm', 'support ', 'Refunds fail']);
+      support.refusal = null;
+      support.onHello = () => true;
+      if (refusal && refusal !== TEN) await goInElsewhere(page);
+      await isBack(page);
+      await expect(list(page).getByRole('link', { name: /support$/ })).toHaveCount(0);
+      expect(await seen()).toHaveLength(1);
+
+      // It drops again: the old words, in the same place.
+      support.onHello = () => false;
+      await support.cut();
+      await expect(list(page)).toContainText("support can't be reached");
+      support.onHello = () => true;
+      await isBack(page);
+      expect(await seen()).toHaveLength(1);
+
+      post(platform, 'heron', 'Night shift', T + 20);
+      await list(page).getByRole('button', { name: /new$/ }).click();
+      await expect(row(page, /^Night shift/)).toBeVisible();
+      await expect(list(page)).not.toContainText('is back');
+    });
+
+test('in the Inbox too the row stays when support is back, until she comes to it once more', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  platform.store('heron', null, '@dana the plan', ['talk'], T + 5);
+  support.onHello = () => false;
+  await page.goto('/inbox');
+  await expect(list(page)).toContainText(/support can't be reached.*the plan/s);
+  const seen = await film(page, ['support ', 'the plan']);
+  support.onHello = () => true;
+  await isBack(page);
+  expect(await seen()).toHaveLength(1);
+  const lists = page.getByRole('navigation', { name: 'Lists' });
+  await lists.getByRole('link', { name: 'Feed', exact: true }).click();
+  await expect(row(page, /^Promises/)).toBeVisible();
+  await expect(list(page)).not.toContainText('is back');
+  await lists.getByRole('link', { name: /^Inbox/ }).click();
+  await expect(row(page, /the plan/)).toBeVisible();
+  await expect(list(page)).not.toContainText('is back');
+});
+
+test('the Inbox is empty until support is back with a call: until that is there the row says so, however long it takes', async ({
+  page,
+  swarms: { support },
+}) => {
+  support.store('moss', null, '@dana the export', ['talk'], T + 5);
+  support.onHello = () => false;
+  await page.goto('/inbox');
+  await expect(async () => {
+    await waitOnce(page);
+    await expect(list(page)).toContainText("support can't be reached", { timeout: 100 });
+  }).toPass();
+  const seen = await film(page, ['support ']);
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  support.onCall = () => promise;
+  support.onHello = () => true;
+  await isBack(page);
+  await waitOnce(page);
+  expect(await seen()).toHaveLength(1);
+  resolve(true);
+  await expect(row(page, /the export/)).toBeVisible();
+});
+
+test('both are back at once: both rows stay until the other order is chosen', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  const office = new Server('office');
+  await office.open(page);
+  await page.addInitScript(() => localStorage.setItem('name/office', 'dana'));
+  for (const title of ['Keys', 'Chairs']) post(office, 'wren', title, T + 5);
+  platform.refusal = NEW_KEY;
+  support.onHello = () => false;
+  await page.goto('/');
+  await expect(list(page)).toContainText(/platform has a new key.*support can't be reached/s);
+  const seen = await film(page, ['platform ', 'support ', 'Keys']);
+  platform.refusal = null;
+  support.onHello = () => true;
+  await goInElsewhere(page, 'platform');
+  await isBack(page);
+  await expect(list(page)).toContainText(/platform is back.*support is back/s);
+  expect(await seen()).toHaveLength(1);
+  await list(page).getByRole('button', { name: 'Best', exact: true }).click();
+  await expect(list(page)).not.toContainText('is back');
+});
+
+for (const comes of [true, false])
+  test(`Best is pressed while its order is still on its way: the row of support ${comes ? 'comes' : 'goes'} only with it`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    const office = new Server('office');
+    await office.open(page);
+    await page.addInitScript(() => localStorage.setItem('name/office', 'dana'));
+    for (const title of ['Keys', 'Chairs']) post(office, 'wren', title, T + 5);
+    if (!comes) support.refusal = NEW_KEY;
+    await page.goto('/');
+    await expect(row(page, /^Keys/)).toBeVisible();
+    await expect(list(page).getByRole('button', { name: 'Best', exact: true })).toBeEnabled();
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    office.onCall = ({ type }) => type !== 'ranked' || promise;
+    post(platform, 'heron', 'Night shift', T + 20);
+    await list(page).getByRole('button', { name: '1 new' }).click();
+    await expect(row(page, /^Night shift/)).toBeVisible();
+    if (comes) {
+      support.onHello = () => false;
+      await support.cut();
+      await expect(page.getByRole('link', { name: 'support, no connection' })).toBeVisible();
+    } else {
+      support.refusal = null;
+      await goInElsewhere(page);
+      await expect(list(page)).toContainText('support is back');
+    }
+    const seen = await film(page, ['support ', 'Night shift', 'Keys']);
+    await list(page).getByRole('button', { name: 'Best', exact: true }).click();
+    await page.clock.runFor(100);
+    expect(await seen()).toHaveLength(1);
+    resolve(true);
+    const says = expect(list(page));
+    if (comes) await says.toContainText("support can't be reached");
+    else await says.not.toContainText('support is back');
+  });
+
+test('nothing stands there yet: the row says that support is back, and its posts come below', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  platform.items.length = 0;
+  support.onHello = () => false;
+  await page.goto('/');
+  await expect(list(page)).toContainText("support can't be reached");
+  const seen = await film(page, ['support ']);
+  support.onHello = () => true;
+  await isBack(page);
+  await expect(row(page, /^Promises/)).toBeVisible();
+  expect(await seen()).toHaveLength(1);
+});
+
+test('with one swarm nothing says that it is back', async ({ page, swarms: { platform } }) => {
+  await page.addInitScript(() => localStorage.removeItem('name/support'));
+  await page.goto('/s/platform/');
+  await expect(row(page, /^Refunds fail/)).toBeVisible();
+  platform.onHello = () => false;
+  await platform.cut();
+  const lost = list(page).getByText(/^No connection since/);
+  await expect(lost).toBeVisible();
+  const seen = await film(page, ['Refunds fail']);
+  platform.onHello = () => true;
+  await expect(async () => {
+    await waitOnce(page);
+    await expect(lost).toHaveCount(0, { timeout: 100 });
+  }).toPass();
+  await expect(list(page)).not.toContainText('is back');
+  expect(await seen()).toHaveLength(1);
+});
+
+test('support answers again, and the page is too old for it: nobody says that it is back', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  await page.goto('/');
+  await expect(row(page, /^Promises/)).toBeVisible();
+  support.onHello = () => false;
+  await support.cut();
+  await expect(page.getByRole('link', { name: 'support, no connection' })).toBeVisible();
+  post(platform, 'heron', 'Night shift', T + 20);
+  await press(page, '1 new');
+  await expect(list(page)).toContainText("support can't be reached");
+  support.refusal = { code: 'version', server: 99 };
+  support.onHello = () => true;
+  await expect(async () => {
+    await waitOnce(page);
+    await expect(page.getByText('Qualm was updated').first()).toBeVisible({ timeout: 100 });
+  }).toPass();
+  await expect(list(page)).toContainText("support can't be reached");
+  await expect(list(page)).not.toContainText('is back');
 });

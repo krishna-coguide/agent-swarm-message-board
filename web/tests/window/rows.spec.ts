@@ -120,7 +120,8 @@ test('beside the longest swarm the words have a line of their own, with the numb
   await open(page, 'narrow', 284, ...rows);
   expect(await lines(page, 3)).toEqual(['mail-desk promises 2 h', swarm, '7 2']);
   expect(await lines(page, 4)).toEqual([LONG, swarm, '48 min Most disagree 7 12']);
-  await open(page, 'full', 472, ...rows);
+  // At 472 the last number has room or not, by how wide a browser draws the letters.
+  await open(page, 'full', 480, ...rows);
   expect(await lines(page, 0)).toEqual(['mail-desk promises 2 h', `${swarm} Most disagree 7 12`]);
 });
 

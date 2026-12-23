@@ -52,7 +52,6 @@
   );
   const { closed } = $derived(keptWords);
 
-  const list = $derived(together.list({ type: 'inbox' }, ''));
   const boardOf = (swarm: string) => together.boards.find((board) => board.swarm === swarm);
 
   // Whoever presses it in the side from elsewhere comes for what is new, and has seen its number.
@@ -86,13 +85,11 @@
 
   /** Also what the key `n` does. */
   function letIn(): void {
-    const count = inbox.letIn();
-    if (count === 0) return;
+    const come = inbox.letIn();
+    if (!come) return;
     listed?.toTop();
-    const newest = list.rows?.find(({ board, row }) => row.listed.author !== board.me);
-    // After too many the list only begins to load.
-    if (newest && count !== 'many')
-      columns?.showFresh(placeOf(newest.board.swarm, newest.row.listed.item));
+    const { newest } = come;
+    if (newest) columns?.showFresh(placeOf(newest.board.swarm, newest.item));
   }
 
   // Below all that it uses: it runs at once.
@@ -116,6 +113,7 @@
   isUnasked={asked === null}
   isInbox
   isSeveral
+  among={together.boards}
   author={null}
   {newPost}
   {letIn}

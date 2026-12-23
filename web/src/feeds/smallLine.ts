@@ -108,6 +108,24 @@ export function smallLineOf(moment: Moment, now: number): Small {
   return { said: [names ?? short, ...said], below, ...(isNew && { short }) };
 }
 
+/** Those that need most of all that can stand above her feeds while she makes room. Where there is room for
+ * each, none of the feeds moves for it. Which name needs most only the browser knows, so all of them are
+ * there. */
+export function longestOf(moment: Moment, names: readonly string[]): Moment[] {
+  const none = { hand: null, choosing: null, naming: null, running: null, last: null, full: null };
+  const free = { ...moment, ...none };
+  return [
+    { ...free, full: names.length },
+    ...names.flatMap((name): Moment[] => [
+      { ...free, hand: { type: 'ends', name } },
+      {
+        ...free,
+        last: { pressed: { type: 'ends', name }, outcome: { type: 'ended', brings: NOTHING } },
+      },
+    ]),
+  ];
+}
+
 export const spokenLine = ({ said, below }: Small): string =>
   [...said, ...(below ? [below] : [])]
     .map((bits) => bits.map(({ text }) => text).join(''))
@@ -133,7 +151,7 @@ function waiting({ type, name }: Pressed): string {
     case 'ends':
       return `${name} ends as soon as the connection is back.`;
     case 'bringsBack':
-      return `${name} comes back as soon as the connection does.`;
+      return `${name} comes back with the connection.`;
   }
 }
 

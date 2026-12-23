@@ -122,7 +122,7 @@ class History {
   }
 
   private make(): RankedMerger {
-    return new RankedMerger(this.list, () => this.swarms.filter(({ isOut }) => !isOut));
+    return new RankedMerger(this.list, () => this.swarms.filter(({ isOut }) => !isOut), PAGE);
   }
 
   private async begin(): Promise<void> {
@@ -167,6 +167,7 @@ class History {
     this.merger.more();
     await this.settle();
     this.expectStill(before, true);
+    if (this.shown.length > before.length + PAGE) throw new Error('too many at once');
     if (this.shown.length > before.length) return;
     const isOpen = ({ isOut, isAwaited, loaded, next }: Swarm) =>
       !isOut && isAwaited && (!loaded || next);
@@ -258,7 +259,7 @@ test('nobody is waited for alone while another one is missing too', () => {
   const [office, platform, support] = SWARMS.map((name) => new Swarm(name, [3, 2, 1]));
   if (!office || !platform || !support) throw new Error('three of them');
   const swarms = [office, platform, support];
-  const merger = new RankedMerger({ shown: null, hasMore: false }, () => swarms);
+  const merger = new RankedMerger({ shown: null, hasMore: false }, () => swarms, PAGE);
   office.begin();
   office.answer();
   expect(merger.awaited()).toEqual(['platform', 'support']);
@@ -270,10 +271,10 @@ test('before the list by time is there, nobody knows what waits, and it is not e
   let isLetIn: RankedPart['isLetIn'] = null;
   const part = { swarm: 'office', loaded: [post], next: null, isAwaited: true, more: () => {} };
   // Not even if nobody waits for it.
-  new RankedMerger(list, () => [{ ...part, isAwaited: false, isLetIn }]).changed();
+  new RankedMerger(list, () => [{ ...part, isAwaited: false, isLetIn }], PAGE).changed();
   expect(list.shown).toBeNull();
   const other = { ...part, swarm: 'support', isLetIn: () => true };
-  const merger = new RankedMerger(list, () => [{ ...part, isLetIn }, other]);
+  const merger = new RankedMerger(list, () => [{ ...part, isLetIn }, other], PAGE);
   merger.changed();
   expect(list.shown).toBeNull();
   isLetIn = () => true;

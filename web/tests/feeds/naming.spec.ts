@@ -10,7 +10,7 @@ async function open(page: Page, name: Case): Promise<void> {
   // Not every browser says of the first move on a page how far it went.
   await page.mouse.move(700, 20);
 }
-const lineOf = (page: Page) => page.locator('.small');
+const lineOf = (page: Page) => page.locator('.small').first();
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const pressed = (page: Page) => page.evaluate(() => window.opened.pressed.map(({ type }) => type));
 const listAt = async (page: Page) => (await page.locator('.rows').boundingBox())?.y;
@@ -274,6 +274,55 @@ test('at nineteen: as soon as one has ended she can name hers, and nothing below
   await expect(lineOf(page)).toHaveText('feed-7 has ended. The posts stay.');
   expect(await listAt(page)).toBe(before);
 });
+
+test('no room any more with her caret in the name: the line says that, and nothing of the name once there is room again', async ({
+  page,
+}) => {
+  await open(page, 'made');
+  const field = page.getByRole('textbox', { name: 'Call it' });
+  await field.click();
+  await expect(lineOf(page)).toContainText("You can't rename it later.");
+  await page.evaluate(() => {
+    const { feeds, wants } = window.opened;
+    for (let at = 1; at <= 19; at += 1) feeds.set(`feed-${at}`, wants);
+  });
+  await expect(lineOf(page)).toContainText('You have 19 feeds with a name');
+  await page.evaluate(() => void window.opened.feeds.delete('feed-1'));
+  await expect(field).toBeVisible();
+  await expect(lineOf(page)).toContainText('These would have come.');
+});
+
+for (const [name, says] of [
+  ['feed-3', 'You have 19 feeds with a name'],
+  ['morning', 'morning has ended.'],
+] as const)
+  for (const by of ['pointer', 'keyboard'] as const)
+    test(`${name} ends elsewhere while she is at its button by ${by}: the line no longer says that it would`, async ({
+      page,
+    }) => {
+      await open(page, name === 'morning' ? 'morning' : 'nineteen');
+      const end =
+        name === 'morning'
+          ? button(page, 'End this feed')
+          : page.getByRole('listitem').filter({ hasText: name }).getByRole('button');
+      await expect(end).toBeVisible();
+      await laterOpen(page);
+      if (by === 'pointer') {
+        if (name === 'feed-3') await page.getByRole('listitem').filter({ hasText: name }).hover();
+        await end.hover();
+      } else {
+        await end.focus();
+        await page.keyboard.press('Shift+Tab');
+        await page.keyboard.press('Tab');
+      }
+      await expect(lineOf(page)).toContainText(`${name} ends.`);
+      await page.evaluate((name) => {
+        const { feeds, wants } = window.opened;
+        if (name === 'feed-3') feeds.set('feed-20', wants);
+        feeds.delete(name);
+      }, name);
+      await expect(lineOf(page)).toContainText(says);
+    });
 
 for (const { width, words, name } of [
   { width: 1440, words: 'two', name: 'everything-the-customers-ask-for' },

@@ -7,6 +7,9 @@ import type { Silence } from '../board/board';
 export type SilenceWord =
   'new key' | 'signed out' | 'closed' | 'too many open' | 'new password' | 'no connection';
 
+/** Behind the name of a swarm. */
+export const UNREACHED = "can't be reached";
+
 export function wordFor(silence: Silence): SilenceWord {
   switch (silence.type) {
     case 'crowded':
