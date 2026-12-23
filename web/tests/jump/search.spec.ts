@@ -519,6 +519,8 @@ for (const hand of HANDS) {
     swarms: { support },
   }) => {
     support.store('moss', null, 'Notes', ['kes-notes']);
+    // Or kestrel would come late, now and then before the press.
+    support.members = ['dana-2', 'moss'];
     const office = new Server('office');
     await office.open(page);
     await page.addInitScript(() => localStorage.setItem('name/office', 'dana'));
