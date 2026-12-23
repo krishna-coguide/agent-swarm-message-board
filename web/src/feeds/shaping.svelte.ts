@@ -53,6 +53,8 @@ export class Shaping {
   private last = $state.raw<Moment['last']>(null);
   /** Those that have ended here, and what brings them back. */
   readonly ended = new SvelteMap<string, Follows>();
+  /** Its end is under way. It goes from her feeds before that is answered here, and keeps its row. */
+  private ending = $state.raw<readonly [string, Follows] | null>(null);
   private tried: Tried;
 
   constructor(
@@ -83,8 +85,12 @@ export class Shaping {
 
   /** Those with a name, also the ones that have ended here. */
   get others(): [string, Follows][] {
-    const named = [...this.around.feeds].filter(([name]) => !UNNAMED.includes(name));
-    return [...named, ...[...this.ended].filter(([name]) => !this.around.feeds.has(name))];
+    const { ended, ending } = this;
+    const { feeds } = this.around;
+    const named = [...feeds].filter(([name]) => !UNNAMED.includes(name));
+    const gone = [...ended];
+    if (ending && !ended.has(ending[0])) gone.push([...ending]);
+    return [...named, ...gone.filter(([name]) => !feeds.has(name))];
   }
 
   /** Here, in a terminal or in another tab. */
@@ -122,7 +128,7 @@ export class Shaping {
 
   /** A new one has no room. Her others stand below it, and stay when one of them has ended. */
   readonly needsRoom = $derived.by(
-    () => this.name === null && (this.full !== null || this.ended.size > 0),
+    () => this.name === null && (this.full !== null || this.ended.size > 0 || this.ending !== null),
   );
 
   /** What it would have brought. Null until the answer is there. */
@@ -329,8 +335,10 @@ export class Shaping {
     // What is under her hand stays: the line goes on saying it until there is an answer.
     this.last = null;
     this.done = null;
+    this.ending = press.type === 'end' ? [press.name, press.saw] : null;
     const before = this.wants;
     const outcome = await this.around.carryOut(press, pressed);
+    this.ending = null;
     this.marked = null;
     this.last = { pressed, outcome };
     const { name } = pressed;

@@ -472,6 +472,72 @@ test('at nineteen her feeds stand below it, and behind them nothing comes in uns
   await expect(rows(page)).toHaveText([/New one of hers/, /New release/]);
 });
 
+for (const [what, count, follows] of [
+  ['nineteen', 19, about(['releases'])],
+  ['twenty', 20, null],
+] as const)
+  for (const how of ['by pointer', 'by keyboard', 'its answer lost', 'refused'] as const)
+    test(`the last of ${what} feeds ends, ${how}: no row leaves the list for it, and hers stays under her hand`, async ({
+      page,
+      server,
+    }) => {
+      await page.clock.install();
+      for (let at = 2; at <= count; at += 1) server.feeds.set(`feed-${at}`, about(['quiet']));
+      if (follows) {
+        await open(page, server, follows);
+        await sentence(page).click({ position: { x: 5, y: 5 } });
+      } else await page.goto(FOLLOWING);
+      const row = place(page)
+        .getByRole('list', { name: 'Your feeds' })
+        .getByRole('listitem')
+        .filter({ hasText: 'feed-9' });
+      await expect(row).toBeVisible();
+      await place(page)
+        .locator('.rows')
+        .evaluate((list) => {
+          list.scrollTop = list.scrollHeight;
+        });
+      const gone = await place(page).evaluateHandle((list) => {
+        const gone: string[] = [];
+        new MutationObserver((changes) => {
+          for (const { removedNodes } of changes)
+            for (const node of removedNodes)
+              if (node instanceof Element && (node.matches('li') || node.querySelector('li')))
+                gone.push(node.textContent);
+        }).observe(list, { childList: true, subtree: true });
+        return gone;
+      });
+      let isLost = how === 'its answer lost';
+      server.onAnswer = ({ type }) => {
+        if (type !== 'unsubscribe' || !isLost) return true;
+        isLost = false;
+        return false;
+      };
+      if (how === 'refused') server.feeds.answer = () => ({ code: 'cannot_store' });
+      await page.mouse.move(1, 1);
+      const ends = row.getByRole('button', { name: 'End it' });
+      if (how === 'by keyboard') {
+        // By Tab, or it would not count as come by keyboard after a press of the mouse.
+        await ends.focus();
+        await page.keyboard.press('Shift+Tab');
+        await page.keyboard.press('Tab');
+      }
+      await laterOpen(page);
+      if (how !== 'by keyboard') await row.hover();
+      const top = (await row.boundingBox())?.y;
+      if (how === 'by keyboard') await page.keyboard.press('Enter');
+      else await ends.click();
+      const said = how === 'refused' ? 'feed-9 is still there.' : 'feed-9 has ended.';
+      await expect(place(page).locator('.small').first()).toContainText(said);
+      const word = how === 'refused' ? 'End it' : 'Bring it back';
+      const button = row.getByRole('button', { name: word });
+      await expect(button).toBeVisible();
+      if (how === 'by keyboard') await expect(button).toBeFocused();
+      expect(isLost).toBe(false);
+      expect(await gone.evaluate((gone) => gone)).toEqual([]);
+      expect((await row.boundingBox())?.y).toBe(top);
+    });
+
 test('twenty from the terminal and nothing followed: there are only her feeds, and she can end one', async ({
   page,
   server,
