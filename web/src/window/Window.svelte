@@ -14,7 +14,9 @@
   type Props = {
     board: Board;
     /** Of all her swarms: what one of them has refused is said wherever she is. */
-    boards?: readonly Board[];
+    boards: readonly Board[];
+    /** The same, also before this one has let her in: whether only this one can't be reached. */
+    among: readonly Board[];
     choice: Choice;
     view: View;
     go: Go;
@@ -24,7 +26,7 @@
     /** She came for a name that nobody has. */
     nobody?: string;
   };
-  let { board, boards = [board], choice, view, go, room, file, nobody }: Props = $props();
+  let { board, boards, among, choice, view, go, room, file, nobody }: Props = $props();
   const { width, moving } = $derived(room);
   let columns = $state<Columns>();
   let listed = $state<List>();
@@ -119,6 +121,7 @@
   isSearch={view.words !== ''}
   isUnasked={view.item === null}
   {isInbox}
+  {among}
   author={view.source.type === 'author' && !view.words ? view.source.name : null}
   enter={() => listed?.enter()}
   newPost={newPostIn(board.swarm, open, topicIn(view))}
@@ -130,6 +133,7 @@
       bind:this={listed}
       {board}
       {boards}
+      {among}
       {choice}
       {view}
       {open}

@@ -53,6 +53,8 @@ export class Server {
   readonly ranks = new Map<number, number>();
   /** Who is found by the beginning of a name. */
   members: string[] = [];
+  /** A name that nobody has. */
+  nobody: string | null = null;
   /** Of every author. */
   talksWith: TalksWith | null = null;
   /** Instead of `welcome`. */
@@ -179,9 +181,10 @@ export class Server {
       case 'watch':
         return { type: 'watching' };
       case 'feed': {
-        const { before, words } = call;
+        const { before, words, source } = call;
+        if (source.type === 'author' && source.name === this.nobody) return { code: 'not_found' };
         const sought = words?.toLowerCase().split(/\s+/) ?? [];
-        const all = this.rowsOf(call.source)
+        const all = this.rowsOf(source)
           .filter(({ item }) => item < (before ?? Infinity))
           .filter(({ body }) => sought.every((word) => body.toLowerCase().includes(word)));
         const rows = all.slice(-this.mostRows).reverse();
@@ -189,7 +192,7 @@ export class Server {
           type: 'feed',
           rows: rows.map((item) => this.row(item)),
           next: all.length > rows.length ? (rows.at(-1)?.item ?? null) : null,
-          talks_with: call.source.type === 'author' ? this.talksWith : null,
+          talks_with: source.type === 'author' ? this.talksWith : null,
         };
       }
       case 'read': {

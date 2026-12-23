@@ -113,6 +113,7 @@
   isUnasked={asked === null}
   isInbox
   isSeveral
+  among={together.boards}
   author={null}
   {newPost}
   {letIn}

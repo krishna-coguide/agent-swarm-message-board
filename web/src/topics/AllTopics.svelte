@@ -17,7 +17,7 @@
   import NewPostLink from '../parts/NewPostLink.svelte';
   import type { Swarm } from '../frame/swarm';
   import Elsewhere from '../parts/Elsewhere.svelte';
-  import { isCut } from '../parts/Offline.svelte';
+  import { isCut, onlyOut } from '../parts/Offline.svelte';
   import { isCovered } from '../parts/over';
   import { addressOf, newPostIn, pageAt } from '../router';
   import OfflineFoot from '../window/OfflineFoot.svelte';
@@ -34,12 +34,14 @@
 
   type Props = {
     board: Board;
+    /** Of all her swarms. */
+    among: readonly Board[];
     room: Room;
     topics: Topics;
     /** Every swarm she is in, this one among them. */
     swarms: readonly Swarm[];
   };
-  let { board, room, topics, swarms }: Props = $props();
+  let { board, among, room, topics, swarms }: Props = $props();
 
   /** From the top of the list to the end of its first row, in pixels. */
   const FIRST_NAMES = 30;
@@ -309,7 +311,7 @@
         isAway={isTyped}
         {isUnfolded}
         onunfold={() => (isUnfolded = true)}
-        isOffline={board.offlineSince !== null}
+        isOffline={board.offlineSince !== null && !onlyOut(board, among)}
         {news}
       />
     {:else}
@@ -394,7 +396,7 @@
       {/if}
     {/if}
   </div>
-  <OfflineFoot {board} />
+  <OfflineFoot {board} {among} />
 </section>
 
 <style>

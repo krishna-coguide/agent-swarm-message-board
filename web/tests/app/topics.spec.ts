@@ -491,7 +491,7 @@ for (const width of [390, 1024])
     await platform.cut();
     await expect(async () => {
       await waitOnce(page);
-      await expect(page.getByText(/^No connection since/)).toBeVisible({ timeout: 100 });
+      await expect(page.getByText("can't be reached,")).toBeVisible({ timeout: 100 });
     }).toPass();
     expect([await sentence.boundingBox(), await first.boundingBox()]).toEqual(stood);
     expect(await head(page).boundingBox()).toEqual(name);

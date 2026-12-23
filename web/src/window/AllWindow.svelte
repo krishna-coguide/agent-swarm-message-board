@@ -142,6 +142,7 @@
   isUnasked={asked === null}
   isInbox={false}
   isSeveral
+  among={together.boards}
   author={null}
   {newPost}
   letIn={() => letIn(words)}

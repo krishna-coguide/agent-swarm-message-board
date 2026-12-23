@@ -16,7 +16,7 @@
   import Icon from '../parts/Icon.svelte';
   import { keepWriting } from '../parts/double';
   import { isForInput, isInSearch, isTyping } from '../parts/keys';
-  import Offline from '../parts/Offline.svelte';
+  import Offline, { onlyOut } from '../parts/Offline.svelte';
   import Outdated from '../parts/Outdated.svelte';
   import { goBackTo, goTo } from '../router';
   import Nowhere from './Nowhere.svelte';
@@ -51,6 +51,8 @@
     isInbox: boolean;
     /** Rows of several swarms stand together, so the open post says its own where its row is out of sight. */
     isSeveral?: boolean;
+    /** Her boards in all her swarms. */
+    among: readonly Board[];
     /** Whose page the list is. */
     author: string | null;
     newPost: string;
@@ -76,6 +78,7 @@
     isUnasked,
     isInbox,
     isSeveral = false,
+    among,
     author,
     newPost,
     enter = () => {},
@@ -83,6 +86,10 @@
     kept,
   }: Props = $props();
   const { width, isUnfolded, isBehind, covered } = $derived(room);
+
+  /** The way back with its arrow, three dots and the gaps, in pixels. */
+  const BACK_PX = 80;
+  let wayWidth = $state(Infinity);
 
   const board = $derived(open?.board);
   const key = $derived(open && keyOf(open.board.swarm, open.item));
@@ -251,14 +258,18 @@
   {@render list(isTouched)}
   <section class="post" aria-label="Open post">
     {#if width === 'phone' && !opened}
-      <div class="way">
+      <div class="way" bind:clientWidth={wayWidth}>
         <button type="button" data-leads onclick={() => goBackTo(closed)}>
           <Icon name="back" size={20} /><b>{name}</b>
         </button>
         {#if open && isSeveral && open.board.offlineSince === null}
           <span class="swarm"><Icon name="swarm" size={13} />{open.board.swarm}</span>
         {:else if open}
-          <Offline board={open.board} />
+          <Offline
+            board={open.board}
+            swarm={onlyOut(open.board, among)}
+            room={wayWidth - BACK_PX}
+          />
         {/if}
       </div>
       {#if open?.board.isOutdated}

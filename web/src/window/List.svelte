@@ -78,6 +78,7 @@
     board: Board;
     /** Of all her swarms. */
     boards: readonly Board[];
+    among: readonly Board[];
     choice: Choice;
     view: View;
     /** What is really open. Without an item in the address it is the first of the list. */
@@ -95,6 +96,7 @@
   let {
     board,
     boards,
+    among,
     choice,
     view,
     open,
@@ -391,7 +393,7 @@
 />
 
 {#snippet foot()}
-  <OfflineFoot {board} />
+  <OfflineFoot {board} {among} />
   <Late {boards} open={placedOpen} />
 {/snippet}
 
