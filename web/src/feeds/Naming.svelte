@@ -3,12 +3,13 @@
 
 <script lang="ts">
   import { LIMITS } from '../board/contract';
+  import { getNow } from '../parts/clock.svelte';
   import { isSecondPress } from '../parts/double';
   import { isForInput } from '../parts/keys';
   import { namesOnly } from '../parts/name';
   import type { Follows } from '../wire';
   import type { Shaping } from './shaping.svelte';
-  import type { Moment, Small } from './smallLine';
+  import { longestOf, type Moment, type Small, smallLineOf } from './smallLine';
   import SmallLine from './SmallLine.svelte';
   import Spot from './Spot.svelte';
 
@@ -21,6 +22,7 @@
   };
   let { shaping, moment, small, before, onback }: Props = $props();
 
+  const now = getNow();
   const WORDS = { keeps: 'Keep', ends: 'End this feed', bringsBack: 'Bring it back' };
 
   const { name, button, isResting, isEnded, called, hand } = $derived(shaping);
@@ -67,61 +69,87 @@
 
 <svelte:window {onpointerdown} />
 
+<!-- Also where the field does not stand yet: its name begins behind these words. -->
+<span class="called ruler" aria-hidden="true" bind:offsetWidth={start}>Call it&nbsp;</span>
 <div class={['naming', shaping.needsRoom && 'full']}>
-  {#if button}
-    <div class={['line', name === null && 'new']}>
-      {#if name !== null}
-        <p class={['called', isEnded && 'ended']}>
-          {isEnded ? 'You called it' : 'You call it'} <b>{name}</b>.
-        </p>
-      {:else}
-        <div class="called" style:--start="{start}px">
-          <label for="feed-name" bind:offsetWidth={start}>Call it&nbsp;</label>
-          <span class={['name', !called && 'none']} aria-hidden="true">{called || '…'}</span>
-          <textarea
-            id="feed-name"
-            rows="1"
-            value={called}
-            maxlength={LIMITS.name_max_chars}
-            autocapitalize="none"
-            autocomplete="off"
-            spellcheck="false"
-            aria-invalid={moment.naming?.problem ? true : undefined}
-            onfocus={() => shaping.call(true)}
-            onblur={() => shaping.call(false)}
-            {onkeydown}
-            {@attach nameOnly}></textarea>
+  <div class="stands">
+    {#if button}
+      <div class={['line', name === null && 'new']}>
+        {#if name !== null}
+          <p class={['called', isEnded && 'ended']}>
+            {isEnded ? 'You called it' : 'You call it'} <b>{name}</b>.
+          </p>
+        {:else}
+          <div class="called" style:--start="{start}px">
+            <label for="feed-name">Call it&nbsp;</label>
+            <span class={['name', !called && 'none']} aria-hidden="true">{called || '…'}</span>
+            <textarea
+              id="feed-name"
+              rows="1"
+              value={called}
+              maxlength={LIMITS.name_max_chars}
+              autocapitalize="none"
+              autocomplete="off"
+              spellcheck="false"
+              aria-invalid={moment.naming?.problem ? true : undefined}
+              onfocus={() => shaping.call(true)}
+              onblur={() => shaping.call(false)}
+              {onkeydown}
+              {@attach nameOnly}></textarea>
+          </div>
+        {/if}
+        <div
+          bind:this={spot}
+          class={[
+            'spot',
+            button === 'keeps' && 'main',
+            isResting && 'resting',
+            (isHere || isAsked) && 'lit',
+          ]}
+        >
+          <Spot
+            word={isAsked ? 'End it' : WORDS[button]}
+            {isResting}
+            {isSaid}
+            onpress={press}
+            onpoint={(isOn) => {
+              isHere = isOn;
+              point(isOn);
+            }}
+          />
         </div>
-      {/if}
-      <div
-        bind:this={spot}
-        class={[
-          'spot',
-          button === 'keeps' && 'main',
-          isResting && 'resting',
-          (isHere || isAsked) && 'lit',
-        ]}
-      >
-        <Spot
-          word={isAsked ? 'End it' : WORDS[button]}
-          {isResting}
-          {isSaid}
-          onpress={press}
-          onpoint={(isOn) => {
-            isHere = isOn;
-            point(isOn);
-          }}
-        />
       </div>
-    </div>
+    {/if}
+    <SmallLine {small} {before} {onback} />
+  </div>
+  {#if shaping.needsRoom}
+    {#each longestOf(moment, shaping.names) as most, at (at)}
+      <div class="stands unseen">
+        <!-- `Call it` comes as soon as one has ended. -->
+        {#if most.last}
+          <div class="line new">
+            <div class="called" style:--start="{start}px">
+              <span class="name">{called || '…'}</span>
+            </div>
+            <div class="spot main"><button type="button">{WORDS.keeps}</button></div>
+          </div>
+        {/if}
+        <SmallLine small={smallLineOf(most, now())} before="" onback={() => {}} />
+      </div>
+    {/each}
   {/if}
-  <SmallLine {small} {before} {onback} />
 </div>
 
 <style>
   /* Or the margin of its first line would lie outside of it. */
-  .naming {
+  .stands {
     display: flow-root;
+    grid-area: 1 / 1;
+    min-width: 0;
+  }
+
+  .unseen {
+    visibility: hidden;
   }
 
   .line {
@@ -135,7 +163,7 @@
     margin-top: 6px;
   }
 
-  .naming > :global(.small:first-child) {
+  .stands > :global(.small:first-child) {
     padding-top: 10px;
   }
 
@@ -148,6 +176,11 @@
     font-weight: 500;
     letter-spacing: -0.01em;
     line-height: 34px;
+  }
+
+  .ruler {
+    position: absolute;
+    visibility: hidden;
   }
 
   label {
@@ -261,11 +294,11 @@
     background: var(--on);
   }
 
-  /* Where her feeds stand below it: `Call it` comes as soon as one has ended, and none of them moves. */
+  /* Her feeds stand below it, and none of them moves. */
   .full {
-    min-height: 68px;
+    display: grid;
 
-    > :global(.small) {
+    > .stands > :global(.small) {
       min-height: 18px;
     }
   }

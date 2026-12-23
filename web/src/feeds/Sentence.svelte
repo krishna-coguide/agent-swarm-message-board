@@ -140,6 +140,13 @@
   const canEndingBreak = $derived(
     ending.some((one) => one.type === 'word' && textOf(one.word).length > WHOLE_MAX),
   );
+  /** It ends there, and is not to go on. */
+  const isWhole = $derived(shaping.isNaming || !canAdd);
+  /** Where her feeds stand below it, its place stays free while she names it. It would come back on her way
+   * to them, and move them. */
+  const hasPlus = $derived(
+    canAdd && !choosing && !isNothing(wants) && (!shaping.isNaming || shaping.needsRoom),
+  );
   const words = $derived(tokens.flatMap((token) => (token.type === 'word' ? [token] : [])));
 
   function mark(part: Follows | null, byKeys = false): void {
@@ -291,11 +298,11 @@
   {#each tokens.slice(0, Math.max(0, lastWord)) as one, at (at)}{@render token(one)}{/each}<span
     class={{ whole: !canEndingBreak }}
   >
-    {#each ending as one, at (at)}{@render token(
-        one,
-      )}{/each}{#if shaping.isNaming || wants.everything || !canAdd}.{:else if !choosing && !isNothing(wants)}<span
-        class="on"
+    {#each ending as one, at (at)}{@render token(one)}{/each}{#if isWhole}<span
+        class={{ over: hasPlus }}
       >
+        .
+      </span>{/if}{#if hasPlus}<span class={['on', isWhole && 'unseen']}>
         &nbsp;and&nbsp;<button
           type="button"
           class="plus"
@@ -392,6 +399,15 @@
     color: var(--text-2);
     font-weight: 500;
     white-space: pre-wrap;
+  }
+
+  .unseen {
+    visibility: hidden;
+  }
+
+  /* What stands behind it does not move for it. */
+  .over {
+    position: absolute;
   }
 
   .on {

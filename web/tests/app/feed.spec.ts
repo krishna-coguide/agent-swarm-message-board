@@ -295,7 +295,7 @@ test('without a line it rests, and once pressed it comes back as soon as there i
   await bringBack(page).click();
   server.onHello = () => false;
   held.resolve(false);
-  const waits = 'morning comes back as soon as the connection does.';
+  const waits = 'morning comes back with the connection.';
   await expect(place(page).getByText(waits).first()).toBeVisible();
   await expect(bringBack(page)).toHaveAttribute('aria-disabled', 'true');
   server.onCall = () => true;

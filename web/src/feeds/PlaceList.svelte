@@ -24,12 +24,12 @@
   import { byLastHeard } from './choices';
   import EndLine from './EndLine.svelte';
   import OpenSentenceShown from './OpenSentence.svelte';
-  import { isNothing, NOTHING } from './parts';
+  import { isNothing } from './parts';
   import PlaceHead, { type Stands } from './PlaceHead.svelte';
   import type { OpenSentence } from './presses.svelte';
   import type { Reading } from './reading.svelte';
   import { isMany } from './sentence';
-  import { type Moment, smallLineOf } from './smallLine';
+  import { longestOf, type Moment, smallLineOf } from './smallLine';
   import SmallLine from './SmallLine.svelte';
 
   type Props = {
@@ -116,22 +116,6 @@
     const { isEnded, leaving, wants } = sentence.shaping;
     if (isEnded || leaving.includes(row.listed.item)) return true;
     return !isLiving && !wants.everything && broughtBy(wants, row) === null;
-  }
-
-  /** Those that need most of all that can stand in the place of the sentence. It has room for each, so none
-   * of her feeds moves for it. Which name needs most only the browser knows, so all of them are there. */
-  function longestOf(moment: Moment, feeds: readonly [string, Follows][]): Moment[] {
-    const atRest = { ...moment, hand: null, running: null, last: null, full: moment.places };
-    return [
-      atRest,
-      ...feeds.flatMap(([name]): Moment[] => [
-        { ...atRest, hand: { type: 'ends', name } },
-        {
-          ...atRest,
-          last: { pressed: { type: 'ends', name }, outcome: { type: 'ended', brings: NOTHING } },
-        },
-      ]),
-    ];
   }
 
   function choose(isBest: boolean): void {
@@ -237,7 +221,7 @@
     <div class="whys">
       <!-- To follow something she needs only one of all places, and nineteen are not too many. -->
       {@render line({ ...moment, full: full === places ? full : null })}
-      {#each longestOf(moment, sentence.shaping.others) as most, at (at)}
+      {#each longestOf(moment, sentence.shaping.names) as most, at (at)}
         <div class="unseen">{@render line(most)}</div>
       {/each}
     </div>

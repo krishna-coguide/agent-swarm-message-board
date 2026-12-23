@@ -44,7 +44,7 @@ const CASES = {
     stands: {
       ...ENDED,
       isResting: true,
-      said: 'morning comes back as soon as the connection does.',
+      said: 'morning comes back with the connection.',
     },
   },
   refused: {

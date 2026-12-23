@@ -618,7 +618,7 @@ test('twenty from the terminal after she has begun one: hers stands there, and h
   );
   await page.goto(FOLLOWING);
   await expect(words(page)).toHaveText([/releases/]);
-  const line = place(page).locator('.small');
+  const line = place(page).locator('.small').first();
   await expect(line).toContainText('End two, and this one has its place.');
   await page.mouse.move(1, 1);
   for (const name of ['feed-7', 'feed-8']) {
@@ -806,6 +806,101 @@ test.describe('on the phone', () => {
       // Or it would show nothing.
       expect(new Set(heights).size).toBeGreaterThan(1);
       expect(new Set(tops).size).toBe(1);
+    });
+
+  for (const [width, name, called] of [
+    [390, `a${'m'.repeat(31)}`, ''],
+    [320, `a${'m'.repeat(31)}`, ''],
+    [390, 'feed-1', 'm'.repeat(32)],
+  ] as const)
+    test(`at nineteen and ${width} none of her feeds moves when ${name} ends, with ${called || 'nothing'} as the new name`, async ({
+      page,
+      server,
+    }) => {
+      await page.clock.install();
+      await page.setViewportSize({ width, height: 844 });
+      for (let at = 20; at <= 35; at += 1) server.feeds.set(`feed-${at}`, about(['quiet']));
+      server.feeds.set(name, about(['quiet']));
+      await open(page, server);
+      await sentence(page).tap({ position: { x: 5, y: 5 } });
+      if (called) {
+        const field = page.getByRole('textbox', { name: 'Call it' });
+        await field.fill(called);
+        await field.blur();
+      }
+      server.feeds.set('evening', about(['quiet']));
+      await hearFeeds(page, server);
+      const small = place(page).locator('.small').first();
+      await expect(small).toContainText('there is no room for more.');
+      const row = place(page).getByRole('listitem').filter({ hasText: name });
+      const top = async () => (await row.boundingBox())?.y;
+      const before = await top();
+      await laterOpen(page);
+      await row.tap();
+      await expect(small).toContainText(`${name} ends.`);
+      expect(await top()).toBe(before);
+      await laterOpen(page);
+      await row.getByRole('button', { name: 'End it' }).tap();
+      await expect(small).toContainText(`${name} has ended.`);
+      await expect(place(page).getByRole('button', { name: 'Keep' })).toBeVisible();
+      expect(await top()).toBe(before);
+    });
+
+  for (const width of [390, 320])
+    test(`nor at ${width} where she opens the page anew with a long name begun`, async ({
+      page,
+      server,
+    }) => {
+      const called = `a${'m'.repeat(27)}`;
+      await page.clock.install();
+      await page.setViewportSize({ width, height: 844 });
+      await open(page, server);
+      await sentence(page).tap({ position: { x: 5, y: 5 } });
+      await page.getByRole('textbox', { name: 'Call it' }).fill(called);
+      for (let at = 20; at <= 37; at += 1) server.feeds.set(`feed-${at}`, about(['quiet']));
+      await page.reload();
+      await sentence(page).tap({ position: { x: 5, y: 5 } });
+      const small = place(page).locator('.small').first();
+      await expect(small).toContainText('there is no room for more.');
+      const row = place(page).getByRole('listitem').filter({ hasText: 'feed-20' });
+      const top = async () => (await row.boundingBox())?.y;
+      const before = await top();
+      await laterOpen(page);
+      await row.tap();
+      await laterOpen(page);
+      await row.getByRole('button', { name: 'End it' }).tap();
+      await expect(small).toContainText('feed-20 has ended.');
+      await expect(page.getByRole('textbox', { name: 'Call it' })).toHaveValue(called);
+      expect(await top()).toBe(before);
+    });
+
+  for (const width of [1024, 320])
+    test(`nor at ${width} on her way to them out of the name, whatever has stood there meanwhile`, async ({
+      page,
+      server,
+    }) => {
+      await page.clock.install();
+      await page.setViewportSize({ width, height: 844 });
+      for (let at = 20; at <= 37; at += 1) server.feeds.set(`feed-${at}`, about(['quiet']));
+      await open(page, server);
+      await sentence(page).click({ position: { x: 5, y: 5 } });
+      const row = (name: string) => place(page).getByRole('listitem').filter({ hasText: name });
+      await laterOpen(page);
+      await row('feed-20').tap();
+      await laterOpen(page);
+      await row('feed-20').getByRole('button', { name: 'End it' }).tap();
+      const small = place(page).locator('.small').first();
+      await expect(small).toContainText('feed-20 has ended.');
+      const top = async () => (await row('feed-21').boundingBox())?.y ?? 0;
+      const atRest = await top();
+      const field = page.getByRole('textbox', { name: 'Call it' });
+      await field.fill('payments-of-the-day-now');
+      await expect(small).toContainText("You can't rename it later.");
+      const before = await top();
+      expect(before).toBeGreaterThanOrEqual(atRest);
+      await field.blur();
+      await expect(small).not.toContainText("You can't rename it later.");
+      expect(await top()).toBe(before);
     });
 
   test('what has come above behind a post leaves the row she comes back to at its height', async ({

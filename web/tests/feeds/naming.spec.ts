@@ -10,7 +10,7 @@ async function open(page: Page, name: Case): Promise<void> {
   // Not every browser says of the first move on a page how far it went.
   await page.mouse.move(700, 20);
 }
-const lineOf = (page: Page) => page.locator('.small');
+const lineOf = (page: Page) => page.locator('.small').first();
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const pressed = (page: Page) => page.evaluate(() => window.opened.pressed.map(({ type }) => type));
 const listAt = async (page: Page) => (await page.locator('.rows').boundingBox())?.y;

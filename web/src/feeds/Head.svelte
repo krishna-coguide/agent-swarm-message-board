@@ -38,6 +38,10 @@
     if (isByKey) sentence.focus();
   }
 
+  // Each is one and the same, or with every letter it would begin anew.
+  const roomForNames = keepsRoom(1);
+  const roomForWords = keepsRoom(0);
+
   const now = getNow();
   const moment = $derived(shaping.momentAt(now()));
   const small = $derived(smallLineOf(moment, now()));
@@ -53,8 +57,9 @@
     </button>
     {@render beside?.()}
   </div>
-  <!-- While she chooses, no name slips away from under her hand. -->
-  <div {@attach shaping.choosing && keepsRoom}>
+  <!-- While she chooses, no name slips away from under her hand, nor does one of her feeds on her way to it
+    out of the name: only what she writes makes the head higher. -->
+  <div {@attach shaping.choosing ? roomForNames : shaping.needsRoom && roomForWords}>
     <div class="all">
       <Sentence
         bind:this={sentence}

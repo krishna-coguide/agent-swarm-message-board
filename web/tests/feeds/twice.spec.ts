@@ -46,7 +46,7 @@ for (const key of ['Enter', 'Space'])
     test(`${key} ${how} counts once, whatever the next word is`, async ({ page }) => {
       await page.goto('/naming/?case=morning');
       await button(page, 'End this feed').focus();
-      await expect(page.locator('.small')).toContainText('morning ends.');
+      await expect(page.locator('.small').first()).toContainText('morning ends.');
       await laterOpen(page);
       await press(page, key);
       await expect(button(page, 'Bring it back')).toBeFocused();
@@ -68,7 +68,7 @@ test('Enter twice where it only asks does not end it', async ({ page }) => {
   await expect(button(page, 'End this feed')).toBeFocused();
   await laterOpen(page);
   await twice(page, 'Enter');
-  await expect(page.locator('.small')).toContainText('morning ends.');
+  await expect(page.locator('.small').first()).toContainText('morning ends.');
   expect(await pressed(page)).toEqual(['end', 'make']);
 });
 
@@ -89,7 +89,7 @@ test('two taps of a pen that moves in the first one only ask', async ({ page, br
   await send('mouseReleased', 2);
   await send('mousePressed', 2);
   await send('mouseReleased', 2);
-  await expect(page.locator('.small')).toContainText('morning ends.');
+  await expect(page.locator('.small').first()).toContainText('morning ends.');
   expect(await pressed(page)).toEqual([]);
 });
 
@@ -105,7 +105,7 @@ test.describe('with a finger', () => {
     const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
     await page.touchscreen.tap(x, y);
     await page.touchscreen.tap(x, y);
-    await expect(page.locator('.small')).toContainText('feed-3 ends.');
+    await expect(page.locator('.small').first()).toContainText('feed-3 ends.');
     expect(await pressed(page)).toEqual([]);
   });
 
@@ -133,7 +133,7 @@ test.describe('with a finger', () => {
     await page.goto('/naming/?case=morning');
     await page.getByLabel('What you want to hear about').focus();
     await page.keyboard.press('Tab');
-    await expect(page.locator('.small')).toContainText('morning ends.');
+    await expect(page.locator('.small').first()).toContainText('morning ends.');
     await laterOpen(page);
     const box = await button(page, 'End this feed').boundingBox();
     if (!box) throw new Error('no button');
@@ -142,7 +142,7 @@ test.describe('with a finger', () => {
     await tap();
     await expect(button(page, 'Bring it back')).toBeVisible();
     await tap();
-    await expect(page.locator('.small')).toContainText('morning has ended.');
+    await expect(page.locator('.small').first()).toContainText('morning has ended.');
     expect(await pressed(page)).toEqual(['end']);
   });
 
@@ -158,7 +158,7 @@ test.describe('with a finger', () => {
     await tap();
     await expect(button(page, 'End it')).toBeVisible();
     await tap();
-    await expect(page.locator('.small')).toContainText('morning ends.');
+    await expect(page.locator('.small').first()).toContainText('morning ends.');
     await expect(button(page, 'End it')).toBeVisible();
     await later(page);
     await tap();

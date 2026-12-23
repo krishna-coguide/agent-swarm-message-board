@@ -5,7 +5,7 @@ import { expect, type Page, test } from '@playwright/test';
 import { laterOpen } from '../press';
 
 const field = (page: Page) => page.getByLabel('What you want to hear about');
-const line = (page: Page) => page.locator('.small');
+const line = (page: Page) => page.locator('.small').first();
 const names = (page: Page) => page.getByRole('option').locator('b').allTextContents();
 const marked = (page: Page) => page.locator('[role=option][aria-selected=true] b');
 const wants = (page: Page) =>

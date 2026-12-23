@@ -93,6 +93,10 @@ export class Shaping {
     return [...named, ...gone.filter(([name]) => !feeds.has(name))];
   }
 
+  get names(): string[] {
+    return this.others.map(([name]) => name);
+  }
+
   /** Here, in a terminal or in another tab. */
   readonly isEnded = $derived.by(
     () => this.name !== null && (this.ended.has(this.name) || !this.around.feeds.has(this.name)),
