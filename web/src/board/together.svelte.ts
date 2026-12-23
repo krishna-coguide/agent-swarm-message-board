@@ -15,6 +15,7 @@ import {
 } from '../remembered';
 import { Met } from '../jump/met';
 import type { Lit } from '../jump/search.svelte';
+import { askForUpdate } from '../parts/updated.svelte';
 import { Anywhere, LivePlaceless } from './anywhere.svelte';
 import { apart } from './apart.svelte';
 import { isIn } from './begun';
@@ -165,6 +166,12 @@ export class LiveTogether implements Together {
           this.met.forget();
         }
         before = there;
+      });
+      let wasCut = false;
+      $effect(() => {
+        const isCut = this.known.some(({ silence }) => silence?.type === 'unreached');
+        if (wasCut && !isCut) void askForUpdate();
+        wasCut = isCut;
       });
       $effect(() => {
         for (const { mine } of this.known) void mine;
