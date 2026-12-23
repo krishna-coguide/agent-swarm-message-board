@@ -8,6 +8,7 @@
   import Entry from './Entry.svelte';
   import Frame from './frame/Frame.svelte';
   import { swarmsOf } from './frame/swarm';
+  import { Jump } from './jump/search.svelte';
   import Leaving from './Leaving.svelte';
   import { isForInput, isTyping } from './parts/keys';
   import { isMarked, type Remembered, swarms } from './remembered';
@@ -114,6 +115,33 @@
     signingOut(together, leaving, remembered.length > 1);
   const signOut = $derived(signOutFrom(remembered.map(({ swarm }) => swarm)));
 
+  const searched = () => (page.type === 'all' ? page.words : '');
+  /** Where two letters lead while she is in none of them. */
+  const jump = untrack(
+    () =>
+      new Jump({
+        together,
+        open: null,
+        at: () => at,
+        words: searched,
+        address: () => (page.type === 'all' ? page.list : page.type),
+        isTopics: () => false,
+        below: () => {
+          const { rows } = together.list({ type: 'swarm' }, searched());
+          if (!rows) return null;
+          return rows.map(
+            ({ board: { swarm }, row }) =>
+              ({ kind: 'post', item: row.listed.item, swarm }) as const,
+          );
+        },
+        hrefBelow: (goal) => {
+          if (goal.kind === 'search') return besideAll(searched());
+          return besideAll(searched(), goal.swarm, goal.item);
+        },
+        stood: () => common,
+      }),
+  );
+
   const isWriting = $derived(page.type === 'newAmong');
   let stood = untrack(() => isWriting);
   // As in Swarm: what she pressed is gone with the page before.
@@ -171,6 +199,7 @@
     swarms={known}
     {signOut}
     renewing={null}
+    {jump}
   >
     {#snippet children(room)}
       {#if page.type === 'newAmong'}

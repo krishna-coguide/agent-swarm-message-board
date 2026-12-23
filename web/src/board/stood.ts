@@ -1,6 +1,7 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import type { Lit } from '../jump/search.svelte';
 import type { Left } from '../topics/made.svelte';
 
 /** Where she was in the window. It outlives the rows while she is sent away for a moment, and goes with
@@ -17,6 +18,8 @@ export type Stood = {
   pressed: string | null;
   /** The page of all topics. */
   readonly topics: Left;
+  /** In each search that she has left by Enter. */
+  readonly lit: Lit;
 };
 
 export const nowhere = (): Stood => ({
@@ -25,4 +28,5 @@ export const nowhere = (): Stood => ({
   kept: { whole: [], key: null, top: 0 },
   pressed: null,
   topics: { words: '', place: 0, page: null, step: undefined },
+  lit: {},
 });

@@ -19,12 +19,14 @@
   import { FOLLOWING } from './frame/leads';
   import { swarmsOf } from './frame/swarm';
   import { followWidth } from './frame/width';
+  import { Jump } from './jump/search.svelte';
   import { isForInput, isTyping } from './parts/keys';
   import Elsewhere from './parts/Elsewhere.svelte';
   import Offline from './parts/Offline.svelte';
   import { rememberOpen, swarms } from './remembered';
   import {
     addressOf,
+    besideAll,
     type Go,
     goTo,
     newPostIn,
@@ -41,7 +43,7 @@
   import Below from './topics/Below.svelte';
   import { Topics } from './topics/made.svelte';
   import type { Saving } from './unheard/saving.svelte';
-  import { Choice, keyOf } from './window/choice.svelte';
+  import { Choice, keyOf, rowsOf } from './window/choice.svelte';
   import { type Common, isNeverCalled } from './window/common.svelte';
   import EmptyTopic from './window/EmptyTopic.svelte';
   import InboxWindow from './window/InboxWindow.svelte';
@@ -185,6 +187,41 @@
   const newsIn = (name: string) =>
     others.find((other) => other.swarm === name)?.list({ type: 'swarm' }, '').news ?? 0;
   const known = $derived(swarmsOf(remembered, together, newsIn));
+
+  const FEED = { type: 'swarm' } as const;
+  const searched = () =>
+    page.type === 'topics' ? (topics?.typing.words ?? '') : (view?.words ?? '');
+  /** Where two letters lead, from whatever page of this swarm. */
+  const jump = untrack(
+    () =>
+      new Jump({
+        together,
+        open: swarm,
+        at: () => shown,
+        words: searched,
+        address: () =>
+          view ? addressOf(swarm, { ...view, words: '', item: null }) : `${swarm} ${page.type}`,
+        isTopics: () => page.type === 'topics',
+        below: () => {
+          if (page.type === 'topics') return topics?.typing.canSearch ? [{ kind: 'search' }] : [];
+          const list = shown?.list(FEED, searched());
+          if (!list?.rows) return null;
+          return rowsOf(list).map(
+            ({ listed }) => ({ kind: 'post', item: listed.item, swarm }) as const,
+          );
+        },
+        hrefBelow: (goal) => {
+          if (goal.kind === 'post')
+            return addressOf(swarm, { source: FEED, words: searched(), item: goal.item });
+          const words = searched().trim();
+          // What this swarm does not have another one may.
+          return isSeveral
+            ? besideAll(words)
+            : addressOf(swarm, { source: FEED, words, item: null });
+        },
+        stood: () => board?.stood ?? { lit: {} },
+      }),
+  );
 
   const go: Go = (next, history) => goTo(addressOf(swarm, next), history);
   // What she reads beside the Inbox stays beside the feed, in which she searches from there. One of
@@ -346,6 +383,7 @@
         {renewing}
         isBehind={isStill}
         {finding}
+        {jump}
         isBare={isRoom || isBeginning || page.type === 'new'}
         isComing={seat !== null}
         invite={isRoom ? invite : undefined}

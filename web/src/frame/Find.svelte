@@ -17,6 +17,7 @@
 
 <script lang="ts">
   import Icon from '../parts/Icon.svelte';
+  import type { Jump } from '../jump/search.svelte';
   import { isForInput } from '../parts/keys';
 
   type Props = Pick<Finding, 'words' | 'hear'> &
@@ -28,8 +29,20 @@
       onleave?: () => void;
       /** Somebody has asked for it from elsewhere, to write in it at once. */
       isAsked?: boolean;
+      /** Where the letters lead. */
+      jump?: Jump;
     };
-  let { words, hear, press, below, onfocus, onblur, onleave, isAsked = false }: Props = $props();
+  let {
+    words,
+    hear,
+    press,
+    below,
+    onfocus,
+    onblur,
+    onleave,
+    isAsked = false,
+    jump,
+  }: Props = $props();
 
   let field = $state<HTMLInputElement>();
 
@@ -41,10 +54,37 @@
     if (isAsked) focus();
   });
 
+  function type(typed: string): void {
+    jump?.heard();
+    hear(typed);
+  }
+
   function empty(): void {
-    hear('');
+    type('');
     focus();
   }
+
+  /** Not state: whoever takes the field away takes what was handed to it first. */
+  let entered: Jump | undefined;
+
+  function enter(): void {
+    entered = jump;
+    if (entered) entered.isInField = true;
+    onfocus?.();
+  }
+
+  function leave(): void {
+    // She only looks at another window.
+    if (!document.hasFocus()) return;
+    if (entered) entered.isInField = false;
+    entered = undefined;
+    onblur?.();
+  }
+
+  // Firefox and WebKit don't tell when it goes with the cursor in it.
+  $effect(() => () => {
+    if (entered) entered.isInField = false;
+  });
 
   function hearKey(event: KeyboardEvent): void {
     press?.(event);
@@ -59,9 +99,9 @@
     <Icon name="search" size={17} />
     <input
       bind:this={field}
-      bind:value={() => words, (typed) => hear(typed)}
-      {onfocus}
-      onblur={() => document.hasFocus() && onblur?.()}
+      bind:value={() => words, type}
+      onfocus={enter}
+      onblur={leave}
       onkeydown={hearKey}
       aria-label="Search"
       placeholder="Search"

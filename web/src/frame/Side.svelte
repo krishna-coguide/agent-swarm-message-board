@@ -23,6 +23,7 @@
   import type { Renewing } from '../door/renewal';
   import type { SigningOut } from '../signOut';
   import type * as Wire from '../wire';
+  import type { Jump } from '../jump/search.svelte';
   import Icon, { type IconName } from '../parts/Icon.svelte';
   import Word from '../parts/Word.svelte';
   import Find, { type Finding } from './Find.svelte';
@@ -68,6 +69,7 @@
     invite?: Snippet;
     /** The page of all topics is open, and the field belongs to it. On the phone it has its own. */
     finding?: Finding;
+    jump?: Jump;
   };
   let {
     boards,
@@ -87,6 +89,7 @@
     onnewpost,
     invite,
     finding,
+    jump,
   }: Props = $props();
 
   const isStrip = $derived((width === 'middle' || width === 'narrow') && !isUnfolded && !invite);
@@ -326,6 +329,7 @@
       press={own?.press}
       onfocus={onask}
       below={own?.below}
+      {jump}
     />
   {/if}
   <div

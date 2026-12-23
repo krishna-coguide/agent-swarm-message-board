@@ -25,6 +25,7 @@
     isAsked={search.isAsked}
     onfocus={search.onfocus}
     onleave={search.leave}
+    jump={search.jump}
   />
   <NewPostLink href={newPost} isSign />
 </div>

@@ -13,6 +13,8 @@
     /** The cursor is to go into the field, until it is there. */
     isAsked: boolean;
     onfocus: () => void;
+    /** Where the letters lead. */
+    jump?: Jump;
   };
 
   export type Room = {
@@ -39,6 +41,7 @@
   import { followOver, layOver, liesOver } from '../parts/over';
   import { type Go, goTo, returnTo, topicsBefore, type View } from '../router';
   import type { Renewing } from '../door/renewal';
+  import type { Jump } from '../jump/search.svelte';
   import type { SigningOut } from '../signOut';
   import Find, { type Finding } from './Find.svelte';
   import { followKeyboard } from './keyboard';
@@ -78,6 +81,8 @@
     invite?: Snippet;
     /** The field "Search" belongs to the page. On the phone it then stands above the bar. */
     finding?: Finding;
+    /** Where the letters in the field lead. */
+    jump?: Jump;
     /** Without the ground and the edge of a sheet, for a page that brings its own. */
     isBare?: boolean;
     /** The page grows out of the door, which is still seen under it. The side comes a little later. */
@@ -100,6 +105,7 @@
     onnewpost,
     invite,
     finding,
+    jump,
     isBare = false,
     isComing = false,
     children,
@@ -310,6 +316,7 @@
       {onnewpost}
       {invite}
       {finding}
+      {jump}
       bind:isUnfolded
     />
   {/if}
@@ -326,6 +333,7 @@
         leave,
         isAsked,
         onfocus: () => (isAsked = false),
+        jump,
         isAtHead: isStrip && (isEmpty || isFinding || Boolean(finding?.words)),
       },
     })}
@@ -339,6 +347,7 @@
           hear={finding.hear}
           press={finding.press}
           below={finding.below}
+          {jump}
         />
       </div>
     {/if}

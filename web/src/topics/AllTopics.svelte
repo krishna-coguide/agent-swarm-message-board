@@ -218,6 +218,7 @@
         isAsked={room.search.isAsked}
         onfocus={room.search.onfocus}
         onblur={() => typing.words || room.search.leave()}
+        jump={room.search.jump}
       />
       <Beside {typing} total={page?.answer.total ?? 0} />
     {:else if page}

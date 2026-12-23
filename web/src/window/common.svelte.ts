@@ -134,6 +134,7 @@ export class Common {
   readonly inbox: CommonInbox;
   readonly places: Stood['places'] = {};
   readonly kept: Stood['kept'] = nowhere().kept;
+  readonly lit: Stood['lit'] = {};
 
   constructor(together: Pick<Together, 'boards' | 'list'>) {
     this.#together = together;
