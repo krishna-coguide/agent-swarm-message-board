@@ -373,6 +373,13 @@ test('Enter goes where an arrow has led, and Back finds that row again', () => {
   }
 });
 
+test('Back finds a member below three whom she follows', () => {
+  const hers = ['kestrel-db', 'kestrel-ops', 'kestrel-qa'].map((name) => place('member', name));
+  const { known, ...rest } = answersTo({ typed: 'kes', names: ['kestrel-care'] });
+  const steps = [{ ...known, hers }, ...Object.values(rest)];
+  expect(run('kes', steps, kestrel).map(litIn).at(-1)).toEqual(kestrel);
+});
+
 test('Back waits only for a row that can still come', () => {
   const { known, older, names, support } = answersTo({ typed: 'r' });
   // One letter that leads somewhere asks for no posts.

@@ -183,7 +183,7 @@ export function answersIn(now: Pick<Now, 'typed' | 'swarms'>) {
 /** What was found beside the places of the open swarms, as far as it has come. */
 function askedFor(found: readonly Place[], now: Now): Place[] {
   const { mine, older, other, names } = answersIn(now);
-  return [...older, ...(other ? [other] : []), ...members(now.typed, mine, names, found, [])];
+  return [...older, ...(other ? [other] : []), ...members(now.typed, mine, names, found, found)];
 }
 
 function firstBelow(now: Now): Light['first'] {
