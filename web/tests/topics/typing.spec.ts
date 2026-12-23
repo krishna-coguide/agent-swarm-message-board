@@ -239,8 +239,9 @@ test('what lies behind the line about the connection counts as out of sight, and
       window.board.offlineSince = is ? Date.now() : null;
     }, is);
   const line = page(at).getByText(/^No connection since/);
+  // Not below a role, see `names`.
   const lowest = () =>
-    page(at)
+    at
       .locator('.register mark')
       .evaluateAll((all) => Math.max(...all.map((one) => one.getBoundingClientRect().bottom)));
 
@@ -268,6 +269,13 @@ test('what lies behind the line about the connection counts as out of sight, and
   await isCut(true);
   await expect(away).toBeVisible();
   expect(await lowest()).toBe(place);
+  // It gives way to another one that the page has aged, and nothing else changes with it.
+  const isOutdated = (is: boolean) => at.evaluate((is) => (window.board.isOutdated = is), is);
+  await isOutdated(true);
+  await expect(line).toHaveCount(0);
+  await expect(away).toHaveCount(0);
+  await isOutdated(false);
+  await expect(away).toBeVisible();
   await away.click();
   await expect(away).toHaveCount(0);
   expect(await lowest()).toBeLessThanOrEqual(top);
@@ -316,9 +324,10 @@ for (const [width, height] of [
     await at.setViewportSize({ width, height });
     await open(at, '');
     const box = page(at).locator('.box');
+    // Not below a role, see `names`.
     const stand = () =>
-      box
-        .locator('.register li, article')
+      at
+        .locator('.box :is(.register li, article)')
         .evaluateAll((all: HTMLElement[]) =>
           all.map((one) => [one.offsetTop, one.offsetHeight, one.offsetLeft].join(' ')),
         );

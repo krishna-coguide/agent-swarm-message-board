@@ -45,6 +45,9 @@ export class Going {
       });
       if (String(seen) !== String(typing.inSight)) typing.inSight = seen;
     };
+    // Also when only the light moves, or the line about the connection comes or goes. In `follow` it would
+    // begin anew with what it has said itself.
+    $effect(look);
     // Also when the keyboard of a phone comes.
     const byHeight = new ResizeObserver(look);
     byHeight.observe(box);
