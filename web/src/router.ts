@@ -53,6 +53,8 @@ const IN_SWARM = new RegExp(`^/s/(?<swarm>${NAME})/`);
 const DOOR = new RegExp(`^/(?:s/(?<swarm>${NAME})/)?enter$`);
 const BESIDE = new RegExp(`^/s/(?<swarm>${NAME})/(?:(?<topics>topics)|new)$`);
 const FILE = new RegExp(`^/s/${NAME}/files/`);
+/** What a press can be meant for. A button inside a link does not follow it. */
+const PRESSED = 'a, button, input, label, select, summary, textarea';
 const WINDOW = new RegExp(
   `^/s/(?<swarm>${NAME})/(?:(?<inbox>inbox)|topic/(?<topic>${NAME})|by/(?<author>${NAME}))?$`,
 );
@@ -256,8 +258,23 @@ export function followLinks(show: (url: URL) => void): () => void {
       handler: async () => show(new URL(event.destination.url)),
     });
   };
+  // WebKit asks whether she wants to leave before it tells of a pressed link, also of one that stays on
+  // the page. Led there by us it does not ask. Heard after the link's own handlers.
+  const press = (event: MouseEvent) => {
+    if (event.defaultPrevented || event.button !== 0) return;
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const link = event.target instanceof Element && event.target.closest(PRESSED);
+    if (!(link instanceof HTMLAnchorElement) || link.target || link.hasAttribute('download')) return;
+    if (link.origin !== location.origin || FILE.test(link.pathname)) return;
+    event.preventDefault();
+    navigation.navigate(link.href);
+  };
   navigation.addEventListener('navigate', follow);
-  return () => navigation.removeEventListener('navigate', follow);
+  window.addEventListener('click', press);
+  return () => {
+    navigation.removeEventListener('navigate', follow);
+    window.removeEventListener('click', press);
+  };
 }
 
 /** For a link that leads back. With one of these keys it opens elsewhere, as every link. */
