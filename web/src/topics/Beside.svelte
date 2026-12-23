@@ -71,6 +71,7 @@
     class={{ pill: true, leads: leads(place), lit: isLit(place) }}
     data-whole={leads(place) ? undefined : ''}
     href={jump.hrefOf(place)}
+    data-place
     aria-label={isOther ? `${place.name} in ${place.swarm}` : undefined}
   >
     <span class="ground">

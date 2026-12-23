@@ -246,7 +246,7 @@
   });
 
   function hearClick(event: MouseEvent) {
-    const { target, ctrlKey, metaKey, shiftKey } = event;
+    const { target } = event;
     if (!(target instanceof Element)) return;
     // Beside the lists that lie over the page.
     if (width !== 'phone' && !target.closest('nav')) isUnfolded = false;
@@ -258,7 +258,17 @@
       finding?.hear('');
       history.back();
     }
-    const row = target.closest<HTMLAnchorElement>('.frame > :not(main) a');
+    enter(event, '.frame > :not(main) a:not([data-place])');
+  }
+
+  /** What was found lets in what waits there, as with Enter. Every row and pill that the search adds for a place
+   * or a member carries `data-place`: without it nothing is let in, and nobody would notice. Not on the way down:
+   * a press that is not for the row under it is stopped there (`onlyWhatLayThere`). And not at the window: there
+   * the router hears it first, and with the page it leads away from this frame is gone. */
+  const hearPlace = (event: MouseEvent) => enter(event, 'a[data-place]');
+
+  function enter({ target, ctrlKey, metaKey, shiftKey }: MouseEvent, rows: string) {
+    const row = target instanceof Element && target.closest<HTMLAnchorElement>(rows);
     // With one of these keys it opens elsewhere.
     if (row && !ctrlKey && !metaKey && !shiftKey) onenter?.(new URL(row.href));
   }
@@ -298,7 +308,7 @@
   onclickcapture={hearClick}
   onpopstate={() => (isEmpty = false)}
 />
-<svelte:document onvisibilitychange={comeBack} />
+<svelte:document onvisibilitychange={comeBack} onclick={hearPlace} />
 
 <div
   class={{

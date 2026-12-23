@@ -47,7 +47,7 @@
 {/snippet}
 
 {#snippet row(place: Place)}
-  <a href={jump.hrefOf(place)} {...jump.optionOf(place)}>
+  <a href={jump.hrefOf(place)} data-place {...jump.optionOf(place)}>
     {#if place.kind === 'member'}
       <Bird name={place.name} size={18} />
     {:else}

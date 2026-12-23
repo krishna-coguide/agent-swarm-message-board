@@ -82,7 +82,13 @@
       <div class="places">
         {#each places as place (`${place.kind} ${place.swarm} ${place.name}`)}
           {const { voices, news } = $derived(about(place))}
-          <a href={hrefOf(place)} data-near aria-label={spoken(place)} {...optionOf(place)}>
+          <a
+            href={hrefOf(place)}
+            data-near
+            data-place
+            aria-label={spoken(place)}
+            {...optionOf(place)}
+          >
             {#if place.kind === 'member'}
               <Bird name={place.name} size={18} />
             {:else}
@@ -104,7 +110,12 @@
       <div class="members">
         {#each members as member (`${member.swarm} ${member.name}`)}
           {const { rating = null } = $derived(about(member))}
-          <a href={hrefOf(member)} data-near {...typedBefore === null ? optionOf(member) : {}}>
+          <a
+            href={hrefOf(member)}
+            data-near
+            data-place
+            {...typedBefore === null ? optionOf(member) : {}}
+          >
             <span class="tile"><Bird name={member.name} size={36} grey={rating?.badly} /></span>
             <span class="words">
               {@render marked(

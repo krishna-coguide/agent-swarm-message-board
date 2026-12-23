@@ -842,11 +842,13 @@ test('from all swarms whoever she follows leads where the side does, and somebod
   await expect(inOf('support')).toHaveAttribute('href', '/s/support/by/heron');
 });
 
-for (const [from, to] of [
-  ['/by/kestrel?in=support', '/by/kestrel?in=support'],
-  ['/s/support/by/kestrel', '/s/support/by/kestrel'],
+for (const [from, hand] of [
+  ['/by/kestrel?in=support', 'Enter'],
+  ['/by/kestrel?in=support', 'the mouse'],
+  ['/s/support/by/kestrel', 'Enter'],
+  ['/s/support/by/kestrel', 'the mouse'],
 ] as const)
-  test(`from ${from} Enter on the same name lets in what waits there`, async ({
+  test(`from ${from} ${hand} on the same name lets in what waits there`, async ({
     page,
     swarms: { support },
   }) => {
@@ -859,30 +861,59 @@ for (const [from, to] of [
       store(support, words, at + 2, 'kestrel');
     await expect(page.getByRole('button', { name: '2 new' })).toBeVisible();
     await field(page).fill('kes');
-    await expect(list(page).getByRole('option', { name: /^kestrel/ })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
-    await field(page).press('Enter');
-    await expect(page).toHaveURL(to);
+    const row = list(page).getByRole('option', { name: /^kestrel/ });
+    await expect(row).toHaveAttribute('aria-selected', 'true');
+    if (hand === 'Enter') await field(page).press('Enter');
+    else await row.click();
+    await expect(page).toHaveURL(from);
     await expect(his.getByText('The third').first()).toBeVisible();
     await expect(page.getByRole('button', { name: /new$/ })).toHaveCount(0);
   });
 
-test('Enter on a topic lets in what waits there, as a press in the side does', async ({
+for (const hand of ['Enter', 'the mouse'])
+  for (const from of ['/s/platform/topic/talk', '/'])
+    test(`from ${from} ${hand} on a topic lets in what waits there, as a press in the side does`, async ({
+      page,
+      swarms: { platform },
+    }) => {
+      store(platform, 'The first', 1);
+      await page.goto('/s/platform/topic/talk');
+      await expect(rows(page)).toHaveCount(1);
+      store(platform, 'The second', 2);
+      store(platform, 'The third', 3);
+      await expect(page.getByRole('button', { name: '2 new' })).toBeVisible();
+      await page.evaluate((from) => void navigation.navigate(from), from);
+      await expect(page).toHaveURL(from);
+      await field(page).fill('talk');
+      const topic = list(page).getByRole('option', { name: /^talk/ });
+      await expect(topic).toHaveAttribute('aria-selected', 'true');
+      if (hand === 'Enter') await field(page).press('Enter');
+      else await topic.click();
+      await expect(page).toHaveURL('/s/platform/topic/talk');
+      await expect(rows(page)).toHaveCount(3);
+    });
+
+test('beside the field of Topics a press on somebody lets in what waits there', async ({
   page,
-  swarms: { platform },
+  swarms: { support },
 }) => {
-  store(platform, 'The first', 1);
-  await page.goto('/s/platform/topic/talk');
-  await expect(rows(page)).toHaveCount(1);
-  store(platform, 'The second', 2);
-  store(platform, 'The third', 3);
+  await page.setViewportSize({ width: 820, height: 700 });
+  support.members = ['kestrel'];
+  store(support, 'The first', 1, 'kestrel');
+  await page.goto('/s/support/by/kestrel');
+  const his = page.locator('main');
+  await expect(his.getByText('The first').first()).toBeVisible();
+  store(support, 'The second', 2, 'kestrel');
+  store(support, 'The third', 3, 'kestrel');
   await expect(page.getByRole('button', { name: '2 new' })).toBeVisible();
-  await field(page).fill('talk');
-  await field(page).press('Enter');
-  await expect(page).toHaveURL('/s/platform/topic/talk');
-  await expect(rows(page)).toHaveCount(3);
+  await page.evaluate(() => void navigation.navigate('/s/platform/topics'));
+  await expect(page).toHaveURL('/s/platform/topics');
+  await page.keyboard.press('/');
+  await page.keyboard.type('kes');
+  await page.locator('.beside').getByRole('link', { name: 'kestrel in support' }).click();
+  await expect(page).toHaveURL('/s/support/by/kestrel');
+  await expect(his.getByText('The third').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: /new$/ })).toHaveCount(0);
 });
 
 test('in the search of all from one swarm, n lets in what has come in another', async ({
@@ -1250,6 +1281,40 @@ for (const [where, before] of [
       await expect(rows(page)).toHaveCount(1);
     });
     expect(page.url()).toBe(href);
+  });
+
+for (const from of ['/', '/s/platform/topics'])
+  test(`from ${from}, the finger is down on one topic when another comes to lie there: nothing opens, and what waits there still waits`, async ({
+    page,
+    swarms: { support },
+  }) => {
+    support.store('heron', null, 'Taxes', ['ta'], T);
+    store(support, 'The first', 1);
+    const talk = '/s/support/topic/talk';
+    await page.goto(talk);
+    await expect(rows(page)).toHaveCount(1);
+    store(support, 'The second', 2);
+    store(support, 'The third', 3);
+    const fresh = page.getByRole('button', { name: '2 new' });
+    await expect(fresh).toBeVisible();
+    await page.evaluate((from) => void navigation.navigate(from), from);
+    await expect(page).toHaveURL(from);
+    const search = page.getByPlaceholder('Search');
+    await search.fill('ta');
+    const found = page.getByRole('listbox', { name: 'Found' }).getByRole('option');
+    await expect(found.first()).toHaveAttribute('href', '/s/support/topic/ta');
+    const box = await found.first().boundingBox();
+    if (!box) throw new Error('It is not in sight.');
+    const at = { x: box.x + 60, y: box.y + box.height / 2 };
+    await pressWhile(page, at, async () => {
+      await search.press('l');
+      await expect(found.first()).toHaveAttribute('href', talk);
+      expect((await found.first().boundingBox())?.y).toBe(box.y);
+    });
+    await expect(page).not.toHaveURL(talk);
+    await page.evaluate((talk) => void navigation.navigate(talk), talk);
+    await expect(page).toHaveURL(talk);
+    await expect(fresh).toBeVisible();
   });
 
 test('the finger is down on a row while older ones come in at the end: that row opens', async ({

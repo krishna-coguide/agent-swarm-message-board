@@ -129,6 +129,7 @@
       <a
         class={{ lit: isLit(way) }}
         href={jump.hrefOf(way)}
+        data-place
         aria-label={isOther ? `${way.name} in ${way.swarm}` : undefined}
       >
         {#if way.kind === 'member'}
