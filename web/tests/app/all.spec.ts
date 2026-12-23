@@ -252,6 +252,39 @@ test('on the phone the heading behind her bird opens Following, a row its feed, 
   await expect(hers).toBeVisible();
 });
 
+test('on the phone a topic has a way back only if it was opened from behind her bird, and keeps it', async ({
+  page,
+  swarms: { support },
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  store(support, 'Promises', 2);
+  support.followedTopics = ['talk'];
+  const hers = page.getByRole('region', { name: 'Yours' });
+  const way = page.locator('section.list').getByRole('button', { name: 'dana', exact: true });
+  const name = page.locator('section.list h1');
+  const go = (address: string) =>
+    page.evaluate((address) => void navigation.navigate(address), address);
+  await page.goto('/s/support/');
+  await go('/s/support/topic/talk');
+  await expect(name).toHaveText('talk');
+  await expect(way).toHaveCount(0);
+
+  await go('/s/support/');
+  await expect(name).toHaveText('support');
+  await page.getByRole('button', { name: /^dana, yours/ }).click();
+  await hers.getByRole('link', { name: 'talk' }).click();
+  await expect(page).toHaveURL('/s/support/topic/talk');
+  await expect(way).toBeVisible();
+  await row(page, 'Promises').click();
+  await post(page).getByRole('link', { name: 'heron' }).first().click();
+  await expect(page).toHaveURL('/s/support/by/heron');
+  await page.goBack();
+  await expect(title(page)).toHaveText('Promises');
+  await page.goBack();
+  await way.click();
+  await expect(hers).toBeVisible();
+});
+
 test('on the phone too the feed of one swarm has its name, and so has the way back to it', async ({
   page,
   swarms: { support },

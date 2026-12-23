@@ -13,6 +13,7 @@
   import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
   import { LIMITS } from '../board/contract';
+  import BackLine from '../parts/BackLine.svelte';
   import Icon from '../parts/Icon.svelte';
   import { hyphensIn } from '../parts/name';
   import NewPostLink from '../parts/NewPostLink.svelte';
@@ -125,9 +126,7 @@
 {/snippet}
 
 <header {@attach keepsFocus}>
-  <button type="button" class="back" onclick={back.go}>
-    <Icon name="back" size={16} />{back.label}
-  </button>
+  <BackLine {...back} />
   <div class="top">
     <h1 bind:this={heading} tabindex="-1" class={{ quiet: stands.type === 'ended' }}>
       {#each partsOf(name, 0) as text, at (at)}{#if at > 0}<wbr />{/if}{text}{/each}
@@ -202,10 +201,6 @@
     flex: none;
     padding: 13px 18px 14px 24px;
     box-shadow: inset -1px 0 var(--edge);
-  }
-
-  .back {
-    display: none;
   }
 
   .top {
@@ -412,19 +407,6 @@
       box-shadow: none;
     }
 
-    .back {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-      width: fit-content;
-      height: 48px;
-      margin: 0 0 2px -8px;
-      color: var(--text-2);
-      font-size: 15px;
-      font-weight: 500;
-      text-decoration: none;
-    }
-
     h1 {
       padding: 0;
     }
@@ -435,11 +417,6 @@
 
     .fresh {
       height: 24px;
-    }
-
-    .back > :global(svg) {
-      width: 18px;
-      height: 18px;
     }
 
     .said:not(.large) .plus {

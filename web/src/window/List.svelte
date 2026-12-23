@@ -51,6 +51,7 @@
   import type { Row as RowOf, Topic } from '../wire';
   import { bestKeyOf, type Choice, isUnread, keyOf, rowsOf } from './choice.svelte';
   import { hyphensIn } from '../parts/name';
+  import BackLine from '../parts/BackLine.svelte';
   import NewPostLink from '../parts/NewPostLink.svelte';
   import type { Search } from '../frame/Frame.svelte';
   import Herself from '../frame/Herself.svelte';
@@ -60,6 +61,7 @@
   import { begunIn } from '../parts/said';
   import Head from '../somebody/Head.svelte';
   import Line from '../somebody/Line.svelte';
+  import { wayToHers } from '../somebody/wayToHers';
   import Follow from './Follow.svelte';
   import type { Full } from './full';
   import FullNote from './FullNote.svelte';
@@ -113,6 +115,11 @@
   const isInbox = $derived(view.source.type === 'inbox' && !view.words);
   const isFeed = $derived(view.source.type === 'swarm' && !view.words);
   const key = $derived(keyOf(view));
+  /** Above a topic that she opened from behind her bird. Decided when it opens. */
+  const way = $derived.by(() => {
+    void key;
+    return untrack(() => (topicIn(view) ? wayToHers(board.me) : null));
+  });
   /** Why the topic can't be followed. Until she goes to another list. */
   let full = $derived.by<Full | null>(() => {
     void key;
@@ -336,6 +343,10 @@
   {/if}
 {/snippet}
 
+{#snippet above()}
+  {#if way}<div class="way"><BackLine {...way} /></div>{/if}
+{/snippet}
+
 {#snippet beside()}
   {#if isInbox}<InSwarm />{/if}
   {#if view.source.type === 'topic' && !view.words}
@@ -382,6 +393,7 @@
   bind:this={shelf}
   name={author ?? head}
   nameWidth={titleWidth}
+  {above}
   head={search.isAtHead ? field : author ? ofAuthor : undefined}
   {beside}
   note={why}
@@ -520,6 +532,11 @@
 <style>
   .members {
     margin-bottom: 20px;
+  }
+
+  .way {
+    flex: none;
+    padding: 0 18px;
   }
 
   .above {
