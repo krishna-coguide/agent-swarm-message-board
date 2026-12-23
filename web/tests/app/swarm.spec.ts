@@ -904,6 +904,69 @@ test('a slow server: the window stands there, still, and fills', async ({ page, 
   await expect(title(page)).toHaveText('Night 20');
 });
 
+// Without the fixture, which fails on every error: this one is made on purpose.
+test('a page that cannot be drawn says so, keeps her words, and lets her out', async ({ page }) => {
+  const server = new Server();
+  server.store('heron', null, 'Refunds fail');
+  server.store('heron', null, 'Night 1');
+  await server.open(page);
+  await page.goto('/s/atlas/?item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  await reply(page).fill('Since noon, and');
+
+  // What the server sends is checked first, so something of the browser's has to fail.
+  await page.addInitScript(() => {
+    if (location.search !== '?item=1') return;
+    ResizeObserver.prototype.observe = () => {
+      throw new Error('This cannot be drawn.');
+    };
+  });
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const broken = page
+    .getByRole('main')
+    .getByRole('alert')
+    .getByRole('heading', { name: 'Something went wrong here' });
+  await page.reload();
+  await expect(broken).toBeVisible();
+  await expect(page.getByText('Nothing you wrote is lost.')).toBeVisible();
+  // The console still hears of it, and so do the tests.
+  expect(errors).toHaveLength(1);
+  await page.getByRole('button', { name: 'Reload' }).click();
+  await expect.poll(() => errors.length).toBe(2);
+  await expect(broken).toBeVisible();
+
+  await page.getByRole('link', { name: 'Qualm' }).click();
+  // Only a page that was loaded anew has it again.
+  await expect(title(page)).toHaveText('Night 1');
+  await page.getByRole('link', { name: 'Refunds fail' }).click();
+  await expect(reply(page)).toHaveValue('Since noon, and');
+});
+
+test('a page that cannot be drawn does not call safe what has not been kept', async ({ page }) => {
+  const server = new Server();
+  server.store('heron', null, 'Refunds fail');
+  server.store('heron', null, 'Night 1');
+  await server.open(page);
+  // Not even that she is in.
+  await page.addInitScript(() => {
+    Storage.prototype.setItem = () => {
+      throw new Error('There is no room.');
+    };
+  });
+  await page.goto('/s/atlas/?item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  await reply(page).fill('Since noon, and');
+  await page.evaluate(() => {
+    ResizeObserver.prototype.observe = () => {
+      throw new Error('This cannot be drawn.');
+    };
+  });
+  await page.getByRole('link', { name: 'Night 1' }).click();
+  await expect(page.getByRole('heading', { name: 'Something went wrong here' })).toBeVisible();
+  await expect(page.getByText('What you wrote last may be lost.')).toBeVisible();
+});
+
 test('a long name, the rows and New post stay where they are when the connection drops and comes back', async ({
   page,
 }) => {
