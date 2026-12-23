@@ -491,16 +491,10 @@ for (const width of [390, 1024])
     await platform.cut();
     await expect(async () => {
       await waitOnce(page);
-      await expect(page.locator('.offline').getByText(/^No connection since/)).toBeVisible({
-        timeout: 100,
-      });
+      await expect(page.getByText(/^No connection since/)).toBeVisible({ timeout: 100 });
     }).toPass();
     expect([await sentence.boundingBox(), await first.boundingBox()]).toEqual(stood);
-    if (width !== 390 || !name) return;
-
-    // The name makes room, and a thumb that was on its way to it still meets it.
-    await page.mouse.click(100, name.y + name.height - 3);
-    await expect(page.getByRole('navigation', { name: 'Topics of your swarms' })).toBeVisible();
+    expect(await head(page).boundingBox()).toEqual(name);
   });
 
 test('a swarm she leaves in another tab goes from the head, and what is said of the next one stays with it', async ({

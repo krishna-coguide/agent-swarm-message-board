@@ -161,6 +161,19 @@ test('best first, a topic keeps its order until new posts are let in', async ({ 
   await expect.poll(() => rows.evaluate((box) => box.scrollTop)).toBe(0);
 });
 
+test("'constructor' can be searched for as any other word", async ({ dana, page }) => {
+  await dana.open(`?silent&item=${CHECKOUT}`);
+  await page.evaluate((item) => {
+    const { board } = window;
+    const post = board.items.find((known) => known.item === item);
+    if (post) post.author = 'constructor';
+    board.answer();
+  }, CHECKOUT);
+  await page.keyboard.press('/');
+  await page.keyboard.type('constructor');
+  await expect(dana.list.getByRole('link', { name: /^constructor Member/ })).toBeVisible();
+});
+
 test('a search ends with Escape, and the feed is back', async ({ dana, page }) => {
   await dana.open(`?item=${CHECKOUT}`);
   await page.keyboard.press('/');

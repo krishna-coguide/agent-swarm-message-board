@@ -17,7 +17,7 @@
     /** All of them stand there, on as many lines as it takes. */
     isUnfolded: boolean;
     onunfold: () => void;
-    /** Behind them it is said that nothing can be reached. No name says it once more. */
+    /** At the foot of the page it is said that nothing can be reached. No name says it once more. */
     isOffline: boolean;
     /** Comes and goes by itself, behind them. */
     news: Snippet;
@@ -83,7 +83,9 @@
       <span class="one" bind:offsetWidth={widths[name]}>{@render said(name, words[name])}</span>
     {/each}
     <span class="one" bind:offsetWidth={moreWidth}>{others.length} more</span>
-    <span class="longest" bind:offsetWidth={newsWidth}>No connection since 30 September 20:00</span>
+    <span class="longest" bind:offsetWidth={newsWidth}>
+      <Icon name="send" size={14} />100 spoke
+    </span>
   </div>
   <nav
     class={{ unfolded: isUnfolded }}
@@ -140,10 +142,12 @@
 
   /* As the pill that says it. */
   .longest {
-    padding: 0 10px;
+    display: flex;
+    gap: 4px;
+    padding: 0 10px 0 7px;
     font-size: 13px;
     font-variant-numeric: tabular-nums;
-    font-weight: 500;
+    font-weight: 550;
   }
 
   nav {

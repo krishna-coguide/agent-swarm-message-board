@@ -253,7 +253,7 @@ test('all are open as often as may be: no list comes, and the rows say why', asy
   await expect(list(page).getByRole('status', { name: 'Loading' })).toHaveCount(0);
 });
 
-test('one refuses her and the other cannot be reached: the head says that, and only the first has a row', async ({
+test('one refuses her and the other cannot be reached: the foot says that, and only the first has a row', async ({
   page,
   swarms: { platform, support },
 }) => {

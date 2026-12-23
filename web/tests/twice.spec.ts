@@ -246,6 +246,8 @@ for (const how of ['mouse', 'finger'] as const)
         .getByRole('button', { name })
         .first();
       await expect(turn).toHaveAttribute('aria-pressed', 'false');
+      // Each text that is drawn later moves it down.
+      await expect(post.locator('.first, .markdown:empty')).toHaveCount(0);
       await turn.scrollIntoViewIfNeeded();
       const at = await middleOf(turn);
       const press = () => (how === 'mouse' ? page.mouse.click(...at) : page.touchscreen.tap(...at));

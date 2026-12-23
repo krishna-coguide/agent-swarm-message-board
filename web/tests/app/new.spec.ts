@@ -539,6 +539,30 @@ test.describe('a photo is still being read for her next post, and one for suppor
   });
 });
 
+for (const place of [null, 'support'] as const)
+  test(`her draft from before, ${place ? `for ${place}` : 'without a place'}: it says that the connection is gone, and nothing moves`, async ({
+    page,
+    swarms,
+  }) => {
+    await page.goto('/new');
+    await write(page, 'Restores');
+    if (place) await choose(page, 'promises', place);
+    await button(page, 'Close').click();
+    await later(page);
+    await page.keyboard.press('c');
+    const away = button(page, 'Throw it away');
+    await expect(away).toBeVisible();
+    const before = await away.boundingBox();
+    for (const server of Object.values(swarms)) {
+      server.onHello = () => false;
+      await server.cut();
+    }
+    await page.clock.runFor(3_000);
+    await expect(page.getByText('No connection. Nobody has seen this.')).toBeVisible();
+    await expect(page.getByText('Only this browser has it.')).toBeHidden();
+    expect(await away.boundingBox()).toEqual(before);
+  });
+
 test.describe('by finger', () => {
   test.use({ viewport: { width: 390, height: 792 }, hasTouch: true });
   test('a double tap on Retry posts it once, and leaves her with what she has posted', async ({

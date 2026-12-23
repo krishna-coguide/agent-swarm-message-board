@@ -15,8 +15,9 @@ const ASK_AGAIN_MS = 5000;
 /** Who there is in the swarm, as far as somebody has asked. */
 export class Names {
   readonly #exists = new SvelteMap<string, boolean>();
-  /** When each was asked for last. Never again while no answer has come. */
-  readonly #asked: Record<string, number> = {};
+  /** When each was asked for last. Never again while no answer has come. An object without a prototype:
+   * else 'constructor' would stand in it from the start. */
+  readonly #asked: Record<string, number> = Object.create(null);
 
   constructor(private readonly ask: Board['ask']) {}
 

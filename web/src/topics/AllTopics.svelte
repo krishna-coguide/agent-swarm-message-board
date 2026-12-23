@@ -17,9 +17,10 @@
   import NewPostLink from '../parts/NewPostLink.svelte';
   import type { Swarm } from '../frame/swarm';
   import Elsewhere from '../parts/Elsewhere.svelte';
-  import Offline from '../parts/Offline.svelte';
+  import { isCut } from '../parts/Offline.svelte';
   import { isCovered } from '../parts/over';
   import { addressOf, newPostIn, pageAt } from '../router';
+  import OfflineFoot from '../window/OfflineFoot.svelte';
   import Beside from './Beside.svelte';
   import { Going } from './going.svelte';
   import type { Said, Topics } from './made.svelte';
@@ -89,6 +90,7 @@
         typing,
         () => isPhone,
         () => room.search.isAtHead,
+        () => isCut(board),
       ),
   );
 
@@ -133,12 +135,9 @@
       ? 'Nothing new since you were here'
       : 'New since you were here';
   });
-  /** By the latest answer, and not by the page, which stays as it was made. Without a connection
-   * nobody knows. */
-  const silence = $derived(
-    board.offlineSince === null ? silenceOf(board.topics?.topics ?? [], now()) : null,
-  );
-  /** Its line keeps its place then, or the one above would move. */
+  /** By the latest answer, and not by the page, which stays as it was made. */
+  const silence = $derived(silenceOf(board.topics?.topics ?? [], now()));
+  /** Its line keeps its place once somebody speaks, or the one above would move. */
   const wasSilent = $derived(silenceOf(page?.answer.topics ?? [], now()) !== null);
 
   const axis = $derived.by(() => {
@@ -251,7 +250,6 @@
       <Icon name="send" size={14} />{topics.spoken} spoke
     </button>
   {/if}
-  <div class="offline"><Offline {board} /></div>
 {/snippet}
 
 {#snippet blank()}
@@ -321,7 +319,7 @@
     {#if !isQuiet}<Herself />{/if}
   </header>
   <div
-    class="box"
+    class={{ box: true, cut: isCut(board) }}
     bind:this={box}
     bind:clientHeight={height}
     {@attach atItsPlace}
@@ -344,8 +342,9 @@
           <div>
             <h2>{sentence}</h2>
             {#if !page.talking.length && (silence || wasSilent)}
-              <div class="silence">
-                {#if silence}Nobody has spoken {silence}{:else}&nbsp;{/if}
+              {const isKnown = $derived(silence !== null && board.offlineSince === null)}
+              <div class="silence" style:visibility={isKnown ? null : 'hidden'}>
+                Nobody has spoken {silence}
               </div>
             {/if}
           </div>
@@ -395,6 +394,7 @@
       {/if}
     {/if}
   </div>
+  <OfflineFoot {board} />
 </section>
 
 <style>
@@ -408,6 +408,8 @@
     min-width: 0;
     min-height: 0;
     background: var(--sheet);
+    --foot-ground: var(--sheet);
+    --foot-side: transparent;
   }
 
   @media (prefers-color-scheme: light) {
@@ -504,10 +506,6 @@
     white-space: nowrap;
   }
 
-  .offline {
-    display: contents;
-  }
-
   p {
     position: absolute;
     overflow: hidden;
@@ -556,6 +554,11 @@
     > :global(.register) {
       margin-top: 38px;
     }
+  }
+
+  /* What lies behind the line at the foot is not in sight. */
+  .cut {
+    scroll-padding-bottom: 44px;
   }
 
   .her {
@@ -658,6 +661,7 @@
   :global([data-width='phone']) {
     .all {
       background: none;
+      --foot-ground: var(--list);
     }
 
     header {
@@ -665,7 +669,7 @@
       padding: 6px 18px 0;
     }
 
-    /* Only a name that takes two lines makes it higher. Why nothing comes stands below the name. */
+    /* Only a name that takes two lines makes it higher. */
     .several {
       position: relative;
       z-index: 1;
@@ -674,19 +678,6 @@
 
       > .name {
         max-width: calc(100% - 52px);
-      }
-
-      &:has(> .offline > :global(span)) > .name {
-        margin-bottom: 24px;
-      }
-
-      > .offline {
-        position: absolute;
-        bottom: 1px;
-        left: 18px;
-        display: flex;
-        /* It lies on what a thumb presses for the name. */
-        pointer-events: none;
       }
     }
 
@@ -714,7 +705,7 @@
     }
 
     .box {
-      padding: 0 18px 26px;
+      padding: 0 18px 44px;
 
       > :global(.register) {
         margin-top: 26px;

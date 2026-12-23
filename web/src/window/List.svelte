@@ -52,7 +52,6 @@
   import type { Search } from '../frame/Frame.svelte';
   import Herself from '../frame/Herself.svelte';
   import Elsewhere from '../parts/Elsewhere.svelte';
-  import Offline from '../parts/Offline.svelte';
   import { begunIn } from '../parts/said';
   import Head from '../somebody/Head.svelte';
   import Line from '../somebody/Line.svelte';
@@ -63,6 +62,7 @@
   import Late from './Late.svelte';
   import Fresh from './Fresh.svelte';
   import Near from './Near.svelte';
+  import OfflineFoot from './OfflineFoot.svelte';
   import Orders from './Orders.svelte';
   import Queued, { queuedIn } from './Queued.svelte';
   import { leading, ratingOf } from './members';
@@ -164,9 +164,6 @@
     const partWidth = canBreak ? brokenWidth : nameWidth;
     return roomWidth - partWidth - bellPx < signPx + arrowPx;
   });
-  /** Wider than what is new, and in the same place. */
-  const OFFLINE_PX = 188;
-  const isOfflineBelow = $derived(isFeed && (isFreshBelow || left < newPostPx + OFFLINE_PX));
   // Never because something new came: where there is no line for it below, its place is kept.
   const isFreshKept = $derived(isLoaded && !hasOrders && !isFreshBelow);
   const isSign = $derived(left < newPostPx + (isFreshKept ? newPx : 0));
@@ -342,7 +339,6 @@
     </div>
   {/if}
   {#if !isFreshBelow}{@render fresh()}{/if}
-  {#if !isOfflineBelow}<Offline {board} />{/if}
   <NewPostLink
     href={newPostIn(board.swarm, open, topicIn(view))}
     isPale={!groups && !isWaiting}
@@ -352,7 +348,6 @@
 {/snippet}
 
 {#snippet why()}
-  {#if !groups && isOfflineBelow}<div class="loading">{@render corner()}</div>{/if}
   {#if full}
     <p class={{ why: true, broken: isBroken, sign: isSign }} role="status"><FullNote {full} /></p>
   {/if}
@@ -392,10 +387,11 @@
   {end}
   more={() => void (isBest ? best?.more() : list.more())}
   children={groups || isOffline || board.waitsForTab ? rows : null}
-  foot={late}
+  {foot}
 />
 
-{#snippet late()}
+{#snippet foot()}
+  <OfflineFoot {board} />
   <Late {boards} open={placedOpen} />
 {/snippet}
 
@@ -417,12 +413,7 @@
 
 <!-- What has no room in the head of a swarm, at the end of the first line below it. -->
 {#snippet corner()}
-  {#if isOfflineBelow}
-    <div class={{ corner: true, low: isFreshBelow }}>
-      {#if isFreshBelow}{@render fresh()}{/if}
-      <Offline {board} />
-    </div>
-  {/if}
+  {#if isFreshBelow}<div class="corner">{@render fresh()}</div>{/if}
 {/snippet}
 
 {#snippet rows()}
@@ -593,10 +584,6 @@
     display: flex;
     align-items: center;
     height: 26px;
-  }
-
-  .loading {
-    position: relative;
   }
 
   :global([data-width='middle']) .corner,

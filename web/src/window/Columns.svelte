@@ -251,16 +251,9 @@
   {@render list(isTouched)}
   <section class="post" aria-label="Open post">
     {#if width === 'phone' && !opened}
-      <div class="top">
-        <button
-          type="button"
-          class="back"
-          aria-label={name}
-          data-leads
-          onclick={() => goBackTo(closed)}
-        >
-          <Icon name="back" size={20} />
-          <span class="name"><i></i><b>{name}</b></span>
+      <div class="way">
+        <button type="button" data-leads onclick={() => goBackTo(closed)}>
+          <Icon name="back" size={20} /><b>{name}</b>
         </button>
         {#if open && isSeveral && open.board.offlineSince === null}
           <span class="swarm"><Icon name="swarm" size={13} />{open.board.swarm}</span>
@@ -350,51 +343,41 @@
     outline: 0;
   }
 
-  /* Without a connection a long name makes room, whole, or the text would jump while she reads. */
-  .top {
+  .way {
     display: flex;
     flex: none;
-    justify-content: space-between;
-
-    > :global(span) {
-      margin: 11px 18px 11px 0;
-    }
-  }
-
-  /* Without room for all of it, it wraps out of sight. */
-  .name {
-    display: flex;
-    flex-wrap: wrap;
-    overflow: hidden;
-    height: 20px;
-    line-height: 20px;
-  }
-
-  i {
-    width: 1px;
-    height: 20px;
-    margin-right: -1px;
-  }
-
-  b {
-    font-weight: inherit;
-    white-space: nowrap;
-  }
-
-  .back {
-    display: flex;
-    min-width: 0;
     align-items: center;
-    gap: 4px;
-    height: 48px;
-    padding: 0 18px 0 10px;
-    color: var(--text-2);
-    font-size: 15px;
-    font-weight: 500;
+    justify-content: space-between;
+    padding-right: 18px;
+
+    /* A long name ends in dots before what stands beside it. */
+    button {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      min-width: 0;
+      height: 48px;
+      padding: 0 12px 0 10px;
+      color: var(--text-2);
+      font-size: 15px;
+      font-weight: 500;
+
+      > :global(svg) {
+        flex: none;
+      }
+    }
+
+    b {
+      overflow: hidden;
+      font-weight: inherit;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
   }
 
   .swarm {
     display: flex;
+    flex: none;
     align-items: center;
     gap: 4px;
     height: 26px;

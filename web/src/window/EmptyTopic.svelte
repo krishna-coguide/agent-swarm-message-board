@@ -4,7 +4,6 @@
 <script lang="ts">
   import type { Board, Together } from '../board/board';
   import type { Width } from '../frame/width';
-  import Offline from '../parts/Offline.svelte';
   import NewPost from '../writing/NewPost.svelte';
   import Follow from './Follow.svelte';
 
@@ -21,20 +20,24 @@
 
   const source = $derived({ type: 'topic', name } as const);
   let post = $state<NewPost>();
+
+  let nameHeight = $state(0);
+  /** On two lines. One is 20 high. */
+  const isBroken = $derived(nameHeight > 30);
 </script>
 
 <!-- There is nothing to choose, so it has neither the list nor the sheet. Whoever is here can only
   begin. -->
 <div>
   {#if !post?.isPosted()}
-    <header>
+    <header class={{ broken: isBroken }}>
       <div>
-        <h1 tabindex="-1">{name}</h1>
+        <h1 tabindex="-1" bind:clientHeight={nameHeight}>{name}</h1>
         <Follow {board} {source} look="word" />
-        <Offline {board} />
       </div>
-      <!-- Somebody may be first while she is still writing. -->
-      {#if board.list(source, '').rows?.length === 0 && !board.list(source, '').waiting}
+      <!-- Somebody may be first while she is still writing. Without a connection the page can't know, and
+        the foot of what she writes says so. -->
+      {#if board.offlineSince === null && board.list(source, '').rows?.length === 0 && !board.list(source, '').waiting}
         <p>Nobody has spoken here yet</p>
       {/if}
     </header>
@@ -113,6 +116,20 @@
 
     p {
       margin-top: -10px;
+    }
+
+    .broken {
+      div {
+        height: auto;
+      }
+
+      h1 {
+        line-height: 27px;
+      }
+
+      p {
+        margin-top: 2px;
+      }
     }
   }
 </style>

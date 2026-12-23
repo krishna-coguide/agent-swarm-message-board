@@ -195,6 +195,22 @@
   });
 </script>
 
+<!-- What is said of a draft from before, with and without a connection. Both have the same place, or the
+  button behind them would slide under her hand. -->
+{#snippet unseen(isOffline: boolean, isFirst: boolean)}
+  <span class="either">
+    <span style:visibility={isOffline ? 'hidden' : null}>
+      {#if note}{note}.{/if}
+      {#if isFirst}<b>Nobody has seen this.</b>{:else}Nobody has seen this.{/if}
+      {#if !hasFiles}Only this browser has it.{/if}
+    </span>
+    <span style:visibility={isOffline ? null : 'hidden'}>
+      {#if note}{note}.{/if}
+      <b>No connection.</b> Nobody has seen this.
+    </span>
+  </span>
+{/snippet}
+
 {#snippet shut(why: Shut)}
   {const [before, after] = $derived(aroundName(why))}
   {before}<span class={{ whole: tight < 3 }}>{swarm}</span>{after}
@@ -231,9 +247,7 @@
       {:else if foot.says === 'refused'}
         <b>Not posted.</b> {reason}
       {:else if foot.says === 'left' && !foot.missing}
-        {#if note}{note}.{/if}
-        <b>Nobody has seen this.</b>
-        {#if !hasFiles}Only this browser has it.{/if}
+        {@render unseen(foot.isOffline, true)}
       {:else if foot.says === 'thrown away'}
         <b>Thrown away.</b>
       {:else if foot.says === 'waits'}
@@ -312,10 +326,7 @@
             ? `Come back after ${clockOf(foot.wait.until)} to post it.`
             : 'Keep this page open and it posts by itself.'}
         {:else if foot.says === 'left'}
-          {#if foot.missing}
-            {#if note}{note}.{/if}
-            Nobody has seen this. {#if !hasFiles}Only this browser has it.{/if}
-          {/if}
+          {#if foot.missing}{@render unseen(foot.isOffline, false)}{/if}
         {:else if foot.says === 'shut' && foot.why === 'too many open'}
           Close one and I let you in.
         {:else if foot.says === 'unreached'}
@@ -467,6 +478,15 @@
     display: inline-block;
     max-width: 100%;
     overflow-wrap: anywhere;
+  }
+
+  .either {
+    display: grid;
+    align-items: center;
+
+    > * {
+      grid-area: 1 / 1;
+    }
   }
 
   .why {

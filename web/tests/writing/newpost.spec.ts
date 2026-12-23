@@ -439,6 +439,34 @@ test('she looks at a topic in the middle and finds everything as it was', async 
   expect(await poster.sent()).toEqual([]);
 });
 
+for (const width of [1440, 390])
+  test(`at ${width} a draft from before says that the connection is gone, and "Throw it away" stays under her hand`, async ({
+    poster,
+  }) => {
+    const { page } = poster;
+    await page.setViewportSize({ width, height: 792 });
+    await poster.open();
+    await poster.write(TITLE, 'March is', 'design');
+    await page.getByRole('link', { name: 'Feed' }).click();
+    await page.goBack();
+    const says = page.locator('footer').getByText('No connection.');
+    await poster.says('Nobody has seen this.');
+    await expect(says).toBeHidden();
+    const away = poster.button('Throw it away');
+    const place = await away.boundingBox();
+    const setOffline = (since: number | null) =>
+      page.evaluate((since) => {
+        window.board.offlineSince = since;
+      }, since);
+    await setOffline(1);
+    await expect(says).toBeVisible();
+    await expect(page.locator('footer').getByText('Only this browser has it.')).toBeHidden();
+    expect(await away.boundingBox()).toEqual(place);
+    await setOffline(null);
+    await expect(says).toBeHidden();
+    expect(await away.boundingBox()).toEqual(place);
+  });
+
 // On a phone, where one button stands in the place of three.
 test('what is thrown away comes back whole', async ({ poster }) => {
   await poster.page.setViewportSize({ width: 390, height: 792 });
