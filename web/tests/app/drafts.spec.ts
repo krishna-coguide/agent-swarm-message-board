@@ -326,6 +326,22 @@ test('a post that begins with a photo stays in its topic when she goes on while 
     .toMatchObject({ topics: ['release'], new_topics: [], body: '![](<photo.png>)' });
 });
 
+for (const isRead of [false, true])
+  test(`until a photo is ready her letters go into the reply and none votes, ${isRead ? 'from "Read it"' : 'with the caret nowhere'}`, async ({
+    tabs,
+  }) => {
+    const { server, one } = tabs;
+    await reply(one).fill('Since noon');
+    if (isRead) await one.getByRole('button', { name: 'Read it' }).click();
+    else await one.getByRole('heading', { name: 'Refunds fail' }).click();
+    await expect(one.locator('textarea:focus')).toHaveCount(0);
+    const { read } = await choosePhoto(one);
+    await one.keyboard.type(' and at dusk');
+    await read();
+    await expect(photo(one).getByRole('textbox')).toHaveValue('Since noon and at dusk');
+    expect(server.calls.filter(({ type }) => type === 'vote')).toEqual([]);
+  });
+
 test('a photo that is ready while she writes a topic leaves the caret there', async ({ tabs }) => {
   const { one } = tabs;
   await one.evaluate(() => void navigation.navigate('/s/atlas/new'));

@@ -239,11 +239,18 @@
     Object.assign(draft, changed);
   }
 
-  function addFiles(chosen: File[], at?: number): void {
+  async function addFiles(chosen: File[], at?: number): Promise<void> {
+    if (isLocked || !chosen.length) return;
     // One that was refused is a draft again.
     flushSync(() => change({}));
-    if (board.takesFiles) void field?.enclose(chosen, at);
-    else isFileRefused = true;
+    if (!board.takesFiles) isFileRefused = true;
+    else {
+      if (reading) {
+        reading = false;
+        await tick();
+      }
+      await field?.enclose(chosen, at);
+    }
   }
 
   function add(name: string): void {
@@ -275,7 +282,7 @@
   });
 
   onMount(() => {
-    if (brought?.length) addFiles(brought);
+    if (brought?.length) void addFiles(brought);
     // A phone would put its keyboard over a place that she has only opened.
     if (isPhone && (!onclose || isLocked)) return;
     // What has come from the first room is only a title, and there she was writing it.
