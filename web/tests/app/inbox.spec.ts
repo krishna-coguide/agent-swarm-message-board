@@ -78,6 +78,33 @@ test('calls of all swarms by time, each opened in its own, and one number for th
   await expect(rows(page).first()).not.toHaveClass(/unread/);
 });
 
+for (const how of ['out', 'late'])
+  test(`opened while a swarm is ${how}, and all that is there is new: "New" has its name from the start, and nothing moves when that swarm comes`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    call(platform, 'heron', 'the plan', 9);
+    call(support, 'moss', 'long ago', 1);
+    support.store('dana', null, 'Hers', ['talk'], T + 2);
+    let letIn = () => {};
+    const late = () => new Promise((resolve) => (letIn = () => resolve(true)));
+    support.onHello = how === 'late' ? late : () => false;
+    const count = (count: number) =>
+      expect(async () => {
+        await waitOnce(page);
+        await expect(rows(page)).toHaveCount(count, { timeout: 100 });
+      }).toPass();
+    await page.goto('/inbox');
+    await count(1);
+    const plan = rows(page).filter({ hasText: 'the plan' });
+    const before = await plan.boundingBox();
+    support.onHello = () => true;
+    letIn();
+    await count(2);
+    await expect(headings(page)).toHaveText(['New', 'Earlier']);
+    expect(await plan.boundingBox()).toEqual(before);
+  });
+
 test('more are new than are drawn at once: "New" has its name from the start, and nothing moves when the older ones come', async ({
   page,
   swarms,
