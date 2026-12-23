@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Locator, Page } from '@playwright/test';
+import { later } from '../press';
 import { expect, numberOf, test } from './dana';
 
 const CHECKOUT = numberOf('Checkout failed');
@@ -662,6 +663,7 @@ test('new comments she has pressed for are in sight, or the first of them from i
   await expect(dana.post.getByRole('article').last()).toBeInViewport({ ratio: 1 });
 
   await arrive(page, `It begins here.\n\n${'Yes.\n\n'.repeat(50)}`);
+  await later(page);
   await press(1);
   const last = dana.post.getByRole('article').last();
   const under = async () =>
@@ -775,6 +777,8 @@ test('what is new waits below hers and the offer to follow, moves neither, and c
   await expect(dana.post.getByRole('article').last()).toHaveAccessibleName(/not posted yet/);
 
   // With nothing of hers there what is new comes at the end of the talk again, above the offer.
+  // The comments take no press right after she has sent, and Playwright would scroll to try again.
+  await expect(dana.post.locator('.comments')).toHaveCSS('pointer-events', 'auto');
   await hers.getByRole('button', { name: 'Take back' }).click();
   await expect(hers).toHaveCount(0);
   await arrive(page, 'Yes.\n\n'.repeat(50));

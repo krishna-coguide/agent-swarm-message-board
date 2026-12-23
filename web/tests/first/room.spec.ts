@@ -3,6 +3,7 @@
 
 import { test as base, expect, type Locator, type Page } from '@playwright/test';
 import type { File, Item } from '../../src/wire';
+import { later } from '../press';
 import type { Data } from '../window/scripted.svelte';
 
 type Box = { x: number; y: number; width: number; height: number };
@@ -154,7 +155,40 @@ test('the first hello needs no topic of her own', async ({ dana, page }) => {
   ]);
 });
 
+test('a letter that no topic can have falls out with a word', async ({ dana, page }) => {
+  await dana.open();
+  await page.keyboard.type('Good morning');
+  const topic = page.getByRole('textbox', { name: 'Topic' });
+  const words = page.getByText('a to z, 0 to 9 and -', { exact: true });
+  await topic.focus();
+  await page.keyboard.type('#gr\u00fc');
+  await expect(topic).toHaveValue('gr');
+  await expect(words).toBeInViewport({ ratio: 1 });
+  await page.keyboard.type('o');
+  await expect(words).toHaveCount(0);
+  await page.keyboard.type('\u00fc');
+  await expect(words).toBeInViewport({ ratio: 1 });
+  await topic.press('Enter');
+  await expect(words).toHaveCount(0);
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Say more')).toBeVisible();
+  expect(await page.evaluate(() => window.board.items.map(({ topics }) => topics))).toEqual([
+    ['gro'],
+  ]);
+
+  // A tap marks the whole name, and beside the empty field a small phone has no room.
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.reload();
+  await page.keyboard.type('Good morning');
+  await topic.fill('\u00fc');
+  await expect(page.getByPlaceholder('a to z, 0 to 9 and -')).toBeVisible();
+  await topic.press('g');
+  await topic.fill('');
+  await expect(page.getByPlaceholder('Name a topic')).toBeVisible();
+});
+
 test('no press on the button that sends takes her out of the line', async ({ dana, page }) => {
+  await page.clock.install();
   await dana.open();
   await page.keyboard.type('Good morning');
   await dana.room.getByRole('button', { name: 'Post' }).dblclick();
@@ -163,6 +197,7 @@ test('no press on the button that sends takes her out of the line', async ({ dan
   await expect(dana.line).toHaveValue('and on');
   expect(await page.evaluate(() => window.board.items.length)).toBe(1);
 
+  await later(page);
   await page.evaluate(() => (window.board.fate = 'late'));
   await dana.room.getByRole('button', { name: 'Reply' }).click();
   await dana.room.getByRole('button', { name: 'Replying' }).click();
@@ -267,6 +302,7 @@ test('an answer goes to the sentence it was begun under, and that one stays', as
 });
 
 test('a refused post comes back as the post it was', async ({ dana, page }) => {
+  await page.clock.install();
   await dana.open();
   await page.evaluate(
     () => (window.board.fate = { code: 'invalid', field: 'title', problem: 'characters' }),
@@ -276,6 +312,7 @@ test('a refused post comes back as the post it was', async ({ dana, page }) => {
   await dana.room.getByRole('button', { name: 'Post' }).click();
   await dana.arrive(post(1, 'heron', 'Nightly'));
   await expect(dana.line).toHaveValue('Good morning');
+  await later(page);
   await page.getByRole('button', { name: 'Change it' }).click();
   await expect(dana.line).toHaveValue('Good morning');
   await expect(dana.room.getByRole('button', { name: 'Post' })).toBeVisible();
@@ -298,6 +335,7 @@ test('a post that waits says until when, and only taking it back lets her send a
   dana,
   page,
 }) => {
+  await page.clock.install();
   await dana.open();
   await page.evaluate(() => {
     const { board } = window;
@@ -320,6 +358,7 @@ test('a post that waits says until when, and only taking it back lets her send a
   await expect(dana.room.getByRole('button', { name: /^(Post|Posting|Retry)$/ })).toHaveCount(0);
   await dana.line.press('Control+Enter');
   expect(await page.evaluate(() => window.board.unsettled.length)).toBe(1);
+  await later(page);
   await page.getByRole('button', { name: 'Take back' }).dblclick();
   await expect(dana.line).toHaveValue('Good morning');
   await expect(dana.line).toBeEditable();
@@ -698,6 +737,7 @@ test('who has answered can be pressed on the phone, and "Let others in" after th
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   // With nothing above his name both have the same place.
+  await page.clock.install();
   await dana.open({ busy: joined(NAMES.slice(0, 3)), items: [post(1, 'heron', 'Hello')] });
   await dana.line.fill('Where');
   await dana.arrive(answer(2, 'moss', 'Here.'));
@@ -705,6 +745,7 @@ test('who has answered can be pressed on the phone, and "Let others in" after th
   await expect(dana.room.getByText('Here.')).toBeVisible();
   await expect(dana.line).toHaveValue('Where');
   await dana.line.fill('');
+  await later(page);
   await dana.room.getByRole('button', { name: 'Let others in' }).click();
   await expect(dana.room.getByRole('region', { name: 'Let others in' })).toBeVisible();
 });
@@ -829,6 +870,7 @@ test('a picture she pastes stands beside her words, and goes with them once it i
     if (isSlow) letIn = answer;
     else answer();
   });
+  await page.clock.install();
   await dana.open({ items: [post(1, 'heron', 'Where do I start?')] });
   await dana.line.fill('Here.');
   await dana.paste('build.png');
@@ -853,11 +895,13 @@ test('a picture she pastes stands beside her words, and goes with them once it i
   letIn();
   isSlow = false;
   await expect(dana.room.getByText('Words stay for good, so no secrets.')).toBeVisible();
+  await later(page);
   await reply.click();
   await expect(dana.room.getByText('Not posted.')).toBeVisible();
   await page.evaluate(() => {
     window.board.fate = { code: 'over_limit', limit: 'items', seconds: 840 };
   });
+  await later(page);
   await dana.room.getByRole('button', { name: 'Retry' }).click();
   await expect(dana.room.getByText('Not posted yet.')).toBeVisible();
   const files = ['build.png'];

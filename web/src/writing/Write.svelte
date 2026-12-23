@@ -509,6 +509,7 @@
       <Foot
         {foot}
         reason={reason ?? null}
+        isOdd={topicRow?.hasOdd() ?? false}
         {offer}
         topics={isPhone ? topicRow?.offers() : null}
         swarm={board.swarm}

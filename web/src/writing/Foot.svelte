@@ -4,10 +4,13 @@
 <script lang="ts">
   import Bird from '../bird/Bird.svelte';
   import type { Unkept } from '../board/board';
+  import type { Attachment } from 'svelte/attachments';
+  import { isRepeated, notAtOnce } from '../parts/double';
   import Icon from '../parts/Icon.svelte';
   import { clockOf } from '../parts/age';
   import { lateOf, waitOf } from '../parts/busy';
   import Outdated from '../parts/Outdated.svelte';
+  import { NAME_LETTERS } from '../parts/name';
   import { sleeps } from '../parts/sleeps';
   import { canPost, type Foot } from './foot';
 
@@ -15,6 +18,8 @@
     foot: Foot;
     /** Of a refusal, in words. */
     reason: string | null;
+    /** A letter that cannot stand in a topic has just fallen out. */
+    isOdd: boolean;
     /** What a thumb can take: a name, with its bird, or something to do. */
     offer: { bird: string | null; words: string; take: () => void } | null;
     /** On a phone the topics that can be taken, in place of the buttons. */
@@ -46,6 +51,7 @@
   let {
     foot,
     reason,
+    isOdd,
     offer,
     topics = null,
     swarm,
@@ -82,6 +88,13 @@
   const isGone = $derived(foot.says === 'posting' || foot.says === 'unconfirmed');
   /** Pressed now, it leads to where she goes on writing. */
   const leadsBack = $derived(foot.says === 'left' || foot.says === 'unfinished');
+  // Whatever wakes a draft that came back, a second press right after it does not send it.
+  let wasLeft = false;
+  const notAsItWakes: Attachment<HTMLElement> = (post) => {
+    const isLeft = foot.says === 'left';
+    if (wasLeft && !isLeft) notAtOnce(post);
+    wasLeft = isLeft;
+  };
   const canRetry = $derived(
     foot.says === 'refused'
       ? !foot.isOffline && foot.refusal.code === 'cannot_store'
@@ -94,6 +107,9 @@
     <p class="first" role="status">
       {#if isOutdated}
         <Outdated {unkept} />
+      {:else if isOdd && (foot.says === 'no topic' || canPost(foot))}
+        <!-- Only for a moment, and Post does what it did. -->
+        <b>{NAME_LETTERS}, nothing else.</b>
       {:else if foot.says === 'posting' || foot.says === 'told'}
         {const told = $derived(foot.says === 'told' ? foot.names : foot.told)}
         {#if told.length > 0}<span>
@@ -195,7 +211,7 @@
     {/if}
   </div>
   {#if topics}
-    <span class="topics">
+    <span class="topics" data-acts>
       {#each [...(topics.taken ? [topics.taken] : []), ...topics.others] as name (name)}
         <button
           onmousedown={keepFocus}
@@ -231,8 +247,8 @@
       onmousedown={keepFocus}
       type="button"
       class="read back"
-      onclick={({ detail }) => {
-        if (detail < 2) ontakeback();
+      onclick={() => {
+        if (!isRepeated()) ontakeback();
       }}
       onkeydown={ignoreHeld}
     >
@@ -258,8 +274,9 @@
       type="button"
       class={{ post: true, pale: leadsBack }}
       disabled={isRetry || isLate ? !canRetry : !hasText || (!canPost(foot) && !leadsBack)}
-      onclick={({ detail }) => {
-        if (detail < 2) (isRetry || isLate ? onretry : onpost)();
+      {@attach notAsItWakes}
+      onclick={() => {
+        if (!isRepeated()) (isRetry || isLate ? onretry : onpost)();
       }}
       onkeydown={ignoreHeld}
     >

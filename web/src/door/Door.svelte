@@ -8,11 +8,12 @@
   import { birdOf } from '../bird/bird';
   import Bird from '../bird/Bird.svelte';
   import type { Seat } from '../first/seat';
+  import { isRepeated } from '../parts/double';
   import Credit from '../parts/Credit.svelte';
   import Elsewhere from '../parts/Elsewhere.svelte';
   import Icon from '../parts/Icon.svelte';
   import { isForInput } from '../parts/keys';
-  import { namesOnly } from '../parts/name';
+  import { NAME_LETTERS, namesOnly } from '../parts/name';
   import { followTypeface, typefaceOrOther } from '../parts/typeface';
   import Word from '../parts/Word.svelte';
   import Room from './Room.svelte';
@@ -226,10 +227,9 @@
   }
 
   // "Is it saved?" is asked by the first press. A double click or a key held down is no answer to it.
-  const isRepeated = (event: MouseEvent | KeyboardEvent) =>
-    event instanceof MouseEvent ? event.detail > 1 : event.repeat && event.key === 'Enter';
   function onlyNew(event: MouseEvent | KeyboardEvent) {
-    if (isRepeated(event)) event.preventDefault();
+    const isHeld = event instanceof KeyboardEvent && event.repeat && event.key === 'Enter';
+    if (isHeld || (event instanceof MouseEvent && isRepeated())) event.preventDefault();
   }
 
   // By `submit`, or no browser offers to save the password.
@@ -629,8 +629,8 @@
                 Wrong name? <button
                   type="button"
                   class="link"
-                  onclick={(event) => {
-                    if (!isRepeated(event)) void startOver();
+                  onclick={() => {
+                    if (!isRepeated()) void startOver();
                   }}
                   onkeydown={onlyNew}
                 >
@@ -749,7 +749,7 @@
                   </button>.
                 {/if}
               {:else if visit.odd}
-                a to z, 0 to 9 and -, nothing else.
+                {NAME_LETTERS}, nothing else.
               {:else if visit.isDark && (visit.name || visit.secret)}
                 Nothing is lost. What you typed stays here.
               {:else if isBack}

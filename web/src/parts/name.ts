@@ -4,12 +4,18 @@
 import type { Attachment } from 'svelte/attachments';
 
 /** What of the typed text can stand in the name of an agent or a topic, and whether something had
- * to go. */
+ * to go that needs a word. What only stands in front of a name does not. */
 export function nameIn(typed: string): { name: string; odd: boolean } {
-  const small = typed.toLowerCase().replaceAll(' ', '-');
+  const small = typed
+    .toLowerCase()
+    .replaceAll(' ', '-')
+    .replace(/^[-#]+/, '');
   const name = small.replaceAll(/[^a-z0-9-]/g, '').replace(/^-+/, '');
   return { name, odd: name !== small };
 }
+
+/** What a name is made of, in words. */
+export const NAME_LETTERS = 'a to z, 0 to 9 and -';
 
 /** Where a name may break. No line ends before a digit, and there is one after it. */
 export const hyphensIn = (name: string) =>
@@ -22,7 +28,12 @@ export function namesOnly(
 ): Attachment<HTMLInputElement | HTMLTextAreaElement> {
   return (input) => {
     const read = (event: Event) => {
-      if (event instanceof InputEvent && event.isComposing) return;
+      // Firefox tells of the letters once more after `compositionend`, which has read them already.
+      if (
+        event instanceof InputEvent &&
+        (event.isComposing || event.inputType === 'insertCompositionText')
+      )
+        return;
       const { name, odd } = nameIn(input.value);
       if (input.value !== name) {
         const before = input.value.slice(0, input.selectionStart ?? undefined);

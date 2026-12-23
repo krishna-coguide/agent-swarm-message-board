@@ -239,7 +239,7 @@
   {@render list(isTouched)}
   <section class="post" aria-label="Open post">
     {#if width === 'phone' && !opened}
-      <button type="button" class="back" onclick={() => goBackTo(closed)}>
+      <button type="button" class="back" data-leads onclick={() => goBackTo(closed)}>
         <Icon name="back" size={20} />{name}
       </button>
       {#if open}<span class="offline"><Offline board={open.board} /></span>{/if}
