@@ -86,3 +86,55 @@ test('the second press of a double one never signs out, wherever the answer come
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(dana.link(/^platform$/)).toHaveCount(0);
 });
+
+const words = 'Signing out clears what you have not posted.';
+
+test('what has come since she was asked is named at the press, and only the next one signs out', async ({
+  dana,
+  page,
+}) => {
+  await begin(page, false, 'nothing');
+  await dana.open();
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Sign out of platform' }).click();
+  const answer = page.getByRole('button', { name: 'Sign out', exact: true });
+  await expect(answer).toBeVisible();
+  await expect(page.getByText(words)).toHaveCount(0);
+  await page.evaluate(() => (window.stake = 'begun'));
+  await answer.press('Enter');
+  await expect(page.getByText(words)).toBeVisible();
+  // Enter once more, or held, is no answer to it.
+  await expect(page.getByRole('button', { name: 'Stay' })).toBeFocused();
+  await expect(dana.link(/^platform$/)).toBeVisible();
+  // One file more, and the sentence is another one.
+  await page.evaluate(() => (window.lostFiles = ['october.png']));
+  await answer.click();
+  await expect(page.getByText('What you are writing stays, without october.png.')).toBeVisible();
+  await expect(page.getByText(words)).toBeVisible();
+  await answer.click();
+  await expect(dana.link(/^platform$/)).toHaveCount(0);
+});
+
+test('the line has dropped, and what has come since is named there too, beside a way to stay', async ({
+  dana,
+  page,
+}) => {
+  await begin(page, true, 'nothing');
+  await dana.open();
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Sign out of all three' }).click();
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  const alert = page.getByRole('alert');
+  await expect(alert).toHaveText('You are still in office. The connection dropped.');
+  await expect(page.getByRole('button', { name: 'Stay' })).toHaveCount(0);
+  await page.evaluate(() => (window.stake = 'begun'));
+  const answer = page.getByRole('button', { name: 'Sign out of office' });
+  await answer.press('Enter');
+  await expect(alert).toHaveText(
+    /^You are still in office\. The connection dropped\.\s*Signing out clears what you have not posted\.$/,
+  );
+  await expect(page.getByRole('button', { name: 'Stay' })).toBeFocused();
+  // It has been named, so this one tries.
+  await answer.click();
+  await expect(alert).toHaveText('You are still in office. The connection dropped.');
+});

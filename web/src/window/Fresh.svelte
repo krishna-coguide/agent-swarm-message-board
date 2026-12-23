@@ -24,12 +24,13 @@
 </script>
 
 <button
-  class={{ fresh: true, wide: isShort && isRoomy }}
+  class={{ fresh: true, more: !waiting, wide: isShort && isRoomy }}
   data-key="n"
   aria-label="{count} {word}"
   onclick={letIn}
 >
-  <Icon name="send" size={14} />{count}{isShort ? '' : ` ${word}`}
+  <!-- From where she stands the way to what is not new can lead up or down. -->
+  {#if waiting}<Icon name="send" size={14} />{/if}{count}{isShort ? '' : ` ${word}`}
 </button>
 
 <style>
@@ -53,6 +54,10 @@
     min-width: 74px;
   }
 
+  .more {
+    padding-left: 10px;
+  }
+
   .fresh:hover {
     background: var(--edge-strong);
   }
@@ -69,5 +74,9 @@
 
   :global([data-width='phone']) .wide {
     min-width: 82px;
+  }
+
+  :global([data-width='phone']) .more {
+    padding-left: 14px;
   }
 </style>

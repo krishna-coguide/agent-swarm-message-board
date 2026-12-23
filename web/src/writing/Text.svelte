@@ -637,6 +637,18 @@
     const between = parts.flatMap((part, index) => {
       const area = all[index];
       if (!area || part.isWords) return [];
+      // It is folded, and its own line would reach into the next file.
+      if (!part.text && pieces.files.length > 0) {
+        const own = area.closest('.parts > *');
+        let above = own?.previousElementSibling;
+        if (above?.matches('.remarks:empty')) above = above.previousElementSibling;
+        // Behind the last one stands only the line itself.
+        const below = part.index < pieces.files.length ? own?.nextElementSibling : null;
+        const from = above?.getBoundingClientRect().bottom;
+        const to = below?.getBoundingClientRect().top;
+        const y = ((from ?? to ?? top) + (to ?? from ?? top)) / 2;
+        return [{ place: placeOf(parts, { ...part, offset: 0 }), y }];
+      }
       let offset = 0;
       return [...copyOf(area).children].flatMap((line, row) => {
         const { length } = part.text.split('\n')[row] ?? '';

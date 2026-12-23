@@ -262,6 +262,28 @@ test('all were away, and one is back after the other: whoever is called so stand
   }
 });
 
+test('one never says who is called so, and another lets her in late: the others stand there all the same', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  const office = new Server('office');
+  await office.open(page);
+  await page.addInitScript(() => localStorage.setItem('name/office', 'dana'));
+  for (const server of [office, platform]) server.members = ['heron'];
+  support.onCall = ({ type }) => type !== 'names' || new Promise(() => {});
+  office.onHello = () => false;
+  await page.goto('/?words=heron');
+  const near = list(page).locator('a[data-near]');
+  // Each time the names of support have their second, and not only the first time.
+  for (const here of [[/platform/], [/office/, /platform/]]) {
+    await expect(async () => {
+      await waitOnce(page);
+      await expect(near).toHaveText(here, { timeout: 100 });
+    }).toPass();
+    office.onHello = () => true;
+  }
+});
+
 test('nowhere is said only when all have answered, however long one takes', async ({
   page,
   swarms: { platform, support },

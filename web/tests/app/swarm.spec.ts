@@ -790,14 +790,15 @@ test('after "Reload" what she cannot have seen yet takes no press, however often
 }) => {
   const server = new Server();
   await server.open(page);
-  // The clock of the test forgets how the page was loaded.
+  // The clock of the test forgets how the page was loaded. WebKit does not know it yet at this moment, so
+  // the question is kept and not its answer.
   await page.context().addInitScript(() => {
-    Object.assign(window, { loads: performance.getEntriesByType('navigation') });
+    Object.assign(window, { ask: performance.getEntriesByType.bind(performance) });
   });
   await page.clock.install();
   await page.addInitScript(() => {
-    const { loads } = window as unknown as { loads: PerformanceEntryList };
-    performance.getEntriesByType = () => loads;
+    const { ask } = window as unknown as { ask: Performance['getEntriesByType'] };
+    performance.getEntriesByType = ask;
   });
   await page.goto('/s/atlas/');
   const line = page.getByRole('textbox', { name: /first thing/ });

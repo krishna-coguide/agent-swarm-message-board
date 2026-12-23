@@ -46,14 +46,22 @@ export const silent = (page: Page) =>
   page.getByRole('list', { name: 'Silent' }).getByRole('listitem');
 export const posts = (page: Page) => rows(page).getByTestId('text');
 export const feeds = ({ calls }: Server) => calls.filter(({ type }) => type === 'feed').length;
-/** The page has noticed it, and tries again only when time goes on. */
+/** The page has noticed it, and is in again only after `letIn`. */
 export async function cutOff(page: Page, server: Server): Promise<void> {
-  await server.cut();
+  await server.stayCut();
   await expect(silent(page)).toHaveText(/: unreached/);
 }
 /** A line that has broken, or a swarm that does not answer: the page has waited long enough. For
  * longer, step by step: a server has ten of these seconds to greet, and here they are over at once. */
 export const waitOnce = (page: Page) => page.clock.runFor(1_000);
+/** After `stayCut`. Time goes on until she is there: each try in vain has made the next pause longer. */
+export async function letIn(page: Page, server: Server): Promise<void> {
+  server.onHello = () => true;
+  await expect(async () => {
+    await waitOnce(page);
+    await expect.poll(() => server.visitors, { timeout: 100 }).toBe(1);
+  }).toPass();
+}
 export const press = (page: Page, name: string) =>
   page.getByRole('button', { name, exact: true }).click();
 
