@@ -99,5 +99,7 @@
 <style>
   span {
     display: inline-flex;
+    /* For the ring round the button, which takes it from here. */
+    border-radius: inherit;
   }
 </style>
