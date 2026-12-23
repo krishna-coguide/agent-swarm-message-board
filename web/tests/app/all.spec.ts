@@ -1229,18 +1229,55 @@ for (const start of ['/', '/inbox'])
     await page.addInitScript(() => {
       const look = () => {
         for (const strip of document.querySelectorAll('[role="status"]'))
-          if (strip.textContent?.includes('support')) document.title = 'The foot said it';
+          if (/support|No connection/.test(strip.textContent ?? ''))
+            document.documentElement.dataset.said = 'at the foot';
       };
       new MutationObserver(look).observe(document, { childList: true, subtree: true });
     });
     await page.goto(start);
     await expect(page.getByRole('status', { name: 'Loading' }).first()).toBeVisible();
-    await waitOnce(page);
+    // Long after it is known of support.
+    for (let seconds = 0; seconds < 5; seconds += 1) await waitOnce(page);
     letIn();
     await expect(row(page, 'Refunds fail').first()).toBeVisible();
     await expect(page.locator('section.list .rows')).toContainText("support can't be reached");
-    await expect(page).not.toHaveTitle('The foot said it');
+    await expect(page.locator('html')).not.toHaveAttribute('data-said');
+    await drop(page, platform, page.getByText(/^No connection since \d\d:\d\d$/));
   });
+
+test('opened while support is out, and platform never answers: only then is there no connection', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  support.onHello = () => false;
+  platform.onHello = () => new Promise(() => {});
+  const says = page.getByText(/^No connection since \d\d:\d\d$/);
+  await page.goto('/');
+  for (let seconds = 0; seconds < 5; seconds += 1) await waitOnce(page);
+  await expect(says).toHaveCount(0);
+  await expect(async () => {
+    await waitOnce(page);
+    await expect(says).toBeVisible({ timeout: 100 });
+  }).toPass();
+});
+
+test('she signs out in another tab of the only one that is heard: at once there is no connection', async ({
+  page,
+  swarms,
+}) => {
+  const office = await inThree(page, swarms);
+  await page.goto('/inbox');
+  await expect(row(page, 'Night shift')).toBeVisible();
+  await drop(page, swarms.support, outside(page));
+  await drop(page, office, page.getByText("office and support can't be reached").last());
+  await page.evaluate(() => {
+    const key = 'name/platform';
+    localStorage.removeItem(key);
+    window.dispatchEvent(new StorageEvent('storage', { key, oldValue: 'dana', newValue: null }));
+  });
+  // No time goes by here, and no line breaks.
+  await expect(outside(page)).toHaveText(/^\s*No connection since \d\d:\d\d\s*$/);
+});
 
 test('in a search the foot names nobody: below the field it stands who was not searched', async ({
   page,

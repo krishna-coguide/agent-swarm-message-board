@@ -4,7 +4,7 @@
 import type { Board, List, Thread, Together } from './board/board';
 import type { LiveSession } from './board/session.svelte';
 import type { Silent } from './unheard/says';
-import { isLoose } from './unheard/standing.svelte';
+import { areAllSilent, isLoose } from './unheard/standing.svelte';
 
 const LIST: List = {
   rows: null,
@@ -67,7 +67,7 @@ export const silentBoard = (
 /** Those of her swarms that are out, but may be back any moment, and that no row in the list names yet
  * (`said`). None if there is only to be said that there is no connection at all. */
 export function outIn(
-  together: Pick<Together, 'boards' | 'silent'>,
+  together: Pick<Together, 'silent'>,
   said: readonly { readonly swarm: string }[] = [],
 ): Silent[] {
   const out = together.silent.filter(
@@ -78,12 +78,9 @@ export function outIn(
 }
 
 /** Since when none of her swarms can be reached, in ms. */
-export function offlineSinceIn({
-  boards,
-  silent,
-}: Pick<Together, 'boards' | 'silent'>): number | null {
-  if (boards.some((board) => board.offlineSince === null)) return null;
-  const since = silent.flatMap(({ silence }) =>
+export function offlineSinceIn(together: Pick<Together, 'silent'>): number | null {
+  if (!areAllSilent(together)) return null;
+  const since = together.silent.flatMap(({ silence }) =>
     silence.type === 'unreached' ? silence.since : [],
   );
   return since.length ? Math.max(...since) : null;

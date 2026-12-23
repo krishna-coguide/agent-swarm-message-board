@@ -10,9 +10,13 @@ import type { Silent } from './says';
 export const isLoose = ({ silence }: Silent) =>
   silence.type === 'unreached' || silence.type === 'crowded';
 
-/** Of all her swarms not one is heard, and more is to be said than that there is no connection. */
-export const isUnheard = ({ silent }: Pick<Together, 'silent'>): boolean =>
-  silent.length === swarms().length && silent.some(({ silence }) => silence.type !== 'unreached');
+/** Of all her swarms not one is heard. One that has not answered yet may still be. */
+export const areAllSilent = ({ silent }: Pick<Together, 'silent'>): boolean =>
+  silent.length === swarms().length;
+
+/** And more is to be said than that there is no connection. */
+export const isUnheard = (together: Pick<Together, 'silent'>): boolean =>
+  areAllSilent(together) && together.silent.some(({ silence }) => silence.type !== 'unreached');
 
 /** `isOld`: it lets her in no more since a day before this one. She has read it by now. `back`: it is heard
  * again since then, in ms. */
