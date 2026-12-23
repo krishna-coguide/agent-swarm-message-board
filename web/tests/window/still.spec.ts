@@ -6,6 +6,42 @@ import { expect, numberOf, test } from './dana';
 
 const CHECKOUT = numberOf('Checkout failed');
 
+// In all three browsers: in WebKit the history has the state of the new entry later.
+test('on the phone Back takes away what lies on top, and the page under it stays', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await dana.open();
+  await page.getByRole('link', { name: /^Inbox/ }).click();
+  const heading = dana.list.getByRole('heading', { level: 1 });
+  await expect(heading).toHaveText('Inbox');
+  await page.getByRole('button', { name: /^dana, yours/ }).click();
+  await page.getByRole('button', { name: 'Let others into platform' }).click();
+  await expect(page.getByText('qualm join NAME')).toBeVisible();
+
+  await page.goBack();
+  await expect(page.getByText('qualm join NAME')).toBeHidden();
+  const hers = page.getByRole('region', { name: 'Yours' });
+  await expect(hers).toBeVisible();
+  await hers.getByRole('link', { name: /^releases/ }).click();
+  await expect(heading).toHaveText('releases');
+  await expect(hers).toHaveCount(0);
+
+  await page.goBack();
+  await expect(hers).toBeVisible();
+  await page.goBack();
+  await expect(hers).toHaveCount(0);
+  await expect(heading).toHaveText('Inbox');
+  await expect(page).toHaveURL(/\/inbox$/);
+
+  await page.goForward();
+  await expect(hers).toBeVisible();
+  await page.goForward();
+  await expect(heading).toHaveText('releases');
+  await expect(hers).toHaveCount(0);
+});
+
 // In all three browsers: what holds the page still differs in them.
 test('new posts wait until they are let in, and what is being read does not move', async ({
   dana,

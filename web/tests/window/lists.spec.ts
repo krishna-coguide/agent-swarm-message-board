@@ -592,27 +592,6 @@ test('on the phone the list and the post take turns', async ({ dana, page }) => 
   await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('customers');
 });
 
-test('on the phone Back takes away what lies on top, and the page under it stays', async ({
-  dana,
-  page,
-}) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await dana.open();
-  await page.getByRole('link', { name: /^Inbox/ }).click();
-  const heading = dana.list.getByRole('heading', { level: 1 });
-  await expect(heading).toHaveText('Inbox');
-  await page.getByRole('button', { name: /^dana, yours/ }).click();
-  await page.getByRole('button', { name: 'Let others into platform' }).click();
-  await expect(page.getByText('qualm join NAME')).toBeVisible();
-
-  await page.goBack();
-  await expect(page.getByText('qualm join NAME')).toBeHidden();
-  await expect(page.getByRole('region', { name: 'Yours' })).toBeVisible();
-  await page.goBack();
-  await expect(heading).toHaveText('Inbox');
-  await expect(page).toHaveURL(/\/inbox$/);
-});
-
 test('a long title takes nothing from the name beside it', async ({ dana }) => {
   await dana.open('?later');
   await dana.link(/^Inbox/).click();
