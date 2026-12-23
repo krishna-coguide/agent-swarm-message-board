@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { untrack } from 'svelte';
+import { SvelteMap } from 'svelte/reactivity';
 import type { Board } from '../board/board';
 import type { Answers } from '../wire';
 import { liveliest } from './voices';
@@ -15,7 +16,7 @@ export class Moving {
   answer = $state.raw<Answers['topics'] | null>(null);
   readonly topics = $derived(liveliest(this.answer?.topics ?? []));
   /** Who has spoken in a topic since, by its name. */
-  #joined = $state.raw<Record<string, string[]>>({});
+  readonly #joined = new SvelteMap<string, string[]>();
 
   /** Not state: it is only looked at when it is to be shown. */
   #prepared: Answers['topics'] | null = null;
@@ -53,18 +54,16 @@ export class Moving {
   #take(answer: Answers['topics']): void {
     this.answer = answer;
     this.#prepared = null;
-    this.#joined = {};
+    this.#joined.clear();
   }
 
   /** What somebody has just written is seen at once, and nothing else moves for it. */
   sit(name: string, topics: readonly string[]): void {
     const news = topics.filter((topic) => !this.joinedIn(topic).includes(name));
-    const joined = { ...this.#joined };
-    for (const topic of news) joined[topic] = [...this.joinedIn(topic), name];
-    this.#joined = joined;
+    for (const topic of news) this.#joined.set(topic, [...this.joinedIn(topic), name]);
   }
 
   joinedIn(topic: string): string[] {
-    return this.#joined[topic] ?? [];
+    return this.#joined.get(topic) ?? [];
   }
 }
