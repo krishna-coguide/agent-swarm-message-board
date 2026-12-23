@@ -177,6 +177,28 @@ test('nothing goes on to the end of a post that she has left before its texts ar
   expect(warnings).toEqual([]);
 });
 
+test('what she sends before the text of a linked comment is drawn stays in sight with it', async ({
+  page,
+}) => {
+  await letsHoldTexts(page);
+  await page.addInitScript(() => (window.holdsTexts = true));
+  const server = new Server();
+  server.store('heron', null, 'Backups');
+  server.store('pip', 1, 'It holds. '.repeat(400));
+  server.takesNothing = { code: 'over_limit', limit: 'items', seconds: 840 };
+  await server.open(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/s/atlas/?item=2');
+  await page.getByRole('textbox', { name: /^Reply/ }).fill('I look at it.');
+  await page.keyboard.press('Control+Enter');
+  await expect(page.getByText(/^Waits until/)).toBeAttached();
+  await page.evaluate(() => window.letTextsCome());
+  await expect(page.locator('.post .trying')).toHaveCount(0);
+  await sightTold(page);
+  // They stand below the line that says so.
+  await expect(page.locator('.comments').getByText('I look at it.')).toBeInViewport({ ratio: 1 });
+});
+
 test('what is new on a post she follows is read only once its text is there', async ({ page }) => {
   await letsHoldTexts(page);
   const server = new Server();

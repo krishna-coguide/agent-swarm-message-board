@@ -744,9 +744,9 @@
   /** From the top of the page, with the margin that it has above the field. */
   function isInSight(): boolean {
     const hers = findHers();
-    scroll?.scrollTo({ top: 0, behavior: 'instant' });
     if (!scroll || !hers) return true;
-    return hers.getBoundingClientRect().bottom + GAP_PX <= scroll.getBoundingClientRect().bottom;
+    const bottom = hers.getBoundingClientRect().bottom + scroll.scrollTop;
+    return bottom + GAP_PX <= scroll.getBoundingClientRect().bottom;
   }
 
   /** Where hers stood on the screen until the conversation came, and how high the head was. */
@@ -807,7 +807,6 @@
       stop();
       settle();
       flushSync();
-      box.scrollTo({ top: 0, behavior: 'instant' });
       isPushedOut = answersPost && !isInSight();
       stop = onceDrawn(box, () => (isComing = false));
     }, PATIENCE_MS);

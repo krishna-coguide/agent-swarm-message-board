@@ -1,6 +1,8 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { untrack } from 'svelte';
+
 /** Makes the page long enough to be scrolled so far. */
 export function makeRoom(box: Element, room: HTMLElement, wanted: number): void {
   // Not from the height that can be scrolled: that is never less than the box.
@@ -25,14 +27,16 @@ export function hold(
   if (!box) return;
   const leaving = new AbortController();
   const { signal } = leaving;
-  let isOpening = true;
-  // Where it stands in the page and on the screen.
-  let top = 0;
-  let place = 0;
-  let width = box.clientWidth;
 
   const find = () =>
     isOn() ? comments.querySelector<HTMLElement>(`[data-comment="${item}"]`) : null;
+
+  // She may have gone elsewhere before it began.
+  let isOpening = box.scrollTop <= 0;
+  // Where it stands in the page and on the screen.
+  let top = isOpening ? 0 : (untrack(find)?.offsetTop ?? 0);
+  let place = top - box.scrollTop;
+  let width = box.clientWidth;
 
   for (const type of ['pointerdown', 'keydown', 'wheel'])
     addEventListener(type, () => (isOpening = false), { capture: true, passive: true, signal });
