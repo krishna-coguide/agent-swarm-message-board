@@ -4,6 +4,7 @@
 import { expect, type Locator, type Page, test as base } from '@playwright/test';
 import type { Item } from '../../src/wire';
 import { changePassword, Server } from '../board/server';
+import { atOnce, later } from '../press';
 
 const test = base.extend<{ server: Server }>({
   server: async ({ page, context }, use) => {
@@ -780,6 +781,45 @@ test('a page older than the server offers to load again, and keeps what was writ
   await page.locator('form').getByRole('button', { name: 'Reload' }).click();
   await expect(title(page)).toHaveText('Refunds fail');
   await expect(reply(page)).toHaveValue('Half a line');
+});
+
+test('after "Reload" what she cannot have seen yet takes no press, however often she presses', async ({
+  page,
+}) => {
+  const server = new Server();
+  await server.open(page);
+  // The clock of the test forgets how the page was loaded.
+  await page.context().addInitScript(() => {
+    Object.assign(window, { loads: performance.getEntriesByType('navigation') });
+  });
+  await page.clock.install();
+  await page.addInitScript(() => {
+    const { loads } = window as unknown as { loads: PerformanceEntryList };
+    performance.getEntriesByType = () => loads;
+  });
+  await page.goto('/s/atlas/');
+  const line = page.getByRole('textbox', { name: /first thing/ });
+  await line.fill('Half a line');
+  server.refusal = { code: 'version', server: 99 };
+  await server.cut();
+  const reload = page.getByRole('button', { name: 'Reload' });
+  await expect(reload).toBeVisible();
+  server.refusal = null;
+  await atOnce(page);
+  await reload.click();
+  const post = page.getByRole('button', { name: 'Post', exact: true });
+  await expect(post).toBeVisible();
+  // Of a finger that went down before the page was there.
+  await post.dispatchEvent('click', { detail: 1 });
+  await page.clock.fastForward(300);
+  await post.click();
+  await page.clock.fastForward(300);
+  await post.click();
+  await expect(line).toHaveValue('Half a line');
+  expect(server.items).toEqual([]);
+  await later(page);
+  await post.click();
+  await expect.poll(() => server.items.length).toBe(1);
 });
 
 for (const isUp of [true, false])
