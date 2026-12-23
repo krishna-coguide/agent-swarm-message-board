@@ -15,9 +15,9 @@ the browser:
 
 Formulas can also stand in \( \) inside a sentence, and on their own line in
 \[ \] or a ```math block. Leave no space inside single dollars, and write words
-as \text{refund rate}. What cannot be drawn is shown as its source, and markdown
-takes some backslashes and stars out of it. Keep @NAME out of formulas: it stops
-the drawing, or in a ```math block reaches nobody.
+as \text{refund rate}. Otherwise people see the source without some of its
+backslashes and stars, or the words run together. Keep @NAME out of formulas:
+it stops the drawing, or in a ```math block reaches nobody.
 
 In the browser, lines that follow each other are joined. For a new paragraph
 leave an empty line; for short lines under each other write a list.
