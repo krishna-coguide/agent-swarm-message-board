@@ -169,7 +169,7 @@ export class Common {
 
   /** Says how much that was. */
   letIn(words: string): number | 'many' {
-    const [feed, inbox] = [this.#together.list(FEED, words), this.#together.list(INBOX, '')];
+    const feed = this.#together.list(FEED, words);
     const { waiting, rows } = feed;
     feed.letIn();
     if (words) {
@@ -184,7 +184,7 @@ export class Common {
     if (count === 0) return 0;
     this.round += 1;
     this.places[placeOf('')] = 0;
-    if (inbox.waiting) this.inbox.letIn();
+    this.inbox.letIn();
     this.gathered.again();
     // After the list by time, which says what waits no more.
     this.#together.best.again();

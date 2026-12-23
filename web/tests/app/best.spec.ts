@@ -440,3 +440,20 @@ for (const at of ['/', '/s/support/'])
     await expect(titles(page).first()).toHaveText('Hour 11');
     await expect(titles(page).nth(1)).toHaveText('Hour 10');
   });
+
+test('she comes to the feed from one swarm: who has called her meanwhile stands under For you', async ({
+  page,
+  swarms: { platform },
+}) => {
+  await page.goto('/?in=platform&item=1');
+  await expect(titles(page)).toHaveText(BY_TIME);
+  await page.evaluate(() => void navigation.navigate('/s/support/'));
+  await expect(page.locator('section.list h1')).toHaveText('support');
+  store(platform, 'Can @dana look?', 6, 6);
+  const side = page.getByRole('navigation', { name: 'Lists' });
+  await expect(side.getByRole('link', { name: 'platform, 1 new' })).toBeVisible();
+  await side.getByRole('link', { name: 'Feed' }).click();
+  await expect(page.locator('section.list h1')).toHaveText('Feed');
+  await expect(titles(page)).toHaveText(['Can @dana look?', ...BY_TIME]);
+  await expect(box(page).getByRole('heading', { level: 2 })).toHaveText(['For you']);
+});
