@@ -78,6 +78,27 @@ test('calls of all swarms by time, each opened in its own, and one number for th
   await expect(rows(page).first()).not.toHaveClass(/unread/);
 });
 
+test('more are new than are drawn at once: "New" has its name from the start, and nothing moves when the older ones come', async ({
+  page,
+  swarms,
+}) => {
+  await begin(page, swarms);
+  for (let at = 2; at < 32; at += 1) {
+    call(swarms.platform, 'heron', 'the plan', at);
+    call(swarms.support, 'moss', 'the call', at);
+  }
+  await expect(inSide(page)).toHaveAccessibleName('Inbox, 60 new');
+  await inSide(page).click();
+  await expect(headings(page)).toHaveText(['New']);
+  const first = rows(page).first();
+  const height = () => first.evaluate((row) => (row as HTMLElement).offsetTop);
+  const before = await height();
+  await rows(page).last().scrollIntoViewIfNeeded();
+  await expect(headings(page)).toHaveText(['New', 'Earlier']);
+  await expect(rows(page)).toHaveCount(62);
+  expect(await height()).toBe(before);
+});
+
 test('For you in the feed of all shows what the number counts', async ({ page, swarms }) => {
   await begin(page, swarms);
   call(swarms.platform, 'heron', 'the plan', 2);

@@ -380,6 +380,30 @@ test('back from a swarm: the same rows, the same post, and how far she had read'
   await expect(title(page)).toHaveText('Post 12');
 });
 
+test('far down in the feed `n` with nothing new, and the feed in the side, take no row away and leave her where she is', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  for (let at = 1; at <= 90; at += 1) store(at % 2 ? platform : support, `Post ${at}`, at);
+  await page.goto('/');
+  const box = page.locator('section.list .rows');
+  const all = box.locator('a[data-item]');
+  await expect(all).toHaveCount(50);
+  await all.last().scrollIntoViewIfNeeded();
+  await expect(all).toHaveCount(90);
+  await all.nth(80).click();
+  await expect(title(page)).toHaveText('Post 10');
+  const top = await box.evaluate((rows) => rows.scrollTop);
+  await page.keyboard.press('n');
+  await expect(all).toHaveCount(90);
+  expect(await box.evaluate((rows) => rows.scrollTop)).toBe(top);
+  await lists(page).getByRole('link', { name: 'Inbox' }).click();
+  await expect(all).toHaveCount(0);
+  await lists(page).getByRole('link', { name: 'Feed', exact: true }).click();
+  await expect(all).toHaveCount(90);
+  expect(await box.evaluate((rows) => rows.scrollTop)).toBe(top);
+});
+
 test('a scroll that is said only once the page has gone does not move her place in the post', async ({
   page,
   swarms: { support },
