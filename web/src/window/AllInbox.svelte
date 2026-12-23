@@ -8,7 +8,7 @@
   import Herself from '../frame/Herself.svelte';
   import NewPostLink from '../parts/NewPostLink.svelte';
   import type { SigningOut } from '../signOut';
-  import { offlineSinceIn } from '../silent';
+  import { offlineSinceIn, outIn } from '../silent';
   import { isUnheard, Standing } from '../unheard/standing.svelte';
   import Unheard from '../unheard/Unheard.svelte';
   import { type CommonInbox, isAwaited, isNeverCalled } from './common.svelte';
@@ -126,7 +126,10 @@
 />
 
 {#snippet foot()}
-  <OfflineFoot board={{ offlineSince, isOutdated: together.isTooOld }} />
+  <OfflineFoot
+    board={{ offlineSince, isOutdated: together.isTooOld }}
+    out={isShown ? outIn(together, unheard) : []}
+  />
   <Late boards={together.boards} {open} {isCommon} />
 {/snippet}
 

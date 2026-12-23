@@ -20,6 +20,19 @@ const reply = (page: Page) => page.getByRole('textbox', { name: /^Reply/ });
 /** Without loading the page anew. */
 const goTo = (page: Page, address: string) =>
   page.evaluate(async (address) => void (await navigation.navigate(address).finished), address);
+/** The page hears of it from the browser. */
+const signOutElsewhere = (page: Page, swarm: string) =>
+  page.evaluate((swarm) => {
+    const key = `name/${swarm}`;
+    localStorage.removeItem(key);
+    window.dispatchEvent(new StorageEvent('storage', { key, oldValue: 'dana', newValue: null }));
+  }, swarm);
+/** With a third swarm the page stays that of several when one goes. */
+async function joinOffice(page: Page): Promise<void> {
+  await new Server('office').open(page);
+  await page.addInitScript(() => localStorage.setItem('name/office', 'dana'));
+}
+const votes = ({ calls }: Server) => calls.filter(({ type }) => type === 'vote');
 const said = ({ calls }: Server) => calls.filter(({ type }) => type === 'comment');
 
 test('two posts with one number: each opens, and is answered, in its own swarm', async ({
@@ -995,18 +1008,126 @@ test('signed out of one she stays, and out of the last one the door comes', asyn
   store(support, 'Promises', 2);
   await page.goto('/');
   await expect(title(page)).toHaveText('Promises');
-  const signOutElsewhere = (swarm: string) =>
-    page.evaluate((swarm) => {
-      localStorage.removeItem(`name/${swarm}`);
-      const key = `name/${swarm}`;
-      window.dispatchEvent(new StorageEvent('storage', { key, oldValue: 'dana', newValue: null }));
-    }, swarm);
-  await signOutElsewhere('support');
+  await signOutElsewhere(page, 'support');
   await expect(row(page, 'Promises')).toHaveCount(0);
   await expect(row(page, 'Refunds fail')).toBeVisible();
   await expect(page).toHaveURL('/');
-  await signOutElsewhere('platform');
+  await signOutElsewhere(page, 'platform');
   await expect(page).toHaveURL('/s/platform/enter?back');
+});
+
+test('signed out of one, what called her there goes too, and one that only drops keeps its own', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  store(platform, '@dana Refunds fail', 1);
+  store(support, '@dana Promises', 2);
+  store(support, 'Opening hours', 3);
+  await page.goto('/');
+  await expect(row(page, '@dana Refunds fail')).toBeVisible();
+  await signOutElsewhere(page, 'platform');
+  await expect(row(page, '@dana Refunds fail')).toHaveCount(0);
+  await press(page, 'Best');
+  await expect(page.getByRole('button', { name: 'Best' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(row(page, '@dana Refunds fail')).toHaveCount(0);
+  support.onHello = () => false;
+  await support.cut();
+  await waitOnce(page);
+  await expect(page.locator('section.list').getByText(/^No connection/)).toBeVisible();
+  await expect(row(page, '@dana Promises')).toBeVisible();
+});
+
+test('signed out of one while she searches: back in the feed the first post of another one opens', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  await joinOffice(page);
+  store(platform, '@dana Refunds fail', 2);
+  store(support, '@dana Mails fail', 1);
+  await page.goto('/?words=fail');
+  await expect(title(page)).toHaveText('@dana Refunds fail');
+  await signOutElsewhere(page, 'platform');
+  await expect(row(page, '@dana Refunds fail')).toHaveCount(0);
+  await lists(page).getByRole('link', { name: 'Feed' }).click();
+  await expect(page).toHaveURL('/');
+  await expect(title(page)).toHaveText('@dana Mails fail');
+});
+
+const goes = {
+  'signed out': (page: Page) => signOutElsewhere(page, 'platform'),
+  'with a new key': async (_: Page, platform: Server) => platform.turnOut({ code: 'key_changed' }),
+};
+for (const [how, leave] of Object.entries(goes)) {
+  test(`${how}, the post that was open there gives way to nothing, and Feed opens the first of the others`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    await joinOffice(page);
+    store(platform, 'Refunds fail', 1);
+    store(support, 'Promises', 2);
+    await page.goto('/?in=platform&item=1');
+    await expect(title(page)).toHaveText('Refunds fail');
+    await leave(page, platform);
+    await expect(row(page, 'Refunds fail')).toHaveCount(0);
+    await expect(title(page)).toHaveCount(0);
+    await page.keyboard.press('u');
+    await lists(page).getByRole('link', { name: 'Feed' }).click();
+    await expect(title(page)).toHaveText('Promises');
+    expect(votes(support)).toEqual([]);
+    await page.keyboard.press('u');
+    await expect.poll(() => votes(support)).toHaveLength(1);
+    expect(votes(platform)).toEqual([]);
+  });
+}
+
+test('signed out while she searches, where a search began beside its post: Feed opens the first of the others', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  await joinOffice(page);
+  store(platform, 'Refunds fail', 1);
+  store(support, 'Promises', 2);
+  await page.goto('/?in=platform&item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  await goTo(page, '/?words=promises');
+  await row(page, 'Promises').click();
+  await expect(title(page)).toHaveText('Promises');
+  await signOutElsewhere(page, 'platform');
+  await lists(page).getByRole('link', { name: 'Feed' }).click();
+  await expect(page).toHaveURL('/');
+  await expect(title(page)).toHaveText('Promises');
+});
+
+test('one that only drops keeps its post open, also when she presses Feed', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  store(platform, 'Refunds fail', 1);
+  store(support, 'Promises', 2);
+  await page.goto('/?in=platform&item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  platform.onHello = () => false;
+  await platform.cut();
+  await waitOnce(page);
+  await expect(page.locator('section.list')).toContainText("platform can't be reached");
+  await lists(page).getByRole('link', { name: 'Feed' }).click();
+  await expect(page).toHaveURL('/');
+  await expect(title(page)).toHaveText('Refunds fail');
+});
+
+test('signed out of the swarm whose call is open: Inbox opens the first of the others', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  await joinOffice(page);
+  store(platform, '@dana Refunds fail', 2);
+  store(support, '@dana Promises', 1);
+  await page.goto('/inbox');
+  await expect(title(page)).toHaveText('@dana Refunds fail');
+  await signOutElsewhere(page, 'platform');
+  await expect(title(page)).toHaveCount(0);
+  await lists(page).getByRole('link', { name: 'Inbox' }).click();
+  await expect(title(page)).toHaveText('@dana Promises');
 });
 
 test('out of the first and not out of the second: that one is named, and what she began there stays', async ({
@@ -1266,6 +1387,296 @@ for (const width of [1440, 390])
       await goTo(page, address);
       await expect(says).toHaveText(/^No connection since \d\d:\d\d$/);
     }
+  });
+
+const outside = (page: Page) =>
+  page.getByRole('status').filter({ hasText: /can't be reached|No connection|open ten times/ });
+/** In three swarms, each with a post that calls her. */
+async function inThree(page: Page, { platform, support }: Record<string, Server>) {
+  const office = new Server('office');
+  await office.open(page);
+  await page.addInitScript(() => localStorage.setItem('name/office', 'dana'));
+  for (const [server, title] of [
+    [platform, 'Refunds fail'],
+    [support, 'Promises'],
+    [office, 'Night shift'],
+  ] as const)
+    server?.store('heron', null, `@dana ${title}`, ['talk'], T);
+  return office;
+}
+
+for (const width of [1440, 390])
+  for (const start of ['/', '/inbox'])
+    test(`${width} wide at ${start}: the foot names who can't be reached, and nothing moves`, async ({
+      page,
+      swarms,
+    }) => {
+      const office = await inThree(page, swarms);
+      const says = outside(page);
+      await page.setViewportSize({ width, height: 700 });
+      await page.goto(start);
+      const last = page.locator('section.list a[data-item]').last();
+      await expect(row(page, 'Night shift')).not.toHaveCount(0);
+      const stood = await last.boundingBox();
+      await expect(says).toHaveCount(0);
+      await drop(page, swarms.support, says);
+      await expect(says).toHaveText(/^\s*support can't be reached, since \d\d:\d\d\s*$/);
+      const both = page.getByText("office and support can't be reached");
+      await drop(page, office, both.filter({ visible: true }));
+      await expect(says).not.toContainText('since');
+      expect((await says.boundingBox())?.height).toBe(44);
+      swarms.support.onHello = () => true;
+      await expect(async () => {
+        await waitOnce(page);
+        await expect(says).toHaveText(/^\s*office can't be reached, since \d\d:\d\d\s*$/, {
+          timeout: 100,
+        });
+      }).toPass();
+      await drop(page, swarms.support, both.filter({ visible: true }));
+      await drop(page, swarms.platform, page.getByText(/^No connection since \d\d:\d\d$/));
+      await expect(says).toHaveCount(1);
+      expect(await last.boundingBox()).toEqual(stood);
+    });
+
+for (const start of ['/', '/inbox'])
+  test(`at ${start} a swarm with a row of its own is not named at the foot too`, async ({
+    page,
+    swarms,
+  }) => {
+    const office = await inThree(page, swarms);
+    const says = outside(page);
+    const why = page.locator('section.list').getByText("support can't be reached", { exact: true });
+    await page.goto(start);
+    await expect(row(page, 'Night shift')).not.toHaveCount(0);
+    await drop(page, swarms.support, says);
+    swarms.platform.store('heron', null, '@dana Day shift', ['talk'], T + 9);
+    await press(page, '1 new');
+    await expect(why).toBeVisible();
+    await expect(says).toHaveCount(0);
+    await drop(page, office, says);
+    await expect(says).toHaveText(/^\s*office can't be reached, since/);
+    await expect(why).toBeVisible();
+    // Nobody is let in there any more: that has a row, whatever else is out.
+    swarms.platform.turnOut({ code: 'key_changed' });
+    await expect(page.getByText('platform has a new key')).toBeVisible();
+    await expect(says).not.toContainText('platform');
+  });
+
+for (const start of ['/', '/inbox'])
+  test(`${start} is opened while support is out: its row says so, and the foot never did`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    platform.store('heron', null, '@dana Refunds fail', ['talk'], T);
+    support.onHello = () => false;
+    let letIn = () => {};
+    platform.onHello = () => new Promise((resolve) => (letIn = () => resolve(true)));
+    await page.addInitScript(() => {
+      const look = () => {
+        for (const strip of document.querySelectorAll('[role="status"]'))
+          if (/support|No connection/.test(strip.textContent ?? ''))
+            document.documentElement.dataset.said = 'at the foot';
+      };
+      new MutationObserver(look).observe(document, { childList: true, subtree: true });
+    });
+    await page.goto(start);
+    await expect(page.getByRole('status', { name: 'Loading' }).first()).toBeVisible();
+    // Long after it is known of support.
+    for (let seconds = 0; seconds < 5; seconds += 1) await waitOnce(page);
+    letIn();
+    await expect(row(page, 'Refunds fail').first()).toBeVisible();
+    await expect(page.locator('section.list .rows')).toContainText("support can't be reached");
+    await expect(page.locator('html')).not.toHaveAttribute('data-said');
+    await drop(page, platform, page.getByText(/^No connection since \d\d:\d\d$/));
+  });
+
+test('opened while support is out, and platform never answers: only then is there no connection', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  support.onHello = () => false;
+  platform.onHello = () => new Promise(() => {});
+  const says = page.getByText(/^No connection since \d\d:\d\d$/);
+  await page.goto('/');
+  for (let seconds = 0; seconds < 5; seconds += 1) await waitOnce(page);
+  await expect(says).toHaveCount(0);
+  await expect(async () => {
+    await waitOnce(page);
+    await expect(says).toBeVisible({ timeout: 100 });
+  }).toPass();
+});
+
+test('she signs out in another tab of the only one that is heard: at once there is no connection', async ({
+  page,
+  swarms,
+}) => {
+  const office = await inThree(page, swarms);
+  await page.goto('/inbox');
+  await expect(row(page, 'Night shift')).toBeVisible();
+  await drop(page, swarms.support, outside(page));
+  await drop(page, office, page.getByText("office and support can't be reached").last());
+  await page.evaluate(() => {
+    const key = 'name/platform';
+    localStorage.removeItem(key);
+    window.dispatchEvent(new StorageEvent('storage', { key, oldValue: 'dana', newValue: null }));
+  });
+  // No time goes by here, and no line breaks.
+  await expect(outside(page)).toHaveText(/^\s*No connection since \d\d:\d\d\s*$/);
+});
+
+test('in a search the foot names nobody: below the field it stands who was not searched', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  store(platform, 'Refunds fail', 1);
+  store(support, 'Refunds wait', 2);
+  const missing = page.getByText("support wasn't searched");
+  await page.goto('/');
+  await expect(row(page, 'Refunds wait')).toBeVisible();
+  await drop(page, support, outside(page));
+  await goTo(page, '/?words=fail');
+  await expect(missing).toBeVisible();
+  await expect(outside(page)).toHaveCount(0);
+});
+
+test('one is out in the Inbox of whom nobody has called yet: the foot names it there too', async ({
+  page,
+  swarms: { support },
+}) => {
+  for (const start of ['/inbox', '/s/platform/inbox']) {
+    support.onHello = () => true;
+    await page.goto(start);
+    await expect(page.getByText('Nobody has written that or answered you yet.')).toBeVisible();
+    await drop(page, support, outside(page));
+    await expect(outside(page)).toHaveText(/^\s*support can't be reached, since \d\d:\d\d\s*$/);
+    await expect(page.getByText('Nobody has written that or answered you yet.')).toBeVisible();
+  }
+});
+
+test('names are said whole at the foot, or their swarms are counted', async ({
+  page,
+  swarms: { support },
+}) => {
+  const other = 'customer-support-escalation-emea';
+  const [first, second] = [new Server(LONGEST), new Server(other)];
+  for (const server of [first, second]) await server.open(page);
+  await page.addInitScript(
+    (names) => names.forEach((swarm) => localStorage.setItem(`name/${swarm}`, 'dana')),
+    [LONGEST, other],
+  );
+  const says = outside(page);
+  const both = says.getByText(`${other} and ${LONGEST} can't be reached`).filter({ visible: true });
+  const two = says.getByText("Two swarms can't be reached");
+  const fits = () =>
+    says.evaluate((strip) => {
+      const words = strip.firstElementChild?.getBoundingClientRect();
+      const { top, bottom, height } = strip.getBoundingClientRect();
+      return height === 44 && words && words.top >= top && words.bottom <= bottom;
+    });
+  store(support, 'Promises', 1);
+  await page.setViewportSize({ width: 820, height: 700 });
+  await page.goto('/');
+  await expect(row(page, 'Promises')).toBeVisible();
+  await drop(page, first, says);
+  await expect(says).toContainText(`${LONGEST} can't be reached,`);
+  expect(await fits()).toBe(true);
+  await drop(page, second, two);
+  expect(await fits()).toBe(true);
+  /** Each name stands in one line, or its half would read like the name of another swarm. */
+  const linesOf = (name: string) =>
+    both.evaluate((words, name) => {
+      const texts = document.createTreeWalker(words, NodeFilter.SHOW_TEXT);
+      while (texts.nextNode()) {
+        const at = texts.currentNode.textContent?.indexOf(name) ?? -1;
+        if (at < 0) continue;
+        const range = new Range();
+        range.setStart(texts.currentNode, at);
+        range.setEnd(texts.currentNode, at + name.length);
+        return new Set([...range.getClientRects()].map(({ top }) => top)).size;
+      }
+      return 0;
+    }, name);
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 700 });
+    await expect(both).toBeVisible();
+    await expect(two).toHaveCount(0);
+    expect(await fits()).toBe(true);
+    for (const name of [LONGEST, other]) expect(await linesOf(name)).toBe(1);
+  }
+  await page.setViewportSize({ width: 820, height: 700 });
+  await expect(two).toBeVisible();
+  await expect(both).toHaveCount(0);
+});
+
+test('open ten times: the foot says so, and of several only how many there are', async ({
+  page,
+  swarms,
+}) => {
+  const office = await inThree(page, swarms);
+  const { platform, support } = swarms;
+  const says = outside(page);
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.goto('/');
+  await expect(row(page, 'Night shift')).not.toHaveCount(0);
+  /** All seats of hers are taken. */
+  const crowd = async (server: Server, now: string) => {
+    server.refusal = { code: 'over_limit', limit: 'connections', seconds: 45 };
+    await server.cut();
+    await expect(async () => {
+      await waitOnce(page);
+      await expect(says.getByText(now).filter({ visible: true })).toBeVisible({ timeout: 100 });
+    }).toPass();
+  };
+  await crowd(support, 'support is open ten times as dana. Close one and I let you in.');
+  await drop(page, office, says.getByText('No connection to two swarms'));
+  // That is true of all she has, and since when is not.
+  await crowd(platform, 'No connection to three swarms');
+  office.onHello = () => true;
+  await expect(async () => {
+    await waitOnce(page);
+    await expect(says).toHaveText('No connection to two swarms', { timeout: 100 });
+  }).toPass();
+  platform.refusal = null;
+  await expect(async () => {
+    await waitOnce(page);
+    await expect(says).toContainText('support is open ten times as dana.', { timeout: 100 });
+  }).toPass();
+  expect((await says.boundingBox())?.height).toBe(44);
+  platform.store('heron', null, '@dana Day shift', ['talk'], T + 9);
+  await press(page, '1 new');
+  await expect(page.locator('section.list .rows')).toContainText('support is open ten times');
+  await expect(says).toHaveCount(0);
+});
+
+const WIDE = 'commerce-warehouse-management-mm';
+
+for (const [name, sentence] of [
+  ['dana', `${WIDE} is open ten times as dana`],
+  ['commerce-warehouse-management-ww', `${WIDE} is open ten times`],
+] as const)
+  test(`820 wide, open ten times as ${name}: what has no room in two lines goes`, async ({
+    page,
+    swarms: { support },
+  }) => {
+    const server = new Server(WIDE);
+    server.name = name;
+    await server.open(page);
+    await page.addInitScript(([swarm, name]) => localStorage.setItem(`name/${swarm}`, name), [
+      WIDE,
+      name,
+    ] as const);
+    store(support, 'Promises', 1);
+    await page.setViewportSize({ width: 820, height: 700 });
+    await page.goto('/');
+    await expect(row(page, 'Promises')).toBeVisible();
+    server.refusal = { code: 'over_limit', limit: 'connections', seconds: 45 };
+    await server.cut();
+    const words = outside(page).locator('p > span:not([aria-hidden])');
+    await expect(async () => {
+      await waitOnce(page);
+      await expect(words).toHaveText(sentence, { timeout: 100 });
+    }).toPass();
+    expect((await words.boundingBox())?.height).toBeLessThanOrEqual(36);
   });
 
 test('a new post in support, which has never answered: that one is named, and not the whole window', async ({

@@ -585,6 +585,39 @@ test('a dropped picture lands between her lines, and the post waits for it', asy
   expect(post?.files.map(({ name }) => name)).toEqual(['hours.png']);
 });
 
+test('a file dropped while she reads her post goes into it, and she stays in the title', async ({
+  page,
+  poster,
+}) => {
+  await page.routeWebSocket('**/s/platform/socket', (route) => {
+    const say = (message: object) => route.send(JSON.stringify(message));
+    route.onMessage((text) => {
+      const { type, id, call } = JSON.parse(String(text));
+      if (type === 'hello')
+        say({ type: 'welcome', swarm: 'platform', name: 'dana', takes_files: true });
+      else if (type === 'call')
+        say({ type: 'answer', id, answer: { type: 'has', has: call.size } });
+    });
+  });
+  await poster.open();
+  await poster.write('Hours', 'What the till says:', 'payments');
+  await poster.button('Read it').click();
+  await expect(poster.text).toBeHidden();
+  await poster.title.press('End');
+  await page.locator('[data-drop]').evaluate((sheet) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File(['ten\n'], 'till.log'));
+    sheet.dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }));
+  });
+  await expect(poster.button('Take out till.log')).toBeVisible();
+  await page.keyboard.type(' of the week');
+  await poster.post.click();
+  const [post] = await poster.sent();
+  expect(post?.title).toBe('Hours of the week');
+  expect(post?.body).toBe('What the till says:\n\n[till.log](<till.log>)');
+  expect(post?.files.map(({ name }) => name)).toEqual(['till.log']);
+});
+
 test('while she reads, Ctrl Enter posts, but not from the search', async ({ page, poster }) => {
   await poster.open();
   await poster.write(TITLE, 'March is not possible.', 'support');

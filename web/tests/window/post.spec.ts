@@ -773,6 +773,51 @@ test('nobody asks what a picture shows that is not there, and no letter is lost 
   await expect(words).not.toBeInViewport();
 });
 
+test('files she adds while she reads her reply lead back into it, and go with it', async ({
+  dana,
+  page,
+}) => {
+  await page.routeWebSocket('**/s/platform/socket', (route) => {
+    const say = (message: object) => route.send(JSON.stringify(message));
+    route.onMessage((text) => {
+      const { type, id, call } = JSON.parse(String(text));
+      if (type === 'hello')
+        say({ type: 'welcome', swarm: 'platform', name: 'dana', takes_files: true });
+      else if (type === 'call')
+        say({ type: 'answer', id, answer: { type: 'has', has: call.size } });
+    });
+  });
+  await dana.open(`?item=${CHECKOUT}`);
+  const field = dana.post.getByRole('textbox');
+  const files = ['till.log', 'hours.csv'];
+  const press = async () => {
+    const chooser = page.waitForEvent('filechooser');
+    await dana.post.getByRole('button', { name: 'Add a file' }).click();
+    const file = { mimeType: 'text/plain', buffer: Buffer.from('ten\n') };
+    await (await chooser).setFiles(files.map((name) => ({ ...file, name })));
+  };
+  const paste = () =>
+    page.evaluate((files) => {
+      const clipboardData = new DataTransfer();
+      for (const name of files) clipboardData.items.add(new File(['ten\n'], name));
+      const paste = { clipboardData, bubbles: true, cancelable: true };
+      document.body.dispatchEvent(new ClipboardEvent('paste', paste));
+    }, files);
+  for (const add of [press, paste]) {
+    await field.fill('The till says:\nIt is right.');
+    await field.press('ControlOrMeta+Home');
+    await field.press('End');
+    await dana.post.getByRole('button', { name: 'Read it' }).click();
+    await expect(field).toBeHidden();
+    await add();
+    await expect(dana.post.getByRole('button', { name: 'Take out hours.csv' })).toBeVisible();
+    await dana.post.getByRole('button', { name: 'Reply', exact: true }).click();
+    expect(await page.evaluate(() => window.board.items.at(-1)?.body)).toBe(
+      'The till says:\n\n[till.log](<till.log>)\n\n[hours.csv](<hours.csv>)\n\nIt is right.',
+    );
+  }
+});
+
 test('where a picture leaves no room, Take out does not lie under the arrow', async ({
   dana,
   page,

@@ -317,7 +317,8 @@ export class LiveBoard implements Board {
     const found = anywhere.current();
     const draft = this.draftAt(null);
     draft.look();
-    if (!found) return;
+    // A file that is still being read is for a text of its own.
+    if (!found || this.uploadsAt(null).isAdding) return;
     const { id, text } = found;
     const { written } = draft;
     if (written) {
@@ -452,6 +453,7 @@ export class LiveBoard implements Board {
   }
 
   close(): void {
+    this.stood = nowhere();
     this.queue.end();
     this.presses.end();
     this.closed.abort();

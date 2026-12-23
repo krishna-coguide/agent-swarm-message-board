@@ -8,7 +8,7 @@
   import Body from '../parts/Body.svelte';
   import { setUnsentOwner } from '../files/shown';
   import type { Pieces } from '../parts/fileLine';
-  import { isForInput, isWritingOutside } from '../parts/keys';
+  import { isForInput, isForRead, isWritingOutside } from '../parts/keys';
   import Enclosure from './Enclosure.svelte';
   import { endOf, placeNear, pointIn, scrollerOf } from './copy';
   import Field from './Field.svelte';
@@ -166,41 +166,73 @@
     else insert(0, `@${name}, `);
   }
 
+  /** Where files go that are still being read, in the text as it was when they were chosen or when the
+   * last ones before them came in. */
+  let waiting: { text: string; at: number }[] = [];
+  /** Where she was when she chose the last ones. */
+  let left: Moment | null = null;
+
+  /** One change after the other, or what she has typed below a file would seem to stand above it. Not with
+   * each letter: whoever corrects a word would leave the place in the middle of it. */
+  function followText(): void {
+    for (const place of waiting) {
+      place.at = placeAfter(place.text, text, place.at);
+      place.text = text;
+    }
+  }
+
   /** Puts files where the caret is, or at a place in the text, and leads to where one goes on. */
   export async function enclose(chosen: readonly File[], at = moment().end): Promise<void> {
     if (reading || isLocked || !uploads.add) return;
-    const [before, into] = [text, uploads];
+    // Until they are ready what she types would be single keys, and vote.
+    if (box && !isWritingOutside(box)) focus();
+    const into = uploads;
+    const mine = { text, at };
+    left = moment();
+    waiting.push(mine);
     const added = await uploads.add(chosen);
+    waiting = waiting.filter((other) => other !== mine);
     // She has gone on meanwhile, out of this text or to another one. The field first: without it
     // `uploads` belongs to a component that is gone, and must not be asked for.
     if (!box || uploads !== into) return into.append?.(added);
     if (!added.length) return;
     const lines = added.map(({ name, isPicture }) => ({ name, words: isPicture ? '' : null }));
-    const place = placeAfter(before, text, at);
-    const { start } = moment();
-    const [isWaiting, { length }] = [text === before, text];
+    const place = placeAfter(mine.text, text, mine.at);
+    const asked = spotAt(parts, place);
+    const now = moment();
+    const isStill = text === left?.text && now.start === left.start && now.end === left.end;
+    const { length } = text;
     // Or the rest of her word would stand beside the picture.
     const isOutside = isWritingOutside(box);
     const [first, ...others] = lines;
     // Beside a picture there are neither lines nor names that tell somebody, so such a text stays.
     const isWords = !text.includes('\n') && read.names.length === 0 && pieces.files.length === 0;
-    if (isSaidBeside && isWords && first?.words === '') {
-      const texts = ['', ...lines.map(() => '')];
-      const spot = { index: 0, isWords: true, offset: start };
-      put(
-        { texts, files: [{ ...first, words: text }, ...others] },
-        spot,
-        'other',
-        false,
-        isOutside,
-      );
-      return;
+    const isBeside = isSaidBeside && isWords && first?.words === '';
+    const [next, spot]: [Pieces, Spot] = isBeside
+      ? [
+          { texts: ['', ...lines.map(() => '')], files: [{ ...first, words: text }, ...others] },
+          { index: 0, isWords: true, offset: now.start },
+        ]
+      : enclosed(pieces, asked, lines);
+    // They go behind the whole word, or the picture whose words these are.
+    const offset = partsOf(next).find((part) => isIn(asked, part))?.text.length ?? 0;
+    const end = placeOf(parts, { ...asked, offset });
+    followText();
+    const later = waiting.filter((other) => other.at >= place);
+    put(next, spot, 'other', false, isOutside);
+    followText();
+    // Those that were chosen after these, here or further below, stay below them.
+    const index = spot.isWords ? spot.index + lines.length : spot.index;
+    const below = placeOf(parts, { index, isWords: false, offset: 0 });
+    for (const other of later) other.at = Math.max(other.at, below);
+    if (isBeside) return;
+    // She is led to the last one if it is seen, unless she has gone on meanwhile: some pictures are
+    // made anew first.
+    if (!isStill || waiting.length > 0 || !areas()[last]?.checkVisibility()) {
+      const moved = (caret: number) => (caret > end ? caret + text.length - length : caret);
+      select(moved(now.start), moved(now.end), isOutside);
     }
-    put(...enclosed(pieces, spotAt(parts, place), lines), 'other', false, isOutside);
-    if (isWaiting) return;
-    // Some pictures are made anew first, and she has written on meanwhile, so she stays there.
-    const caret = start > place ? start + text.length - length : start;
-    select(caret, caret, isOutside);
+    if (isStill) left = moment();
   }
 
   // The fields stand in the page in the order of the parts.
@@ -557,21 +589,36 @@
     if (event.type === 'cut') replaceMarked('');
   }
 
+  /** Cells of a spreadsheet come as a picture too, and there the words count. */
+  const hasOnlyFiles = ({ clipboardData: data }: ClipboardEvent) =>
+    !!data?.files.length && !data.getData('text/plain');
+
+  function pasteFiles(event: ClipboardEvent): void {
+    event.preventDefault();
+    if (!isLocked) onfiles([...(event.clipboardData?.files ?? [])]);
+  }
+
   function onpaste(event: ClipboardEvent): void {
-    const words = event.clipboardData?.getData('text/plain') ?? '';
-    const chosen = [...(event.clipboardData?.files ?? [])];
-    // Cells of a spreadsheet come as a picture too, and there the words count.
-    if (chosen.length > 0 && !words) {
-      event.preventDefault();
-      if (isLocked) return;
-      if (across) replaceMarked('');
-      onfiles(chosen);
-      return;
+    if (hasOnlyFiles(event)) {
+      if (across && !isLocked) replaceMarked('');
+      return pasteFiles(event);
     }
+    const words = event.clipboardData?.getData('text/plain') ?? '';
     const hasFile = files.length > 0 && words.includes('](<');
     if (!words || parts[current()]?.isWords || (!across && !hasFile)) return;
     event.preventDefault();
     replaceMarked(words.replaceAll(/\r\n?/g, '\n'));
+  }
+
+  /** Files for the title or a topic go into the text too. And while she reads, the field is hidden and the
+   * page hears it. WebKit leaves the focus in there, and then it is taken already. */
+  function onpasteOver(event: ClipboardEvent): void {
+    if (!box || event.defaultPrevented || !hasOnlyFiles(event)) return;
+    const sheet = box.closest('[data-drop]');
+    const isHers = isWritingOutside(box)
+      ? sheet?.contains(document.activeElement)
+      : reading && isForRead(event, '[data-drop]');
+    if (isHers) pasteFiles(event);
   }
 
   /** Where a file would land that is held over the page: between two lines. */
@@ -613,7 +660,8 @@
     event.preventDefault();
     const { place } = landing ?? {};
     landing = null;
-    if (place !== undefined) onfiles([...(event.dataTransfer?.files ?? [])], place);
+    // While she reads there are no lines to aim between, and it goes where she was writing.
+    if (place !== undefined || reading) onfiles([...(event.dataTransfer?.files ?? [])], place);
   }
 
   /** Where a press began that may go on into another field. */
@@ -760,7 +808,7 @@
     parts.find((part) => part.index === index && part.isWords === isWords);
 </script>
 
-<svelte:document onselectionchange={followSelection} />
+<svelte:document onselectionchange={followSelection} onpaste={onpasteOver} />
 <svelte:window
   {onpointermove}
   onpointerup={() => (pressed = null)}
