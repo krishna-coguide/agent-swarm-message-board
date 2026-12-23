@@ -331,6 +331,33 @@ test('in the row of a phone a slow swarm that then refuses her pushes nothing aw
   );
 });
 
+for (const width of [1280, 390])
+  for (const word of ['', 'pay'])
+    test(`${width} wide, a slow swarm drops and is back${word && ', and she has typed'}: it comes in behind the others`, async ({
+      page,
+      swarms,
+    }) => {
+      fill(swarms);
+      const { platform } = swarms;
+      await page.setViewportSize({ width, height: 640 });
+      await openWithout(page, swarms);
+      if (word) await page.keyboard.type(word);
+      await expect(list(page).getByText('loading')).toHaveCount(1);
+      const before = await placesOf(page, 'support');
+      platform.onHello = () => false;
+      await platform.cut();
+      await page.clock.runFor(2_000);
+      await expect(list(page).getByText('no connection')).toHaveCount(1);
+      [platform.onHello, platform.onCall] = [() => true, () => true];
+      const inPlatform = list(page).getByRole('button', { name: 'in platform' });
+      await expect(async () => {
+        await page.clock.runFor(5_000);
+        await expect(inPlatform).toHaveCount(word ? 1 : 3, { timeout: 100 });
+      }).toPass();
+      await expect(list(page).getByText('no connection')).toHaveCount(0);
+      expect(await placesOf(page, 'support')).toEqual(before);
+    });
+
 const refused = { code: 'key_changed' } as const;
 async function letIn(page: Page, server: Server, swarm: string): Promise<void> {
   server.refusal = null;
