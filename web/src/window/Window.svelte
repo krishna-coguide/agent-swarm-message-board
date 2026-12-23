@@ -17,6 +17,7 @@
   import { besideSearch } from './besideSearch';
   import { type Choice, keyOf, rowsOf } from './choice.svelte';
   import Columns from './Columns.svelte';
+  import { othersSince } from './common.svelte';
   import { isSame, type Placed } from './gathered.svelte';
   import type { Hits } from './hits.svelte';
   import List, { nameIn } from './List.svelte';
@@ -25,7 +26,9 @@
   type Props = {
     board: Board;
     /** Of all her swarms: what one of them has refused is said wherever she is. */
-    boards?: readonly Board[];
+    boards: readonly Board[];
+    /** The same, also before this one has let her in: whether only this one can't be reached. */
+    among: readonly Board[];
     choice: Choice;
     view: View;
     go: Go;
@@ -41,7 +44,8 @@
   };
   let {
     board,
-    boards = [board],
+    boards,
+    among,
     choice,
     view,
     go,
@@ -141,14 +145,13 @@
   /** Also what the key `n` does. */
   function letIn(): void {
     const names = jump.list?.waiting.length ?? 0;
+    const before = searched.list(view.words).rows ?? [];
     const count = choice.letIn(view, searched);
     jump.letIn();
     if (count === 0 && names === 0) return;
     listed?.toTop();
     if (count === 0) return;
-    const newest = searched
-      .list(view.words)
-      .rows?.find(({ board, row }) => row.listed.author !== board.me);
+    const [newest] = othersSince(before, searched.list(view.words).rows ?? []);
     // After too many the list only begins to load.
     if (newest && count !== 'many')
       columns?.showFresh(hrefOf(newest.board.swarm, newest.row.listed.item));
@@ -175,6 +178,7 @@
   isUnasked={view.item === null}
   {isInbox}
   isSeveral={open !== null && open.board !== board}
+  {among}
   author={view.source.type === 'author' && !view.words ? view.source.name : null}
   newPost={newPostIn(board.swarm, own, topicIn(view))}
   {letIn}
@@ -185,6 +189,7 @@
       bind:this={listed}
       {board}
       {boards}
+      {among}
       {choice}
       {view}
       {open}

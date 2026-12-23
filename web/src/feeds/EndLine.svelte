@@ -13,11 +13,9 @@
     isWaiting: boolean;
     /** There are some that she has read, and she has not asked for them yet. */
     hasEarlier: boolean;
-    /** The server would not give them, the last time she asked. */
-    isRefused: boolean;
     onearlier: () => void;
   };
-  let { since, hasNew, isWaiting, hasEarlier, isRefused, onearlier }: Props = $props();
+  let { since, hasNew, isWaiting, hasEarlier, onearlier }: Props = $props();
 
   const now = getNow();
   const line = $derived(endLineOf(since, hasNew, now()));
@@ -29,7 +27,6 @@
     {#if hasEarlier}
       <p class="earlier">
         <button type="button" onclick={onearlier}>Earlier ones</button>
-        <span role="status">{isRefused ? 'could not be loaded.' : ''}</span>
       </p>
     {/if}
   </div>

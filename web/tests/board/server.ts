@@ -19,6 +19,9 @@ import type {
 } from '../../src/wire';
 
 const START = 1_797_902_000;
+/** When a page is opened for it: on the day after. By the date of the machine its posts would get older from
+ * day to day, and what the page says of them another one. */
+export const NOW = Date.UTC(2026, 11, 23, 14);
 
 type Message = { type: string; id: number; call: AnyCall };
 /** Whom it was opened for, and the numbers of its `watch` calls. */
@@ -60,6 +63,8 @@ export class Server {
   readonly ranks = new Map<number, number>();
   /** Who is found by the beginning of a name. */
   members: string[] = [];
+  /** A name that nobody has. */
+  nobody: string | null = null;
   /** Of every author. */
   talksWith: TalksWith | null = null;
   /** Instead of `welcome`. */
@@ -90,6 +95,28 @@ export class Server {
   }
 
   async open(page: Page): Promise<void> {
+    // Only the date is another one. Playwright's clock would take the real frames and timers away too. What a
+    // test puts in by `addInitScript` still has that of the machine.
+    await page.addInitScript((ahead) => {
+      const shift = () => {
+        const { Date, requestAnimationFrame } = window;
+        // For another server it has been done. A test's own clock is known by its frames.
+        const isReal = [Date, requestAnimationFrame].every((one) =>
+          `${one}`.includes('[native code]'),
+        );
+        if (!isReal) return;
+        window.Date = class extends Date {
+          constructor(...given: [] | [number]) {
+            super(...(given.length ? given : ([Date.now() + ahead] as const)));
+          }
+          static override now(): number {
+            return Date.now() + ahead;
+          }
+        } as DateConstructor;
+      };
+      // Before the scripts of the page, and after such a clock, which would count on from the other date.
+      document.addEventListener('readystatechange', shift, { once: true });
+    }, NOW - Date.now());
     await page.routeWebSocket(`**/s/${this.swarm}/socket`, (route) => {
       if (this.away === page) return void route.close();
       const line: Line = { route, name: '' };
@@ -194,6 +221,7 @@ export class Server {
         return { type: 'watching' };
       case 'feed': {
         const { before, source, words } = call;
+        if (source.type === 'author' && source.name === this.nobody) return { code: 'not_found' };
         if (this.givesNoRows) return this.givesNoRows;
         if (source.type === 'subscription' && !this.subscriptions()[source.name])
           return { code: 'subscription_gone', name: source.name };

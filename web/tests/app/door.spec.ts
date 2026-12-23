@@ -493,7 +493,8 @@ test('a sign-in without an answer goes out again, but never as something else', 
   page,
   server,
 }) => {
-  await page.clock.install();
+  await page.clock.install({ time: '2026-12-22T14:00:00Z' });
+  await page.clock.pauseAt('2026-12-22T14:00:01Z');
   await page.goto('/s/atlas/enter');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await nameField(page).fill('dana');
@@ -515,7 +516,8 @@ test('sent by hand before its turn: the sign-in does not go out a third time', a
   page,
   server,
 }) => {
-  await page.clock.install();
+  await page.clock.install({ time: '2026-12-22T14:00:00Z' });
+  await page.clock.pauseAt('2026-12-22T14:00:01Z');
   await page.goto('/s/atlas/enter');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await nameField(page).fill('dana');
@@ -551,7 +553,7 @@ test('too many new names this hour: until when, and the same key goes out again'
   page,
   server,
 }) => {
-  await page.clock.setFixedTime(new Date(2027, 0, 4, 14, 0));
+  await page.clock.setFixedTime('2027-01-04T14:00:00Z');
   await page.goto('/s/atlas/enter');
   server.answers = [
     refused({ code: 'over_limit', limit: 'swarm_names', seconds: 900 }),

@@ -155,6 +155,9 @@ export type MergedList = {
   /** Of all of them together. `many` as soon as one is. */
   readonly news: number | 'many';
   isNew(placed: PlacedRow): boolean;
+  /** All that has come and waits no more, the newest first, also what stands further down than `rows`
+   * goes yet: a loud swarm ends those before anything of a quiet one. Empty before the first answer. */
+  readonly brought: readonly PlacedRow[];
 };
 
 export type MergedBest = {
@@ -284,8 +287,6 @@ export type List = {
   letIn(): void;
   /** What waits comes in, and yet the list does not count as opened. */
   letInUnopened(): void;
-  /** The server has not given the older ones. */
-  readonly isMoreRefused: boolean;
   more(): void;
   /** The number beside the list: how many of its first page are new. `many`: all of them. */
   readonly news: number | 'many';
@@ -371,6 +372,8 @@ export type Draft = {
 /** A draft that no swarm has yet. */
 export type Placeless = Draft & {
   readonly id: string;
+  /** Another one: whoever wrote on it has gone, and what it still knows is not for who is in now. */
+  readonly sheet: number;
   /** The swarm of its topics. Null while it has none: then it cannot be sent. */
   readonly place: string | null;
   /** Her name there. */

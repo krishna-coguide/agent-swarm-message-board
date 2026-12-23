@@ -238,7 +238,6 @@
           {together}
           {common}
           {hits}
-          {at}
           {room}
           words={page.words}
           open={page.open}

@@ -2,117 +2,107 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Attachment } from 'svelte/attachments';
-import type { Typing } from './typing.svelte';
+import type { Standing, Typing } from './typing.svelte';
 
-/** On the phone the last hit stands so far above the field. */
-const ABOVE_FIELD = 12;
-
-/** Brings the box that scrolls to what somebody types, and back when nothing is typed any more. */
+/** Says what is found out of sight, and goes there when she asks for it. Typing never moves the page. */
 export class Going {
-  /** Where the box stood before the first letter. */
-  private before: number | null = null;
-
   constructor(
     private readonly typing: Typing,
-    private readonly isPhone: () => boolean,
     private readonly isAtHead: () => boolean,
+    /** Under the field, and all that is found stands in it. */
+    private readonly hasList: () => boolean,
+    /** The line about the connection lies over the end of the box. */
+    private readonly isCut: () => boolean,
   ) {}
 
   readonly follow: Attachment<HTMLElement> = (box) => {
-    const { hits, best } = this.typing;
-    if (!this.typing.words.trim()) {
-      if (this.before !== null) box.scrollTop = this.before;
-      this.before = null;
+    const { typing } = this;
+    if (!typing.words.trim()) {
+      typing.away = typing.onPage = null;
+      typing.inSight = [];
       return;
     }
-    this.before ??= box.scrollTop;
-    const links = [...box.querySelectorAll<HTMLElement>('[data-topic]')];
-    const placesOf = (name: string) => links.filter(({ dataset }) => dataset.topic === name);
-    // One that is too old seldom stands on the page.
-    const name = best && [best, ...hits].find((name) => placesOf(name).length);
-    const [first, last] = name ? [placesOf(name)[0], placesOf(name).at(-1)] : [];
-    if (!first || !last) {
-      box.scrollTop = 0;
-      return;
-    }
-    const isHit = ({ dataset }: HTMLElement) => hits.includes(dataset.topic ?? '');
-    if (!this.isPhone()) {
-      box.scrollTop = placeFor(first, box);
-      // Under one letter there can be more names than fit.
-      first.scrollIntoView({ block: 'nearest' });
-      if (!this.isAtHead()) return;
-      const found = Map.groupBy(links.filter(isHit), ({ dataset }) => dataset.topic ?? '');
-      this.typing.onPage = [...found.keys()];
-      return this.look(box, () => beyond(box, found, (name) => this.typing.light(name)));
-    }
-    // The list stands below everything else, so the last one of a name is the one in it.
-    const letter = links.filter((link) => isHit(link) && sectionOf(link) === sectionOf(last));
-    const lowest = Math.max(...letter.map((link) => link.getBoundingClientRect().bottom));
-    box.scrollTop += lowest - box.getBoundingClientRect().bottom + ABOVE_FIELD;
-    const listed = hits.flatMap((name) => placesOf(name).at(-1) ?? []);
-    return this.look(box, () => awayOf(box, listed));
-  };
-
-  private look(box: HTMLElement, away: () => Typing['away']): () => void {
-    const look = () => (this.typing.away = away());
-    look();
-    box.addEventListener('scroll', look);
-    return () => {
-      box.removeEventListener('scroll', look);
-      this.typing.away = null;
-      this.typing.onPage = null;
+    const { hits } = typing;
+    const links = [...box.querySelectorAll<HTMLElement>('[data-topic]')].filter(({ dataset }) =>
+      hits.includes(dataset.topic ?? ''),
+    );
+    const found = Map.groupBy(links, ({ dataset }) => dataset.topic ?? '');
+    typing.onPage = this.isAtHead() ? [...found.keys()] : null;
+    typing.show = (name) => {
+      const places = found.get(name) ?? [];
+      const [first] = places;
+      if (!first || places.some((link) => isSeen(link, box))) return;
+      const below = places.find((link) => nameOf(link).bottom > lowerEdgeOf(box));
+      box.scrollTop = placeFor(below ?? first, box);
     };
-  }
+    const look = () => {
+      void this.isCut();
+      const isNamed = (name: string) => !this.hasList() && typing.isUnsaid(name);
+      typing.away = beyond(box, found, isNamed, (name) => typing.show?.(name));
+      const seen = [...found].flatMap(([name, links]) => {
+        const link = links.find((link) => isSeen(link, box));
+        return link ? [[name, standingOf(link)] as const] : [];
+      });
+      if (String(seen) !== String(typing.inSight)) typing.inSight = seen;
+    };
+    // Also when only the light moves, or the line about the connection comes or goes. In `follow` it would
+    // begin anew with what it has said itself.
+    $effect(look);
+    // Also when the keyboard of a phone comes.
+    const byHeight = new ResizeObserver(look);
+    byHeight.observe(box);
+    box.addEventListener('scroll', look, { passive: true });
+    return () => {
+      byHeight.disconnect();
+      box.removeEventListener('scroll', look);
+      // The rest stays until it is known anew, or what she presses would be gone for a moment.
+      typing.show = null;
+    };
+  };
 }
 
-const sectionOf = (link: HTMLElement) => link.closest('section');
+const standingOf = (link: HTMLElement): Standing =>
+  link.closest('.register') ? 'register' : 'above';
+
+/** Its name is what she looks for. All else of it can be cut off. */
+const nameOf = (link: HTMLElement) => (link.querySelector('.name') ?? link).getBoundingClientRect();
+
+function isSeen(link: HTMLElement, box: HTMLElement): boolean {
+  const { top, bottom } = nameOf(link);
+  return top >= box.getBoundingClientRect().top && bottom <= lowerEdgeOf(box);
+}
+
+/** Of what can be seen. What lies over the end of the box is its `scroll-padding`. */
+const lowerEdgeOf = (box: HTMLElement) =>
+  box.getBoundingClientRect().bottom - (parseFloat(getComputedStyle(box).scrollPaddingBottom) || 0);
 
 /** The top, if it can be seen from there, and else a third down from the edge. */
 function placeFor(link: HTMLElement, box: HTMLElement): number {
-  const from = (element: HTMLElement) =>
-    element.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
-  if (from(link) + link.offsetHeight < box.clientHeight) return 0;
-  const letter = sectionOf(link);
-  return from(letter && box.contains(letter) ? letter : link) - box.clientHeight * 0.3;
+  const from = nameOf(link).top - box.getBoundingClientRect().top + box.scrollTop;
+  const inSight = lowerEdgeOf(box) - box.getBoundingClientRect().top;
+  if (from + nameOf(link).height < inSight) return 0;
+  return from - inSight * 0.3;
 }
 
-/** Counted is what lies where the arrow points. A name can stand on the page twice. */
+/** Counted is what lies where the arrow points. A name can stand on the page twice. `isNamed`: said by its
+ * name if it is out of sight, since nothing else says it. */
 function beyond(
   box: HTMLElement,
   found: Map<string, HTMLElement[]>,
-  light: (name: string) => void,
+  isNamed: (name: string) => boolean,
+  show: (name: string) => void,
 ): Typing['away'] {
-  const { top, bottom } = box.getBoundingClientRect();
   const hidden = [...found].flatMap(([name, links]) => {
-    const places = links.map((link) => link.getBoundingClientRect());
-    const isSeen = places.some((at) => at.top >= top && at.bottom <= bottom);
-    return isSeen ? [] : { name, isBelow: places.some((at) => at.bottom > bottom) };
+    if (links.some((link) => isSeen(link, box))) return [];
+    return { name, isBelow: links.some((link) => nameOf(link).bottom > lowerEdgeOf(box)) };
   });
   const below = hidden.filter(({ isBelow }) => isBelow);
   const above = hidden.filter(({ isBelow }) => !isBelow);
-  const next = below[0] ?? above.at(-1);
+  const lost = hidden.find(({ name }) => isNamed(name));
+  const next = lost ?? below[0] ?? above.at(-1);
   if (!next) return null;
   const count = below.length || above.length;
-  const says = hidden.length === 1 ? next.name : `${count} ${next.isBelow ? 'below' : 'above'}`;
-  return { says, arrow: next.isBelow ? '↓' : '↑', show: () => light(next.name) };
-}
-
-function awayOf(box: HTMLElement, listed: HTMLElement[]): Typing['away'] {
-  const { top, bottom } = box.getBoundingClientRect();
-  const edges = listed.map((link) => ({ link, at: link.getBoundingClientRect() }));
-  const above = edges.filter(({ at }) => at.top < top).sort((a, b) => a.at.top - b.at.top);
-  const below = edges.filter(({ at }) => at.bottom > bottom).sort((a, b) => a.at.top - b.at.top);
-  const next = above.at(-1) ?? below[0];
-  if (!next) return null;
-  const count = above.length + below.length;
-  const arrow = above.length ? '↑' : '↓';
-  let says = `${count} more`;
-  if (count === 1) says = next.link.dataset.topic ?? '';
-  else if (!below.length) says = `${count} further up`;
-  else if (!above.length) says = `${count} further down`;
-  return {
-    says,
-    arrow,
-    show: () => next.link.scrollIntoView({ block: 'center', behavior: 'smooth' }),
-  };
+  const says =
+    lost || hidden.length === 1 ? next.name : `${count} ${next.isBelow ? 'below' : 'above'}`;
+  return { says, arrow: next.isBelow ? '↓' : '↑', show: () => show(next.name) };
 }

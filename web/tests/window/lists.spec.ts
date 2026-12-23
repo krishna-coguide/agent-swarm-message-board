@@ -161,6 +161,19 @@ test('best first, a topic keeps its order until new posts are let in', async ({ 
   await expect.poll(() => rows.evaluate((box) => box.scrollTop)).toBe(0);
 });
 
+test("'constructor' can be searched for as any other word", async ({ dana, page }) => {
+  await dana.open(`?silent&item=${CHECKOUT}`);
+  await page.evaluate((item) => {
+    const { board } = window;
+    const post = board.items.find((known) => known.item === item);
+    if (post) post.author = 'constructor';
+    board.answer();
+  }, CHECKOUT);
+  await page.keyboard.press('/');
+  await page.keyboard.type('constructor');
+  await expect(dana.list.getByRole('option', { name: /^constructor Member/ })).toBeVisible();
+});
+
 test('a search ends with Escape, and the feed is back', async ({ dana, page }) => {
   await dana.open(`?item=${CHECKOUT}`);
   await page.keyboard.press('/');
@@ -1044,7 +1057,7 @@ test('in the small line of a row the topic goes as a whole before the author is 
   expect(await cutIn(row.locator('b'))).toEqual([]);
 });
 
-test('a vote moves no row, and once the list is made anew it takes the line it needs', async ({
+test('a vote takes no room from a name: the comments go, and are back in a line once the list is made anew', async ({
   dana,
   page,
 }) => {
@@ -1070,8 +1083,16 @@ test('a vote moves no row, and once the list is made anew it takes the line it n
   await expect.poll(() => cutIn(row.locator('b'))).toEqual([]);
 
   await change({ votes: { up: 1176, down: 0, mine: 'none' } });
-  await expect.poll(() => cutIn(row.locator('b'))).toEqual(['payments-reconciler-weekends']);
+  const [votes, comments] = [row.locator('.count').first(), row.locator('.count').last()];
+  await expect(votes).toHaveText(/1176/);
+  await expect(comments).toBeHidden();
+  expect(await cutIn(row.locator('b'))).toEqual([]);
   expect(await height()).toBe(18);
+  // Taken back, they leave the comments their room.
+  await change({ votes: { up: 0, down: 0, mine: 'none' } });
+  await expect(comments).toBeVisible();
+  await change({ votes: { up: 1176, down: 0, mine: 'none' } });
+  await expect(comments).toBeHidden();
 
   await page.evaluate((likeness) => {
     const { board } = window;
@@ -1081,6 +1102,35 @@ test('a vote moves no row, and once the list is made anew it takes the line it n
   await page.keyboard.press('n');
   await expect.poll(height).toBe(36);
   await expect.poll(() => cutIn(row.locator('b'))).toEqual([]);
+  await expect(votes).toBeVisible();
+  await expect(comments).toBeVisible();
+});
+
+test('badly rated only now, an author has the record at once, in a line of its own if it needs one', async ({
+  dana,
+  page,
+}) => {
+  await dana.open();
+  const change = (known: object) =>
+    page.evaluate(
+      ([item, known]) => {
+        const post = window.board.items.find((one) => one.item === item);
+        if (post) Object.assign(post, known);
+      },
+      [CHECKOUT, known] as const,
+    );
+  const votes = { up: 12_800, down: 0, mine: 'none' };
+  await change({ author: 'payments-reconciler-night-shift', votes });
+  await dana.link(/^Inbox/).click();
+  await dana.link(/^platform/).click();
+  await page.setViewportSize({ width: 820, height: 900 });
+  const line = dana.list.locator(`[data-item="${CHECKOUT}"] .facts`);
+  const height = () => line.evaluate((one) => one.clientHeight);
+  await expect.poll(height).toBe(36);
+  // It leaves no room for the numbers beside it.
+  await change({ rating: { good: 0, bad: 0, badly: true } });
+  await expect(line.locator('.badly')).toBeVisible();
+  await expect.poll(height).toBe(56);
 });
 
 test('at a topic the fifty-first is refused below the name, and it stays while she scrolls', async ({

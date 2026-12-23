@@ -34,6 +34,8 @@
       /** Where the letters lead. */
       jump?: Jump;
       isPhone?: boolean;
+      /** What is found stands in a list at the field. Else it is a field like any other. */
+      hasRows?: boolean;
     };
   let {
     words,
@@ -46,11 +48,21 @@
     isAsked = false,
     jump,
     isPhone = false,
+    hasRows = true,
   }: Props = $props();
 
   let field = $state<HTMLInputElement>();
   /** Then the field says where Enter goes, and its keys go through the rows. */
   const list = $derived(jump?.list ?? null);
+  const drawn = $derived(hasRows ? list : null);
+  let stood = false;
+  /** While what the new letters find is on its way, what stood there stays. */
+  const isOpen = $derived.by(() => {
+    if (!drawn || words === '') stood = false;
+    else if (drawn.members !== null) stood = drawn.rows.length > 0;
+    else if (drawn.places.length > 0) stood = true;
+    return stood;
+  });
   const lit = $derived(jump?.lit ?? null);
 
   export function focus(): void {
@@ -134,11 +146,11 @@
           onfocus={enter}
           onblur={leave}
           onkeydown={hearKey}
-          role={list ? 'combobox' : undefined}
+          role={drawn ? 'combobox' : undefined}
           aria-label="Search"
-          aria-expanded={list && list.rows.length > 0}
-          aria-controls={list?.id}
-          aria-activedescendant={jump?.litId}
+          aria-expanded={drawn && isOpen}
+          aria-controls={isOpen ? drawn?.id : undefined}
+          aria-activedescendant={drawn ? jump?.litId : undefined}
           placeholder="Search"
           autocomplete="off"
           autocapitalize="off"

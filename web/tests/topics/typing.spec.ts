@@ -3,9 +3,10 @@
 
 import { expect, type Page, test } from '@playwright/test';
 import type { Call } from '../../src/wire';
+import data from '../window/data.json' with { type: 'json' };
 
 const page = (page: Page) => page.getByRole('region', { name: 'Topics' });
-const field = (page: Page) => page.getByRole('textbox', { name: 'Search' });
+const field = (page: Page) => page.getByPlaceholder('Search');
 // Not below a role: Playwright would read it in two worlds of the page, and Firefox dies of that.
 const names = (of: Page) => of.locator('article h2 a').allTextContents();
 
@@ -14,14 +15,19 @@ async function open(at: Page, address: string): Promise<void> {
   await expect(page(at).getByRole('link', { name: 'accessibility', exact: true })).toBeVisible();
 }
 
-test('typing goes to the topic that fits best, and Enter opens it', async ({ page: at }) => {
+test('the page stands still while she types, and Enter opens the topic that fits best', async ({
+  page: at,
+}) => {
   await open(at, '');
   await at.keyboard.press('/');
   await at.keyboard.type('web');
   const webhooks = page(at).getByRole('link', { name: 'webhooks', exact: true });
-  await expect(webhooks).toBeInViewport();
   await expect(webhooks.locator('mark')).toHaveText('web');
   await expect(page(at).getByText('1 of 191')).toBeVisible();
+  await expect(webhooks).not.toBeInViewport();
+  await page(at).getByRole('button', { name: 'webhooks ↓' }).click();
+  await expect(webhooks).toBeInViewport();
+  await expect(field(at)).toBeFocused();
   await field(at).press('Enter');
   await expect(at).toHaveURL(/\/topic\/webhooks$/);
 });
@@ -30,9 +36,11 @@ test('the arrows go through what stands under the field', async ({ page: at }) =
   await open(at, '');
   await at.keyboard.press('/');
   await at.keyboard.type('re');
-  const second = at.getByRole('search').getByRole('button').nth(2);
-  const name = (await second.innerText()).trim();
+  const ways = at.getByRole('option');
+  await expect(ways.last()).toHaveText('Search posts');
+  const name = (await ways.nth(1).innerText()).trim();
   await field(at).press('ArrowDown');
+  await expect(ways.nth(1)).toHaveAttribute('aria-selected', 'true');
   await field(at).press('Enter');
   await expect(at).toHaveURL(new RegExp(`/topic/${name}$`));
 });
@@ -53,14 +61,15 @@ test('a name nobody has: Enter searches the posts, Escape brings the page back',
   await expect(at).toHaveURL(/\?words=invoicing$/);
 });
 
-test('an old topic comes above what is lit, Enter opens what is lit, and the next key is for the topic', async ({
+test('an old topic comes below what stands, Enter opens what is lit, and the next key is for the topic', async ({
   page: at,
 }) => {
   await open(at, '?case=old');
   await at.keyboard.press('/');
   await at.keyboard.type('pricing');
-  const ways = at.getByRole('search').locator('.below button');
-  await expect(ways).toHaveText(['pricing', /^pricing-pages\s*↵$/, 'Search posts']);
+  const ways = at.getByRole('option');
+  await expect(ways).toHaveText(['pricing-pages', 'Search posts', 'pricing']);
+  await expect(ways.first()).toHaveAttribute('aria-selected', 'true');
   await field(at).press('Enter');
   await expect(at).toHaveURL(/\/topic\/pricing-pages$/);
   await expect(field(at)).not.toBeFocused();
@@ -100,8 +109,9 @@ type State = {
 };
 
 const STATES: State[] = [
-  { when: 'the list is missing', address: '?case=old&silent', leadsTo: /\/topics$/ },
-  { when: 'the answer is on its way', leadsTo: /\/topics$/ },
+  // She waits only once. Then Enter leads to what stands there: the way to the posts.
+  { when: 'the list is missing', address: '?case=old&silent', leadsTo: /\?words=customers$/ },
+  { when: 'the answer is on its way', leadsTo: /\?words=customers$/ },
   { when: 'the line is gone', breaks: true, leadsTo: /\/topics$/ },
   { when: 'the server refuses', comes: 'refused', leadsTo: /\?words=customers/ },
   { when: 'there is one', comes: 'answered', leadsTo: /\/topic\/customers$/ },
@@ -144,6 +154,8 @@ test('that there is no such topic is said only once somebody has answered', asyn
 test('Back finds the page as it was left, also after a post on it was read', async ({
   page: at,
 }) => {
+  // What was said more than 30 days ago does not stand there.
+  await at.clock.setFixedTime(data.now * 1000);
   await open(at, '?case=free');
   await expect(page(at).locator('article')).not.toHaveCount(0);
   const before = await names(at);
@@ -188,10 +200,12 @@ test('in the strip the page has the field itself, and nothing opens over it', as
   await expect(page(at).getByText('2 of 191')).toBeVisible();
   const other = page(at).getByRole('link', { name: 'delivery-times', exact: true });
   await expect(other).not.toBeInViewport();
-  await page(at).getByRole('button', { name: 'delivery-times ↑' }).click();
+  await page(at).getByRole('button', { name: '2 below ↓' }).click();
   await expect(other).toBeInViewport();
   await expect(field(at)).toBeFocused();
-  // What she sees is what Enter opens, and the arrow goes on.
+  // Only the page has moved. The arrows go through the names as they stand there, and the page along.
+  await at.keyboard.press('ArrowUp');
+  await expect(other).toBeInViewport();
   await at.keyboard.press('ArrowDown');
   await at.keyboard.press('Enter');
   await expect(at).toHaveURL(/\/topic\/timezones$/);
@@ -212,11 +226,63 @@ test('on the phone what is found and out of sight is one press away', async ({ p
   await at.keyboard.press('/');
   await at.keyboard.type('time');
   const other = page(at).getByRole('link', { name: 'delivery-times', exact: true });
-  await expect(page(at).getByRole('link', { name: 'timezones', exact: true })).toBeInViewport();
   await expect(other).not.toBeInViewport();
-  await at.getByRole('button', { name: 'delivery-times ↑' }).click();
+  await at.getByRole('button', { name: '2 below ↓' }).click();
   await expect(other).toBeInViewport();
   await expect(field(at)).toBeFocused();
+});
+
+test('what lies behind the line about the connection counts as out of sight, and the page stays where it is', async ({
+  page: at,
+}) => {
+  await at.emulateMedia({ reducedMotion: 'reduce' });
+  await at.setViewportSize({ width: 390, height: 700 });
+  await open(at, '');
+  const isCut = (is: boolean) =>
+    at.evaluate((is) => {
+      window.board.offlineSince = is ? Date.now() : null;
+    }, is);
+  const line = page(at).getByText(/^No connection since/);
+  // Not below a role, see `names`.
+  const lowest = () =>
+    at
+      .locator('.register mark')
+      .evaluateAll((all) => Math.max(...all.map((one) => one.getBoundingClientRect().bottom)));
+
+  // The line stands there already, and she types: the page doesn't move, and the way there is said.
+  await isCut(true);
+  await expect(line).toBeVisible();
+  await field(at).fill('webhooks');
+  await expect(page(at).locator('.register mark')).toHaveText('webhooks');
+  const top = (await line.locator('..').boundingBox())?.y ?? 0;
+  const away = at.getByRole('button', { name: 'webhooks ↓' });
+  await away.click();
+  await expect(away).toHaveCount(0);
+  expect(await lowest()).toBeLessThanOrEqual(top);
+
+  // Without the line it can lie lower. When the line comes, only what is said of it changes.
+  await isCut(false);
+  await expect(line).toHaveCount(0);
+  const down = (await lowest()) - top - 30;
+  await page(at)
+    .locator('.box')
+    .evaluate((box, down) => box.scrollBy(0, down), down);
+  await expect.poll(lowest).toBeGreaterThan(top);
+  await expect(away).toHaveCount(0);
+  const place = await lowest();
+  await isCut(true);
+  await expect(away).toBeVisible();
+  expect(await lowest()).toBe(place);
+  // It gives way to another one that the page has aged, and nothing else changes with it.
+  const isOutdated = (is: boolean) => at.evaluate((is) => (window.board.isOutdated = is), is);
+  await isOutdated(true);
+  await expect(line).toHaveCount(0);
+  await expect(away).toHaveCount(0);
+  await isOutdated(false);
+  await expect(away).toBeVisible();
+  await away.click();
+  await expect(away).toHaveCount(0);
+  expect(await lowest()).toBeLessThanOrEqual(top);
 });
 
 test('in the strip an old topic has its name at the field, and the arrows reach it', async ({
@@ -226,15 +292,17 @@ test('in the strip an old topic has its name at the field, and the arrows reach 
   await open(at, '?case=old');
   await at.keyboard.press('/');
   await at.keyboard.type('pricing');
-  const old = page(at).getByRole('button', { name: '#pricing' });
+  const old = page(at).getByRole('link', { name: '#pricing' });
   await expect(old).toHaveText('#pricing');
   const newer = page(at).getByRole('link', { name: 'pricing-pages', exact: true });
-  await expect(newer).toHaveClass(/best/);
-  await field(at).press('ArrowUp');
-  await expect(old).toHaveText(/↵/);
+  await expect(newer).not.toBeInViewport();
   await field(at).press('ArrowDown');
-  await expect(newer).toHaveClass(/best/);
+  await expect(old).toHaveClass(/lit/);
   await field(at).press('ArrowUp');
+  // The page goes along.
+  await expect(newer).toBeInViewport();
+  await expect(newer).toHaveClass(/best/);
+  await field(at).press('ArrowDown');
   await field(at).press('Enter');
   await expect(at).toHaveURL(/\/topic\/pricing$/);
 });
@@ -246,6 +314,38 @@ test('on the phone an old topic is one press away, also with a newer one that fi
   await open(at, '?case=old');
   await at.keyboard.press('/');
   await at.keyboard.type('pricing');
-  await at.getByRole('button', { name: '#pricing' }).click();
+  await at.locator('.ways').getByRole('link', { name: 'pricing', exact: true }).click();
   await expect(at).toHaveURL(/\/topic\/pricing$/);
 });
+
+for (const [width, height] of [
+  [1440, 900],
+  [390, 844],
+] as const)
+  test(`${width} wide, a name is lit where she sees it, and nothing moves for the letters`, async ({
+    page: at,
+  }) => {
+    await at.setViewportSize({ width, height });
+    await open(at, '');
+    const box = page(at).locator('.box');
+    // Not below a role, see `names`.
+    const stand = () =>
+      at
+        .locator('.box :is(.register li, article)')
+        .evaluateAll((all: HTMLElement[]) =>
+          all.map((one) => [one.offsetTop, one.offsetHeight, one.offsetLeft].join(' ')),
+        );
+    const stood = await stand();
+    await at.keyboard.press('/');
+    await at.keyboard.type('refunds');
+    const lit = box.locator('.name.best');
+    await expect(lit).toHaveCount(1);
+    await expect(box.locator('article .name.best')).toHaveText('refunds');
+    expect(await stand()).toEqual(stood);
+    const listed = box.locator('.register').getByRole('link', { name: 'refunds, 8 talking' });
+    await listed.scrollIntoViewIfNeeded();
+    await box.evaluate((box) => box.scrollBy(0, 250));
+    await expect(box.locator('.register .name.best')).toHaveText('refunds');
+    await expect(lit).toHaveCount(1);
+    await expect(listed).toContainText('8');
+  });

@@ -18,8 +18,10 @@
     name: string;
     /** Out of the sentence. */
     back: { label: string; go: () => void };
-    /** In the head: that the connection is gone. */
+    /** In the head: what is new. */
     beside?: Snippet;
+    /** In the place of both: she has come from no list. */
+    title?: Snippet;
     /** In the place of the sentence: she had no room for anything when she came, and only her feeds stand
      * below, also once there is some. */
     instead?: Snippet;
@@ -44,6 +46,7 @@
     name,
     back,
     beside,
+    title,
     instead,
     foot,
     open = null,
@@ -68,10 +71,10 @@
   const places: Record<string, number> = {};
 
   /** As it was when each came to stand here: no row moves under her hand because another tab opens one. */
-  const opened: Record<string, number | null> = {};
+  let opened: ReadonlyMap<string, number | null> = new Map();
   function openedThen(name: string): number | null {
-    if (!Object.hasOwn(opened, name)) opened[name] = openedAt(name);
-    return opened[name] ?? null;
+    if (!opened.has(name)) opened = new Map([...opened, [name, openedAt(name)]]);
+    return opened.get(name) ?? null;
   }
   const others = $derived(
     shaping.others
@@ -84,7 +87,7 @@
 
 {#snippet nothing()}{/snippet}
 {#snippet head()}
-  <Head bind:this={top} {shaping} {offered} {list} {back} {beside} {onleave} />
+  <Head bind:this={top} {shaping} {offered} {list} {back} {beside} {title} {onleave} />
 {/snippet}
 
 <!-- The names begin at the top each time, and what stood there before is where she left it. -->

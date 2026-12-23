@@ -8,7 +8,6 @@
   import type { Search } from '../frame/Frame.svelte';
   import Herself from '../frame/Herself.svelte';
   import NewPostLink from '../parts/NewPostLink.svelte';
-  import Offline from '../parts/Offline.svelte';
   import { besideAll } from '../router';
   import type { SigningOut } from '../signOut';
   import { offlineSinceIn } from '../silent';
@@ -23,6 +22,7 @@
   import Late from './Late.svelte';
   import Orders from './Orders.svelte';
   import Queued, { queuedIn } from './Queued.svelte';
+  import OfflineFoot from './OfflineFoot.svelte';
   import PlacedRows from './PlacedRows.svelte';
   import SearchHead from './SearchHead.svelte';
   import Shelf from './Shelf.svelte';
@@ -95,13 +95,12 @@
   );
   const standing = new Standing(
     untrack(() => together),
-    () => (groups || isUnheard(together) ? common.round : null),
+    // Another order is another list too, once it is on view.
+    () => (groups || isUnheard(together) ? `${common.round} ${common.isBest && !isHeld}` : null),
     () => isEmpty,
+    () => offlineSince !== null || together.isTooOld,
   );
-  const each = $derived.by(() => {
-    const unheard = standing.rowsBeside(offlineSince !== null || together.isTooOld);
-    return woven(groups?.each ?? [], groups?.further ?? 0, unheard);
-  });
+  const each = $derived(woven(groups?.each ?? [], groups?.further ?? 0, standing.rows));
 
   /** What stood there when she came, if another order was on its way then. */
   const foundOld = untrack(() => (best?.isComing ? orderNow : null));
@@ -151,7 +150,6 @@
   {#if isShown && waiting && offlineSince === null}
     <Fresh {waiting} {letIn} />
   {/if}
-  <Offline board={{ offlineSince, isOutdated: together.isTooOld }} />
   <NewPostLink href={newPost} isPale={!isShown && !words} />
   {#if !words}<Herself />{/if}
 {/snippet}
@@ -166,7 +164,7 @@
   places={common.places}
   place={isBest ? BEST_PLACE : placeOf(words)}
   {open}
-  foot={late}
+  {foot}
   {end}
   more={() => (isBest ? best : list)?.more()}
   jump={words ? jump : null}
@@ -175,7 +173,10 @@
   children={isShown || (words ? found.isOffline : isUnheard(together)) ? rows : null}
 />
 
-{#snippet late()}<Late boards={together.boards} {open} isCommon />{/snippet}
+{#snippet foot()}
+  <OfflineFoot board={{ offlineSince, isOutdated: together.isTooOld }} />
+  <Late boards={together.boards} {open} isCommon />
+{/snippet}
 
 {#snippet field()}
   <SearchHead name={head} {words} {search} {newPost} />

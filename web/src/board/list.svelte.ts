@@ -82,8 +82,6 @@ export class LiveList implements List, Live {
   /** Of one of her feeds: what it held when the list was made. When it is changed the board has another
    * list for it, and this one goes on with these, or its rows would go under her eyes. */
   follows = $state.raw<Follows | null>(null);
-  /** Until they are asked for again. */
-  isMoreRefused = $state.raw(false);
 
   // A list that only gives a number stands behind one that somebody looks at.
   private lookers = 0;
@@ -201,7 +199,6 @@ export class LiveList implements List, Live {
   }
 
   more(): void {
-    this.isMoreRefused = false;
     this.keeper.more();
   }
 
@@ -382,7 +379,6 @@ export class LiveList implements List, Live {
       .catch(() => 'lost' as const);
     if (answer === 'lost') return 'lost';
     if (answer.type === 'refused') {
-      if (before !== null) this.isMoreRefused = true;
       // Words without a letter, or too many, are found nowhere.
       if (answer.refusal.code === 'invalid') return { rows: [], next: null };
       const { code } = answer.refusal;

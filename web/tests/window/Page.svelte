@@ -68,6 +68,8 @@
   >
     {#snippet children(room)}<Window
         {board}
+        boards={[board]}
+        among={[board]}
         {choice}
         view={page.view}
         file={page.file}

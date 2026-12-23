@@ -364,6 +364,8 @@
           press={finding.press}
           below={finding.below}
           {jump}
+          isPhone
+          hasRows={false}
         />
       </div>
     {/if}

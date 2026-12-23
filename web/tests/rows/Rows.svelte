@@ -9,7 +9,9 @@
   import Row from '../../src/window/Row.svelte';
 
   const NOW = 1_797_336_000;
-  setNow(() => NOW);
+  let now = $state(NOW);
+  setNow(() => now);
+  window.pass = (minutes) => (now += minutes * 60);
 
   type Said = {
     author: string;
@@ -29,6 +31,8 @@
     /** Which word of a sentence has brought it. */
     brought?: Brought;
     isPale?: boolean;
+    /** Why it stands so high under Best. */
+    lift?: { topic: string } | 'author';
     isOpen?: boolean;
     isRead?: boolean;
     /** The field leads through the rows, and this one is lit or not. */
@@ -89,6 +93,7 @@
       option={optionFor(said, at)}
       isUnread={!said.isRead}
       brought={said.brought}
+      lift={said.lift}
       isPale={said.isPale}
       waits={said.waits}
       round={0}

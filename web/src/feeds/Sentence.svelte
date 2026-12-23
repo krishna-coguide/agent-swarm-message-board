@@ -2,8 +2,10 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Bird from '../bird/Bird.svelte';
   import { LIMITS } from '../board/contract';
+  import { letThrough } from '../parts/double';
   import Icon from '../parts/Icon.svelte';
   import { isForInput } from '../parts/keys';
   import { hyphensIn } from '../parts/name';
@@ -36,7 +38,7 @@
   /** Only the keys lead the caret to a word. A pointer leaves it where it is. */
   let isByKeys = $state(false);
   /** What a finger or a pen has touched last. A mouse can point, and they cannot. */
-  let isTouched = false;
+  let isTouched = $state(false);
 
   export function focus(): void {
     input?.focus();
@@ -137,6 +139,13 @@
   const ending = $derived(tokens.slice(Math.max(0, lastWord)));
   const canEndingBreak = $derived(
     ending.some((one) => one.type === 'word' && textOf(one.word).length > WHOLE_MAX),
+  );
+  /** It ends there, and is not to go on. */
+  const isWhole = $derived(shaping.isNaming || !canAdd);
+  /** Where her feeds stand below it, its place stays free while she names it. It would come back on her way
+   * to them, and move them. */
+  const hasPlus = $derived(
+    canAdd && !choosing && !isNothing(wants) && (!shaping.isNaming || shaping.needsRoom),
   );
   const words = $derived(tokens.flatMap((token) => (token.type === 'word' ? [token] : [])));
 
@@ -262,7 +271,8 @@
         </span>{/each}
     </span>
   {/snippet}
-  {#snippet cross({ word, part }: Extract<Token, { type: 'word' }>)}
+  {#snippet cross({ word, part, isLeaving }: Extract<Token, { type: 'word' }>)}
+    <!-- By finger it comes with the first tap on the word, and can lie under the second. -->
     <button
       type="button"
       tabindex="-1"
@@ -274,6 +284,7 @@
         event.stopPropagation();
         shaping.takeOut(part);
       }}
+      {@attach isLeaving && untrack(() => isTouched) && letThrough}
     >
       <Icon name="close" size={12} />
     </button>
@@ -287,11 +298,11 @@
   {#each tokens.slice(0, Math.max(0, lastWord)) as one, at (at)}{@render token(one)}{/each}<span
     class={{ whole: !canEndingBreak }}
   >
-    {#each ending as one, at (at)}{@render token(
-        one,
-      )}{/each}{#if shaping.isNaming || wants.everything || !canAdd}.{:else if !choosing && !isNothing(wants)}<span
-        class="on"
+    {#each ending as one, at (at)}{@render token(one)}{/each}{#if isWhole}<span
+        class={{ over: hasPlus }}
       >
+        .
+      </span>{/if}{#if hasPlus}<span class={['on', isWhole && 'unseen']}>
         &nbsp;and&nbsp;<button
           type="button"
           class="plus"
@@ -388,6 +399,15 @@
     color: var(--text-2);
     font-weight: 500;
     white-space: pre-wrap;
+  }
+
+  .unseen {
+    visibility: hidden;
+  }
+
+  /* What stands behind it does not move for it. */
+  .over {
+    position: absolute;
   }
 
   .on {
@@ -507,7 +527,7 @@
       transition: none;
     }
 
-    .caret {
+    .focus .caret {
       animation: none;
     }
   }

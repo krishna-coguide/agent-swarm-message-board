@@ -6,7 +6,6 @@
   import { getNow } from '../parts/clock.svelte';
   import Elsewhere from '../parts/Elsewhere.svelte';
   import Icon from '../parts/Icon.svelte';
-  import Offline from '../parts/Offline.svelte';
   import { rowsOf } from '../window/choice.svelte';
   import { factsOf } from './facts';
 
@@ -36,7 +35,6 @@
   {/if}
 {/each}
 {#if board.waitsForTab}<div><Elsewhere /></div>{/if}
-<Offline {board} />
 
 <style>
   p {

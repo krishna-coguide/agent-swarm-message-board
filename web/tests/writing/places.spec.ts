@@ -2,10 +2,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, test } from '@playwright/test';
-import { isUnmoved, type Known, type Places, placesFor, rowOf } from '../../src/writing/places';
+import {
+  isUnmoved,
+  type Known,
+  type Places,
+  placesFor,
+  rowOf,
+  withLate,
+} from '../../src/writing/places';
 
 const swarm = (name: string, near: string[], others: string[] = []): Known => ({
-  ...{ swarm: name, word: null, near, topics: [...near, ...others], isWhole: true, wroteAt: 0 },
+  ...{ swarm: name, word: null, near, topics: [...near, ...others], wroteAt: 0 },
+  ...{ isWhole: true, isLoaded: true },
 });
 const PLATFORM = swarm('platform', ['releases', 'customers', 'payments', 'web-ui'], ['web']);
 const SUPPORT = swarm('support', ['promises', 'replies'], ['languages', 'payments', 'projects']);
@@ -154,7 +162,8 @@ test('in the row of a phone each swarm has its first before any has its second',
   const row = (known: Known[], most: number) =>
     rowOf(typing('', known).groups, most).map(({ swarm, topics }) => [swarm, ...topics].join(' '));
   expect(row(ALL, 4)).toEqual(['platform releases customers', 'support promises', 'office lease']);
-  expect(row(ALL, 2)).toEqual(['platform releases', 'support promises']);
+  // However little room there is, none is missing.
+  expect(row(ALL, 2)).toEqual(['platform releases', 'support promises', 'office lease']);
   expect(row([PLATFORM, refused, OFFICE], 4)).toEqual([
     'platform releases customers',
     'support',
@@ -192,5 +201,82 @@ test('one that has come back is shown at once only if nothing she can press move
     expect(isUnmoved(was, is, false), `${what}, list`).toBe(inList);
     const row = ({ groups, lit }: Places) => ({ groups: rowOf(groups, most), lit });
     expect(isUnmoved(row(was), row(is), true), `${what}, row`).toBe(inRow);
+  }
+});
+
+const slow = (name: string): Known => ({ ...swarm(name, []), isWhole: false, isLoaded: false });
+
+test('a slow one stands last and says so, and nothing is lit as long as it does', () => {
+  expect(said(typing('', [slow('atlas'), PLATFORM, slow('data'), OFFICE]))).toEqual([
+    'platform: releases customers payments',
+    'office: lease kitchen',
+    'atlas: (loading)',
+    'data: (loading)',
+  ]);
+  expect(said(typing('lease', [slow('atlas'), OFFICE]))).toEqual([
+    'office: lease',
+    'atlas: (loading)',
+  ]);
+  const unheard = typing('zebra', [slow('atlas'), OFFICE]);
+  expect(said(unheard)).toEqual(['office: zebra', 'atlas: (loading)']);
+  expect(unheard.isNew).toBe(false);
+  expect(said(typing('zebra', [slow('atlas')]))).toEqual(['atlas: (loading)']);
+});
+
+test('what a slow one brings stands behind the others, which stay as they are', () => {
+  const atlas = swarm('atlas', ['promises', 'lease-of-atlas']);
+  const refused: Known = { ...swarm('atlas', []), word: 'new key' };
+  for (const [what, typed, others, late, shown] of [
+    [
+      'before she types',
+      '',
+      [OFFICE],
+      [atlas],
+      ['office: lease kitchen', 'atlas: promises lease-of-atlas'],
+    ],
+    // They offer it as a new one, and she has to say which she means.
+    [
+      'only it has her word',
+      'promises',
+      [PLATFORM, OFFICE],
+      [atlas],
+      ['platform: promises', 'office: promises', 'atlas: promises'],
+    ],
+    [
+      'only it has one that begins so',
+      'prom',
+      [OFFICE],
+      [atlas],
+      ['office: prom', 'atlas: promises'],
+    ],
+    ['it has nothing that fits', 'kitchen', [OFFICE], [atlas], ['office: kitchen*']],
+    [
+      'one there begins so',
+      'lease',
+      [OFFICE],
+      [atlas],
+      ['office: lease*', 'atlas: lease-of-atlas'],
+    ],
+    ['it has it too', 'promises', [SUPPORT], [atlas], ['support: promises', 'atlas: promises']],
+    ['nobody has it', 'zebra', [OFFICE], [atlas], ['office: zebra', 'atlas: zebra']],
+    ['all were slow', 'prom', [], [atlas], ['atlas: promises*']],
+    ['it is out of reach', 'lease', [OFFICE], [refused], ['office: lease*', 'atlas: (new key)']],
+    [
+      'another one is still slow',
+      'kitchen',
+      [OFFICE, slow('data')],
+      [atlas],
+      ['office: kitchen', 'data: (loading)'],
+    ],
+    [
+      'two, as they came',
+      'pro',
+      [slow('data')],
+      [SUPPORT, atlas],
+      ['support: promises projects', 'atlas: promises', 'data: (loading)'],
+    ],
+  ] as const) {
+    const standing = typing(typed, [...others]);
+    expect(said(withLate(standing, others, late, typed, false, 0)), what).toEqual(shown);
   }
 });

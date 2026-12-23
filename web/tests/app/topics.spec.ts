@@ -1,14 +1,15 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { Server } from '../board/server';
 import { scrollTo, T, test, waitOnce } from '../board/swarms';
+import { later } from '../press';
 
 // The page of all topics of one swarm, for whoever is in several.
 
 const lists = (page: Page) => page.getByRole('navigation', { name: 'Lists' });
-const field = (page: Page) => page.locator('search input');
+const field = (page: Page) => page.getByPlaceholder('Search');
 const list = (page: Page) => page.locator('section.list');
 const box = (page: Page) => page.getByRole('region', { name: 'Topics' }).locator('.box');
 const total = (page: Page) => page.locator('.all .total');
@@ -36,20 +37,19 @@ for (const [width, height, isByKey] of [
     await expect(box(page).getByRole('link', { name: 'topic-89' }).last()).toBeAttached();
     await scrollTo(box(page), 200);
     if (width === 820) await page.keyboard.press('/');
-    await field(page).fill('promises');
-    const typed = await place(page);
+    await field(page).fill('nine');
     if (isByKey) await field(page).press('Enter');
-    else await page.getByRole('button', { name: 'Search posts' }).click();
-    await expect(page).toHaveURL('/?words=promises');
+    else await page.getByRole('link', { name: 'Search posts' }).click();
+    await expect(page).toHaveURL('/?words=nine');
     await waitOnce(page);
-    await expect(list(page).getByRole('link', { name: /^promises/ })).toContainText('support');
+    await expect(list(page).getByRole('link', { name: /^It takes nine/ })).toContainText('support');
     if (width !== 390)
       await expect(lists(page).locator('.contents a[aria-current]')).toHaveCount(0);
     await page.goBack();
     await expect(page).toHaveURL('/s/platform/topics');
     if (width === 820) await page.keyboard.press('/');
-    await expect(field(page)).toHaveValue('promises');
-    await expect.poll(() => place(page)).toBe(typed);
+    await expect(field(page)).toHaveValue('nine');
+    await expect.poll(() => place(page)).toBe(200);
     await field(page).fill('');
     await expect.poll(() => place(page)).toBe(200);
   });
@@ -63,29 +63,28 @@ for (const [width, way] of [
     swarms,
   }) => {
     fill(swarms);
-    swarms.support.store('moss', null, 'We keep our promises', ['hours'], T + 1);
-    swarms.support.store('moss', null, 'More promises', ['hours'], T + 2);
+    swarms.support.store('moss', null, 'We keep it at nine', ['hours'], T + 1);
+    swarms.support.store('moss', null, 'More than nine', ['hours'], T + 2);
     await page.setViewportSize({ width, height: 600 });
     await page.goto('/s/platform/topics');
     await expect(box(page).getByRole('link', { name: 'topic-89' }).last()).toBeAttached();
     if (width === 820) await page.keyboard.press('/');
-    await field(page).fill('promises');
+    await field(page).fill('nine');
     await field(page).press('Enter');
-    await expect(page).toHaveURL('/?words=promises');
+    await expect(page).toHaveURL('/?words=nine');
     await waitOnce(page);
     // What she opens there is a step of its own.
-    await list(page).getByRole('link', { name: 'We keep our promises' }).click();
-    await expect(page).toHaveURL('/?words=promises&in=support&item=2');
+    await list(page).getByRole('link', { name: 'We keep it at nine' }).click();
+    await expect(page).toHaveURL('/?words=nine&in=support&item=2');
     if (way === 'Escape') await page.keyboard.press('Escape');
     else await page.getByRole('button', { name: 'Stop searching' }).click();
     await expect(page).toHaveURL('/s/platform/topics');
-    if (width === 820) await page.keyboard.press('/');
-    await expect(field(page)).toHaveValue('promises');
+    await expect(field(page)).toHaveValue('nine');
   });
 
 for (const [who, search] of [
-  ['in two swarms', '/?words=promises'],
-  ['in one swarm', '/s/platform/?words=promises'],
+  ['in two swarms', '/?words=nine'],
+  ['in one swarm', '/s/platform/?words=nine'],
 ] as const)
   test(`${who} "All topics" shows them all again, whatever she was looking for`, async ({
     page,
@@ -99,7 +98,7 @@ for (const [who, search] of [
     const all = lists(page).getByRole('link', { name: 'All topics' });
     await expect(box(page).getByRole('link', { name: 'topic-89' }).last()).toBeAttached();
     await scrollTo(box(page), 200);
-    await field(page).fill('promises');
+    await field(page).fill('nine');
     await expect(total(page)).toHaveText('0 of 90');
     // On the page itself nothing else moves.
     await all.click();
@@ -108,7 +107,7 @@ for (const [who, search] of [
     await waitOnce(page);
     expect(await place(page)).toBe(200);
     // From elsewhere it is made anew, and begins at its top.
-    await field(page).fill('promises');
+    await field(page).fill('nine');
     await field(page).press('Enter');
     await expect(page).toHaveURL(search);
     await all.click();
@@ -123,9 +122,9 @@ test('on the phone the sign for the topics shows them all again', async ({ page,
   await page.setViewportSize({ width: 390, height: 600 });
   await page.goto('/s/platform/topics');
   await expect(box(page).getByRole('link', { name: 'topic-89' }).last()).toBeAttached();
-  await field(page).fill('promises');
+  await field(page).fill('nine');
   await field(page).press('Enter');
-  await expect(page).toHaveURL('/?words=promises');
+  await expect(page).toHaveURL('/?words=nine');
   const pages = page.getByRole('navigation', { name: 'Pages' });
   await pages.getByRole('link', { name: 'Topics' }).click();
   await expect(page).toHaveURL('/s/platform/topics');
@@ -137,9 +136,9 @@ test('one that is out of reach was not searched, and that is said', async ({ pag
   fill(swarms);
   swarms.support.onHello = () => false;
   await page.goto('/s/platform/topics');
-  await field(page).fill('promises');
+  await field(page).fill('nine');
   await field(page).press('Enter');
-  await expect(page).toHaveURL('/?words=promises');
+  await expect(page).toHaveURL('/?words=nine');
   await expect(async () => {
     await waitOnce(page);
     await expect(list(page)).toContainText("support wasn't searched", { timeout: 100 });
@@ -150,11 +149,11 @@ test('what she typed there goes once platform lets her in no more', async ({ pag
   fill(swarms);
   const { platform } = swarms;
   await page.goto('/s/platform/topics');
-  await field(page).fill('promises');
+  await field(page).fill('nine');
   await field(page).press('Enter');
-  await expect(page).toHaveURL('/?words=promises');
+  await expect(page).toHaveURL('/?words=nine');
   await waitOnce(page);
-  await expect(list(page).getByRole('link', { name: /^promises/ })).toBeVisible();
+  await expect(list(page).getByRole('link', { name: /^It takes nine/ })).toBeVisible();
   platform.turnOut({ code: 'key_changed' });
   await expect(list(page)).toContainText("platform wasn't searched");
   platform.refusal = null;
@@ -362,12 +361,42 @@ test('on the phone her swarms lie over the page, which stays as it is', async ({
     await expect(yours).toBeHidden();
     await expect(page).toHaveURL('/s/platform/topics');
     expect(await place(page)).toBe(200);
+    await later(page);
   }
   expect(asked()).toBe(before);
   await page.getByRole('button', { name: 'Other swarms' }).click();
   await yours.getByRole('link', { name: 'support' }).click();
   await expect(page).toHaveURL('/s/support/topics');
   await expect(yours).toBeHidden();
+});
+
+test.describe('by finger', () => {
+  test.use({ viewport: { width: 390, height: 792 }, hasTouch: true });
+  for (const [on, part] of [
+    ['the name', (page: Page) => head(page)],
+    ['the arrow', (page: Page) => page.getByRole('button', { name: 'Other swarms' })],
+  ] as const)
+    test(`a double tap on ${on} opens the list of her swarms, and leaves it open`, async ({
+      page,
+      swarms,
+    }) => {
+      fill(swarms);
+      await page.goto('/s/platform/topics');
+      await expect(total(page)).toHaveText('90');
+      const place = await part(page).boundingBox();
+      if (!place) throw new Error('It has no place.');
+      const at = [place.x + place.width / 2, place.y + place.height / 2] as const;
+      const yours = page.getByRole('navigation', { name: 'Topics of your swarms' });
+      await page.touchscreen.tap(...at);
+      await expect(yours).toBeVisible();
+      await page.clock.runFor(180);
+      await page.touchscreen.tap(...at);
+      await page.clock.runFor(180);
+      await expect(yours).toBeVisible();
+      await later(page);
+      await page.touchscreen.tap(...at);
+      await expect(yours).toBeHidden();
+    });
 });
 
 test('on the phone "Topics" below her own page empties the field too', async ({ page, swarms }) => {
@@ -462,9 +491,13 @@ test('in the strip "Search posts" keeps its place while she types', async ({ pag
   const places: unknown[] = [];
   for (const words of ['topic-1', 'x', 'xylo', 'xylophones']) {
     await field(page).fill(words);
-    const search = page.getByRole('button', { name: 'Search posts' });
-    const end = await search.boundingBox();
-    places.push(end && end.x + end.width);
+    const search = page.getByRole('link', { name: 'Search posts' });
+    // With each answer the line is made anew.
+    await expect(async () => {
+      const end = await search.boundingBox({ timeout: 100 });
+      expect(end).not.toBe(null);
+      places.push(end && end.x + end.width);
+    }).toPass();
   }
   expect(new Set(places).size).toBe(1);
 });
@@ -534,16 +567,10 @@ for (const width of [390, 1024])
     await platform.cut();
     await expect(async () => {
       await waitOnce(page);
-      await expect(page.locator('.offline').getByText(/^No connection since/)).toBeVisible({
-        timeout: 100,
-      });
+      await expect(page.getByText("can't be reached,")).toBeVisible({ timeout: 100 });
     }).toPass();
     expect([await sentence.boundingBox(), await first.boundingBox()]).toEqual(stood);
-    if (width !== 390 || !name) return;
-
-    // The name makes room, and a thumb that was on its way to it still meets it.
-    await page.mouse.click(100, name.y + name.height - 3);
-    await expect(page.getByRole('navigation', { name: 'Topics of your swarms' })).toBeVisible();
+    expect(await head(page).boundingBox()).toEqual(name);
   });
 
 test('a swarm she leaves in another tab goes from the head, and what is said of the next one stays with it', async ({
@@ -562,6 +589,33 @@ test('a swarm she leaves in another tab goes from the head, and what is said of 
   await expect(others(page)).toHaveText(/^\s*research\s*new key\s*support\s*$/);
 });
 
+/** Every plain object has something by this name already. */
+const INHERITED = 'constructor';
+
+for (const when of ['from the start', 'while the page is open'])
+  test(`a swarm called ${INHERITED}, there ${when}, stands in the head like any other`, async ({
+    page,
+    swarms,
+    context,
+  }) => {
+    fill(swarms);
+    const server = new Server(INHERITED);
+    await server.open(page);
+    const come = (page: Page) =>
+      page.evaluate((name) => localStorage.setItem(`name/${name}`, 'dana'), INHERITED);
+    await page.goto('/s/platform/topics');
+    await expect(others(page)).toHaveText(/^\s*support\s*$/);
+    if (when === 'from the start') {
+      await come(page);
+      await page.reload();
+    } else {
+      const other = await context.newPage();
+      await other.goto('/index.html');
+      await come(other);
+    }
+    await expect(others(page)).toHaveText(new RegExp(`^\\s*${INHERITED}\\s*support\\s*$`));
+  });
+
 for (const [width, swarm, says, onLines] of [
   [1024, 'platform', 'No topic in platform is called promises-of-spring', 1],
   [820, 'platform', 'No topic in platform is called that', 1],
@@ -572,6 +626,8 @@ for (const [width, swarm, says, onLines] of [
   test(`${width} wide, that ${swarm} has no such topic is said whole`, async ({ page, swarms }) => {
     if (swarm === 'platform') fill(swarms);
     else for (const server of await join(page, [swarm])) fill({ ...swarms, platform: server });
+    // As long as nobody can say it of all her swarms.
+    swarms.support.onHello = () => false;
     await page.setViewportSize({ width, height: 700 });
     await page.goto(`/s/${swarm}/topics`);
     await expect(total(page)).toHaveText('90');
@@ -587,3 +643,580 @@ for (const [width, swarm, says, onLines] of [
     });
     expect([isWhole, lines]).toEqual([true, onLines]);
   });
+
+test('what platform does not have is found in support, and Enter waits for it', async ({
+  page,
+  swarms,
+}) => {
+  fill(swarms);
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  swarms.support.onCall = ({ type }) => type !== 'topics' || promise;
+  swarms.support.store('moss', null, 'By its name', ['constructor'], T + 1);
+  await page.goto('/s/platform/topics');
+  await expect(total(page)).toHaveText('90');
+  await scrollTo(box(page), 200);
+  await field(page).fill('promi');
+  const rows = page.getByRole('option');
+  await expect(rows).toHaveText(['Search posts']);
+  await expect(page.locator('.none > span:not(.none):visible')).toHaveText(
+    'No topic here is called that',
+  );
+  await field(page).press('Enter');
+  resolve(true);
+  await expect(page).toHaveURL('/s/support/topic/promises');
+  // The next key is for what has opened, and one press leads back.
+  await expect(field(page)).not.toBeFocused();
+  await page.goBack();
+  await expect(field(page)).toHaveValue('promi');
+  await expect.poll(() => place(page)).toBe(200);
+  await expect(page.getByRole('option', { name: 'promises' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+
+  await field(page).fill('constr');
+  await expect(rows).toHaveText([/constructor.*support/, 'Search posts']);
+  await field(page).fill('xq');
+  await expect(page.getByText('No topic is called xq')).toBeVisible();
+  await expect(rows).toHaveText(['Search posts']);
+  await expect(rows).toHaveAttribute('aria-selected', 'true');
+});
+
+test('by finger, a press on a member opens nobody who comes into his place meanwhile', async ({
+  page,
+  swarms: { platform },
+}) => {
+  platform.store('heron', null, 'Paid', ['payments'], T);
+  platform.members = ['reed-9', 'refactor-bot'];
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  platform.onCall = (call) => (call.type === 'names' && call.start === 'ref' ? promise : true);
+  await page.goto('/s/platform/topics');
+  await field(page).fill('re');
+  const row = page.locator('.below a').first();
+  await expect(row).toHaveText('reed-9');
+  await field(page).fill('ref');
+  const stood = await row.boundingBox();
+  const at = { x: (stood?.x ?? 0) + 60, y: (stood?.y ?? 0) + 15 };
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+  resolve(true);
+  await expect(row).toHaveText('refactor-bot');
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await waitOnce(page);
+  await expect(page).toHaveURL('/s/platform/topics');
+  await row.click();
+  await expect(page).toHaveURL('/s/platform/by/refactor-bot');
+});
+
+test('as long as nothing has changed, a tap near the border of two rows opens the one that the browser takes for the click', async ({
+  page,
+  swarms: { platform },
+}) => {
+  platform.members = ['reed-9'];
+  await page.goto('/s/platform/topics');
+  await field(page).fill('re');
+  const rows = page.locator('.below a');
+  await expect(rows).toHaveText(['reed-9', 'Search posts']);
+  // Playwright takes the same row for both.
+  await rows.evaluateAll(([pressed, clicked]) => {
+    pressed?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    clicked?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+  });
+  await expect(page).toHaveURL('/?words=re');
+});
+
+test('by finger, a pill opens nothing if its neighbour has moved under her thumb', async ({
+  page,
+  swarms,
+}) => {
+  fill(swarms);
+  const { platform, support } = swarms;
+  platform.store('heron', null, 'All', ['all-the-returns-of-everybody'], T - 2);
+  platform.store('heron', null, 'Zinc', ['zinc-returns'], T - 1);
+  support.store('moss', null, 'Back', ['returns'], T);
+  platform.members = ['returns-desk'];
+  // Still a phone, and all of them have room.
+  await page.setViewportSize({ width: 700, height: 500 });
+  await page.goto('/s/platform/topics');
+  await expect(total(page)).toHaveText('92');
+  await field(page).fill('ret');
+  const away = page.locator('.ways button');
+  const pill = page.locator('.ways a').filter({ hasText: 'support' });
+  await expect(page.locator('.ways a')).toHaveText([
+    'Search posts',
+    /returns.*support/,
+    'returns-desk',
+  ]);
+  const cdp = await page.context().newCDPSession(page);
+  await scrollTo(box(page), 200);
+  for (const [from, opens] of [
+    [78, null],
+    [24, '/s/support/topic/returns'],
+  ] as const) {
+    // Only with the caret there does something say where "go" leads.
+    await field(page).focus();
+    await scrollTo(box(page), 0);
+    await expect(away).toHaveText(/^all-the-returns-of-everybody/);
+    const stood = await pill.boundingBox();
+    const at = { x: (stood?.x ?? 0) + from, y: (stood?.y ?? 0) + 17 };
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+    // The page still rolls, and the shorter name takes the others along to the left.
+    await scrollTo(box(page), 200);
+    await expect(away).toHaveText(/^zinc-returns/);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await waitOnce(page);
+    await expect(page).toHaveURL(opens ?? '/s/platform/topics');
+  }
+});
+
+for (const width of [1440, 390])
+  test(`${width} wide, what comes late from support moves nothing, nor does what is said of platform`, async ({
+    page,
+    swarms,
+  }) => {
+    fill(swarms);
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    swarms.support.onCall = ({ type }) => type !== 'topics' || promise;
+    await page.setViewportSize({ width, height: 700 });
+    await page.goto('/s/platform/topics');
+    await expect(total(page)).toHaveText('90');
+    for (const words of ['promi', 'xq']) {
+      await field(page).fill(words);
+      const search = page.locator('.below, .ways').getByText('Search posts');
+      await expect(search).toBeVisible();
+      const stood = await search.boundingBox();
+      if (words === 'promi') resolve(true);
+      const said = page.locator('.none > span:not(.none):visible');
+      await expect(said).toHaveText(
+        words === 'promi' ? /^No topic (in platform|here)/ : /^No topic is/,
+      );
+      if (width === 1440 && words === 'promi')
+        await expect(page.getByRole('option')).toHaveText(['Search posts', /promises.*support/]);
+      expect(await search.boundingBox()).toEqual(stood);
+    }
+  });
+
+test('on the phone Back finds the words, and the keyboard stays away', async ({ page, swarms }) => {
+  fill(swarms);
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.goto('/s/platform/topics');
+  await expect(total(page)).toHaveText('90');
+  await field(page).fill('topic-1');
+  await field(page).press('Enter');
+  await expect(page).toHaveURL('/s/platform/topic/topic-1');
+  await page.goBack();
+  await expect(field(page)).toHaveValue('topic-1');
+  await waitOnce(page);
+  await expect(field(page)).not.toBeFocused();
+});
+
+test('nobody of a swarm she has left stays, also while the next letters are on their way', async ({
+  page,
+  swarms,
+  context,
+}) => {
+  fill(swarms);
+  swarms.support.members = ['rex'];
+  const { promise } = Promise.withResolvers<boolean>();
+  for (const server of Object.values(swarms))
+    server.onCall = (call) => (call.type === 'names' && call.start === 'rex' ? promise : true);
+  await page.goto('/s/platform/topics');
+  await expect(total(page)).toHaveText('90');
+  await field(page).fill('re');
+  const rex = page.locator('.below a').filter({ hasText: 'rex' });
+  await expect(rex).toBeVisible();
+  await field(page).fill('rex');
+  await expect(rex).toBeVisible();
+  const other = await context.newPage();
+  await other.goto('/index.html');
+  await other.evaluate(() => localStorage.removeItem('name/support'));
+  await expect(rex).toHaveCount(0);
+});
+
+/** The latest stands at the top of the page, and the first at its end. */
+function known({ platform }: { platform: Server }): void {
+  for (const [at, name] of ['password-reset', 'accounts', 'billing', 'refunds'].entries())
+    platform.store('heron', null, name, [name], T + at);
+}
+
+test('on the phone the row above the field goes on past the edge, and where "go" leads is whole in it', async ({
+  page,
+  swarms,
+}) => {
+  known(swarms);
+  const { platform, support } = swarms;
+  support.store('moss', null, 'Long', ['reviews-of-everything-in-support'], T);
+  platform.members = ['reed-9', 'replies-to-customers-in-the-south'];
+  await page.setViewportSize({ width: 360, height: 700 });
+  await page.goto('/s/platform/topics');
+  await expect(total(page)).toHaveText('4');
+  const pills = page.locator('.ways > :is(a, button)');
+  const row = page.locator('.ways');
+  const isWhole = (says: string) =>
+    row.evaluate((row, says) => {
+      const pill = [...row.children].find((one) => one.textContent?.includes(says));
+      const [at, edge] = [pill, row].map((one) => one?.getBoundingClientRect());
+      return at && edge && at.left >= edge.left && at.right <= edge.right;
+    }, says);
+  await field(page).fill('re');
+  await expect(pills).toHaveText(['Search posts', /reviews-of-everything.*support/, 'reed-9']);
+  await expect(row).toHaveClass(/right/);
+  await row.evaluate((row) => row.scrollBy(1_000, 0));
+  await expect(row).toHaveClass(/left/);
+  // With a letter it is at its beginning again.
+  await field(page).fill('rep');
+  await expect(pills.first()).toHaveText(/replies-to-customers/);
+  await expect(pills.first()).toHaveClass(/lit/);
+  expect(await row.evaluate((row) => row.scrollLeft)).toBe(0);
+  expect(await isWhole('replies-to-customers')).toBe(true);
+  // Also with the next one, when it stood there already.
+  await field(page).fill('repl');
+  await expect(pills.first()).toHaveText(/replies-to-customers/);
+  expect(await isWhole('replies-to-customers')).toBe(true);
+  await field(page).press('Enter');
+  await expect(page).toHaveURL('/s/platform/by/replies-to-customers-in-the-south');
+});
+
+test('in the strip each place Enter can lead to is said, and the arrows reach it', async ({
+  page,
+  swarms,
+}) => {
+  known(swarms);
+  const { platform, support } = swarms;
+  support.store('moss', null, 'We keep them', ['promises'], T);
+  platform.members = ['kestrel-care', 'kestrel-db'];
+  await page.setViewportSize({ width: 1024, height: 300 });
+  await page.goto('/s/platform/topics');
+  await expect(total(page)).toHaveText('4');
+  await page.keyboard.press('/');
+  const says = page.locator('.all header p');
+  const line = page.locator('.beside');
+  await field(page).fill('promi');
+  await expect(line.getByRole('link', { name: 'promises in support' })).toHaveClass(/lit/);
+  await expect(line).not.toContainText('No topic');
+  await page.clock.runFor(500);
+  await expect(says).toHaveText('No topics. Enter opens promises in support.');
+  // The field cannot finish it, so its name stands in the place of the number.
+  await field(page).fill('res');
+  const way = line.getByRole('button', { name: 'password-reset' });
+  await way.click();
+  await expect(box(page).locator('.name.best')).toHaveText('password-reset');
+  await field(page).fill('kes');
+  await page.clock.runFor(500);
+  await expect(says).toHaveText('No topics. Enter opens kestrel-care, a member.');
+  await field(page).press('ArrowDown');
+  await expect(says).toHaveText('Search posts');
+  await field(page).fill('nine');
+  await page.clock.runFor(500);
+  await expect(says).toHaveText('No topics. Enter searches the posts.');
+});
+
+test('the field says that a list is open once one stands there', async ({
+  page,
+  swarms: { platform },
+}) => {
+  platform.members = ['reed-9'];
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  platform.onCall = (call) => (call.type === 'names' ? promise : true);
+  await page.goto('/s/platform/topics');
+  await field(page).fill('re');
+  await expect(field(page)).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('listbox')).toHaveCount(0);
+  resolve(true);
+  await expect(page.getByRole('listbox')).toBeVisible();
+  await expect(field(page)).toHaveAttribute('aria-expanded', 'true');
+});
+
+for (const width of [761, 820])
+  test(`in the strip, ${width} wide, a long name to which Enter leads ends in dots, and pushes nothing away`, async ({
+    page,
+    swarms,
+  }) => {
+    fill(swarms);
+    const { platform, support } = swarms;
+    const [own, other] = [
+      'ask-for-a-reset-in-the-south-west',
+      'promises-that-we-made-in-the-south-west',
+    ];
+    platform.store('heron', null, 'Reset', [own], T - 2);
+    support.store('moss', null, 'Promised', [other], T + 9);
+    support.members = ['kes'];
+    await page.setViewportSize({ width, height: 600 });
+    await page.goto('/s/platform/topics');
+    await expect(total(page)).toHaveText('91');
+    await page.keyboard.press('/');
+    const line = page.locator('.beside');
+    const search = line.getByRole('link', { name: 'Search posts' }).locator('.ground');
+    const boxOf = async (way: Locator) => {
+      const { x = 0, width = 0 } = (await way.boundingBox()) ?? {};
+      return { left: x, right: x + width };
+    };
+    await field(page).fill('nine');
+    const stood = await boxOf(search);
+    for (const [words, name] of [
+      ['reset', own],
+      ['promises-', other],
+    ] as const) {
+      await field(page).fill(words);
+      const way = line.locator('.leads');
+      await expect(way.locator('.name')).toContainText(name);
+      expect(await boxOf(search)).toEqual(stood);
+      expect((await boxOf(way)).right).toBeLessThan(stood.left);
+      expect(await way.locator('.name').evaluate((name) => name.clientWidth)).toBeGreaterThan(42);
+      if (name === other) expect((await boxOf(way.locator('i'))).right).toBeLessThan(stood.left);
+    }
+    // The field finishes the name, but doesn't say whose member it is. The caret goes there, and nothing
+    // may change under the press.
+    await field(page).fill('ke');
+    const member = line.getByRole('link', { name: 'kes in support' });
+    await expect(member).toHaveClass(/lit/);
+    await member.focus();
+    await expect(member).toBeFocused();
+    await member.click();
+    await expect(page).toHaveURL('/s/support/by/kes');
+  });
+
+test('beside the field nobody of a swarm she has left stays, also with the caret on his name', async ({
+  page,
+  swarms,
+  context,
+}) => {
+  fill(swarms);
+  swarms.support.members = ['kes'];
+  await page.setViewportSize({ width: 820, height: 600 });
+  await page.goto('/s/platform/topics');
+  await expect(total(page)).toHaveText('90');
+  await page.keyboard.press('/');
+  await field(page).fill('ke');
+  const member = page.locator('.beside').getByRole('link', { name: 'kes in support' });
+  await member.focus();
+  await expect(member).toBeFocused();
+  const other = await context.newPage();
+  await other.goto('/index.html');
+  await other.evaluate(() => localStorage.removeItem('name/support'));
+  await expect(member).toHaveCount(0);
+});
+
+test('in the narrowest strip a long swarm keeps its ending, beside six letters of the topic or all of a short one', async ({
+  page,
+  swarms,
+}) => {
+  fill(swarms);
+  const swarm = 'customer-support-of-the-evening4';
+  const [other] = await join(page, [swarm]);
+  other?.store('moss', null, 'Promised', ['agreements-that-we-made', 'contract'], T);
+  await page.setViewportSize({ width: 761, height: 600 });
+  await page.goto('/s/platform/topics');
+  await expect(total(page)).toHaveText('90');
+  await page.keyboard.press('/');
+  for (const [words, name] of [
+    ['agree', 'agreements-that-we-made'],
+    ['contr', 'contract'],
+  ] as const) {
+    await field(page).fill(words);
+    const way = page.locator('.beside').getByRole('link', { name: `${name} in ${swarm}` });
+    await expect(way).toHaveClass(/lit/);
+    const ending = way.getByText('evening4', { exact: true });
+    await expect(ending).toBeVisible();
+    const { x = 0, width = 0 } = (await way.boundingBox()) ?? {};
+    const end = await ending.boundingBox();
+    expect((end?.x ?? 0) + (end?.width ?? 0)).toBeLessThanOrEqual(x + width);
+    const isCut = (part: Element) => part.scrollWidth > part.clientWidth;
+    expect(await way.locator('.stem').evaluate(isCut)).toBe(true);
+    expect(await way.locator('.name').evaluate(isCut)).toBe(name !== 'contract');
+    expect(await way.locator('.name').evaluate((name) => name.clientWidth)).toBeGreaterThan(50);
+  }
+});
+
+/** In the strip, 1200 wide: '#returns' is too old for the page of platform, and support has one too. The last
+ * of all names on the page is `last`. */
+async function searchReturns(
+  page: Page,
+  swarms: { platform: Server; support: Server },
+  last: string,
+) {
+  fill(swarms);
+  const { platform, support } = swarms;
+  platform.store('heron', null, 'All', ['all-the-returns-of-everybody'], T - 2);
+  platform.store('heron', null, 'Zinc', [last], T - 1);
+  platform.store('heron', null, 'Old', ['returns'], T - 9);
+  platform.oldTopics = ['returns'];
+  support.store('moss', null, 'Back', ['returns'], T);
+  await page.setViewportSize({ width: 1200, height: 600 });
+  await page.goto('/s/platform/topics');
+  await expect(total(page)).toHaveText('93');
+  await page.keyboard.press('/');
+  await field(page).fill('returns');
+  await waitOnce(page);
+  const line = page.locator('.beside');
+  await expect(line.getByRole('link', { name: '#returns', exact: true })).toBeVisible();
+  return { line, theirs: line.getByRole('link', { name: 'returns in support' }) };
+}
+
+test('in the strip, by finger, a pill opens nothing if its neighbour has moved under her', async ({
+  page,
+  swarms,
+}) => {
+  const { line, theirs } = await searchReturns(page, swarms, 'zinc-returns');
+  await scrollTo(box(page), 700);
+  await expect(line.locator('.away')).toHaveText(/^all-the-returns-of-everybody/);
+  const pressed = line.locator('.pill').first();
+  await expect(theirs).toBeVisible();
+  const { x = 0, y = 0, width = 0 } = (await pressed.boundingBox()) ?? {};
+  const cdp = await page.context().newCDPSession(page);
+  const at = { x: x + width - 40, y: y + 16 };
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+  await scrollTo(box(page), 200);
+  await expect(line.locator('.away')).toHaveText(/^zinc-returns/);
+  const moved = (await line.locator('.pill').nth(1).boundingBox()) ?? { x: 0, width: 0 };
+  expect(moved.x).toBeLessThan(at.x);
+  expect(moved.x + moved.width).toBeGreaterThan(at.x);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await waitOnce(page);
+  await expect(page).toHaveURL('/s/platform/topics');
+});
+
+test('in the strip what comes late stands behind the others, and a press on what stands there holds', async ({
+  page,
+  swarms,
+}) => {
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  swarms.support.onCall = ({ type }) => type !== 'topics' || promise;
+  const { line, theirs } = await searchReturns(page, swarms, 'zinc');
+  const old = line.getByRole('link', { name: '#returns', exact: true });
+  const search = line.getByRole('link', { name: 'Search posts' });
+  const [stood, at] = [await old.boundingBox(), await search.boundingBox()];
+  await page.mouse.move((at?.x ?? 0) + 20, (at?.y ?? 0) + 16);
+  await page.mouse.down();
+  resolve(true);
+  await waitOnce(page);
+  await expect(theirs).toBeVisible();
+  expect(await old.boundingBox()).toEqual(stood);
+  await page.mouse.up();
+  await expect(page).toHaveURL('/?words=returns');
+});
+
+for (const [what, own] of [
+  ['a far name that is long', 'all-the-returns-of-everybody'],
+  ['a far name that is short', 'all-returns'],
+  ['a member of a third swarm', 'the-returns'],
+] as const)
+  test(`the strip at each width: Enter leads to ${what}, what stands there stays, and a late pill takes what is left`, async ({
+    page,
+    swarms,
+  }) => {
+    test.slow();
+    fill(swarms);
+    const { platform, support } = swarms;
+    platform.store('heron', null, 'All', [own], T - 2);
+    platform.store('heron', null, 'Old', ['returns'], T - 9);
+    platform.oldTopics = ['returns'];
+    support.store('moss', null, 'Back', ['returns'], T);
+    const isMember = own === 'the-returns';
+    const [office] = isMember ? await join(page, ['office']) : [];
+    if (office) office.members = ['returns-desk'];
+    let lateWidth = 0;
+    for (let width = 1279; width >= 761; width -= 20) {
+      const { promise, resolve } = Promise.withResolvers<boolean>();
+      support.onCall = ({ type }) => type !== 'topics' || promise;
+      await page.setViewportSize({ width, height: 600 });
+      await page.goto('/s/platform/topics');
+      await expect(total(page)).toHaveText('92');
+      await page.keyboard.press('/');
+      await field(page).fill('returns');
+      await waitOnce(page);
+      const line = page.locator('.beside');
+      const pills = line.locator('.pill');
+      await expect(pills.first()).toBeAttached();
+      if (isMember) {
+        const member = line.locator('.pill.lit[href*="/by/"]');
+        for (let at = 0; at < 4 && !(await member.count()); at += 1)
+          await field(page).press('ArrowDown');
+        await expect(member).toHaveCount(1);
+      }
+      await expect(line.locator('.leads')).toHaveCount(1);
+      const count = await pills.count();
+      const seen = () =>
+        line.locator('.count, .away, .pill, .posts').evaluateAll((all) =>
+          all.flatMap((one) => {
+            const { left, right } = one.getBoundingClientRect();
+            const isLed = one.matches('.leads');
+            const isPill = one.matches('.pill') && !isLed;
+            return right > left ? { says: one.textContent, left, right, isLed, isPill } : [];
+          }),
+        );
+      const before = await seen();
+      resolve(true);
+      await expect(pills).toHaveCount(count + 1);
+      const after = await seen();
+      const says = after.map((one) => one.says).join(' | ');
+      const isLate = after.length > before.length;
+      const at = `${width}: ${says}`;
+      // What stood there is where it was, and Enter leads to one of them.
+      expect(after, at).toEqual(expect.arrayContaining(before));
+      const led = after.find(({ isLed }) => isLed);
+      expect((led?.right ?? 0) - (led?.left ?? 0), at).toBeGreaterThan(60);
+      const rights = after.map(({ right }) => right).slice(0, -1);
+      for (const [index, right] of rights.entries())
+        expect(right, at).toBeLessThanOrEqual((after[index + 1]?.left ?? 0) + 0.1);
+      // No pill besides that one stands there without the number and the way out of sight.
+      if (after.some(({ isPill }) => isPill))
+        await expect(line.locator(':is(.count, .away)[hidden]'), at).toHaveCount(0);
+      // The late one is there if it has room.
+      const [last, search] = [after.at(-2), after.at(-1)];
+      if (isLate) lateWidth ||= (last?.right ?? 0) - (last?.left ?? 0);
+      else expect((search?.left ?? 0) - (last?.right ?? 0), at).toBeLessThan(lateWidth);
+    }
+    expect(lateWidth).toBeGreaterThan(0);
+  });
+
+test('in the strip a press on a name holds while the page rolls or an answer comes', async ({
+  page,
+  swarms,
+}) => {
+  fill(swarms);
+  const { platform, support } = swarms;
+  platform.store('heron', null, 'Old', ['returns'], T - 9);
+  platform.store('heron', null, 'Far', ['zinc', 'a-zinc'], T - 8);
+  platform.oldTopics = ['returns'];
+  support.store('moss', null, 'Back', ['returns'], T);
+  const held = Promise.withResolvers<boolean>();
+  await page.setViewportSize({ width: 1200, height: 600 });
+  await page.goto('/s/platform/topics');
+  await expect(total(page)).toHaveText('93');
+  platform.onCall = (call) => call.type !== 'feed' || held.promise;
+  await page.keyboard.press('/');
+  const line = page.locator('.beside');
+
+  const goDown = async (way: Locator) => {
+    const { x = 0, y = 0 } = (await way.locator('.name').boundingBox()) ?? {};
+    await page.mouse.move(x + 12, y + 8);
+    await page.mouse.down();
+  };
+
+  // The way out of sight says where Enter leads, and then something else.
+  await field(page).fill('inc');
+  const away = line.locator('.away');
+  await expect(away).toHaveClass(/leads/);
+  const led = await away.locator('.name').innerText();
+  await goDown(away);
+  await box(page)
+    .locator(`[data-topic=${led}]`)
+    .evaluate((link) => link.scrollIntoView({ block: 'center' }));
+  await expect(away).not.toHaveClass(/leads/);
+  const stands = await place(page);
+  await page.mouse.up();
+  await expect.poll(() => place(page)).not.toBe(stands);
+
+  // Support's stands alone, and then an older one of platform comes.
+  await field(page).fill('returns');
+  await waitOnce(page);
+  const theirs = line.getByRole('link', { name: 'returns in support' });
+  const stood = await theirs.boundingBox();
+  await goDown(theirs);
+  held.resolve(true);
+  await expect(line.getByRole('link', { name: '#returns', exact: true })).toBeVisible();
+  expect(await theirs.boundingBox()).toEqual(stood);
+  await page.mouse.up();
+  await expect(page).toHaveURL('/s/support/topic/returns');
+});

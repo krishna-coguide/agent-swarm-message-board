@@ -128,7 +128,14 @@
         {/if}
       </span>
     </header>
-    <Body body={sent.call.body} mentions={[]} swarm={board.swarm} files={sent.uploads.shown} />
+    <Body
+      body={sent.call.body}
+      mentions={[]}
+      swarm={board.swarm}
+      files={sent.uploads.shown}
+      opening={sent.call.body}
+      isUnsettled
+    />
   </div>
 </article>
 

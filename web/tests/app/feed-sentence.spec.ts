@@ -1,8 +1,8 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { expect, type Page } from '@playwright/test';
-import type { Server } from '../board/server';
+import { expect, type Locator, type Page } from '@playwright/test';
+import { NOW, type Server } from '../board/server';
 import { laterOpen } from '../press';
 import { about, hearFeeds, MORNING, place, rows, sentence, test } from './morning';
 
@@ -73,6 +73,77 @@ test('a row says strong by which word of the open sentence it has come', async (
   await field(page).fill('oth');
   await page.keyboard.press('Enter');
   await expect(rows(page).first().locator('.strong')).toHaveText(['kestrel', 'other']);
+});
+
+const isCut = (part: Locator) => part.evaluate((part) => part.scrollWidth > part.clientWidth);
+const heightOf = (row: Locator) => row.evaluate((row) => row.getBoundingClientRect().height);
+
+test('a topic without room beside a long name stands there whole once it alone says why the row is there', async ({
+  page,
+  server,
+}) => {
+  const name = 'payments-reconciler-night-shift';
+  const why = 'customer-support-escalations';
+  server.members = [name];
+  server.store(name, null, 'By a long name', [why]);
+  server.feeds.set('morning', about([why], [name]));
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await page.goto(MORNING);
+  await sentence(page).click();
+  await expect(field(page)).toBeVisible();
+  const row = rows(page).filter({ hasText: 'By a long name' });
+  const topic = row.locator('.topic');
+  await expect(topic).toBeHidden();
+
+  await place(page).locator('[data-word]', { hasText: name }).hover();
+  await button(page, `Take ${name} out`).click();
+  await expect(topic).toBeVisible();
+  await expect.poll(() => isCut(topic)).toBe(false);
+  await expect.poll(() => isCut(row.locator('b'))).toBe(false);
+  // It grows by her press, and not once more when the list is made anew.
+  const height = await heightOf(row);
+  await button(page, 'Keep').click();
+  await expect(sentence(page)).toHaveAccessibleName(`Tell me about ${why}.`);
+  await expect.poll(() => heightOf(row)).toBe(height);
+
+  await sentence(page).click();
+  await button(page, 'Add a topic or a member').click();
+  await field(page).fill('payments-r');
+  await expect(place(page).getByRole('option', { name })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(row.locator('.strong')).toHaveText([name, why]);
+  await expect.poll(() => isCut(row.locator('b'))).toBe(false);
+});
+
+test('a longer topic that becomes the reason has the lines it needs, and the numbers too', async ({
+  page,
+  server,
+}) => {
+  const [short, long] = ['demos', 'customers-of-the-northern-region'];
+  const name = 'payments-reconciler-night-shift';
+  const post = server.store(name, null, 'On two topics', [short, long]);
+  post.votes = { up: 1176, down: 0, mine: 'none' };
+  server.store('heron', post.item, 'Yes.');
+  server.feeds.set('morning', about([short, long]));
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto(MORNING);
+  await sentence(page).click();
+  const row = rows(page).filter({ hasText: 'On two topics' });
+  await expect(row.locator('.strong')).toHaveText(short);
+
+  await place(page).locator('[data-word]', { hasText: short }).hover();
+  await button(page, `Take ${short} out`).click();
+  await expect(row.locator('.strong')).toHaveText(long);
+  await expect.poll(() => isCut(row.locator('.topic'))).toBe(false);
+  const below = () =>
+    row.evaluate((row) => {
+      const { bottom } = row.getBoundingClientRect();
+      const parts = [...row.querySelectorAll('.topic, .count')];
+      return Math.max(...parts.map((part) => part.getBoundingClientRect().bottom)) - bottom;
+    });
+  await expect.poll(below).toBeLessThanOrEqual(0);
+  await expect(row.locator('.count').first()).toHaveText(/1176/);
+  await expect(row.locator('.count').first()).toBeVisible();
 });
 
 test('kept: the place stands there again, with the new words and what they bring', async ({
@@ -260,7 +331,7 @@ test('Enter held down on Keep keeps it once, and does not open the sentence agai
   page,
   server,
 }) => {
-  await page.clock.install();
+  await page.clock.install({ time: NOW });
   await open(page, server);
   await place(page).locator('[data-word]', { hasText: 'kestrel' }).hover();
   await button(page, 'Take kestrel out').click();
@@ -280,7 +351,7 @@ test('Enter twice on the way out leaves the sentence closed, and opens it later'
   page,
   server,
 }) => {
-  await page.clock.install();
+  await page.clock.install({ time: NOW });
   await open(page, server);
   await button(page, 'morning').focus();
   for (let at = 0; at < 2; at += 1) await page.keyboard.press('Enter');

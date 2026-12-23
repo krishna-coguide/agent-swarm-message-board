@@ -749,12 +749,16 @@ test('names are asked for behind the posts of the same swarm, and alone for one 
     expect(searchedIn(server)).toEqual(['names r', 'refunds', 'names refunds']);
 });
 
-test('on Topics the letters ask for no posts', async ({ page, swarms: { platform } }) => {
+test('on Topics names are asked for with the letters, and no posts', async ({
+  page,
+  swarms: { platform },
+}) => {
   store(platform, 'Refunds fail', 1);
   await page.goto('/s/platform/topics');
   await page.getByPlaceholder('Search').fill('refunds');
-  for (let seconds = 0; seconds < 2; seconds += 1) await waitOnce(page);
-  expect(searchedIn(platform)).not.toContain('refunds');
+  await expect.poll(() => searchedIn(platform)).toEqual(['names refunds']);
+  await waitOnce(page);
+  expect(searchedIn(platform)).toEqual(['names refunds']);
 });
 
 for (const [has, titles, name] of [
@@ -919,6 +923,26 @@ for (const [where, address, leave] of [
     await expect.poll(held.isAsked).toBe(true);
     await expect(rows(page)).toHaveCount(0);
   });
+
+test('a late swarm brings a hit that belongs between those shown: after `n` the next `j` leads to that one', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  store(platform, 'Refunds, the first', 1);
+  store(platform, 'Refunds, the last', 9);
+  store(support, 'Refunds, between', 5);
+  await page.goto('/s/platform/');
+  const held = holdSearch(support);
+  await searchUntilRows(page, 2);
+  await expect(title(page)).toHaveText('Refunds, the last');
+  held.letGo();
+  await expect(page.getByRole('button', { name: '1 new' })).toBeVisible();
+  await field(page).blur();
+  await page.keyboard.press('n');
+  await expect(rows(page)).toHaveCount(3);
+  await page.keyboard.press('j');
+  await expect(title(page)).toHaveText('Refunds, between');
+});
 
 /** Under a finger that is down, something else can come to lie there. */
 async function pressWhile(page: Page, at: { x: number; y: number }, comes: () => Promise<void>) {

@@ -13,7 +13,9 @@ export type Phrase =
   | ({ kind: 'code' } & Written)
   // In a link it cannot lead to somebody.
   | { kind: 'mention'; name: string; hasBird: boolean; isInLink: boolean }
-  | { kind: 'break' };
+  | { kind: 'break' }
+  // Of a task, ticked or not, and the space behind it.
+  | { kind: 'box'; text: string };
 
 export interface Styled<Child> {
   kind: 'strong' | 'em' | 'del';

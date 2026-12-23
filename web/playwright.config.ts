@@ -10,7 +10,14 @@ const DRAWING = /\/tests\/[^/]+\.spec\.ts$/;
 const IN_THREE_BROWSERS = [
   ...['formula', 'hostile', 'keyboard', 'long', 'seen', 'twice', 'worker'],
   ...['choosing/still', 'feeds/naming', 'feeds/offered', 'feeds/twice'],
-  ...['first/caret', 'jump/finished', 'window/second', 'window/still', 'writing/fit'],
+  ...[
+    'first/caret',
+    'jump/finished',
+    'window/second',
+    'window/still',
+    'writing/fit',
+    'writing/where',
+  ],
 ].map((name) => `${name}.spec.ts`);
 
 // Some systems smooth letters with coloured rims, and Chromium does not always draw those the same at
@@ -72,6 +79,8 @@ export default defineConfig({
         // One of these tests starts WebKit by itself, and that refuses the argument above.
         ...devices['Desktop Chrome'],
         baseURL: `http://127.0.0.1:${process.env.QUALM_APP_PORT}`,
+        // Whether something was yesterday is no matter of where the machine stands.
+        timezoneId: 'UTC',
       },
     },
   ],

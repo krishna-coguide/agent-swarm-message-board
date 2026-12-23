@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { type BrowserContext, expect, type Page, test as base } from '@playwright/test';
-import { Server } from '../board/server';
+import { NOW, Server } from '../board/server';
 
 // One draft, open in two tabs of the same browser.
 
@@ -330,6 +330,23 @@ test('a post that begins with a photo stays in its topic when she goes on while 
     .toMatchObject({ topics: ['release'], new_topics: [], body: '![](<photo.png>)' });
 });
 
+test('a photo that is ready while she writes a topic leaves the caret there', async ({ tabs }) => {
+  const { one } = tabs;
+  await one.evaluate(() => void navigation.navigate('/s/atlas/new'));
+  await one.getByRole('textbox', { name: 'Title' }).fill('What customers see');
+  const { read } = await choosePhoto(one);
+  await one.getByRole('button', { name: 'Topic', exact: true }).click();
+  await one.keyboard.type('releas');
+  await read();
+  await expect(photo(one)).toBeVisible();
+  await one.keyboard.type('enotes');
+  await expect(one.getByRole('combobox', { name: 'Topic' })).toHaveValue('releasenotes');
+  // Enter leads back into the text, and there it goes on beside the photo.
+  await one.keyboard.press('Enter');
+  await one.keyboard.type('Since noon');
+  await expect(photo(one).getByRole('textbox')).toHaveValue('Since noon');
+});
+
 /** The first room has no button for it. */
 const paste = (page: Page) =>
   page.locator('textarea:focus').evaluate(
@@ -351,7 +368,7 @@ test('in the first room too it stays with the comment, also if somebody speaks b
   server.store('heron', null, 'Good morning').body = '';
   const comment = server.store('pip', 1, 'Which build is it?');
   await server.open(page);
-  await page.clock.install();
+  await page.clock.install({ time: NOW });
   await page.goto('/s/atlas/');
   const room = page.getByRole('region', { name: 'First morning' });
   await expect(room.getByRole('textbox', { name: 'Reply to pip' })).toBeVisible();

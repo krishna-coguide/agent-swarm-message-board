@@ -64,6 +64,11 @@ const VOICES: Record<string, string[]> = {
 const OLD = ['pricing', 'customers'];
 const NEWER = 'pricing-pages';
 
+/** What she follows is found without asking. */
+const withoutOld = (follows: Follows): Follows => ({
+  ...follows,
+  topics: follows.topics.filter((name) => !OLD.includes(name)),
+});
 const NOBODY: Follows = { topics: [], authors: [], posts: [], everything: false };
 
 type Written = { author: string; ago: number; topics: string[]; title: string; body?: string };
@@ -269,7 +274,7 @@ export function worldOf(asked: Case): Data {
             'topic customers': before(more.length ? 'Customer 37' : 'Four customers'),
             'author heron': before('@dana'),
           },
-    following: asked === 'free' ? NOBODY : DATA.following,
+    following: asked === 'free' ? NOBODY : isOld ? withoutOld(DATA.following) : DATA.following,
     items,
     topics: isOld ? topics.filter(({ name }) => !OLD.includes(name)) : topics,
     older: isOld ? OLD.length : 0,

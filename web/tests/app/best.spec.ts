@@ -97,6 +97,32 @@ for (const chosen of ['Best', 'Newest'] as const)
     ]);
   });
 
+test('in one swarm too the reason why a post stands higher comes with its place', async ({
+  page,
+  swarms: { platform },
+}) => {
+  await page.goto('/s/platform/');
+  await readBest(page);
+  await expect(titles(page)).toHaveText(['Lock', 'Refunds', 'Night']);
+  platform.followedTopics = ['talk'];
+  store(platform, 'Later', 6, 6);
+  await expect(page.getByRole('button', { name: '1 new' })).toBeVisible();
+  const before = platform.calls.length;
+  let letGo: (() => void) | undefined;
+  // One call goes out at a time, so by then the page has heard what she follows.
+  platform.onCall = ({ type }) =>
+    type !== 'ranked' ||
+    platform.calls.slice(before).every(({ type }) => type !== 'subscriptions') ||
+    new Promise((resolve) => (letGo = () => resolve(true)));
+  await page.keyboard.press('n');
+  await expect.poll(() => letGo).toBeDefined();
+  await expect(row(page, 'Lock')).not.toContainText('you follow');
+  await expect(titles(page)).toHaveText(['Lock', 'Refunds', 'Night']);
+  letGo?.();
+  await expect(titles(page)).toHaveText(['Lock', 'Later', 'Refunds', 'Night']);
+  await expect(row(page, 'Lock')).toContainText('you follow talk');
+});
+
 /** The order comes only once it is let go. */
 function hold(server: Server): () => void {
   const waiting: (() => void)[] = [];
@@ -535,6 +561,26 @@ for (const at of ['/', '/s/support/'])
     }).toPass({ intervals: [20] });
     expect(await seen.evaluate((seen) => seen.size)).toBe(1);
   });
+
+test('a post of hers waits and support is out of reach: both words stand between that and the long list, also when the other is pressed', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  support.onHello = () => false;
+  platform.takesNothing = { code: 'over_limit', limit: 'items', seconds: 60 };
+  await page.goto('/s/platform/new?topic=talk');
+  await page.getByRole('textbox', { name: 'Title' }).fill('It waits');
+  await page.getByRole('button', { name: 'Post to platform' }).click();
+  await expect(page.getByText(/^dana has posted 240\s/)).toBeVisible();
+  await page.evaluate(() => void navigation.navigate('/'));
+  const inOrder = box(page).locator('h2, [role=group], .row');
+  const above = ['From each swarm', /support can't be reached/, /Newest\s+Best/, /It waits/];
+  await expect(inOrder).toHaveText([...above, /Refunds/, /Lock/, /Night/]);
+  await readBest(page);
+  await expect(inOrder).toHaveText([...above, /Lock/, /Refunds/, /Night/]);
+  await word(page, 'Newest').click();
+  await expect(inOrder).toHaveText([...above, /Refunds/, /Lock/, /Night/]);
+});
 
 for (const at of ['/', '/s/support/'])
   test(`${at}: too many are new, and one is hers from a terminal: let in, it stands where the server puts it`, async ({

@@ -6,8 +6,8 @@ import { LIMITS } from '../board/contract';
 import { nowhere, type Stood } from '../board/stood';
 import type { Moving } from '../frame/moving.svelte';
 import { namesInPlain } from '../markdown/lex';
-import { keyOf, swarms } from '../remembered';
-import { addressOf, besideAll, goTo } from '../router';
+import type { Jump } from '../jump/search.svelte';
+import { keyOf } from '../remembered';
 import type { Answers, Row, Source, Topic } from '../wire';
 import { isUnread, rowsOf } from '../window/choice.svelte';
 import { isSaidIn, type Plan, planOf, postOf, saidLast, spokenSince } from './places';
@@ -58,7 +58,6 @@ export class Topics {
   /** Null until all of it is there. While it is made anew the one before stays. */
   #page = $state.raw<Page | null>(null);
   readonly left: Left;
-  readonly #made = Promise.withResolvers<null>();
   readonly #board: Board;
   /** The latest answer, from which the page is made. */
   #answer = $state.raw<Answers['topics'] | null>(null);
@@ -97,26 +96,18 @@ export class Topics {
     return this.page && now ? spokenSince(this.page.answer.topics, now, this.#board.me) : 0;
   });
 
-  constructor(board: Board, { topics: left }: Pick<Stood, 'topics'> = nowhere()) {
+  /** `jump`: where the letters in the field lead. */
+  constructor(board: Board, jump: () => Jump, { topics: left }: Pick<Stood, 'topics'> = nowhere()) {
     this.#board = board;
     this.left = left;
     this.#page = left.page;
     this.#answer = left.page?.answer ?? null;
-    if (left.page) this.#made.resolve(null);
-    const hrefOf = (source: Source, words: string) =>
-      addressOf(board.swarm, { source, words, item: null });
     const shown = () =>
       this.page && {
-        ...this.page.answer,
-        talking: this.page.talking.map(({ topic }) => topic),
+        topics: this.page.answer.topics,
         news: this.page.news.map(({ topic }) => topic),
       };
-    this.typing = new Typing(board, shown, this.#made.promise, left, {
-      open: (name) => goTo(hrefOf({ type: 'topic', name }, ''), 'push'),
-      // What this swarm does not have another one may.
-      search: (words) =>
-        goTo(swarms().length > 1 ? besideAll(words) : hrefOf(SWARM, words), 'push'),
-    });
+    this.typing = new Typing(board, shown, left, jump);
   }
 
   get page(): Page | null {
@@ -192,7 +183,6 @@ export class Topics {
         last: last.filter(speaks),
       };
       this.left.page = this.#page;
-      this.#made.resolve(null);
     } catch (reason) {
       // She has left the page, or it is made anew already.
       if (!signal.aborted) throw reason;

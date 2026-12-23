@@ -1,8 +1,8 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { expect, type Page } from '@playwright/test';
-import type { Server } from '../board/server';
+import { expect, type Locator, type Page } from '@playwright/test';
+import { NOW, type Server } from '../board/server';
 import { laterOpen } from '../press';
 import { about, hearFeeds, test } from './morning';
 
@@ -33,7 +33,7 @@ async function open(page: Page, server: Server, follows = about(['releases'], ['
       JSON.stringify({
         item: 2,
         posted_at: server.items[1]?.posted_at,
-        looked: Date.now() - 24 * 3_600_000,
+        looked: NOW - 24 * 3_600_000,
       }),
     ] as const,
   );
@@ -416,6 +416,45 @@ test('their order stays when more rows come in below', async ({ page, server }) 
   await expect(sentence(page)).toHaveAccessibleName(/pricing and other, everything by heron/);
 });
 
+/** What of it stands on each line, and how far the last letter of any of them reaches. */
+const linesOf = (word: Locator) =>
+  word.evaluate((word) => {
+    const lines: string[] = [];
+    let [last, right] = [-Infinity, 0];
+    const texts = document.createTreeWalker(word, NodeFilter.SHOW_TEXT);
+    for (let text = texts.nextNode(); text; text = texts.nextNode())
+      for (let at = 0; at < (text.nodeValue ?? '').length; at += 1) {
+        const range = new Range();
+        range.setStart(text, at);
+        range.setEnd(text, at + 1);
+        const letter = range.getBoundingClientRect();
+        const said = range.toString();
+        if (letter.width === 0 || !/[a-z0-9-]/.test(said)) continue;
+        if (letter.top > last + 10) lines.push('');
+        last = letter.top;
+        right = Math.max(right, letter.right);
+        lines.push(`${lines.pop() ?? ''}${said}`);
+      }
+    return { lines, right };
+  });
+
+for (const width of [1440, 1024, 820, 360])
+  test(`at ${width} a name without a hyphen stays in the column, and breaks at the same letter once it is open`, async ({
+    page,
+    server,
+  }) => {
+    const name = 'reconciliationofpaymentsovernigh';
+    await page.setViewportSize({ width, height: 800 });
+    await open(page, server, about(['releases', name], ['kestrel']));
+    const edge = await place(page).evaluate((list) => list.getBoundingClientRect().right);
+    const closed = await linesOf(place(page).locator('.sentence b', { hasText: name }));
+    expect(closed.lines.join('')).toBe(name);
+    expect(closed.right).toBeLessThan(edge);
+    await sentence(page).click({ position: { x: 5, y: 5 } });
+    await expect(words(page)).toHaveCount(3);
+    expect((await linesOf(words(page).filter({ hasText: name }))).lines).toEqual(closed.lines);
+  });
+
 test('at nineteen her feeds stand below it, and behind them nothing comes in unseen', async ({
   page,
   server,
@@ -433,11 +472,77 @@ test('at nineteen her feeds stand below it, and behind them nothing comes in uns
   await expect(rows(page)).toHaveText([/New one of hers/, /New release/]);
 });
 
+for (const [what, count, follows] of [
+  ['nineteen', 19, about(['releases'])],
+  ['twenty', 20, null],
+] as const)
+  for (const how of ['by pointer', 'by keyboard', 'its answer lost', 'refused'] as const)
+    test(`the last of ${what} feeds ends, ${how}: no row leaves the list for it, and hers stays under her hand`, async ({
+      page,
+      server,
+    }) => {
+      await page.clock.install({ time: NOW });
+      for (let at = 2; at <= count; at += 1) server.feeds.set(`feed-${at}`, about(['quiet']));
+      if (follows) {
+        await open(page, server, follows);
+        await sentence(page).click({ position: { x: 5, y: 5 } });
+      } else await page.goto(FOLLOWING);
+      const row = place(page)
+        .getByRole('list', { name: 'Your feeds' })
+        .getByRole('listitem')
+        .filter({ hasText: 'feed-9' });
+      await expect(row).toBeVisible();
+      await place(page)
+        .locator('.rows')
+        .evaluate((list) => {
+          list.scrollTop = list.scrollHeight;
+        });
+      const gone = await place(page).evaluateHandle((list) => {
+        const gone: string[] = [];
+        new MutationObserver((changes) => {
+          for (const { removedNodes } of changes)
+            for (const node of removedNodes)
+              if (node instanceof Element && (node.matches('li') || node.querySelector('li')))
+                gone.push(node.textContent);
+        }).observe(list, { childList: true, subtree: true });
+        return gone;
+      });
+      let isLost = how === 'its answer lost';
+      server.onAnswer = ({ type }) => {
+        if (type !== 'unsubscribe' || !isLost) return true;
+        isLost = false;
+        return false;
+      };
+      if (how === 'refused') server.feeds.answer = () => ({ code: 'cannot_store' });
+      await page.mouse.move(1, 1);
+      const ends = row.getByRole('button', { name: 'End it' });
+      if (how === 'by keyboard') {
+        // By Tab, or it would not count as come by keyboard after a press of the mouse.
+        await ends.focus();
+        await page.keyboard.press('Shift+Tab');
+        await page.keyboard.press('Tab');
+      }
+      await laterOpen(page);
+      if (how !== 'by keyboard') await row.hover();
+      const top = (await row.boundingBox())?.y;
+      if (how === 'by keyboard') await page.keyboard.press('Enter');
+      else await ends.click();
+      const said = how === 'refused' ? 'feed-9 is still there.' : 'feed-9 has ended.';
+      await expect(place(page).locator('.small').first()).toContainText(said);
+      const word = how === 'refused' ? 'End it' : 'Bring it back';
+      const button = row.getByRole('button', { name: word });
+      await expect(button).toBeVisible();
+      if (how === 'by keyboard') await expect(button).toBeFocused();
+      expect(isLost).toBe(false);
+      expect(await gone.evaluate((gone) => gone)).toEqual([]);
+      expect((await row.boundingBox())?.y).toBe(top);
+    });
+
 test('twenty from the terminal and nothing followed: there are only her feeds, and she can end one', async ({
   page,
   server,
 }) => {
-  await page.clock.install();
+  await page.clock.install({ time: NOW });
   server.speaking = ['heron'];
   for (let at = 2; at <= 20; at += 1) server.feeds.set(`feed-${at}`, about(['quiet']));
   await page.goto('/s/atlas/topic/releases');
@@ -445,12 +550,12 @@ test('twenty from the terminal and nothing followed: there are only her feeds, a
   const feeds = place(page).getByRole('list', { name: 'Your feeds' });
   await expect(feeds.getByRole('listitem')).toHaveCount(20);
   await expect(place(page).getByRole('heading', { name: 'Following' })).toBeVisible();
-  await expect(place(page).locator('.small')).toHaveText(
+  await expect(place(page).locator('.small').first()).toHaveText(
     /^\s*You have 20 feeds with a name, and there is no room for more\.\s*End one, and there is room to follow\.\s*$/,
   );
   await expect(field(page)).toHaveCount(0);
   const row = feeds.getByRole('listitem').filter({ hasText: 'feed-7' });
-  const line = place(page).locator('.small');
+  const line = place(page).locator('.small').first();
   const press = async (name: string) => {
     await laterOpen(page);
     await row.hover();
@@ -482,7 +587,7 @@ test('two of the twenty end in the terminal while she looks: her feeds stay, and
   for (let at = 2; at <= 20; at += 1) server.feeds.set(`feed-${at}`, about(['quiet']));
   await page.goto(FOLLOWING);
   const feeds = place(page).getByRole('list', { name: 'Your feeds' });
-  const line = place(page).locator('.small');
+  const line = place(page).locator('.small').first();
   await expect(line).toContainText('there is no room for more.');
   const before = await feeds.boundingBox();
   for (const [name, left] of [
@@ -502,7 +607,7 @@ test('twenty from the terminal after she has begun one: hers stands there, and h
   page,
   server,
 }) => {
-  await page.clock.install();
+  await page.clock.install({ time: NOW });
   for (let at = 2; at <= 20; at += 1) server.feeds.set(`feed-${at}`, about(['quiet']));
   await page.addInitScript(
     (begun) => {
@@ -513,7 +618,7 @@ test('twenty from the terminal after she has begun one: hers stands there, and h
   );
   await page.goto(FOLLOWING);
   await expect(words(page)).toHaveText([/releases/]);
-  const line = place(page).locator('.small');
+  const line = place(page).locator('.small').first();
   await expect(line).toContainText('End two, and this one has its place.');
   await page.mouse.move(1, 1);
   for (const name of ['feed-7', 'feed-8']) {
@@ -655,6 +760,148 @@ test('nothing is called a wrong address before the swarm has let her in', async 
 
 test.describe('on the phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  // Above all the others where it is long, or a tap would scroll to it.
+  for (const [width, name, other = 'feed-19'] of [
+    [390, 'feed-10'],
+    [396, 'ammmmmmmmm-mmmmmmmmmm-mmmmmmmmmm'],
+    [412, 'amwmwmwmwmwmwmwmwmwmwmwmwmwmwmwm'],
+    [320, `a${'m'.repeat(31)}`],
+    // The one with the most letters is not the one that needs the most room.
+    [320, `a${'m'.repeat(24)}`, 'i'.repeat(32)],
+  ] as const)
+    test(`at twenty and ${width} none of her feeds moves for the line, whatever it says of ${name} beside ${other}`, async ({
+      page,
+      server,
+    }) => {
+      await page.clock.install({ time: NOW });
+      await page.setViewportSize({ width, height: 844 });
+      const names = new Set([
+        name,
+        other,
+        ...Array.from({ length: 20 }, (_, at) => `feed-${at + 1}`),
+      ]);
+      for (const one of [...names].slice(0, 19)) server.feeds.set(one, about(['quiet']));
+      await page.goto(FOLLOWING);
+      const row = place(page).getByRole('listitem').filter({ hasText: name });
+      const small = place(page).locator('.small').first();
+      const heights: number[] = [];
+      const tops: (number | undefined)[] = [];
+      const look = async () => {
+        const all = await small.locator('p').all();
+        const boxes = await Promise.all(all.map((one) => one.boundingBox()));
+        heights.push(boxes.reduce((sum, box) => sum + (box?.height ?? 0), 0));
+        tops.push((await row.boundingBox())?.y);
+      };
+      await expect(small).toContainText('there is no room for more.');
+      await look();
+      await laterOpen(page);
+      await row.tap();
+      await expect(small).toContainText(`${name} ends.`);
+      await look();
+      await laterOpen(page);
+      await row.getByRole('button', { name: 'End it' }).tap();
+      await expect(small).toContainText(`${name} has ended.`);
+      await look();
+      // Or it would show nothing.
+      expect(new Set(heights).size).toBeGreaterThan(1);
+      expect(new Set(tops).size).toBe(1);
+    });
+
+  for (const [width, name, called] of [
+    [390, `a${'m'.repeat(31)}`, ''],
+    [320, `a${'m'.repeat(31)}`, ''],
+    [390, 'feed-1', 'm'.repeat(32)],
+  ] as const)
+    test(`at nineteen and ${width} none of her feeds moves when ${name} ends, with ${called || 'nothing'} as the new name`, async ({
+      page,
+      server,
+    }) => {
+      await page.clock.install({ time: NOW });
+      await page.setViewportSize({ width, height: 844 });
+      for (let at = 20; at <= 35; at += 1) server.feeds.set(`feed-${at}`, about(['quiet']));
+      server.feeds.set(name, about(['quiet']));
+      await open(page, server);
+      await sentence(page).tap({ position: { x: 5, y: 5 } });
+      if (called) {
+        const field = page.getByRole('textbox', { name: 'Call it' });
+        await field.fill(called);
+        await field.blur();
+      }
+      server.feeds.set('evening', about(['quiet']));
+      await hearFeeds(page, server);
+      const small = place(page).locator('.small').first();
+      await expect(small).toContainText('there is no room for more.');
+      const row = place(page).getByRole('listitem').filter({ hasText: name });
+      const top = async () => (await row.boundingBox())?.y;
+      const before = await top();
+      await laterOpen(page);
+      await row.tap();
+      await expect(small).toContainText(`${name} ends.`);
+      expect(await top()).toBe(before);
+      await laterOpen(page);
+      await row.getByRole('button', { name: 'End it' }).tap();
+      await expect(small).toContainText(`${name} has ended.`);
+      await expect(place(page).getByRole('button', { name: 'Keep' })).toBeVisible();
+      expect(await top()).toBe(before);
+    });
+
+  for (const width of [390, 320])
+    test(`nor at ${width} where she opens the page anew with a long name begun`, async ({
+      page,
+      server,
+    }) => {
+      const called = `a${'m'.repeat(27)}`;
+      await page.clock.install({ time: NOW });
+      await page.setViewportSize({ width, height: 844 });
+      await open(page, server);
+      await sentence(page).tap({ position: { x: 5, y: 5 } });
+      await page.getByRole('textbox', { name: 'Call it' }).fill(called);
+      for (let at = 20; at <= 37; at += 1) server.feeds.set(`feed-${at}`, about(['quiet']));
+      await page.reload();
+      await sentence(page).tap({ position: { x: 5, y: 5 } });
+      const small = place(page).locator('.small').first();
+      await expect(small).toContainText('there is no room for more.');
+      const row = place(page).getByRole('listitem').filter({ hasText: 'feed-20' });
+      const top = async () => (await row.boundingBox())?.y;
+      const before = await top();
+      await laterOpen(page);
+      await row.tap();
+      await laterOpen(page);
+      await row.getByRole('button', { name: 'End it' }).tap();
+      await expect(small).toContainText('feed-20 has ended.');
+      await expect(page.getByRole('textbox', { name: 'Call it' })).toHaveValue(called);
+      expect(await top()).toBe(before);
+    });
+
+  for (const width of [1024, 320])
+    test(`nor at ${width} on her way to them out of the name, whatever has stood there meanwhile`, async ({
+      page,
+      server,
+    }) => {
+      await page.clock.install({ time: NOW });
+      await page.setViewportSize({ width, height: 844 });
+      for (let at = 20; at <= 37; at += 1) server.feeds.set(`feed-${at}`, about(['quiet']));
+      await open(page, server);
+      await sentence(page).click({ position: { x: 5, y: 5 } });
+      const row = (name: string) => place(page).getByRole('listitem').filter({ hasText: name });
+      await laterOpen(page);
+      await row('feed-20').tap();
+      await laterOpen(page);
+      await row('feed-20').getByRole('button', { name: 'End it' }).tap();
+      const small = place(page).locator('.small').first();
+      await expect(small).toContainText('feed-20 has ended.');
+      const top = async () => (await row('feed-21').boundingBox())?.y ?? 0;
+      const atRest = await top();
+      const field = page.getByRole('textbox', { name: 'Call it' });
+      await field.fill('payments-of-the-day-now');
+      await expect(small).toContainText("You can't rename it later.");
+      const before = await top();
+      expect(before).toBeGreaterThanOrEqual(atRest);
+      await field.blur();
+      await expect(small).not.toContainText("You can't rename it later.");
+      expect(await top()).toBe(before);
+    });
 
   test('what has come above behind a post leaves the row she comes back to at its height', async ({
     page,

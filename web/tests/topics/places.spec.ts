@@ -4,8 +4,6 @@
 import { expect, test } from '@playwright/test';
 import {
   beginningOf,
-  found,
-  lettersIn,
   lettersOf,
   planOf,
   postOf,
@@ -155,24 +153,6 @@ test('how long nobody has spoken', () => {
   expect(silenceOf(SILENT, NOW + 31 * 24 * 3_600)).toMatch(/^since 2\d Dec 2026$/);
   expect(silenceOf([topic('api', 1, 1)], NOW)).toBe(null);
   expect(silenceOf([], NOW)).toBe(null);
-});
-
-test('typing finds the exact name first, then those that begin so', () => {
-  const names = ['downloads', 'load', 'load-tests', 'refunds', 'uploads', 'web-load'];
-  const hear = (typed: string, talking = '') => found(names, typed, (name) => name === talking);
-  expect(hear('load')).toEqual(['load', 'load-tests', 'web-load', 'downloads', 'uploads']);
-  expect(hear('load', 'uploads').slice(3)).toEqual(['uploads', 'downloads']);
-  expect(hear('LO')).toEqual(['load', 'load-tests', 'web-load']);
-  expect(hear('nd')).toEqual(['refunds']);
-  expect(hear('invoicing')).toEqual([]);
-  expect(hear(' ')).toEqual([]);
-});
-
-test('the letters found are marked where a word begins with them', () => {
-  expect(lettersIn('uploads-load', 'load')).toEqual(['uploads-', 'load', '']);
-  expect(lettersIn('uploads', 'LOAD ')).toEqual(['up', 'load', 's']);
-  expect(lettersIn('refunds', 'load')).toEqual(['refunds', '', '']);
-  expect(lettersIn('refunds', '')).toEqual(['refunds', '', '']);
 });
 
 test('a post begins in whole sentences, and with more of them the more people talk', () => {

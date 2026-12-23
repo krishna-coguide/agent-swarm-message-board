@@ -17,15 +17,17 @@
     shaping: Shaping;
     /** Out of the sentence, and what it is called there. */
     back: { label: string; go: () => void };
-    /** Beside it: that the connection is gone. */
+    /** Beside it: what is new. */
     beside?: Snippet;
+    /** In the place of both. */
+    title?: Snippet;
     offered: Offered;
     /** The id of the list with the names. */
     list: string;
     /** Escape, with nothing open any more. */
     onleave: () => void;
   };
-  let { shaping, offered, list, back, beside, onleave }: Props = $props();
+  let { shaping, offered, list, back, beside, title, onleave }: Props = $props();
 
   let sentence: Sentence;
   export function focus(): void {
@@ -38,6 +40,10 @@
     if (isByKey) sentence.focus();
   }
 
+  // Each is one and the same, or with every letter it would begin anew.
+  const roomForNames = keepsRoom(1);
+  const roomForWords = keepsRoom(0);
+
   const now = getNow();
   const moment = $derived(shaping.momentAt(now()));
   const small = $derived(smallLineOf(moment, now()));
@@ -47,14 +53,19 @@
 </script>
 
 <header>
-  <div class="top">
-    <button type="button" data-leads onclick={back.go}>
-      <Icon name="back" size={16} />{back.label}
-    </button>
-    {@render beside?.()}
-  </div>
-  <!-- While she chooses, no name slips away from under her hand. -->
-  <div {@attach shaping.choosing && keepsRoom}>
+  {#if title}
+    {@render title()}
+  {:else}
+    <div class="top">
+      <button type="button" data-leads onclick={back.go}>
+        <Icon name="back" size={16} />{back.label}
+      </button>
+      {@render beside?.()}
+    </div>
+  {/if}
+  <!-- While she chooses, no name slips away from under her hand, nor does one of her feeds on her way to it
+    out of the name: only what she writes makes the head higher. -->
+  <div {@attach shaping.choosing ? roomForNames : shaping.needsRoom && roomForWords}>
     <div class="all">
       <Sentence
         bind:this={sentence}

@@ -49,13 +49,12 @@
   import { addressOf, newPostIn, topicIn } from '../router';
   import type { Row as RowOf } from '../wire';
   import { bestKeyOf, type Choice, isUnread, keyOf, placeIn, rowsOf } from './choice.svelte';
-  import { hyphensIn } from '../parts/name';
+  import { halvesOf, hyphensIn } from '../parts/name';
   import BackLine from '../parts/BackLine.svelte';
   import NewPostLink from '../parts/NewPostLink.svelte';
   import type { Search } from '../frame/Frame.svelte';
   import Herself from '../frame/Herself.svelte';
   import Elsewhere from '../parts/Elsewhere.svelte';
-  import Offline from '../parts/Offline.svelte';
   import { begunIn } from '../parts/said';
   import Head from '../somebody/Head.svelte';
   import Line from '../somebody/Line.svelte';
@@ -68,6 +67,7 @@
   import { goalOf, type Hits } from './hits.svelte';
   import Late from './Late.svelte';
   import Fresh from './Fresh.svelte';
+  import OfflineFoot from './OfflineFoot.svelte';
   import Orders from './Orders.svelte';
   import Queued, { queuedIn } from './Queued.svelte';
   import PlacedRows from './PlacedRows.svelte';
@@ -81,6 +81,7 @@
     board: Board;
     /** Of all her swarms. */
     boards: readonly Board[];
+    among: readonly Board[];
     choice: Choice;
     view: View;
     /** What is really open. Without an item in the address it is the first of the list. */
@@ -95,12 +96,13 @@
     isNarrow?: boolean;
     search: Search;
     /** The feed is headed by its swarm. */
-    isSeveral?: boolean;
+    isSeveral: boolean;
     letIn: () => void;
   };
   let {
     board,
     boards,
+    among,
     choice,
     view,
     open: placedOpen,
@@ -110,7 +112,7 @@
     isPhone,
     isNarrow = false,
     search,
-    isSeveral = false,
+    isSeveral,
     letIn,
   }: Props = $props();
 
@@ -185,9 +187,6 @@
   /** The line below the head keeps 8 free above the rows. Not only once so many are new, or the rows would
    * move then. */
   const isLow = $derived(left < newPostPx + manyPx);
-  /** Wider than what is new, and in the same place. */
-  const OFFLINE_PX = 188;
-  const isOfflineBelow = $derived(isFeed && (isFreshBelow || left < newPostPx + OFFLINE_PX));
   // Never because something new came: where there is no line for it below, its place is kept.
   const isFreshKept = $derived(isLoaded && !hasOrders && !isFreshBelow);
   const isSign = $derived(left < newPostPx + (isFreshKept ? newPx : 0));
@@ -210,15 +209,6 @@
   const hasWord = $derived(beyond - followPx >= (isPhone ? newPx : needed));
   const isFreshShort = $derived(isFreshKept && !hasWord && beyond - bellPx < needed);
 
-  /** The hyphen nearest to the middle. Only a name without one that is longer than the head breaks in
-   * the middle itself, and on the phone it ends in dots. */
-  function halvesOf(name: string): [string, string] {
-    const middle = Math.ceil(name.length / 2);
-    const [at = middle] = hyphensIn(name).sort(
-      (a, b) => Math.abs(a - middle) - Math.abs(b - middle),
-    );
-    return [name.slice(0, at), name.slice(at)];
-  }
   // Changes when the list is opened and when new rows are let in, and only then.
   const wasNew = $derived.by((): number[] => {
     void [key, choice.round];
@@ -347,7 +337,6 @@
     </div>
   {/if}
   {#if !isFreshBelow}{@render fresh()}{/if}
-  {#if !isOfflineBelow}<Offline {board} />{/if}
   <NewPostLink
     href={newPostIn(board.swarm, open, topicIn(view))}
     isPale={!isShown && !view.words}
@@ -357,7 +346,6 @@
 {/snippet}
 
 {#snippet why()}
-  {#if !groups && isOfflineBelow}<div class="loading">{@render corner()}</div>{/if}
   {#if full}
     <p class={{ why: true, broken: isBroken, sign: isSign }} role="status"><FullNote {full} /></p>
   {/if}
@@ -402,10 +390,11 @@
   isComing={view.words !== '' && found.stands?.isOld !== false}
   isAwaited={found.isAwaited}
   children={isShown || found.isOffline || board.waitsForTab ? rows : null}
-  foot={late}
+  {foot}
 />
 
-{#snippet late()}
+{#snippet foot()}
+  <OfflineFoot {board} {among} />
   <Late {boards} open={placedOpen} />
 {/snippet}
 
@@ -442,10 +431,9 @@
 
 <!-- What has no room in the head of a swarm, at the end of the first line below it. -->
 {#snippet corner()}
-  {#if isOfflineBelow}
-    <div class={{ corner: true, low: isLow }}>
+  {#if isLow}
+    <div class="corner">
       {#if isFreshBelow}{@render fresh()}{/if}
-      <Offline {board} />
     </div>
   {/if}
 {/snippet}
@@ -595,10 +583,6 @@
     display: flex;
     align-items: center;
     height: 26px;
-  }
-
-  .loading {
-    position: relative;
   }
 
   :global([data-width='middle']) .corner,

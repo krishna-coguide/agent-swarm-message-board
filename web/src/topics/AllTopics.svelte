@@ -17,9 +17,10 @@
   import NewPostLink from '../parts/NewPostLink.svelte';
   import type { Swarm } from '../frame/swarm';
   import Elsewhere from '../parts/Elsewhere.svelte';
-  import Offline from '../parts/Offline.svelte';
+  import { isCut, onlyOut } from '../parts/Offline.svelte';
   import { isCovered } from '../parts/over';
-  import { addressOf, newPostIn, pageAt } from '../router';
+  import { addressOf, newPostIn, pageAt, topicsOf } from '../router';
+  import OfflineFoot from '../window/OfflineFoot.svelte';
   import Beside from './Beside.svelte';
   import { Going } from './going.svelte';
   import type { Said, Topics } from './made.svelte';
@@ -33,12 +34,14 @@
 
   type Props = {
     board: Board;
+    /** Of all her swarms. */
+    among: readonly Board[];
     room: Room;
     topics: Topics;
     /** Every swarm she is in, this one among them. */
     swarms: readonly Swarm[];
   };
-  let { board, room, topics, swarms }: Props = $props();
+  let { board, among, room, topics, swarms }: Props = $props();
 
   /** From the top of the list to the end of its first row, in pixels. */
   const FIRST_NAMES = 30;
@@ -87,8 +90,9 @@
     () =>
       new Going(
         typing,
-        () => isPhone,
         () => room.search.isAtHead,
+        () => !room.search.isAtHead && !isPhone,
+        () => isCut(board),
       ),
   );
 
@@ -133,12 +137,9 @@
       ? 'Nothing new since you were here'
       : 'New since you were here';
   });
-  /** By the latest answer, and not by the page, which stays as it was made. Without a connection
-   * nobody knows. */
-  const silence = $derived(
-    board.offlineSince === null ? silenceOf(board.topics?.topics ?? [], now()) : null,
-  );
-  /** Its line keeps its place then, or the one above would move. */
+  /** By the latest answer, and not by the page, which stays as it was made. */
+  const silence = $derived(silenceOf(board.topics?.topics ?? [], now()));
+  /** Its line keeps its place once somebody speaks, or the one above would move. */
   const wasSilent = $derived(silenceOf(page?.answer.topics ?? [], now()) !== null);
 
   const axis = $derived.by(() => {
@@ -146,19 +147,48 @@
     const birds = (page?.talking ?? []).map(({ topic }) => birdSize(voicesOf(topic), isPhone));
     return Math.max(isPhone ? 36 : 40, ...birds);
   });
-  $effect(() => {
-    if (!typing.canSearch) typing.wish = null;
-  });
   const REST_MS = 500;
   /** For a screen reader, once typing rests. */
   let found = $state('');
+  /** Where the field has no list that says it. */
+  const opens = $derived.by(() => {
+    const goal = isPhone || room.search.isAtHead ? room.search.jump?.lit : null;
+    if (!goal) return null;
+    if (!('name' in goal)) return { name: 'Search posts', says: 'Enter searches the posts' };
+    const isElsewhere = goal.swarm !== board.swarm && goal.kind !== 'swarm';
+    const name = isElsewhere ? `${goal.name} in ${goal.swarm}` : goal.name;
+    const isMember = goal.kind === 'member';
+    return { name, says: `Enter opens ${name}${isMember ? ', a member' : ''}` };
+  });
+  /** All that has been said, or an answer that changes nothing would say it again. */
+  let said = { words: '', topics: '', name: '' };
   $effect(() => {
     const { length } = typing.hits;
-    const isSaid = isTyped && !typing.isUnsure;
-    const says = `${length || 'No'} ${length === 1 ? 'topic' : 'topics'}`;
-    const timer = setTimeout(() => (found = isSaid ? says : ''), REST_MS);
+    const { words } = typing;
+    const topics = `${length || 'No'} ${length === 1 ? 'topic' : 'topics'}`;
+    const now = { words, topics, name: opens?.name ?? '' };
+    if (!isTyped || typing.isUnsure) {
+      found = '';
+      said = { words: '', topics: '', name: '' };
+      return;
+    }
+    const isSaid = said.words === words && said.topics === topics;
+    if (isSaid && (said.name || !now.name)) {
+      // An arrow has moved the light.
+      if (now.name && said.name !== now.name) found = now.name;
+      said = { ...now, name: now.name || said.name };
+      return;
+    }
+    const timer = setTimeout(() => {
+      found = opens ? `${topics}. ${opens.says}.` : topics;
+      said = now;
+    }, REST_MS);
     return () => clearTimeout(timer);
   });
+  /** Said of the topics on this page. */
+  const count = $derived(
+    isTyped && !typing.isUnsure ? `${typing.hits.length} of ${total}` : String(total ?? 99),
+  );
   const hrefOf = (name: string) =>
     addressOf(board.swarm, { source: { type: 'topic', name }, words: '', item: null });
   const ageAt = ({ topic }: Said) => ageOf(topic.last, now());
@@ -170,10 +200,7 @@
     // Made anew it begins at the top.
     void topics.page;
     box.scrollTop = untrack(() => topics.left.place);
-    // What is typed moves the page, and Back should not find that.
-    const keep = () => {
-      if (!isTyped) topics.left.place = box.scrollTop;
-    };
+    const keep = () => (topics.left.place = box.scrollTop);
     box.addEventListener('scroll', keep, { passive: true });
     return () => box.removeEventListener('scroll', keep);
   };
@@ -245,13 +272,29 @@
   </Piece>
 {/snippet}
 
+{#snippet away()}
+  {#if typing.away && !isPhone}
+    <!-- The field keeps the focus. -->
+    <button
+      class="away"
+      onpointerdown={(event) => event.preventDefault()}
+      onclick={typing.away.show}
+    >
+      {typing.away.says} <i>{typing.away.arrow}</i>
+    </button>
+  {/if}
+{/snippet}
+
+{#snippet instead()}
+  <div style:margin-left="{count.length - String(total ?? 99).length}ch">{@render away()}</div>
+{/snippet}
+
 {#snippet news()}
   {#if topics.spoken && board.offlineSince === null && !room.search.isAtHead}
     <button class={['fresh', freshAt]} style:--bird="{birdWidth}px" onclick={again}>
       <Icon name="send" size={14} />{topics.spoken} spoke
     </button>
   {/if}
-  <div class="offline"><Offline {board} /></div>
 {/snippet}
 
 {#snippet blank()}
@@ -284,11 +327,16 @@
           style:width={hasOthers ? `${String(total ?? 99).length}ch` : null}
           style:visibility={page ? null : 'hidden'}
         >
-          {isTyped && !typing.isUnsure ? `${typing.hits.length} of ${total}` : (total ?? 99)}
+          {count}
         </span>
       {/if}
       {#if isSeveral && isPhone}
-        {#if !isTyped}<Swarms {swarms} at={board.swarm} />{/if}
+        {#if !isTyped}<Swarms
+            {swarms}
+            at={board.swarm}
+            label="Topics of your swarms"
+            leadTo={topicsOf}
+          />{/if}
         <span {@attach atNameEnd}></span>
       {/if}
     </div>
@@ -301,8 +349,16 @@
         onfocus={room.search.onfocus}
         onblur={() => typing.words || room.search.leave()}
         jump={room.search.jump}
+        hasRows={false}
       />
-      <Beside {typing} total={total ?? 0} within={isSeveral ? board.swarm : null} />
+      {#if room.search.jump}
+        <Beside
+          {typing}
+          jump={room.search.jump}
+          total={total ?? 0}
+          within={isSeveral ? board.swarm : null}
+        />
+      {/if}
     {/if}
     <p role="status">{found}</p>
     {#if hasOthers}
@@ -312,17 +368,19 @@
         isAway={isTyped}
         {isUnfolded}
         onunfold={() => (isUnfolded = true)}
-        isOffline={board.offlineSince !== null}
+        isOffline={board.offlineSince !== null && !onlyOut(board, among)}
         {news}
+        {instead}
       />
     {:else}
+      {#if !room.search.isAtHead}{@render away()}{/if}
       {@render news()}
     {/if}
     <NewPostLink href={newPostIn(board.swarm, null)} isPale={!page} isSign={room.search.isAtHead} />
     {#if !isQuiet}<Herself />{/if}
   </header>
   <div
-    class="box"
+    class={{ box: true, cut: isCut(board) }}
     bind:this={box}
     bind:clientHeight={height}
     {@attach atItsPlace}
@@ -345,8 +403,9 @@
           <div>
             <h2>{sentence}</h2>
             {#if !page.talking.length && (silence || wasSilent)}
-              <div class="silence">
-                {#if silence}Nobody has spoken {silence}{:else}&nbsp;{/if}
+              {const isKnown = $derived(silence !== null && board.offlineSince === null)}
+              <div class="silence" style:visibility={isKnown ? null : 'hidden'}>
+                Nobody has spoken {silence}
               </div>
             {/if}
           </div>
@@ -396,6 +455,7 @@
       {/if}
     {/if}
   </div>
+  <OfflineFoot {board} {among} />
 </section>
 
 <style>
@@ -409,6 +469,8 @@
     min-width: 0;
     min-height: 0;
     background: var(--sheet);
+    --foot-ground: var(--sheet);
+    --foot-side: transparent;
   }
 
   @media (prefers-color-scheme: light) {
@@ -505,8 +567,26 @@
     white-space: nowrap;
   }
 
-  .offline {
-    display: contents;
+  .away {
+    height: 30px;
+    padding: 0 9px;
+    border-radius: 8px;
+    color: var(--text-2);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 500;
+    white-space: nowrap;
+
+    &:hover {
+      background: var(--hover);
+      color: var(--text-1);
+    }
+
+    i {
+      margin-left: 4px;
+      color: var(--text-3);
+      font-style: normal;
+    }
   }
 
   p {
@@ -557,6 +637,11 @@
     > :global(.register) {
       margin-top: 38px;
     }
+  }
+
+  /* What lies behind the line at the foot is not in sight. */
+  .cut {
+    scroll-padding-bottom: 44px;
   }
 
   .her {
@@ -659,6 +744,7 @@
   :global([data-width='phone']) {
     .all {
       background: none;
+      --foot-ground: var(--list);
     }
 
     header {
@@ -666,7 +752,7 @@
       padding: 6px 18px 0;
     }
 
-    /* Only a name that takes two lines makes it higher. Why nothing comes stands below the name. */
+    /* Only a name that takes two lines makes it higher. */
     .several {
       position: relative;
       z-index: 1;
@@ -675,19 +761,6 @@
 
       > .name {
         max-width: calc(100% - 52px);
-      }
-
-      &:has(> .offline > :global(span)) > .name {
-        margin-bottom: 24px;
-      }
-
-      > .offline {
-        position: absolute;
-        bottom: 1px;
-        left: 18px;
-        display: flex;
-        /* It lies on what a thumb presses for the name. */
-        pointer-events: none;
       }
     }
 
@@ -715,7 +788,7 @@
     }
 
     .box {
-      padding: 0 18px 26px;
+      padding: 0 18px 44px;
 
       > :global(.register) {
         margin-top: 26px;

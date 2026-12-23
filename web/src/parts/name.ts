@@ -21,6 +21,13 @@ export const NAME_LETTERS = 'a to z, 0 to 9 and -';
 export const hyphensIn = (name: string) =>
   [...name.matchAll(/-(?!\d|$)/g)].map(({ index }) => index + 1);
 
+/** At the hyphen nearest to the middle. Only a name without one breaks in the middle itself. */
+export function halvesOf(name: string): [string, string] {
+  const middle = Math.ceil(name.length / 2);
+  const [at = middle] = hyphensIn(name).sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle));
+  return [name.slice(0, at), name.slice(at)];
+}
+
 /** A field that takes only what a name can have. The caret stays where it was, and a letter that is
  * still being composed is left alone. */
 export function namesOnly(

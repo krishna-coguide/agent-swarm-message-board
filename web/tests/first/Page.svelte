@@ -97,7 +97,7 @@
         onsit={(name, topics) => room.moving.sit(board, name, topics)}
       />
     {:else if morning.stands === false || view.item !== null}
-      <Window {board} {choice} {view} {go} {room} {hits} />
+      <Window {board} boards={[board]} among={[board]} {choice} {view} {go} {room} {hits} />
     {/if}
   {/snippet}
 </Frame>
