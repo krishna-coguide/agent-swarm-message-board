@@ -2,8 +2,9 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
+  import { LIMITS } from '../board/contract';
   import type { Follows } from '../wire';
-  import { type Bit, type Small, spokenLine } from './smallLine';
+  import { type Bit, longestCounts, type Small, spokenLine } from './smallLine';
 
   type Props = {
     small: Small;
@@ -17,7 +18,15 @@
   /** Read aloud once she stops, not with every letter. */
   const REST_MS = 700;
 
-  const line = $derived(`${before} ${spokenLine(small)}`.trim());
+  const textOf = (bits: Bit[]) => bits.map(({ text }) => text).join('');
+  const longest = longestCounts(LIMITS.feed_max_rows);
+  const counts = {
+    'data-widest': longest.map(textOf).join('\n'),
+    'data-short': longest.map((all) => textOf(all.filter((bit) => !bit.isSpare))).join('\n'),
+  };
+
+  const line = $derived(`${before} ${spokenLine({ ...small, below: null })}`.trim());
+  const below = $derived(small.below && textOf(small.below));
   let heard = $state('');
   let width = $state(0);
   let needed = $state(0);
@@ -27,11 +36,17 @@
   );
   // Whoever has just opened it is told by the field, until she does something.
   let known: string | null = null;
+  /** What stands below is said once, and not each time her hand has left a word. */
+  let told: string | null = null;
   $effect(() => {
-    const says = line;
+    const [says, more] = [line, below];
     const isHers = before !== '';
     const clock = setTimeout(() => {
-      if ((isHers || known !== null) && says !== known) heard = says;
+      const isNew = more !== null && more !== told;
+      if ((isHers || known !== null) && (says !== known || isNew)) {
+        heard = isNew ? `${says} ${more}` : says;
+        told = more ?? told;
+      }
       known = says;
     }, REST_MS);
     return () => clearTimeout(clock);
@@ -58,12 +73,17 @@
   {/if}
   <p bind:clientWidth={width}>
     {#each said as one, at (at)}
-      {at > 0 ? ' ' : ''}<span class={['whole', one[0]?.isApart && 'apart']}>
+      {at > 0 ? ' ' : ''}<span
+        class={['whole', one[0]?.isApart && 'apart']}
+        {...at === small.count && counts}
+      >
         {@render bits(one)}
       </span>
     {/each}
   </p>
-  {#if small.below}<p class="below">{@render bits(small.below)}</p>{/if}
+  {#if small.below}<p class={['below', small.below[0]?.givesWay && 'gives']}>
+      {@render bits(small.below)}
+    </p>{/if}
 </div>
 <p class="spoken" role="status">{heard}</p>
 
@@ -79,6 +99,22 @@
   .whole {
     display: inline-block;
     text-wrap: balance;
+  }
+
+  /* It takes as much of the row as its longest words, so what stands beside and below it stays there, however
+   * short it is. */
+  [data-widest] {
+    vertical-align: top;
+
+    &::before {
+      display: block;
+      overflow: hidden;
+      height: 0;
+      visibility: hidden;
+      font-weight: 500;
+      white-space: pre;
+      content: attr(data-widest);
+    }
   }
 
   .below {
@@ -132,6 +168,11 @@
   :global(:is([data-width='middle'], [data-width='narrow'])) .spare,
   :global([data-width='phone']) :is(.two, .small:has(.below)) .spare {
     display: none;
+  }
+
+  :global(:is([data-width='middle'], [data-width='narrow'])) [data-widest]::before,
+  :global([data-width='phone']) .small:has(.below) [data-widest]::before {
+    content: attr(data-short);
   }
 
   :global([data-width='phone']) .apart {

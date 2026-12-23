@@ -214,6 +214,46 @@ test('a word pressed in the list or in the line below is said too', async ({ pag
   await expect(said).toHaveText(/^pip added\. 44 in the last 7 days/);
 });
 
+test('what stands below is said once, and not each time her hand has left a word', async ({
+  page,
+}) => {
+  await page.goto('/naming/?case=morning');
+  const said = page.getByRole('status');
+  const agent = 'If an agent works under your name, this feed wakes it too.';
+  const words = page.locator('[data-word]');
+  await words.filter({ hasText: 'refunds' }).hover();
+  await page.getByRole('button', { name: 'Take refunds out' }).click();
+  await expect(said).toHaveText(new RegExp(`No longer refunds\\..*${agent}$`));
+  await field(page).focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(said).toHaveText(/Backspace takes it out\..*without.*with\.$/);
+  // Out of sight, and still there to be read.
+  await expect(page.getByRole('paragraph').filter({ hasText: agent })).toHaveCount(1);
+  await page.keyboard.press('ArrowRight');
+  await expect(said).toHaveText(/No longer refunds\..*7 days[^.]*\.$/);
+});
+
+test('opened with a sentence she has begun to change: what stands below is said with her next press', async ({
+  page,
+}) => {
+  await page.clock.install({ time: '2026-12-23T14:00:00Z' });
+  await page.clock.pauseAt('2026-12-23T14:00:01Z');
+  await page.goto('/naming/?case=morning');
+  await page.evaluate(() => {
+    const { opened } = window;
+    opened.change({ wants: { ...opened.wants, topics: ['releases'] } });
+  });
+  await expect(page.locator('.small').first()).toContainText('No longer refunds.');
+  await page.clock.runFor(3_000);
+  const said = page.getByRole('status');
+  await expect(said).toHaveText('');
+  await page.locator('[data-word]', { hasText: 'heron' }).hover();
+  await page.getByRole('button', { name: 'Take heron out' }).click();
+  await page.mouse.move(0, 0);
+  await page.clock.runFor(3_000);
+  await expect(said).toHaveText(/^heron taken out\..* this feed wakes it too\.$/);
+});
+
 test('on opening only the field speaks', async ({ page }) => {
   await page.clock.install();
   await open(page, 't=releases');
@@ -276,6 +316,29 @@ test('at the end `and` stays beside a short name, and a long one never leaves th
   // Nothing in it says where to break.
   await open(page, 't=releases&a=everybodywhoworksonthepaymentsat');
   expect((await ending()).isInside).toBe(true);
+});
+
+test('a line that begins with `and` begins at its edge', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 600 });
+  await open(page, 't=everything-the-customers-ask-for');
+  const sentence = page.locator('.sentence');
+  await expect(sentence).toContainText('ask-for and');
+  const { edge, start, isBelow } = await sentence.evaluate((sentence) => {
+    const name = [...sentence.querySelectorAll('.piece')].at(-1)?.getBoundingClientRect();
+    const text = sentence.querySelector('.on')?.firstChild;
+    if (!text || !name) throw new Error('something is missing');
+    const and = document.createRange();
+    and.setStart(text, text.textContent?.indexOf('and') ?? 0);
+    and.setEnd(text, and.startOffset + 'and'.length);
+    const { left, top } = and.getBoundingClientRect();
+    return {
+      edge: sentence.getBoundingClientRect().left,
+      start: left,
+      isBelow: top >= name.bottom - 1,
+    };
+  });
+  expect(isBelow).toBe(true);
+  expect(start).toBeCloseTo(edge, 0);
 });
 
 test.describe('with a finger', () => {

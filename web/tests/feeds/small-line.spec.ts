@@ -13,6 +13,7 @@ const FRIDAY = NOW - 5 * 24 * 3_600;
 const AT_REST: Moment = {
   name: null,
   hand: null,
+  wants: { ...NOTHING, topics: ['releases', 'pricing'] },
   counted: { counts: [11], today: 8, since: null },
   choosing: null,
   naming: null,
@@ -285,4 +286,14 @@ test('out of a new one the posts come back together with all the rest', () => {
 test('it is none if there is no room for it any more', () => {
   expect(buttonsOf({ ...refunds, posts: [3, 9] }, 49)).toEqual([['refunds', refunds]]);
   expect(buttonsOf(refunds, 50)).toEqual([]);
+});
+
+test('before the count is there it has its place in a feed with a name, and nothing is read of it', () => {
+  const awaited = { ...AT_REST, name: 'morning', counted: null };
+  const out = smallLineOf({ ...awaited, takenOut: heron, isChanged: true }, NOW);
+  expect(out.said[out.count ?? 0]).toEqual([]);
+  expect(spokenLine(out)).toBe(`No longer heron. ${AGENT}`);
+  expect(smallLineOf(awaited, NOW)).toMatchObject({ said: [[]], count: 0 });
+  // Without a word nothing is counted.
+  expect(smallLineOf({ ...awaited, wants: NOTHING, takenOut: heron }, NOW).count).toBeUndefined();
 });

@@ -46,9 +46,10 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import type { Board, PlacedRow } from '../board/board';
-  import { addressOf, newPostIn, topicIn } from '../router';
+  import { newPostIn, topicIn } from '../router';
   import type { Row as RowOf } from '../wire';
   import { bestKeyOf, type Choice, isUnread, keyOf, placeIn, rowsOf } from './choice.svelte';
+  import { getAddressOf, isCommon } from '../parts/common';
   import { halvesOf, hyphensIn } from '../parts/name';
   import BackLine from '../parts/BackLine.svelte';
   import NewPostLink from '../parts/NewPostLink.svelte';
@@ -117,6 +118,8 @@
   }: Props = $props();
 
   const { jump, searched } = $derived(found);
+  const addressOf = getAddressOf();
+  const isAmong = isCommon();
   const list = $derived(board.list(view.source, view.words));
   const open = $derived(placedOpen?.board === board ? placedOpen.item : null);
   const isInbox = $derived(view.source.type === 'inbox' && !view.words);
@@ -404,7 +407,7 @@
 
 {#snippet foot()}
   <OfflineFoot {board} {among} />
-  <Late {boards} open={placedOpen} />
+  <Late {boards} open={placedOpen} isCommon={isAmong} />
 {/snippet}
 
 {#snippet hits(rows: readonly PlacedRow[], words: string, isOld: boolean)}

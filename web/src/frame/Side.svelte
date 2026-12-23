@@ -51,6 +51,8 @@
     moving: Moving;
     /** In the swarm she is in. Null where no row is lit. */
     view: View | null;
+    /** Whose page is open among all swarms, once its board is there. */
+    person: Followed | null;
     search: (words: string) => void;
     /** On the middle widths one searches elsewhere. */
     onask?: () => void;
@@ -78,6 +80,7 @@
     news,
     moving,
     view,
+    person,
     search,
     onask,
     width,
@@ -101,6 +104,8 @@
     return { board: at, source: { type: 'subscription', name: view.source.name } };
   });
   const followed = $derived(followedIn(boards, openFeed));
+  /** Among these a name can stand twice. */
+  const named = $derived(person ? [...followed, person] : followed);
   const seen = new Seen();
   const newsOf = (one: Followed) => (seen.mayAsk(one) ? newsIn(one.board, one.source) : 0);
   const isSeveral = $derived(swarms.length > 1);
@@ -113,7 +118,7 @@
   /** By itself, or each new number and word would count as a change below. */
   const swarmCount = $derived(swarms.length);
   /** The same way: each answer brings new ones, mostly with the same names. */
-  const rows = $derived(followed.map(keyOf).join(' '));
+  const rows = $derived(named.map(keyOf).join(' '));
   // Begins anew with each change of what must fit, as a new object even if it was at 0 already. The
   // browser paints only the step that fits. What has given way for a word comes back only then too, or
   // a line that breaks for seconds would take topics away and bring them back.
@@ -140,7 +145,14 @@
     }));
   });
 
-  const open = $derived(view?.source.type === 'topic' && !view.words ? view.source.name : null);
+  /** What she is looking at. */
+  const here = $derived.by((): { board: Board; source: Wire.Source } | null => {
+    if (!view || view.words) return null;
+    // Among all swarms `at` is the one she was in last, and not that of the page.
+    if (isCommon && view.source.type === 'author') return person;
+    return { board: at, source: view.source };
+  });
+  const open = $derived(here?.source.type === 'topic' ? here.source.name : null);
   const isFollowingKnown = $derived(at.following !== null);
   const isFollowed = (name: string) => at.following?.topics.includes(name) ?? false;
   // A topic that is followed and moves has two rows. The one she came by stays lit, also when she
@@ -175,8 +187,7 @@
   );
   /** Its swarm, if its name alone would not say which one it is. All that move count, and not only those
    * that have room now, or it would come and go with the height of the window. */
-  const swarmOf = (one: Followed) =>
-    isTwice(one, followed, moving.topics) ? one.board.swarm : null;
+  const swarmOf = (one: Followed) => (isTwice(one, named, moving.topics) ? one.board.swarm : null);
   /** Nobody hears of that swarm now. What stands here of it is from before. */
   const isUnheard = (swarm: string) => swarms.some(({ name, word }) => word && name === swarm);
   let before: readonly Swarm[] = [];
@@ -196,11 +207,10 @@
   );
 
   const isHere = (board: Board, source: Wire.Source) =>
-    board === at &&
-    view !== null &&
-    !view.words &&
-    source.type === view.source.type &&
-    (!('name' in source) || ('name' in view.source && source.name === view.source.name));
+    here !== null &&
+    board === here.board &&
+    source.type === here.source.type &&
+    (!('name' in source) || ('name' in here.source && source.name === here.source.name));
 
   type Crowd = {
     birds: string[];

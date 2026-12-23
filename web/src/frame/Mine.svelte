@@ -25,17 +25,21 @@
     boards: readonly Board[];
     at: Board;
     isCommon: boolean;
+    /** As in Side. */
+    person: Followed | null;
     swarms: Swarm[];
     signOut: SigningOut;
     /** Null where she is in no single swarm. */
     renewing: Renewing | null;
   };
-  let { boards, at, isCommon, swarms, signOut, renewing }: Props = $props();
+  let { boards, at, isCommon, person, swarms, signOut, renewing }: Props = $props();
 
   let look = $state(chosenLook());
   let ways: Ways;
 
   const followed = $derived(followedIn(boards));
+  /** Among these a name can stand twice. */
+  const named = $derived(person ? [...followed, person] : followed);
   const seen = new Seen();
   // The rows have made room for these. What comes later has to do without until she opens it again.
   const atFirst = untrack(() => swarms);
@@ -45,7 +49,7 @@
   {const { board, source } = $derived(one)}
   {const { name } = $derived(source)}
   {const icon = $derived(signOf(one))}
-  {const swarm = $derived(isTwice(one, followed) ? board.swarm : null)}
+  {const swarm = $derived(isTwice(one, named) ? board.swarm : null)}
   {const full = $derived(swarm ? `${name} in ${swarm}` : name)}
   {const news = $derived(seen.mayAsk(one) && board.list(source, '').news)}
   {const count = $derived(news === 'many' ? '50+' : news)}

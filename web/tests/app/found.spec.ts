@@ -219,7 +219,7 @@ test('one that never answers is waited for once, and not for the names again', a
   await field(page).fill('refunds');
   await expect(rows(page)).toHaveText(/Refunds fail/);
   await list(page).locator('a[data-near]').first().click();
-  await expect(page).toHaveURL('/s/platform/by/refunds-bot');
+  await expect(page).toHaveURL('/by/refunds-bot?in=platform');
   await page.goBack();
   await expect(rows(page)).toHaveText(/Refunds fail/);
   await expect(list(page).locator('a[data-near]')).toHaveCount(2);
@@ -284,7 +284,7 @@ test('a member who is found: the warning stands there, and the way back is to th
   await expect(near).toContainText('Badly rated');
   await page.setViewportSize({ width: 390, height: 800 });
   await near.click();
-  await expect(page).toHaveURL('/s/support/by/magpie');
+  await expect(page).toHaveURL('/by/magpie?in=support');
   await page.getByRole('button', { name: 'Results' }).click();
   await expect(page).toHaveURL('/?words=magpie');
 });
@@ -557,16 +557,16 @@ test('a name in two swarms is two rows, each with its swarm, and three at most s
   await rest(page);
   const near = list(page).locator('a[data-near]');
   await expect(near).toHaveCount(4);
-  await expect(near.nth(0)).toHaveAttribute('href', '/s/platform/by/heron');
+  await expect(near.nth(0)).toHaveAttribute('href', '/by/heron?in=platform');
   // Who is called exactly so stands first.
-  await expect(near.nth(1)).toHaveAttribute('href', '/s/support/by/heron');
+  await expect(near.nth(1)).toHaveAttribute('href', '/by/heron?in=support');
   await expect(near.nth(1)).toContainText('support');
   await expect(said(page)).toHaveText('In no post and no comment');
   store(platform, 'heron, look', 1);
   await page.reload();
   await expect(rows(page)).toHaveCount(1);
   await expect(near).toHaveCount(3);
-  await expect(near.nth(1)).toHaveAttribute('href', '/s/support/by/heron');
+  await expect(near.nth(1)).toHaveAttribute('href', '/by/heron?in=support');
 });
 
 test('a swarm that comes in while she searches is asked for the word before as well, and leaves with its names', async ({
@@ -786,6 +786,59 @@ for (const width of [1440, 390])
       await expect(rows(page)).toHaveCount(25);
       expect(await high()).toBe(before);
     });
+
+test('inside a swarm the birds lead to its pages, also if she comes there with a post of another one open', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  store(platform, 'Refunds fail', 1);
+  store(support, 'Refunds take nine days', 2, 'moss');
+  for (const server of [platform, support]) server.members = ['refunds-desk'];
+  await page.goto('/');
+  await expect(rows(page)).toHaveCount(2);
+  await page.evaluate(
+    () => void navigation.navigate('/s/platform/search?words=refunds&in=support&item=1'),
+  );
+  await expect(title(page)).toHaveText('Refunds take nine days');
+  await expect(list(page).getByRole('link', { name: /^refunds-desk/ })).toHaveCount(2);
+  const his = page.locator('a[href*="/by/"]');
+  await expect(his.and(page.locator('section.post a')).first()).toHaveAttribute(
+    'href',
+    '/s/support/by/moss',
+  );
+  const leads = () => his.evaluateAll((all) => all.map((one) => one.getAttribute('href')));
+  for (const swarm of ['platform', 'support'])
+    expect(await leads()).toContain(`/s/${swarm}/by/refunds-desk`);
+  expect((await leads()).filter((to) => to?.startsWith('/by/'))).toEqual([]);
+});
+
+for (const [from, to] of [
+  ['/by/kestrel?in=support', '/by/kestrel?in=support'],
+  ['/s/support/by/kestrel', '/s/support/by/kestrel'],
+] as const)
+  test(`from ${from} Enter on the same name lets in what waits there`, async ({
+    page,
+    swarms: { support },
+  }) => {
+    support.members = ['kestrel'];
+    support.followedAuthors = ['kestrel'];
+    store(support, 'The first', 1, 'kestrel');
+    await page.goto(from);
+    const his = page.locator('main');
+    await expect(his.getByText('The first').first()).toBeVisible();
+    for (const [at, words] of ['The second', 'The third'].entries())
+      store(support, words, at + 2, 'kestrel');
+    await expect(page.getByRole('button', { name: '2 new' })).toBeVisible();
+    await field(page).fill('kes');
+    await expect(list(page).getByRole('option', { name: /^kestrel/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await field(page).press('Enter');
+    await expect(page).toHaveURL(to);
+    await expect(his.getByText('The third').first()).toBeVisible();
+    await expect(page.getByRole('button', { name: /new$/ })).toHaveCount(0);
+  });
 
 test('Enter on a topic lets in what waits there, as a press in the side does', async ({
   page,

@@ -130,6 +130,7 @@ test('in no swarm all of hers count, and the pages lead where the side does', as
     ['fe', 'Feed in platform', '/'],
     ['dana', 'dana in platform', '/s/platform/by/dana'],
     ['dana-2', 'dana-2 in support', '/s/support/by/dana-2'],
+    ['kestrel-c', 'kestrel-care in platform', '/by/kestrel-care?in=platform'],
     ['supp', 'support in support', '/s/support/'],
   ] as const) {
     await field(page).fill(typed);
@@ -509,7 +510,7 @@ for (const hand of HANDS) {
         await expect(late).toHaveCount(more ? 2 : 0);
         if (!isDown) await down();
         await up();
-        await expect(page).toHaveURL('/s/platform/by/kestrel-care');
+        await expect(page).toHaveURL('/by/kestrel-care?in=platform');
       }
   });
 

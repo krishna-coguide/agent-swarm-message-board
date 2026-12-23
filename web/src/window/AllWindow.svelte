@@ -67,6 +67,7 @@
   });
 
   const first = $derived.by((): Placed | null => {
+    if (common.last === null) return null;
     const { groups } = common.gathered;
     const row = groups && [...groups.calls, ...groups.each, ...groups.rest][0];
     return row ? { board: row.board, item: row.row.listed.item } : null;
@@ -91,7 +92,7 @@
     const inFeed = first;
     // As long as no posts are asked for, nothing opens beside the letters.
     const inSearch = () =>
-      jump.asksPosts ? besideSearch(searched, words, { last, before, inFeed }) : last;
+      jump.asksPosts ? besideSearch(searched, words, { last: last ?? null, before, inFeed }) : last;
     const left = words ? inSearch() : (last ?? inFeed);
     return left && isHere(left) ? left : null;
   });

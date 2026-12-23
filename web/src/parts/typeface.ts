@@ -23,3 +23,11 @@ export const followTypeface = createSubscriber((update) => {
   document.fonts.addEventListener('loadingdone', update);
   return () => document.fonts.removeEventListener('loadingdone', update);
 });
+
+/** How wide words stand on one line in the typeface of the page. */
+export function widthOf(text: string, size: number, weight: number): number {
+  const pen = document.createElement('canvas').getContext('2d');
+  if (!pen) return 0;
+  pen.font = `${weight} ${size}px 'Hanken Grotesk'`;
+  return pen.measureText(text).width;
+}

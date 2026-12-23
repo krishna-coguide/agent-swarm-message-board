@@ -25,11 +25,15 @@
     onleave: () => void;
     /** What the small line says, read aloud when the caret comes here. */
     line: string;
+    /** It has become longer than the room that is kept for it. */
+    isBeyondRoom: () => boolean;
   };
-  let { shaping, offered, list, onleave, line }: Props = $props();
+  let { shaping, offered, list, onleave, line, isBeyondRoom }: Props = $props();
 
   /** So many letters fit into every list. */
   const WHOLE_MAX = 16;
+  /** Straight in the markup Svelte would leave it out. */
+  const SPACE = ' ';
 
   const id = $props.id();
   const { wants, hand, choosing } = $derived(shaping);
@@ -60,6 +64,8 @@
         part: Follows;
         isNew: boolean;
         isLeaving: boolean;
+        /** Not all of its name is seen. */
+        isCut: boolean;
         pieces: NamePiece[];
         end: string;
       }
@@ -82,6 +88,28 @@
     return isWithout ? name.length : name.indexOf(letters) + letters.length;
   });
 
+  /** Of an offered name only so many letters are shown: she only points at it, and nothing below may move for
+   * that. Once she takes it, it stands there whole. */
+  let cut = $state.raw<{ hand: typeof hand; to: number } | null>(null);
+  const cutTo = $derived(adds && cut?.hand === hand ? cut.to : null);
+
+  /** Runs again with what it has cut, until the name has room. All of that is before the next picture. */
+  $effect(() => {
+    if (!adds || !isBeyondRoom()) return;
+    const name = nameOf(adds);
+    const to = cutTo ?? name.length;
+    // Her own letters stay in sight.
+    const least = isWithout ? 0 : (caretInNew ?? 0);
+    const next = endsIn(name).findLast((end) => end < to && end >= least);
+    if (next !== undefined) cut = { hand, to: next };
+  });
+
+  /** Where a name can end that has no room: behind one of its parts, or anywhere if it has only one. */
+  function endsIn(name: string): number[] {
+    const hyphens = hyphensIn(name);
+    return hyphens.length > 0 ? [0, ...hyphens] : Array.from(name, (_, at) => at);
+  }
+
   /** The caret stands behind the last word, behind the marked one, or before the one that would come. */
   const tokens = $derived.by((): Token[] => {
     const all: Token[] = [];
@@ -95,9 +123,13 @@
       const isLeaving = leaves !== null && isSame(part, leaves);
       if (isNew && caretInNew === null) all.push(...beforeNew(all.pop()));
       const name = textOf(piece);
-      const caret = isNew ? caretInNew : isLeaving && isByKeys ? name.length : null;
-      const pieces = piecesOf(name, caret);
-      all.push({ type: 'word', word: piece, part, isNew, isLeaving, pieces, end: '' });
+      const isCut = isNew && cutTo !== null;
+      const shown = isCut ? name.slice(0, cutTo) : name;
+      const text = isCut ? `${shown}…` : name;
+      const inNew = isWithout ? text.length : caretInNew;
+      const caret = isNew ? inNew : isLeaving && isByKeys ? name.length : null;
+      const pieces = piecesOf(text, hyphensIn(shown), caret);
+      all.push({ type: 'word', word: piece, part, isNew, isLeaving, isCut, pieces, end: '' });
     }
     if (choosing && !adds) all.push({ type: 'house', text: beforeNext(wants) });
     if (!adds && !(leaves && isByKeys)) all.push({ type: 'caret' });
@@ -123,8 +155,8 @@
   }
 
   /** A name stays whole. Only one that may be longer than a line breaks, after a hyphen. */
-  function piecesOf(name: string, caret: number | null): NamePiece[] {
-    const ends = name.length > WHOLE_MAX ? [...hyphensIn(name), name.length] : [name.length];
+  function piecesOf(name: string, hyphens: number[], caret: number | null): NamePiece[] {
+    const ends = name.length > WHOLE_MAX ? [...hyphens, name.length] : [name.length];
     return ends.map((end, at) => {
       const start = ends[at - 1] ?? 0;
       const isHere = caret !== null && caret > start && caret <= end;
@@ -256,6 +288,7 @@
     >
       {#each one.pieces as piece, at (at)}{#if at > 0}<wbr />{/if}<span
           class={['piece', piece.text.length > WHOLE_MAX && 'long']}
+          aria-hidden={one.isCut || undefined}
         >
           {#if at === 0 && one.word.type === 'author'}<span class="bird">
               <Bird name={one.word.name} size={24} />
@@ -268,7 +301,7 @@
               )}{/if}<span class="end">
               {one.end}
             </span>{/if}
-        </span>{/each}
+        </span>{/each}{#if one.isCut}<span class="spoken">{textOf(one.word)}{one.end}</span>{/if}
     </span>
   {/snippet}
   {#snippet cross({ word, part, isLeaving }: Extract<Token, { type: 'word' }>)}
@@ -302,8 +335,10 @@
         class={{ over: hasPlus }}
       >
         .
-      </span>{/if}{#if hasPlus}<span class={['on', isWhole && 'unseen']}>
-        &nbsp;and&nbsp;<button
+      </span>{/if}{#if hasPlus}<span class="gap">{SPACE}</span><span
+        class={['on', isWhole && 'unseen']}
+      >
+        and&nbsp;<button
           type="button"
           class="plus"
           tabindex="-1"
@@ -353,6 +388,11 @@
   .whole,
   .piece:not(.long) {
     white-space: nowrap;
+  }
+
+  /* Or WebKit breaks it at the caret all the same. */
+  .whole {
+    display: inline-block;
   }
 
   .long {
@@ -410,9 +450,12 @@
     position: absolute;
   }
 
+  /* The caret has room there, whether it stands there or not. A line that breaks here keeps none of it. */
+  .gap {
+    word-spacing: 3px;
+  }
+
   .on {
-    /* The caret has room there, whether it stands there or not. */
-    margin-left: 3px;
     white-space: nowrap;
   }
 

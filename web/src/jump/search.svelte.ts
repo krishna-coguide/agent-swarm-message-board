@@ -9,7 +9,7 @@ import { FromEach, PATIENCE_MS } from '../board/fromEach.svelte';
 import { type Followed, followedIn } from '../frame/followed';
 import { leadsFromAll, leadsIn, leadTo } from '../frame/leads';
 import { swarms } from '../remembered';
-import { goTo } from '../router';
+import { addressAmong, addressOf, goTo, type View } from '../router';
 import type { Answers, Source } from '../wire';
 import { isName, Names } from '../writing/told.svelte';
 import { actOf } from './keys';
@@ -410,13 +410,17 @@ export class Jump {
     if (!('name' in goal)) return this.#around.hrefBelow(goal);
     const { kind, name, swarm } = goal;
     const to = (source: Source) => leadTo(swarm, source);
-    const { open } = this.#around;
+    const { open, together } = this.#around;
     const leads = open === null ? leadsFromAll(swarm) : leadsIn(swarm, swarms().length > 1);
     switch (kind) {
       case 'topic':
         return to({ type: 'topic', name });
-      case 'member':
-        return to({ type: 'author', name });
+      case 'member': {
+        const his: View = { source: { type: 'author', name }, words: '', item: null };
+        // Whoever goes to somebody from all swarms stays among them. Her own page leads into hers, as in the side.
+        const isShe = together.boards.some((board) => board.swarm === swarm && board.me === name);
+        return open === null && !isShe ? addressAmong(swarm, his) : addressOf(swarm, his);
+      }
       case 'feed':
         return to({ type: 'subscription', name });
       case 'swarm':

@@ -345,13 +345,19 @@ for (const { width, words, name } of [
     await expect.poll(() => listAt(page)).toBe(closed);
   });
 
-test('a very long name makes the head higher once, and it gives that back', async ({ page }) => {
+test('only her own letters make the head higher, once, and it gives that back', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1024, height: 900 });
   await page.goto('/naming/?t=ab');
   const closed = await listAt(page);
   await page.getByRole('button', { name: 'Add a topic or a member' }).click();
   const first = (await listAt(page)) ?? 0;
   await page.keyboard.type('the-one');
+  // What the name has behind them takes only the room that is left.
+  await expect(page.locator('.sentence .new')).toContainText('…');
+  expect(await listAt(page)).toBe(first);
+  await page.keyboard.type('-who-answers-in-the-ni');
   await expect.poll(() => listAt(page)).toBeGreaterThan(first);
   const grown = await listAt(page);
   await page.keyboard.type('zz');
@@ -364,6 +370,22 @@ test('a very long name makes the head higher once, and it gives that back', asyn
 test.describe('with a finger', () => {
   const { viewport, hasTouch } = devices['iPhone 13'];
   test.use({ viewport, hasTouch });
+
+  test('a name she takes leaves the line where it was below `Call it`', async ({ page }) => {
+    await page.goto('/naming/?t=releases');
+    const below = async () => {
+      const [keep, line] = await Promise.all([
+        button(page, 'Keep').boundingBox(),
+        lineOf(page).locator('p').first().boundingBox(),
+      ]);
+      return (line?.y ?? 0) - (keep?.y ?? 0);
+    };
+    const before = await below();
+    await page.getByRole('button', { name: 'Add a topic or a member' }).tap();
+    await expect(button(page, 'Keep')).toHaveCount(0);
+    await page.getByRole('option').nth(1).tap();
+    await expect.poll(below).toBe(before);
+  });
 
   test('the first tap asks, one elsewhere takes it back, the second ends it', async ({ page }) => {
     await open(page, 'morning');

@@ -9,7 +9,7 @@ const DRAWING = /\/tests\/[^/]+\.spec\.ts$/;
 // not, nor most of what a page does: the rest of the tests asks only Chromium.
 const IN_THREE_BROWSERS = [
   ...['formula', 'hostile', 'keyboard', 'long', 'seen', 'twice', 'worker'],
-  ...['choosing/still', 'feeds/naming', 'feeds/offered', 'feeds/twice'],
+  ...['choosing/still', 'feeds/naming', 'feeds/offered', 'feeds/open-sentence', 'feeds/twice'],
   ...[
     'first/caret',
     'jump/finished',

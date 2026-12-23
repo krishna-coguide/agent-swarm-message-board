@@ -150,13 +150,18 @@ test('opened before the page knew her feeds, it keeps to what the feed held then
   page,
   server,
 }) => {
-  const { promise, resolve } = Promise.withResolvers<boolean>();
-  server.onCall = ({ type }) => (type === 'subscriptions' ? promise : true);
+  const [looks, hears] = [Promise.withResolvers<boolean>(), Promise.withResolvers<boolean>()];
+  server.onCall = ({ type }) => {
+    if (type === 'watch') return looks.promise;
+    return type === 'subscriptions' ? hears.promise : true;
+  };
   await page.reload();
   await expect.poll(() => page.evaluate(() => window.session.board?.me)).toBe('dana');
   await look(page);
-  resolve(true);
+  looks.resolve(true);
   await expect.poll(() => rows(page)).toEqual(['Old refund', 'Old release']);
+  hears.resolve(true);
+  await hear(page);
   await page.evaluate(() => window.listed.stay());
   server.feeds.set('morning', about('pricing'));
   await hear(page);

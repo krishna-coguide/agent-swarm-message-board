@@ -4,6 +4,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import Frame from '../../src/frame/Frame.svelte';
+  import { setCommon } from '../../src/parts/common';
   import { addressOf, followLinks, type Go, pageAt } from '../../src/router';
   import Somebody from '../../src/somebody/Somebody.svelte';
   import { Choice } from '../../src/window/choice.svelte';
@@ -12,7 +13,8 @@
   import { findIn } from '../window/finding';
   import type { ScriptedBoard } from '../window/scripted.svelte';
 
-  let { board }: { board: ScriptedBoard } = $props();
+  let { board, isCommon }: { board: ScriptedBoard; isCommon: boolean } = $props();
+  if (untrack(() => isCommon)) setCommon();
 
   let url = $state.raw(new URL(location.href));
   const page = $derived(pageAt(url));

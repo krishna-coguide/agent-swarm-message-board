@@ -5,9 +5,10 @@
   import { untrack } from 'svelte';
   import type { Board } from '../board/board';
   import type { Room } from '../frame/Frame.svelte';
+  import { getAddressOf, isCommon } from '../parts/common';
   import {
-    addressOf,
     type Go,
+    newPostAmong,
     newPostIn,
     type OpenIn,
     searchIn,
@@ -56,6 +57,9 @@
     elsewhere = null,
   }: Props = $props();
   const { width, moving } = $derived(room);
+  /** Somebody's sentences, read from among several swarms. */
+  const isAmong = isCommon();
+  const addressOf = getAddressOf();
   let columns = $state<Columns>();
   let listed = $state<List>();
 
@@ -142,6 +146,12 @@
     return view.source.type === 'swarm' ? null : { source: FEED, words: '', item: own };
   });
 
+  const newPost = $derived(
+    isAmong
+      ? newPostAmong(own === null ? null : { swarm: board.swarm, item: own })
+      : newPostIn(board.swarm, own, topicIn(view)),
+  );
+
   /** Also what the key `n` does. */
   function letIn(): void {
     const names = jump.list?.waiting.length ?? 0;
@@ -177,10 +187,10 @@
   isSearch={view.words !== ''}
   isUnasked={view.item === null}
   {isInbox}
-  isSeveral={open !== null && open.board !== board}
+  isSeveral={isAmong || (open !== null && open.board !== board)}
   {among}
   author={view.source.type === 'author' && !view.words ? view.source.name : null}
-  newPost={newPostIn(board.swarm, own, topicIn(view))}
+  {newPost}
   {letIn}
   kept={choice.kept}
 >

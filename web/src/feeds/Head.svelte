@@ -6,7 +6,7 @@
   import { getNow } from '../parts/clock.svelte';
   import Icon from '../parts/Icon.svelte';
   import type { Follows } from '../wire';
-  import { keepsRoom } from './keepsRoom';
+  import { isBeyondRoom, keepsRoom } from './keepsRoom';
   import Naming from './Naming.svelte';
   import Sentence from './Sentence.svelte';
   import type { Offered } from './offered.svelte';
@@ -30,6 +30,7 @@
   let { shaping, offered, list, back, beside, title, onleave }: Props = $props();
 
   let sentence: Sentence;
+  let all: HTMLElement;
   export function focus(): void {
     sentence.focus();
   }
@@ -66,13 +67,14 @@
   <!-- While she chooses, no name slips away from under her hand, nor does one of her feeds on her way to it
     out of the name: only what she writes makes the head higher. -->
   <div {@attach shaping.choosing ? roomForNames : shaping.needsRoom && roomForWords}>
-    <div class="all">
+    <div class="all" bind:this={all}>
       <Sentence
         bind:this={sentence}
         {shaping}
         {offered}
         {list}
         {onleave}
+        isBeyondRoom={() => isBeyondRoom(all)}
         line={spokenLine(small)}
       />
       <Naming {shaping} {moment} {small} before={ahead} onback={putBack} />

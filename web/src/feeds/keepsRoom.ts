@@ -5,6 +5,12 @@ import type { Attachment } from 'svelte/attachments';
 
 const LINE_PX = 30;
 
+/** More than was kept for it, so what stands under it would move with the next picture. */
+export function isBeyondRoom(child: HTMLElement): boolean {
+  const room = parseFloat(child.parentElement?.style.minHeight ?? '');
+  return child.getBoundingClientRect().height > room + 0.5;
+}
+
 /** So many lines more are free below its only child, and what stands under it stays where it is while the
  * child gets longer and shorter. If that needs more, the room grows once and stays so. */
 export const keepsRoom =

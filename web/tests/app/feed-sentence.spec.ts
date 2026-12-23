@@ -146,6 +146,179 @@ test('a longer topic that becomes the reason has the lines it needs, and the num
   await expect(row.locator('.count').first()).toBeVisible();
 });
 
+const topOf = (page: Page) =>
+  rows(page)
+    .first()
+    .evaluate((row) => row.getBoundingClientRect().top);
+const TOPIC = 'customer-support-escalations';
+const MEMBER = 'payments-reconciler-night-shift';
+const WIDTHS = [1440, 1024, 390, 320];
+
+/** Three words, and only `demos` is short. Its post is so many days old. */
+async function openLong(page: Page, server: Server, width: number, days = 0): Promise<void> {
+  const posted_at = (server.items[0]?.posted_at ?? 0) - days * 24 * 3_600;
+  server.store('heron', null, 'A demo', ['demos'], posted_at);
+  server.store(MEMBER, null, 'By a long name', [TOPIC]);
+  server.feeds.set('morning', about(['demos', TOPIC], [MEMBER]));
+  await page.setViewportSize({ width, height: 900 });
+  await page.clock.install({ time: NOW });
+  await page.goto(MORNING);
+  // In its middle there can be the plus.
+  await sentence(page).click({ position: { x: 5, y: 5 } });
+  await expect(line(page).first()).toContainText(/since|days/);
+}
+async function takeOut(page: Page, word: string): Promise<void> {
+  await place(page).locator('[data-word]', { hasText: word }).hover();
+  await laterOpen(page);
+  await button(page, `Take ${word} out`).click();
+  await page.mouse.move(0, 0);
+}
+
+for (const width of WIDTHS)
+  for (const [days, count] of [
+    [0, '1 since yesterday.'],
+    [10, 'Nothing in the last 7 days.'],
+  ] as const)
+    test(`${width} wide, the posts move only with her press, also where the line then says "${count}"`, async ({
+      page,
+      server,
+    }) => {
+      await openLong(page, server, width, days);
+      for (const word of [TOPIC, MEMBER]) {
+        const answer = Promise.withResolvers<boolean>();
+        server.onCall = ({ type }) => (type === 'feed' ? answer.promise : true);
+        await takeOut(page, word);
+        await expect(line(page).first()).toContainText(word);
+        await expect(line(page).first()).not.toContainText(/since|days/);
+        const top = await topOf(page);
+        answer.resolve(true);
+        await expect(line(page).first()).toContainText(word === MEMBER ? count : /since|days/);
+        expect(await topOf(page)).toBe(top);
+      }
+    });
+
+test('without a line the count has its place too, and nothing moves once it comes', async ({
+  page,
+  server,
+}) => {
+  await openLong(page, server, 320);
+  server.onHello = () => false;
+  await server.cut();
+  await expect(page.getByText(/^No connection since/).first()).toBeVisible();
+  await takeOut(page, MEMBER);
+  await expect(line(page).first()).toContainText('No longer');
+  const top = await topOf(page);
+  server.onHello = () => true;
+  await page.clock.runFor(40_000);
+  await expect(line(page).first()).toContainText('since yesterday');
+  expect(await topOf(page)).toBe(top);
+});
+
+for (const width of WIDTHS)
+  test(`${width} wide, no post moves because she points at a word`, async ({ page, server }) => {
+    await openLong(page, server, width);
+    await takeOut(page, 'demos');
+    const agent = line(page).locator('.below').first();
+    await expect(line(page).first()).toContainText(/No longer demos.*since yesterday/);
+    await expect(agent).toHaveCSS('opacity', '1');
+    const top = await topOf(page);
+    for (const word of [TOPIC, MEMBER]) {
+      await place(page).locator('[data-word]', { hasText: word }).hover();
+      await button(page, `Take ${word} out`).hover();
+      await expect(line(page).first()).toContainText(`without ${word}`);
+      // The numbers have its room.
+      await expect(agent).toHaveCSS('opacity', '0');
+      expect(await topOf(page)).toBe(top);
+    }
+    await page.mouse.move(0, 0);
+    await expect(line(page).first()).toContainText('No longer demos.');
+    await expect(agent).toHaveCSS('opacity', '1');
+    await field(page).focus();
+    for (const word of [MEMBER, TOPIC]) {
+      await page.keyboard.press('ArrowLeft');
+      await expect(line(page).first()).toContainText(`without ${word}`);
+      expect(await topOf(page)).toBe(top);
+    }
+  });
+
+test('without a line nothing comes of pointing at a word, so what stands below stays in sight', async ({
+  page,
+  server,
+}) => {
+  await openLong(page, server, 1024);
+  server.onHello = () => false;
+  await server.cut();
+  await expect(page.getByText(/^No connection since/).first()).toBeVisible();
+  await takeOut(page, 'demos');
+  const agent = line(page).locator('.below').first();
+  await expect(agent).toBeVisible();
+  const top = await topOf(page);
+  await place(page).locator('[data-word]', { hasText: MEMBER }).hover();
+  await button(page, `Take ${MEMBER} out`).hover();
+  await expect(place(page).locator('.leaving')).not.toHaveCount(0);
+  await expect(agent).toHaveCSS('opacity', '1');
+  await expect(line(page).first()).toContainText('No longer demos.');
+  expect(await topOf(page)).toBe(top);
+});
+
+for (const width of WIDTHS)
+  test(`${width} wide, with short names the posts stand where they always did`, async ({
+    page,
+    server,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.clock.install({ time: NOW });
+    await open(page, server);
+    const below = async () => {
+      const top = await line(page)
+        .first()
+        .evaluate((line) => line.getBoundingClientRect().top);
+      return (await topOf(page)) - top;
+    };
+    const before = await below();
+    await takeOut(page, 'kestrel');
+    await expect(line(page).first()).toContainText(/No longer kestrel.*since yesterday/);
+    expect(await below()).toBe(before);
+    await place(page).locator('[data-word]', { hasText: 'releases' }).hover();
+    await button(page, 'Take releases out').hover();
+    await expect(line(page).first()).toContainText('without releases');
+    expect(await below()).toBe(before);
+  });
+
+const LONG_ONES = ['customers-of-the-northern-region', 'customer-support-escalations'];
+
+for (const width of [1024, 320])
+  test(`a click takes the name it was aimed at, wherever in its row, at ${width}`, async ({
+    page,
+    server,
+  }) => {
+    for (const topic of [...LONG_ONES, 'checkout']) server.store('heron', null, 'News', [topic]);
+    server.feeds.set('morning', about(['releases', 'other'], ['kestrel']));
+    await page.setViewportSize({ width, height: 900 });
+    for (const topic of LONG_ONES)
+      for (const part of [0.1, 0.5, 0.9]) {
+        await page.goto(MORNING);
+        await sentence(page).click();
+        await place(page).locator('[data-word]', { hasText: 'other' }).hover();
+        await button(page, 'Take other out').click();
+        await button(page, 'Add a topic or a member').click();
+        await field(page).fill('c');
+        const option = place(page).getByRole('option', { name: topic });
+        await expect(option).toBeVisible();
+        const { x = 0, y = 0, height = 0 } = (await option.boundingBox()) ?? {};
+        const at = [x + 60, y + height * part] as const;
+        // The first move on a page counts as none.
+        await page.mouse.move(at[0] + 3, at[1]);
+        await page.mouse.move(...at);
+        await expect(option).toHaveAttribute('aria-selected', 'true');
+        await expect(place(page).locator('.small').first()).toContainText(topic);
+        expect((await option.boundingBox())?.y, `${topic}, ${part}`).toBe(y);
+        await page.mouse.down();
+        await page.mouse.up();
+        await expect(place(page).locator('[data-word]')).toContainText(['releases', topic]);
+      }
+  });
+
 test('kept: the place stands there again, with the new words and what they bring', async ({
   page,
   server,
