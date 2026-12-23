@@ -205,7 +205,8 @@ export class LiveList implements List, Live {
     if (isFeed && !oldest && !many) seen = this.covered(shown);
     const isKnown = this.mark && (!seen || !isNewer(seen, this.mark));
     if (!isKnown) this.setMark(seen);
-    if (isFeed && this.mark) this.shared.kept.keepOpened(this.source, this.mark, Date.now());
+    if (isFeed && this.mark)
+      this.shared.kept.keepOpened(this.source, this.mark, this.shared.heardUntil());
     this.fallsShort = isFeed && !this.asked?.isSure;
     this.complete();
   }

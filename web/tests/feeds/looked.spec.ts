@@ -125,6 +125,38 @@ test('nor when it was posted while the line was down', async ({ page, server }) 
   await expect.poll(mark).toBe(4);
 });
 
+test('looked at without a line: what was posted since that broke is new, and so she looked no later', async ({
+  page,
+  server,
+}) => {
+  await look(page, 1);
+  await opened(page);
+  const before = Date.now();
+  await opened(page);
+  expect(await lookedAt(page)).toBeGreaterThanOrEqual(before);
+  server.onHello = () => false;
+  await server.cut();
+  const offlineSince = () => page.evaluate(() => window.session.mine?.offlineSince ?? null);
+  await expect.poll(offlineSince).not.toBe(null);
+  const since = await offlineSince();
+  server.store('heron', null, 'New release', ['releases']);
+  const lookLater = async (ms: number) => {
+    await page.waitForFunction((until) => Date.now() > until, (since ?? 0) + ms);
+    await opened(page);
+  };
+  await lookLater(50);
+  expect(await lookedAt(page)).toBe(since);
+  // She goes away and comes back, and looks once more.
+  await page.evaluate(() => window.listed.stop());
+  await look(page, 1);
+  await lookLater(100);
+  expect(await lookedAt(page)).toBe(since);
+  server.onHello = () => true;
+  await expect.poll(offlineSince).toBe(null);
+  await reopen(page, 2);
+  expect(await news(page)).toEqual(['New release']);
+});
+
 test('opened directly, what waits stays new', async ({ page, server }) => {
   await reopen(page, 1);
   await opened(page);

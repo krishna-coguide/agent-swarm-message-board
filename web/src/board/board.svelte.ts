@@ -101,6 +101,7 @@ export class LiveBoard implements Board {
       },
       () => this.following?.posts ?? null,
       (feed) => this.feeds && (this.feeds.get(feed) ?? 'gone'),
+      () => this.offlineSince ?? Date.now(),
     );
     const queue = new Queue<LiveSent>(
       () => this.offlineSince === null,
