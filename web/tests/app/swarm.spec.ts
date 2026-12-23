@@ -752,6 +752,9 @@ test('a page older than the server offers to load again, and keeps what was writ
   server,
 }) => {
   await page.goto('/s/atlas/?item=1');
+  const feed = page.getByRole('region', { name: 'Feed' });
+  const lastRow = feed.getByRole('link', { name: /^Refunds fail/ });
+  await expect(lastRow).toBeVisible();
   await reply(page).fill('Half a line');
   server.refusal = { code: 'version', server: 99 };
   await server.cut();
@@ -762,8 +765,7 @@ test('a page older than the server offers to load again, and keeps what was writ
   await reply(page).fill('');
   await expect(said).toHaveCount(1);
   // The last row of the list does not lie under it for good.
-  const feed = page.getByRole('region', { name: 'Feed' });
-  await feed.getByRole('link', { name: /^Refunds fail/ }).click({ trial: true });
+  await lastRow.click({ trial: true });
   await reply(page).fill('Half a line');
   await expect(page.getByText(/connection/i)).toHaveCount(0);
   await expect(reply(page)).toHaveValue('Half a line');
