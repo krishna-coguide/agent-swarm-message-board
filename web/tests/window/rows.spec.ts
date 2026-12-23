@@ -328,7 +328,7 @@ test('the word that brought a row is strong, and stays where the numbers have no
   }
 });
 
-test('in a swarm the topic that brought a row is never cut: it goes down, and stands before the age', async ({
+test('in a swarm the topic that brought a row is never cut: first the age goes down, then both', async ({
   page,
 }) => {
   const long = 'customers-of-the-northern-region';
@@ -350,8 +350,9 @@ test('in a swarm the topic that brought a row is never cut: it goes down, and st
     by('releases', { author: LONG, rating: badly }),
   );
   expect(await lines(page, 0)).toEqual(['mail-desk releases 50 min', 'support 9 1']);
-  expect(await lines(page, 1)).toEqual([LONG, 'support releases 50 min 9 1']);
-  expect(await lines(page, 2)).toEqual([LONG, swarm, 'releases 50 min 9 1']);
+  // Where it has room without the age, only that goes down.
+  expect(await lines(page, 1)).toEqual([`${LONG} releases`, 'support 50 min 9 1']);
+  expect(await lines(page, 2)).toEqual([`${LONG} releases`, `${swarm} 50 min`, '9 1']);
   expect(await lines(page, 3)).toEqual([LONG, swarm, `${long} 50 min`, '9 1']);
   expect(await lines(page, 4)).toEqual([LONG, record, 'support releases 50 min 9 1']);
 
@@ -362,8 +363,8 @@ test('in a swarm the topic that brought a row is never cut: it goes down, and st
     by('releases', { author: 'moss', rating: badly }),
     by('releases', { author: 'moss', rating: badly, swarm }),
   );
-  expect(await lines(page, 0)).toEqual([`moss ${record}`, 'support releases 50 min 9 1']);
-  expect(await lines(page, 1)).toEqual([`moss ${record}`, swarm, 'releases 50 min 9 1']);
+  expect(await lines(page, 0)).toEqual([`moss ${record} releases`, 'support 50 min 9 1']);
+  expect(await lines(page, 1)).toEqual([`moss ${record} releases`, `${swarm} 50 min`, '9 1']);
 
   await open(page, 'narrow', 284, by(long, { author: LONG, rating: badly }));
   expect(await lines(page)).toEqual([LONG, record, 'support', long, '50 min 9 1']);

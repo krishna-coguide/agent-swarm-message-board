@@ -15,6 +15,8 @@ let coming: string[] | null = null;
 
 export const liesOver = (name: string): boolean => laid().includes(name);
 
+export const isCovered = (): boolean => laid().length > 0;
+
 export function layOver(name: string): void {
   if (liesOver(name)) return;
   coming = [...laid(), name];

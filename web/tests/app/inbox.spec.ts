@@ -92,6 +92,23 @@ test('For you in the feed of all shows what the number counts', async ({ page, s
   await expect(calls).toHaveCount(2);
 });
 
+test('she comes from one swarm, and somebody has called her in another: that is new, and open', async ({
+  page,
+  swarms,
+}) => {
+  await begin(page, swarms);
+  await inSide(page).click();
+  await expect(headings(page)).toHaveText(['Earlier']);
+  await lists(page).getByRole('link', { name: 'support' }).click();
+  await expect(page).toHaveURL('/s/support/');
+  call(swarms.platform, 'heron', 'the plan', 2);
+  await expect(inSide(page)).toHaveAccessibleName('Inbox, 1 new');
+  await page.evaluate(() => void navigation.navigate('/s/support/topic/talk'));
+  await inSide(page).click();
+  await expect(headings(page)).toHaveText(['New', 'Earlier']);
+  await expect(title(page)).toHaveText('@dana the plan');
+});
+
 test('beside one swarm it is the same Inbox, and an address from before leads into that one', async ({
   page,
   swarms,
