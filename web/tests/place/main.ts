@@ -8,7 +8,7 @@ import { isCase, Place } from './place.svelte';
 import { isSince } from './since';
 
 // ?case= says what stands at the head, ?since= when she last looked. ?none: nothing is new, ?all: there is
-// nothing earlier, ?refused: the server has not given it, ?fresh= so many have come meanwhile. The list is ?list= wide and the window ?width=.
+// nothing earlier, ?fresh= so many have come meanwhile. The list is ?list= wide and the window ?width=.
 // With ?holds nothing answers a press.
 const asked = new URLSearchParams(location.search);
 const look = asked.get('look');
@@ -20,7 +20,6 @@ const [name, since] = [asked.get('case'), asked.get('since')];
 window.place = new Place(isCase(name) ? name : 'morning', isSince(since) ? since : 'yesterday', {
   hasNew: !asked.has('none'),
   hasEarlier: !asked.has('all'),
-  isRefused: asked.has('refused'),
   fresh: Number(asked.get('fresh') ?? 0),
   holds: asked.has('holds'),
 });

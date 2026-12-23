@@ -66,7 +66,6 @@ export const isCase = (name: string | null): name is keyof typeof CASES =>
 type Rest = {
   hasNew: boolean;
   hasEarlier: boolean;
-  isRefused: boolean;
   fresh: number;
   holds: boolean;
 };
@@ -79,8 +78,6 @@ export class Place {
   stands = $state.raw<Stands>({ type: 'sentence' });
   since = $state.raw<Since>(null);
   hasEarlier = $state.raw(false);
-  /** The server has not given the earlier ones. */
-  isRefused = $state.raw(false);
   /** The presses that counted. */
   readonly pressed = $state<string[]>([]);
   private readonly holds: boolean;
@@ -93,7 +90,6 @@ export class Place {
     this.since = SINCE[since];
     this.hasNew = rest.hasNew;
     this.hasEarlier = rest.hasEarlier;
-    this.isRefused = rest.isRefused;
     this.fresh = rest.fresh;
     this.holds = rest.holds;
   }
@@ -105,7 +101,6 @@ export class Place {
 
   showEarlier(): void {
     this.pressed.push('earlier');
-    this.isRefused = false;
     this.hasEarlier = false;
   }
 }

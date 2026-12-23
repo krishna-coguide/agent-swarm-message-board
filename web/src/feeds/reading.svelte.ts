@@ -104,14 +104,8 @@ export class Reading {
     return this.rows !== null && !(last && this.list.hasMore && this.isAfter(last.listed));
   });
 
-  /** She has asked for the older ones, and the server gives none. */
-  readonly isEarlierRefused = $derived.by(
-    () => this.wantsEarlier && this.earlier.length === 0 && this.list.isMoreRefused,
-  );
-
   readonly hasEarlier = $derived.by(() => {
-    if (!this.hasLine || !this.rows) return false;
-    if (this.wantsEarlier) return this.isEarlierRefused;
+    if (!this.hasLine || !this.rows || this.wantsEarlier) return false;
     return this.list.hasMore || this.rows.some((row) => !this.isAbove(row));
   });
 
@@ -129,7 +123,7 @@ export class Reading {
   /** Where more comes by itself: another number each time some have come, also if none of them is shown.
    * Null: nothing comes by itself. */
   readonly end = $derived.by(() => {
-    if (!this.rows || !this.list.hasMore || this.isEarlierRefused) return null;
+    if (!this.rows || !this.list.hasMore) return null;
     return !this.hasLine || this.wantsEarlier || !this.isWhole ? this.rows.length : null;
   });
 

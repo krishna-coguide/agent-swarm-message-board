@@ -341,7 +341,6 @@
         hasNew={above.length > 0}
         isWaiting={reading.waiting !== 0}
         hasEarlier={reading.hasEarlier}
-        isRefused={reading.isEarlierRefused}
         onearlier={() => reading.showEarlier()}
       />
     {/if}

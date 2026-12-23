@@ -276,8 +276,6 @@ export type List = {
   letIn(): void;
   /** What waits comes in, and yet the list does not count as opened. */
   letInUnopened(): void;
-  /** The server has not given the older ones. */
-  readonly isMoreRefused: boolean;
   more(): void;
   /** The number beside the list: how many of its first page are new. `many`: all of them. */
   readonly news: number | 'many';
