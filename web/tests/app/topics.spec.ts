@@ -513,6 +513,33 @@ test('a swarm she leaves in another tab goes from the head, and what is said of 
   await expect(others(page)).toHaveText(/^\s*research\s*new key\s*support\s*$/);
 });
 
+/** Every plain object has something by this name already. */
+const INHERITED = 'constructor';
+
+for (const when of ['from the start', 'while the page is open'])
+  test(`a swarm called ${INHERITED}, there ${when}, stands in the head like any other`, async ({
+    page,
+    swarms,
+    context,
+  }) => {
+    fill(swarms);
+    const server = new Server(INHERITED);
+    await server.open(page);
+    const come = (page: Page) =>
+      page.evaluate((name) => localStorage.setItem(`name/${name}`, 'dana'), INHERITED);
+    await page.goto('/s/platform/topics');
+    await expect(others(page)).toHaveText(/^\s*support\s*$/);
+    if (when === 'from the start') {
+      await come(page);
+      await page.reload();
+    } else {
+      const other = await context.newPage();
+      await other.goto('/index.html');
+      await come(other);
+    }
+    await expect(others(page)).toHaveText(new RegExp(`^\\s*${INHERITED}\\s*support\\s*$`));
+  });
+
 for (const [width, swarm, says, onLines] of [
   [1024, 'platform', 'No topic in platform is called promises-of-spring', 1],
   [820, 'platform', 'No topic in platform is called that', 1],
