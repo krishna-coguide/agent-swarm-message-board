@@ -4,6 +4,7 @@
 <script lang="ts">
   import type { Attachment } from 'svelte/attachments';
   import Markdown from '../markdown/Markdown.svelte';
+  import { isLoose } from '../markdown/words';
   import type { File } from '../wire';
   import Prose from './Prose.svelte';
 
@@ -86,7 +87,7 @@
 
 {#snippet waiting()}
   {#if opening}
-    <p class="first">{opening}</p>
+    <p class={{ first: true, loose: isLoose(opening) }}>{opening}</p>
   {:else if opening === null}
     <div class="first bars"><i></i><i></i></div>
   {/if}

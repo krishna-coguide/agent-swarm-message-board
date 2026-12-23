@@ -736,6 +736,31 @@ test('what she has just sent is at its place in the first frame that shows it', 
   expect(await eye.evaluate(({ share }) => share)).toBe(1);
 });
 
+// Of 16 KB of signs WebKit would need seconds to make the lines end evenly.
+test('while it is not drawn yet, what she has just sent breaks its lines as it will once it is', async ({
+  dana,
+  page,
+}) => {
+  await holdTexts(page);
+  await dana.open(`?item=${CHECKOUT}`);
+  await letTextsCome(page);
+  await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
+  await page.evaluate(() => {
+    window.board.fate = 'silence';
+    window.holdsTexts = true;
+  });
+  await dana.post.getByRole('textbox').fill('`a` '.repeat(200));
+  await page.keyboard.press('Control+Enter');
+  const hers = dana.post.getByRole('article', { name: /not posted yet/ }).locator('.markdown > p');
+  const styleOf = () =>
+    hers.evaluate((text) => getComputedStyle(text).getPropertyValue('text-wrap-style'));
+  await expect(hers).toHaveClass(/first/);
+  const before = await styleOf();
+  await letTextsCome(page);
+  await expect(hers).not.toHaveClass(/first/);
+  expect(before).toBe(await styleOf());
+});
+
 test('new comments she has pressed for are in sight, or the first of them from its beginning', async ({
   dana,
   page,
