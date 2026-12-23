@@ -203,6 +203,7 @@
       new Jump({
         together,
         open: swarm,
+        isAlone: () => isSeveral && page.type === 'window' && !isInAll && searched() !== '',
         at: () => shown,
         words: searched,
         address: () =>

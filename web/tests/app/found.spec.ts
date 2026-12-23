@@ -5,6 +5,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import examples from '../../../crates/wire/examples.json' with { type: 'json' };
 import { Server } from '../board/server';
 import { scrollTo, T, test, titlesFromNow, waitOnce } from '../board/swarms';
+import { later } from '../press';
 
 const store = (server: Server, title: string, at: number, author = 'heron') =>
   server.store(author, null, title, ['talk'], T + at).item;
@@ -15,7 +16,7 @@ const rows = (page: Page) => list(page).locator('a[data-item]');
 const title = (page: Page) =>
   page.getByRole('region', { name: 'Open post' }).getByRole('heading', { level: 1 });
 /** Its line is there all through a search, also with nothing in it. */
-const said = (page: Page) => list(page).locator('p[role="status"]').filter({ hasText: /[a-z]/ });
+const said = (page: Page) => list(page).getByRole('status').filter({ hasText: /[a-z]/ });
 const top = async (page: Page) => (await rows(page).first().boundingBox())?.y;
 const rest = (page: Page) => page.clock.runFor(300);
 /** It answers everything but the search, until it is let go. */
@@ -1605,7 +1606,8 @@ test('on the phone the lit row is free on both sides, and what is in it does not
 });
 
 const several = (page: Page) => page.getByRole('link', { name: 'Search all swarms' });
-const inOne = (page: Page) => page.getByText('Only in platform', { exact: true });
+const inOne = (page: Page, name = 'platform') =>
+  page.getByRole('paragraph').getByText(`Only in ${name}`, { exact: true });
 for (const width of [1440, 820, 390])
   test(`${width} wide, from the search in platform one press leads to that in all swarms, and she types on`, async ({
     page,
@@ -1973,3 +1975,150 @@ for (const width of [820, 390])
     );
     expect(gaps).toEqual(Array(4).fill([8, true]));
   });
+
+const onlyThis = (page: Page) => page.getByRole('link', { name: /^Search (only|this) / });
+const spot = async (one: Locator) => {
+  const box = await one.boundingBox();
+  return box && { right: box.x + box.width, y: box.y, height: box.height };
+};
+for (const width of [1440, 820, 390])
+  test(`${width} wide, from the search in all swarms one press leads to that in platform alone, and one back`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    store(platform, 'Refunds fail', 1);
+    store(support, 'Refunds take nine days', 2);
+    support.store('moss', null, 'Whom to call', ['refund-calls'], T);
+    support.members = ['refugio'];
+    await page.setViewportSize({ width, height: 700 });
+    await page.goto('/s/platform/search?words=r');
+    await field(page).focus();
+    await page.keyboard.press('End');
+    const stands = await spot(onlyThis(page));
+    // Nothing is found by the last letters.
+    for (const letter of 'efxq') {
+      await page.keyboard.type(letter);
+      await waitOnce(page);
+      expect(await spot(onlyThis(page))).toEqual(stands);
+    }
+    await expect(said(page)).toHaveText('In no post and no comment');
+    for (let at = 0; at < 2; at += 1) await page.keyboard.press('Backspace');
+    await expect(rows(page)).toHaveCount(2);
+    // Two quick presses are one, or the second would lead back.
+    await onlyThis(page).dblclick();
+    await expect(page).toHaveURL(/^[^?]*\/s\/platform\/\?words=ref(&item=1)?$/);
+    await expect(rows(page)).toHaveText(/Refunds fail/);
+    await expect(inOne(page)).toBeVisible();
+    expect(await spot(several(page))).toEqual(stands);
+    await expect(field(page)).toBeFocused();
+    // Neither a topic nor somebody of support, and nobody waits for it.
+    support.onCall = () => new Promise(() => {});
+    await page.keyboard.type('u');
+    await waitOnce(page);
+    await expect(page.getByRole('option', { name: /support/ })).toHaveCount(0);
+    await expect(rows(page)).toHaveText(/Refunds fail/);
+    await page.keyboard.type('gio');
+    await waitOnce(page);
+    await expect(said(page)).toHaveText('In no post and no comment');
+    await expect(page.getByRole('option')).toHaveCount(0);
+    expect(await spot(several(page))).toEqual(stands);
+    support.onCall = () => true;
+    await several(page).focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/s\/platform\/search\?words=refugio/);
+    await expect(page.getByRole('option', { name: /refugio/ })).toBeVisible();
+    await expect(field(page)).toBeFocused();
+  });
+
+for (const width of [820, 390])
+  test(`${width} wide, a long swarm is called "this swarm" there, and no other one is named beside it`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    const long = new Server(LONG_SWARM);
+    await long.open(page);
+    await page.addInitScript((name) => localStorage.setItem(`name/${name}`, 'dana'), LONG_SWARM);
+    store(platform, 'Refunds fail', 1);
+    store(long, 'Refunds for a long name', 2);
+    const held = holdSearch(support);
+    await page.setViewportSize({ width, height: 700 });
+    await page.goto('/s/platform/search?words=refunds');
+    await searchUntilRows(page, 2);
+    await expect(said(page)).toHaveText(/^Still searching/);
+    await expect(onlyThis(page)).toHaveText('Search only platform');
+    await page.goto(`/s/${LONG_SWARM}/search?words=refunds`);
+    await searchUntilRows(page, 2);
+    await expect(said(page)).toHaveText('Still searching');
+    await expect(onlyThis(page)).toHaveText('Search this swarm');
+    await expect(onlyThis(page)).toHaveAccessibleName(`Search this swarm, ${LONG_SWARM}`);
+    held.letGo();
+    const shape = async () => [
+      await spot(rows(page).first()),
+      await spot(rows(page).getByText('heron').first()),
+      await spot(rows(page).getByText('talk').first()),
+    ];
+    const [stands, before] = [await spot(onlyThis(page)), await shape()];
+    await onlyThis(page).click();
+    await expect(inOne(page, LONG_SWARM)).toBeInViewport({ ratio: 1 });
+    expect(await spot(several(page))).toEqual(stands);
+    // The rows no longer say it, and lie as if they never had.
+    await expect(rows(page).getByText(LONG_SWARM)).toHaveCount(0);
+    const after = await shape();
+    await later(page);
+    await several(page).click();
+    await expect(rows(page).getByText(LONG_SWARM)).toHaveCount(1);
+    expect(await shape()).toEqual(before);
+    await page.goto(`/s/${LONG_SWARM}/?words=refunds`);
+    await searchUntilRows(page, 1);
+    expect(await shape()).toEqual(after);
+  });
+
+test('beside the search in platform alone no post of support lies open, and Back brings it with her reply', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  store(platform, 'Refunds fail', 1);
+  store(platform, 'Night shift', 2);
+  store(support, 'Refunds take nine days', 3);
+  await page.goto('/s/platform/');
+  await expect(title(page)).toHaveText('Night shift');
+  await field(page).fill('refunds');
+  await rows(page).filter({ hasText: 'nine days' }).click();
+  await expect(title(page)).toHaveText('Refunds take nine days');
+  const reply = page.getByRole('textbox', { name: /^Reply/ });
+  await reply.fill('Not here');
+  for (const back of [() => page.goBack(), () => several(page).click()]) {
+    await onlyThis(page).click();
+    await expect(rows(page)).toHaveCount(1);
+    await expect(title(page)).toHaveText('Night shift');
+    await later(page);
+    await back();
+    await expect(rows(page)).toHaveCount(2);
+    await rows(page).filter({ hasText: 'nine days' }).click();
+    await expect(reply).toHaveValue('Not here');
+    await later(page);
+  }
+});
+
+test('820 wide, inside platform the number takes the place of the sentence, and the way stays where it is', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  store(platform, 'Refunds fail', 1);
+  store(support, 'Refunds take nine days', 2);
+  const held = holdSearch(support);
+  await page.setViewportSize({ width: 820, height: 700 });
+  await page.goto('/s/platform/search?words=refunds');
+  await searchUntilRows(page, 1);
+  const [stands, first] = [await spot(onlyThis(page)), await top(page)];
+  held.letGo();
+  await expect(fresh(page)).toBeInViewport({ ratio: 1 });
+  await expect(said(page)).toBeHidden();
+  const [number, way] = [await edge(fresh(page)), await onlyThis(page).boundingBox()];
+  expect(number).toBeLessThan((way?.x ?? 0) - 8);
+  expect(await spot(onlyThis(page))).toEqual(stands);
+  expect(await top(page)).toBe(first);
+  await fresh(page).click();
+  await expect(rows(page)).toHaveCount(2);
+  expect(await spot(onlyThis(page))).toEqual(stands);
+});

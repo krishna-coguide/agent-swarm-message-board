@@ -69,11 +69,11 @@
   import Late from './Late.svelte';
   import Fresh from './Fresh.svelte';
   import OfflineFoot from './OfflineFoot.svelte';
+  import OneOrAll from './OneOrAll.svelte';
   import Orders from './Orders.svelte';
   import Queued, { queuedIn } from './Queued.svelte';
   import PlacedRows from './PlacedRows.svelte';
   import Row from './Row.svelte';
-  import SearchAll from './SearchAll.svelte';
   import SearchHead from './SearchHead.svelte';
   import Shelf from './Shelf.svelte';
   import { Texts, textsIn } from './texts.svelte';
@@ -298,12 +298,10 @@
     if (isLoaded) untrack(() => shown.opened());
   });
 
-  /** The line says that only this one is searched, and leads to all of them. */
-  const hasWayToAll = $derived(view.words !== '' && isSeveral && !searched.isInAll);
+  /** The line leads from the search in this one to that in all of them, and back. */
+  const hasWay = $derived(view.words !== '' && isSeveral);
   /** Beside that way what is new has a place already. */
-  const hasCorner = $derived(
-    view.words !== '' && search.isAtHead && !hasWayToAll && found.keepsCorner,
-  );
+  const hasCorner = $derived(view.words !== '' && search.isAtHead && !hasWay && found.keepsCorner);
   /** Whose sentences these are. */
   const author = $derived(view.source.type === 'author' && !view.words ? view.source.name : null);
   const head = $derived(view.words ? found.head : (title ?? nameOf(view)));
@@ -359,13 +357,12 @@
   {#if full}
     <p class={{ why: true, broken: isBroken, sign: isSign }} role="status"><FullNote {full} /></p>
   {/if}
-  {#if hasWayToAll}
-    <SearchAll
+  {#if hasWay}
+    <OneOrAll
       swarm={board.swarm}
-      words={view.words}
+      hits={found}
       open={isPhone ? null : open}
-      isClose={!found.keepsLine}
-      onclick={search.goOn}
+      ongo={search.goOn}
       fresh={search.isAtHead && hasFresh ? fresh : undefined}
     />
   {/if}

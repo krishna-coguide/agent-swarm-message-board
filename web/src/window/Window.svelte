@@ -119,7 +119,9 @@
     if (view.item !== null) return here(view.item);
     if (width === 'phone' || isNowhere) return null;
     if (!view.words) return here(first);
-    const last = choice.placed ?? here(choice.lastOpen);
+    // In the search of this one alone nothing of another one lies open, but what lay open here last.
+    const isElsewhere = !searched.isInAll && choice.placed?.board !== board;
+    const last = (isElsewhere ? null : choice.placed) ?? here(choice.lastOpen);
     // Looked at with any letters, or it would be let go for a moment and asked for again before the posts.
     const inFeed = here(firstInFeed);
     const left = jump.asksPosts

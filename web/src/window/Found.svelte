@@ -22,13 +22,6 @@
   };
   let { hits, swarm, isHeadless, rows }: Props = $props();
 
-  const NUMBERS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
-  const countOf = ({ length }: readonly string[]) =>
-    `${NUMBERS[length - 1] ?? length} ${length === 1 ? 'swarm' : 'swarms'}`;
-  /** By name, unless they are too many, and last counted. */
-  const formsOf = (names: readonly string[]) =>
-    names.length > 2 ? [countOf(names)] : [names.join(' and '), countOf(names)];
-
   const { stands, words, jump, about, searched } = $derived(hits);
   const list = $derived(jump.list);
   const apart = $derived(stands?.isSaid ? stands.apart : null);
@@ -36,25 +29,9 @@
   const members = $derived(stands?.members ?? []);
   const typedBefore = $derived(stands?.isOld ? stands.typed : null);
   const hasRows = $derived(places.length + members.length > 0);
-  /** With several swarms one of them can always be late. */
-  const hasLine = $derived(searched.names.length > 1 && hits.keepsLine);
-  /** Never why: that stands at the side. */
-  const missing = $derived.by(() => {
-    const names = stands?.missing ?? hits.missing;
-    if (names.length === 0) return [];
-    const verb = names.length === 1 ? "wasn't" : "weren't";
-    return formsOf(names).map((who) => `${who} ${verb} searched`);
-  });
-  /** The first one that has room. What will not come any more is said before what still may. */
-  const lines = $derived.by(() => {
-    const owing = stands?.owing ?? [];
-    const still = owing.length ? formsOf(owing) : [];
-    if (!missing.length) return still.map((who) => `Still searching ${who}`);
-    // The name of a swarm keeps its small letter.
-    const said = missing.map((form, at) => (at === missing.length - 1 ? capital(form) : form));
-    return still.length ? [`${said[0]}, still searching ${still[0]}`, ...said] : said;
-  });
-  const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+  /** With several swarms one of them can always be late. Inside one it is said beside the way out of that
+   * search (`OneOrAll`). */
+  const hasLine = $derived(swarm === null && searched.names.length > 1 && hits.keepsLine);
   const near = $derived([
     ...(apart ? (stands?.others ?? []) : []),
     ...(apart ? (stands?.near ?? []) : []).map(({ board, topic }) => ({
@@ -93,21 +70,21 @@
 
 {#if hits.isOffline}
   {#if !hits.isTooOld}
-    <p>{hits.isDropped ? 'The search starts when the connection is back' : missing[0]}</p>
+    <p>{hits.isDropped ? 'The search starts when the connection is back' : hits.saysMissing[0]}</p>
   {/if}
   {@render found(places, [])}
 {:else}
   {#if hasLine}
     <!-- It keeps its place, whoever answers when. -->
-    <SearchLine texts={lines} />
+    <SearchLine texts={hits.lines} />
   {/if}
   {@render found(places, members)}
   {#if apart}
     <!-- Below a row the sentence alone would be about the row. -->
     {#if isHeadless && (hasRows || apart.head !== words)}<h2 class="word">{apart.head}</h2>{/if}
     <p role="status">
-      {#if missing.length && !hasRows}
-        <span>{apart.line},</span> <span>but {missing[0]}</span>
+      {#if hits.saysMissing.length && !hasRows}
+        <span>{apart.line},</span> <span>but {hits.saysMissing[0]}</span>
       {:else}
         {apart.line}
       {/if}

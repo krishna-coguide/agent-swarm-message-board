@@ -98,6 +98,14 @@ export const inOne = (
   isInAll: false,
 });
 
+const NUMBERS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+const countOf = ({ length }: readonly string[]) =>
+  `${NUMBERS[length - 1] ?? length} ${length === 1 ? 'swarm' : 'swarms'}`;
+/** By name, unless they are too many, and last counted. */
+const formsOf = (names: readonly string[]) =>
+  names.length > 2 ? [countOf(names)] : [names.join(' and '), countOf(names)];
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
 type PlacedTopic = { readonly board: Board; readonly topic: Topic };
 type Group = { readonly name: string; readonly rows: readonly PlacedRow[] };
 
@@ -266,8 +274,32 @@ export class Hits {
     return isOld && !apart && groups.every(({ rows }) => rows.length === 0);
   });
 
+  /** Who was not searched, the longest first. Never why: that stands at the side. */
+  readonly saysMissing = $derived.by((): readonly string[] => {
+    const names = this.stands?.missing ?? this.#missing;
+    if (names.length === 0) return [];
+    const verb = names.length === 1 ? "wasn't" : "weren't";
+    return formsOf(names).map((who) => `${who} ${verb} searched`);
+  });
+  /** The same for the line above the rows: the first one that has room. What will not come any more is said
+   * before what still may. */
+  readonly lines = $derived.by((): readonly string[] => {
+    const owing = this.stands?.owing ?? [];
+    const still = owing.length ? formsOf(owing) : [];
+    const missing = this.saysMissing;
+    if (!missing.length) return still.map((who) => `Still searching ${who}`);
+    // The name of a swarm keeps its small letter.
+    const said = missing.map((form, at) => (at === missing.length - 1 ? capital(form) : form));
+    return still.length ? [`${said[0]}, still searching ${still[0]}`, ...said] : said;
+  });
+  /** The shortest form of these, without a name. */
+  readonly shortLine = $derived.by(() => {
+    if (!this.lines.length) return null;
+    return this.saysMissing.length ? 'Not all searched' : 'Still searching';
+  });
   /** The line above the rows keeps its place all through a search, or they would move for what comes into it.
-   * Only where nothing stands below does the sentence of `apart` take that place, and has the whole width. */
+   * Only where nothing stands below does the sentence of `apart` take that place, and has the whole width.
+   * Inside a swarm only the sentence in it goes (`OneOrAll`). */
   readonly keepsLine = $derived.by(() => {
     if (this.isOffline) return false;
     const { list } = this.jump;
@@ -322,9 +354,6 @@ export class Hits {
     const { waiting } = this.searched.list(this.words);
     return waiting === 'many' ? waiting : waiting + (list?.waiting.length ?? 0);
   });
-  get missing(): readonly string[] {
-    return this.#missing;
-  }
 
   readonly head = $derived.by(() => {
     if (this.isOffline) return this.words;

@@ -65,6 +65,8 @@ type Around = {
   readonly together: Pick<Together, 'boards' | 'hears' | 'lit' | 'met'>;
   /** The swarm she is in. Null while she looks at all of them. */
   readonly open: string | null;
+  /** That one alone is searched. Then the letters lead nowhere else, and wait for no other one. */
+  readonly isAlone?: () => boolean;
   /** Of the swarm she is in, or was in last. */
   readonly at: () => Board | null;
   readonly words: () => string;
@@ -125,10 +127,14 @@ export class Jump {
   readonly #open = $derived.by(() =>
     this.#around.together.boards.filter(({ swarm }) => this.#isOpen(swarm)),
   );
+  /** Those that are asked. */
+  readonly #boards = $derived.by(() =>
+    this.#around.isAlone?.() ? this.#open : this.#around.together.boards,
+  );
   /** The open one is asked by its board, but only where it is alone: all of them would be asked once a
    * minute. */
   readonly #topics = each(
-    () => this.#around.together.boards.filter(({ swarm }) => swarm !== this.#around.open),
+    () => this.#boards.filter(({ swarm }) => swarm !== this.#around.open),
     async (board) => {
       const answer = await board.ask({ type: 'topics' });
       return answer.type === 'topics' ? answer : NO_TOPICS;
@@ -145,7 +151,7 @@ export class Jump {
     const isBehind = asksPosts({ typed: letters, place: null }) === true;
     return each(
       () =>
-        together.boards.filter(
+        this.#boards.filter(
           (board) => !isBehind || met.of(board, letters) !== null || hasPosts(board),
         ),
       async (board, signal) => {
@@ -189,12 +195,13 @@ export class Jump {
   });
 
   readonly #swarms = $derived.by((): Heard[] => {
-    const { together } = this.#around;
-    const { boards } = together;
+    const { isAlone, together } = this.#around;
+    const boards = this.#boards;
     const letters = this.#letters;
     // A browser that keeps nothing knows only who was let in on this page.
     const all = [...swarms(), ...boards].map(({ swarm }) => swarm);
-    return all.filter(isFirst).map((swarm) => {
+    const asked = isAlone?.() ? all.filter((swarm) => this.#isOpen(swarm)) : all;
+    return asked.filter(isFirst).map((swarm) => {
       const board = boards.find((board) => board.swarm === swarm);
       const isOpen = this.#isOpen(swarm);
       const known = board && (!isOpen || board.following) ? this.#topicsOf(board) : null;
@@ -215,7 +222,7 @@ export class Jump {
 
   /** On a slow line all of them take long, and none is late before one has answered. */
   readonly #hasBegun = $derived.by(() =>
-    this.#around.together.boards.some((board) => this.#names.of(board) !== null),
+    this.#boards.some((board) => this.#names.of(board) !== null),
   );
   readonly #light = $derived.by(() => {
     void this.#round;
@@ -246,7 +253,7 @@ export class Jump {
   });
   readonly #goes = $derived.by(() => this.#light.goes);
   readonly #knows = $derived.by((): Found['knows'] => {
-    const { boards } = this.#around.together;
+    const boards = this.#boards;
     const isWhole = ({ swarm }: Heard) => {
       const board = boards.find((board) => board.swarm === swarm);
       const known = board && this.#topicsOf(board);
