@@ -324,6 +324,36 @@ test('a loud swarm has newer ones, and all are read: For you has what is new in 
   await expect(title(page)).toHaveText('@dana three');
 });
 
+test('a swarm is late: the call in the other one stands under For you all the same, and is open', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  call(platform, 'heron', 'the plan', 1);
+  platform.store('heron', null, 'Night shift', ['talk'], T + 2);
+  support.onHello = () => new Promise(() => {});
+  // In a new browser the Inbox asks for her own last word too. So the feed is there before it, and
+  // gives support up before it.
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  platform.onCall = (call) => call.type !== 'feed' || call.source.type !== 'author' || promise;
+  const asked = () =>
+    platform.calls.map((call) => (call.type === 'feed' ? `feed ${call.source.type}` : call.type));
+  /** What the server has sent by now has been worked through. */
+  const settle = () => page.evaluate(() => {});
+  await page.goto('/');
+  await expect.poll(asked).toContain('feed swarm');
+  await settle();
+  await page.clock.runFor(100);
+  resolve(true);
+  await expect.poll(asked).toEqual(expect.arrayContaining(['feed author', 'subscriptions']));
+  await expect(inSide(page)).toHaveAccessibleName('Inbox, 1 new');
+  await settle();
+  await page.clock.runFor(950);
+  await settle();
+  await page.clock.runFor(100);
+  await expect(headings(page)).toHaveText(['For you']);
+  await expect(title(page)).toHaveText('@dana the plan');
+});
+
 /** Until then it answers nothing. */
 function holdUp(server: Server): () => void {
   let answer = () => {};
