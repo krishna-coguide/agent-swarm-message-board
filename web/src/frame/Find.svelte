@@ -55,7 +55,7 @@
 </script>
 
 <search>
-  <label>
+  <label class={{ leavable: onleave }}>
     <Icon name="search" size={17} />
     <input
       bind:this={field}
@@ -152,7 +152,7 @@
     right: 5px;
   }
 
-  label:has(+ .leave) {
+  label.leavable {
     padding-right: 34px;
   }
 

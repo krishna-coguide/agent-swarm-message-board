@@ -75,6 +75,7 @@
     void round;
     return !isAgreed && untrack(() => isMost);
   });
+  const hasCounts = $derived(balance !== 0 || row.comments > 0 || wasMost);
   const said = $derived(saidIn(listed));
   // The reader's own name stands out.
   const parts = $derived(said.split(new RegExp(`(?<![\\w/.-])(@${me})(?![\\w-])`)));
@@ -209,7 +210,7 @@
           </span>
         {:else}
           <b data-breaks={rating?.badly || wasMost ? '' : undefined}>{listed.author}</b>
-          <span class="about">
+          <span class={{ about: true, counted: hasCounts }}>
             {#if rating?.badly}<Rated {rating} />{/if}
             {#if lift === 'author'}<span class="topic" data-whole>you follow</span>{/if}
             {#if typeof lift === 'object' && lift}
@@ -224,7 +225,7 @@
             <Age at={listed.posted_at} />
           {/if}
         {/if}
-        {#if balance || row.comments || wasMost}
+        {#if hasCounts}
           <span class="counts">
             {@render most()}
             <span class={{ count: true, mine: listed.votes.mine === side }}>
@@ -434,7 +435,7 @@
       }
     }
 
-    > .about:has(~ .counts) {
+    > .counted {
       flex: none;
     }
 

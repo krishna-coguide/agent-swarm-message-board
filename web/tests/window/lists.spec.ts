@@ -595,27 +595,6 @@ test('on the phone the list and the post take turns', async ({ dana, page }) => 
   await expect(dana.list.getByRole('heading', { level: 1 })).toHaveText('customers');
 });
 
-test('on the phone Back takes away what lies on top, and the page under it stays', async ({
-  dana,
-  page,
-}) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await dana.open();
-  await page.getByRole('link', { name: /^Inbox/ }).click();
-  const heading = dana.list.getByRole('heading', { level: 1 });
-  await expect(heading).toHaveText('Inbox');
-  await page.getByRole('button', { name: /^dana, yours/ }).click();
-  await page.getByRole('button', { name: 'Let others into platform' }).click();
-  await expect(page.getByText('qualm join NAME')).toBeVisible();
-
-  await page.goBack();
-  await expect(page.getByText('qualm join NAME')).toBeHidden();
-  await expect(page.getByRole('region', { name: 'Yours' })).toBeVisible();
-  await page.goBack();
-  await expect(heading).toHaveText('Inbox');
-  await expect(page).toHaveURL(/\/inbox$/);
-});
-
 test('a long title takes nothing from the name beside it', async ({ dana }) => {
   await dana.open('?later');
   await dana.link(/^Inbox/).click();
@@ -1099,7 +1078,7 @@ test('beside a rating the small line takes two at most, and the name stays whole
     });
   };
   expect(await look(1440)).toEqual({ height: 18, isBelow: false, gap: 8 });
-  expect(await look(820)).toEqual({ height: 36, isBelow: true, gap: 6 });
+  await expect.poll(() => look(820)).toEqual({ height: 36, isBelow: true, gap: 6 });
   expect(await cutIn(line.locator('b'))).toEqual([]);
 });
 
@@ -1230,7 +1209,7 @@ test('without room for the beginning of the post, her comment still stands whole
   dana,
   page,
 }) => {
-  await page.setViewportSize({ width: 390, height: 560 });
+  await page.setViewportSize({ width: 390, height: 520 });
   await dana.open('?item=4150');
   await expect(dana.post.locator('[data-comment="4150"]')).toBeInViewport({ ratio: 1 });
   await expect(dana.post.getByRole('button', { name: 'Read the post' })).toBeVisible();

@@ -161,6 +161,11 @@
     line-height: 23px;
   }
 
+  /* The line is there before its text, or all above it would jump. */
+  .said :global(.markdown:empty) {
+    min-height: 1lh;
+  }
+
   header {
     display: flex;
     align-items: center;

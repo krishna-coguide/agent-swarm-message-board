@@ -203,6 +203,11 @@ checked before the tag.
    gh workflow run release.yml --ref "$branch"
    ```
 
+   The release's text names the Linux versions on which the x86-64 archive was tested. Build
+   the new archive with `nix build '.?submodules=1#archive'`, or take the one from the
+   trial, and try it on each of them with [`nix/try-archive.sh`](../nix/try-archive.sh).
+   Otherwise change the text.
+
    If `nix/` or the way the server starts changed, also run the module's test (see
    [Checks](#checks)). A library whose package has no license text stops the archive. Look
    for the text at its source before you add the name to the list in

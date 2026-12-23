@@ -88,8 +88,13 @@ for (const [what, becomes] of [
     if (what !== 'stored') server.takesNothing = { code: 'cannot_store' };
     // Opened while it is on its way, a tab brings it too.
     await other.reload();
-    if (what === 'stored') await expect.poll(() => server.items.length).toBe(2);
-    else await other.getByRole('button', { name: what }).click();
+    if (what === 'stored') {
+      await expect.poll(() => server.items.length).toBe(2);
+      // Until that tab has its answer, this one may ask too, and the server makes one of both.
+      await expect
+        .poll(() => one.evaluate(() => Object.keys(localStorage).join()))
+        .not.toContain('/sent/');
+    } else await other.getByRole('button', { name: what }).click();
     server.takesNothing = null;
 
     const before = server.calls.length;
