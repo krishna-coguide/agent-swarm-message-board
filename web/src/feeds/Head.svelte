@@ -19,13 +19,15 @@
     back: { label: string; go: () => void };
     /** Beside it: that the connection is gone. */
     beside?: Snippet;
+    /** In the place of both. */
+    title?: Snippet;
     offered: Offered;
     /** The id of the list with the names. */
     list: string;
     /** Escape, with nothing open any more. */
     onleave: () => void;
   };
-  let { shaping, offered, list, back, beside, onleave }: Props = $props();
+  let { shaping, offered, list, back, beside, title, onleave }: Props = $props();
 
   let sentence: Sentence;
   export function focus(): void {
@@ -47,12 +49,16 @@
 </script>
 
 <header>
-  <div class="top">
-    <button type="button" data-leads onclick={back.go}>
-      <Icon name="back" size={16} />{back.label}
-    </button>
-    {@render beside?.()}
-  </div>
+  {#if title}
+    {@render title()}
+  {:else}
+    <div class="top">
+      <button type="button" data-leads onclick={back.go}>
+        <Icon name="back" size={16} />{back.label}
+      </button>
+      {@render beside?.()}
+    </div>
+  {/if}
   <!-- While she chooses, no name slips away from under her hand. -->
   <div {@attach shaping.choosing && keepsRoom}>
     <div class="all">

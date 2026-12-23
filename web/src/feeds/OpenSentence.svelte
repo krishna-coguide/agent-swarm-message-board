@@ -20,6 +20,8 @@
     back: { label: string; go: () => void };
     /** In the head: that the connection is gone. */
     beside?: Snippet;
+    /** In the place of both: she has come from no list. */
+    title?: Snippet;
     /** In the place of the sentence: she had no room for anything when she came, and only her feeds stand
      * below, also once there is some. */
     instead?: Snippet;
@@ -44,6 +46,7 @@
     name,
     back,
     beside,
+    title,
     instead,
     foot,
     open = null,
@@ -84,7 +87,7 @@
 
 {#snippet nothing()}{/snippet}
 {#snippet head()}
-  <Head bind:this={top} {shaping} {offered} {list} {back} {beside} {onleave} />
+  <Head bind:this={top} {shaping} {offered} {list} {back} {beside} {title} {onleave} />
 {/snippet}
 
 <!-- The names begin at the top each time, and what stood there before is where she left it. -->

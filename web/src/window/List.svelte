@@ -50,7 +50,7 @@
   import { apartOf } from './apart';
   import type { Row as RowOf, Topic } from '../wire';
   import { bestKeyOf, type Choice, isUnread, keyOf, rowsOf } from './choice.svelte';
-  import { hyphensIn } from '../parts/name';
+  import { halvesOf, hyphensIn } from '../parts/name';
   import BackLine from '../parts/BackLine.svelte';
   import NewPostLink from '../parts/NewPostLink.svelte';
   import type { Search } from '../frame/Frame.svelte';
@@ -204,15 +204,6 @@
   const hasWord = $derived(beyond - followPx >= (isPhone ? newPx : needed));
   const isFreshShort = $derived(isFreshKept && !hasWord && beyond - bellPx < needed);
 
-  /** The hyphen nearest to the middle. Only a name without one that is longer than the head breaks in
-   * the middle itself, and on the phone it ends in dots. */
-  function halvesOf(name: string): [string, string] {
-    const middle = Math.ceil(name.length / 2);
-    const [at = middle] = hyphensIn(name).sort(
-      (a, b) => Math.abs(a - middle) - Math.abs(b - middle),
-    );
-    return [name.slice(0, at), name.slice(at)];
-  }
   // Changes when the list is opened and when new rows are let in, and only then.
   const wasNew = $derived.by((): number[] => {
     void [key, choice.round];

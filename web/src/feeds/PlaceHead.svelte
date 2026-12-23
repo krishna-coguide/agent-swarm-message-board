@@ -13,6 +13,8 @@
   import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
   import { LIMITS } from '../board/contract';
+  import type { Swarm } from '../frame/swarm';
+  import type { Width } from '../frame/width';
   import BackLine from '../parts/BackLine.svelte';
   import { notAtOnce } from '../parts/double';
   import Icon from '../parts/Icon.svelte';
@@ -22,6 +24,7 @@
   import { countOf } from './parts';
   import { type Piece, shortSentenceOf, spoken, textOf } from './sentence';
   import Spot from './Spot.svelte';
+  import Whose, { type Fit, FRESH_PX, OFFLINE_PX } from './Whose.svelte';
 
   /** The head of Following and of each feed with a name, while its sentence is only read. */
   type Props = {
@@ -30,6 +33,11 @@
     follows: Follows;
     /** Following: the sentence is what the place is. */
     isLarge?: boolean;
+    /** Following of one of several swarms: which one it is, and the way to the others. */
+    among?: { swarm: string; swarms: readonly Swarm[] } | null;
+    /** The swarm of a feed whose name is there twice. */
+    twin?: string | null;
+    width?: Width;
     /** Where she came from. Only the phone shows it. */
     back: { label: string; go: () => void };
     /** The address of New post. */
@@ -56,6 +64,9 @@
     name,
     follows,
     isLarge = false,
+    among = null,
+    twin = null,
+    width = 'full',
     back,
     newPost,
     fresh,
@@ -70,19 +81,24 @@
     onbringback,
   }: Props = $props();
 
-  // Each with the gap before it.
+  /** With the gap before it. */
   const NEW_POST_PX = 112;
-  const FRESH_PX = 92;
-  const OFFLINE_PX = 188;
   /** What the whole name leaves. It does not depend on what stands there. */
   let left = $state(0);
   /** Nothing on the phone, where New post stands at the bottom. */
   let postWidth = $state(0);
-  const isSign = $derived(left < NEW_POST_PX);
+  let isSign = $state(false);
   function measured(room: number, post: number): void {
     [left, postWidth] = [room, post];
     const free = room - (post > 0 ? NEW_POST_PX : 0);
-    [isFreshBelow, isOfflineBelow] = [free < FRESH_PX, free < OFFLINE_PX];
+    fit({
+      isSign: room < NEW_POST_PX,
+      isFreshBelow: free < FRESH_PX,
+      isOfflineBelow: free < OFFLINE_PX,
+    });
+  }
+  function fit(fit: Fit): void {
+    ({ isSign, isFreshBelow, isOfflineBelow } = fit);
   }
 
   /** What can stand on one line of the large sentence, however narrow the list is. */
@@ -109,7 +125,7 @@
   });
 
   let isPointed = $state(false);
-  let heading: HTMLElement;
+  let heading = $state<HTMLElement>();
   let isPressed = false;
   const keptFocus: Attachment<HTMLElement> = (button) => {
     if (!untrack(() => takesFocus) || document.activeElement !== document.body) return;
@@ -121,7 +137,7 @@
   const keepsFocus: Attachment = () => {
     if (stands.type === 'ended' || !isPressed) return;
     isPressed = false;
-    if (document.activeElement === document.body) heading.focus({ preventScroll: true });
+    if (document.activeElement === document.body) heading?.focus({ preventScroll: true });
   };
 </script>
 
@@ -141,23 +157,43 @@
     </b>{/if}
 {/snippet}
 
+{#snippet news()}
+  {#if !isFreshBelow}
+    <div class="fresh">
+      {@render fresh?.()}
+      {#if !isOfflineBelow}{@render offline?.()}{/if}
+    </div>
+  {/if}
+{/snippet}
+
 <header {@attach keepsFocus}>
   <BackLine {...back} />
   <div class="top">
-    <h1 bind:this={heading} tabindex="-1" class={{ quiet: stands.type === 'ended' }}>
-      {#each partsOf(name, 0) as text, at (at)}{#if at > 0}<wbr />{/if}{text}{/each}
-    </h1>
-    <div class="beside" bind:clientWidth={() => left, (room) => measured(room, postWidth)}>
-      {#if !isFreshBelow}
-        <div class="fresh">
-          {@render fresh?.()}
-          {#if !isOfflineBelow}{@render offline?.()}{/if}
-        </div>
-      {/if}
-      <div bind:offsetWidth={() => postWidth, (post) => measured(left, post)}>
-        <NewPostLink href={newPost} {isSign} />
+    {#if among}
+      <Whose {...among} {width} bind:heading onfit={fit} />
+      <div class="beside">
+        {@render news()}
+        <div><NewPostLink href={newPost} {isSign} /></div>
       </div>
-    </div>
+    {:else}
+      <h1
+        bind:this={heading}
+        tabindex="-1"
+        class={{ quiet: stands.type === 'ended', both: twin }}
+        aria-label={twin && `${name} in ${twin}`}
+      >
+        <span>
+          {#each partsOf(name, 0) as text, at (at)}{#if at > 0}<wbr />{/if}{text}{/each}
+        </span>
+        {#if twin}<span class="twin">{twin}</span>{/if}
+      </h1>
+      <div class="beside" bind:clientWidth={() => left, (room) => measured(room, postWidth)}>
+        {@render news()}
+        <div bind:offsetWidth={() => postWidth, (post) => measured(left, post)}>
+          <NewPostLink href={newPost} {isSign} />
+        </div>
+      </div>
+    {/if}
   </div>
   {#if instead}
     <div class="instead">{@render instead()}</div>
@@ -229,6 +265,7 @@
   }
 
   .top {
+    position: relative;
     display: flex;
     align-items: flex-start;
   }
@@ -252,6 +289,18 @@
 
   .quiet {
     color: var(--text-3);
+  }
+
+  /* Without room beside the name the swarm stands below it. */
+  .both {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 8px;
+  }
+
+  .twin {
+    color: var(--text-3);
+    font-weight: 500;
   }
 
   /* As wide as what the name leaves. The name gives way only where the sign needs it. */
