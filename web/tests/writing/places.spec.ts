@@ -63,7 +63,29 @@ test('a swarm out of reach is named and offers nothing', () => {
     'platform: payments',
     'support: (no connection)',
   ]);
-  expect(said(typing('prom', [PLATFORM, dropped]))).toEqual(['support: (no connection)']);
+});
+
+test('only one that is out of reach fits: the others can take her word, and it says why not', () => {
+  const dropped: Known = { ...SUPPORT, word: 'no connection' };
+  const crowded: Known = { ...SUPPORT, word: 'too many open' };
+  for (const [what, typed, support] of [
+    ['the topic is there', 'languages', dropped],
+    ['she has begun its name', 'lang', dropped],
+    ['her letters begin the name of the swarm', 'supp', crowded],
+  ] as const) {
+    const places = typing(typed, [PLATFORM, support, OFFICE]);
+    expect(said(places), what).toEqual([
+      `platform: ${typed}`,
+      `support: (${support.word})`,
+      `office: ${typed}`,
+    ]);
+    expect(places, what).toMatchObject({ lit: null, isNew: false, isHers: true });
+  }
+  // One in reach fits as well, and then only that is offered.
+  expect(said(typing('pro', [swarm('platform', ['prose']), dropped, OFFICE]))).toEqual([
+    'platform: prose',
+    'support: (no connection)',
+  ]);
 });
 
 test('while not all topics are there nothing is lit', () => {
