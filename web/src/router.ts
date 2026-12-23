@@ -334,6 +334,17 @@ export function returnTo(entry: NavigationHistoryEntry): void {
   else goTo(url, 'push');
 }
 
+/** The page of all topics, if what she looks for now was typed there. */
+export function topicsBefore(): NavigationHistoryEntry | null {
+  if (!('navigation' in window)) return null;
+  const pages = navigation
+    .entries()
+    .slice(0, navigation.currentEntry?.index ?? 0)
+    .map((entry) => ({ entry, page: pageAt(new URL(entry.url ?? location.href)) }));
+  const before = pages.findLast(({ page }) => !(page.type === 'all' && page.words));
+  return before?.page.type === 'topics' ? before.entry : null;
+}
+
 /** The page itself: what lay over it has entries of its own behind it, at the same address. */
 function underneath(entry: NavigationHistoryEntry): NavigationHistoryEntry {
   const before = navigation.entries()[entry.index - 1];

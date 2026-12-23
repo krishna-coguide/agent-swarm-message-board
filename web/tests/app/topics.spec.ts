@@ -11,6 +11,7 @@ const lists = (page: Page) => page.getByRole('navigation', { name: 'Lists' });
 const field = (page: Page) => page.getByRole('textbox', { name: 'Search' });
 const list = (page: Page) => page.locator('section.list');
 const box = (page: Page) => page.getByRole('region', { name: 'Topics' }).locator('.box');
+const total = (page: Page) => page.locator('.all .total');
 const place = (page: Page) => box(page).evaluate((box) => box.scrollTop);
 
 /** So many topics that platform's page can be scrolled, and none of them is "promises". */
@@ -52,6 +53,85 @@ for (const [width, height, isByKey] of [
     await field(page).fill('');
     await expect.poll(() => place(page)).toBe(200);
   });
+
+for (const [width, way] of [
+  [1440, 'Escape'],
+  [820, 'the cross'],
+] as const)
+  test(`${width} wide, ${way} leads from the search back to the topics it was typed in`, async ({
+    page,
+    swarms,
+  }) => {
+    fill(swarms);
+    swarms.support.store('moss', null, 'We keep our promises', ['hours'], T + 1);
+    swarms.support.store('moss', null, 'More promises', ['hours'], T + 2);
+    await page.setViewportSize({ width, height: 600 });
+    await page.goto('/s/platform/topics');
+    await expect(box(page).getByRole('link', { name: 'topic-89' }).last()).toBeAttached();
+    if (width === 820) await page.keyboard.press('/');
+    await field(page).fill('promises');
+    await field(page).press('Enter');
+    await expect(page).toHaveURL('/?words=promises');
+    await waitOnce(page);
+    // What she opens there is a step of its own.
+    await list(page).getByRole('link', { name: 'We keep our promises' }).click();
+    await expect(page).toHaveURL('/?words=promises&in=support&item=2');
+    if (way === 'Escape') await page.keyboard.press('Escape');
+    else await page.getByRole('button', { name: 'Stop searching' }).click();
+    await expect(page).toHaveURL('/s/platform/topics');
+    if (width === 820) await page.keyboard.press('/');
+    await expect(field(page)).toHaveValue('promises');
+  });
+
+for (const [who, search] of [
+  ['in two swarms', '/?words=promises'],
+  ['in one swarm', '/s/platform/?words=promises'],
+] as const)
+  test(`${who} "All topics" shows them all again, whatever she was looking for`, async ({
+    page,
+    swarms,
+  }) => {
+    fill(swarms);
+    if (who === 'in one swarm')
+      await page.addInitScript(() => localStorage.removeItem('name/support'));
+    await page.setViewportSize({ width: 1440, height: 600 });
+    await page.goto('/s/platform/topics');
+    const all = lists(page).getByRole('link', { name: 'All topics' });
+    await expect(box(page).getByRole('link', { name: 'topic-89' }).last()).toBeAttached();
+    await scrollTo(box(page), 200);
+    await field(page).fill('promises');
+    await expect(total(page)).toHaveText('0 of 90');
+    // On the page itself nothing else moves.
+    await all.click();
+    await expect(field(page)).toHaveValue('');
+    await expect(total(page)).toHaveText('90');
+    await waitOnce(page);
+    expect(await place(page)).toBe(200);
+    // From elsewhere it is made anew, and begins at its top.
+    await field(page).fill('promises');
+    await field(page).press('Enter');
+    await expect(page).toHaveURL(search);
+    await all.click();
+    await expect(page).toHaveURL('/s/platform/topics');
+    await expect(field(page)).toHaveValue('');
+    await expect(total(page)).toHaveText('90');
+    await expect.poll(() => place(page)).toBe(0);
+  });
+
+test('on the phone the sign for the topics shows them all again', async ({ page, swarms }) => {
+  fill(swarms);
+  await page.setViewportSize({ width: 390, height: 600 });
+  await page.goto('/s/platform/topics');
+  await expect(box(page).getByRole('link', { name: 'topic-89' }).last()).toBeAttached();
+  await field(page).fill('promises');
+  await field(page).press('Enter');
+  await expect(page).toHaveURL('/?words=promises');
+  const pages = page.getByRole('navigation', { name: 'Pages' });
+  await pages.getByRole('link', { name: 'Topics' }).click();
+  await expect(page).toHaveURL('/s/platform/topics');
+  await expect(field(page)).toHaveValue('');
+  await expect(total(page)).toHaveText('90');
+});
 
 test('one that is out of reach was not searched, and that is said', async ({ page, swarms }) => {
   fill(swarms);
