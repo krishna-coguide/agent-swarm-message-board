@@ -330,8 +330,9 @@ export class LiveSent implements Sent, InQueue {
     const isClosed =
       refusal.code === 'swarm_closed' && (type === 'sending' || type === 'unconfirmed');
     if (isClosed) this.letter.at = LONG_AGO;
+    // Nothing else would keep that while a file it needs is sent once more.
+    if (isClosed) this.hear(type === 'sending' ? this.known : { type: 'unconfirmed', refusal });
     if (type === 'sending') this.delivery.shutOut(refusal);
-    else if (isClosed) this.hear({ type: 'unconfirmed', refusal });
   }
 
   /** What would show it is gone. A stored one needs nothing more. */
