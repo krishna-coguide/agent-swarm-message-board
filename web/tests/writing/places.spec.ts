@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, test } from '@playwright/test';
-import { type Known, type Places, placesFor, rowOf } from '../../src/writing/places';
+import { isUnmoved, type Known, type Places, placesFor, rowOf } from '../../src/writing/places';
 
 const swarm = (name: string, near: string[], others: string[] = []): Known => ({
   ...{ swarm: name, word: null, near, topics: [...near, ...others], isWhole: true, wroteAt: 0 },
@@ -160,4 +160,37 @@ test('in the row of a phone each swarm has its first before any has its second',
     'support',
     'office lease',
   ]);
+});
+
+test('one that has come back is shown at once only if nothing she can press moves, nor Enter takes another', () => {
+  const out = (one: Known): Known => ({ ...one, word: 'no connection' });
+  const [platform, support, office] = [out(PLATFORM), out(SUPPORT), out(OFFICE)];
+  const empty = swarm('platform', []);
+  const [late, old] = [swarm('platform', ['refunds-late']), swarm('office', ['refunds-old'])];
+  const refunds = swarm('support', ['refunds']);
+  const refused: Known = { ...swarm('support', []), word: 'new key' };
+  // Before and after, in the list and in a row with room for so many.
+  for (const [what, typed, before, after, inList, most, inRow] of [
+    ['none to press yet', 'zebra', [platform, support], [PLATFORM, support], true, 9, true],
+    ['behind all', 'zebra', [PLATFORM, support], [PLATFORM, SUPPORT], true, 9, true],
+    ['before one', 'zebra', [platform, SUPPORT], [PLATFORM, SUPPORT], false, 9, false],
+    ['between two', '', [PLATFORM, support, OFFICE], ALL, false, 9, false],
+    ['behind all, and another stays out', '', [PLATFORM, SUPPORT, office], ALL, true, 9, true],
+    // "payments" would fall off the end.
+    ['no room for all', '', [PLATFORM, support], [PLATFORM, SUPPORT], true, 4, false],
+    ['room for the first of each', '', [PLATFORM, support], [PLATFORM, SUPPORT], true, 2, true],
+    // Only there does its word take a place of its own.
+    ['with no topic', '', [out(empty), SUPPORT], [empty, SUPPORT], true, 9, false],
+    // Her Enter may be on its way.
+    ['Enter would take another', 'refunds', [late, refused], [late, refunds], false, 9, false],
+    ['two begin so', 'refunds', [late, old, refused], [late, old, refunds], false, 9, false],
+    ['Enter takes the same', 'refunds-l', [late, refused], [late, refunds], true, 9, true],
+    // Then only that one would be offered.
+    ['the only one that has it', 'lang', [PLATFORM, support], [PLATFORM, SUPPORT], false, 9, false],
+  ] as const) {
+    const [was, is] = [typing(typed, [...before]), typing(typed, [...after])];
+    expect(isUnmoved(was, is, false), `${what}, list`).toBe(inList);
+    const row = ({ groups, lit }: Places) => ({ groups: rowOf(groups, most), lit });
+    expect(isUnmoved(row(was), row(is), true), `${what}, row`).toBe(inRow);
+  }
 });
