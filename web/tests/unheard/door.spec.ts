@@ -3,6 +3,7 @@
 
 import { expect, type Page } from '@playwright/test';
 import { press, test } from '../board/swarms';
+import { later } from '../press';
 import { expectCopied } from './copied';
 
 const says = (page: Page) => page.getByRole('status').first();
@@ -54,6 +55,7 @@ test('the last swarm is closed: all she began stands at its door, and one press 
   await press(page, 'Sign out of support');
   await expect(page.getByText('Signing out clears what you have not posted.')).toHaveCount(1);
   await expect(page.getByText('You need your password to return as dana.')).toBeVisible();
+  await later(page);
   await press(page, 'Sign out');
   await expect(page.getByRole('heading')).toHaveCount(0);
   expect(await kept(page)).toEqual([]);
@@ -96,6 +98,7 @@ test('nothing of whoever is remembered there is left: a goodbye, and not a word 
   await expect(page.getByRole('button', { name: 'Copy your words' })).toHaveCount(0);
   await press(page, 'Sign out of support');
   await expect(page.getByText(/Signing out clears/)).toHaveCount(0);
+  await later(page);
   await press(page, 'Sign out');
   await expect(page.getByRole('heading')).toHaveCount(0);
   expect(await kept(page)).toEqual(['of/support/dana/draft/1/5']);

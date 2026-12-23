@@ -4,6 +4,7 @@
 import { expect, type Page } from '@playwright/test';
 import type { Server } from '../board/server';
 import { test } from '../board/swarms';
+import { later } from '../press';
 
 // New post while no swarm is open: the topic says where it goes.
 
@@ -96,6 +97,7 @@ test('no topic is taken for another one, and what she changes goes back to where
   await button(page, 'Post to support').click();
   await expect(page.getByText('Did you mean #school?')).toBeVisible();
   support.takesNothing = { code: 'cannot_store' };
+  await later(page);
   await button(page, 'Post in #school').click();
   await expect(page.getByText('Not posted.')).toBeVisible();
   // The draft behind it is empty, and this one still knows its swarm.
@@ -109,6 +111,7 @@ test('no topic is taken for another one, and what she changes goes back to where
   expect(await page.evaluate(() => window.together.draft.id)).toBe(id);
   expect(await own(page)).toBe('Only for support');
   support.takesNothing = null;
+  await later(page);
   await button(page, 'Post to support').click();
   await expect(page.getByText('Posted.')).toBeVisible();
   expect(posts(support).at(-1)?.body).toBe(`${BODY} At ten.`);

@@ -9,7 +9,7 @@
   import Frame from './frame/Frame.svelte';
   import { swarmsOf } from './frame/swarm';
   import Leaving from './Leaving.svelte';
-  import { isTyping } from './parts/keys';
+  import { isForInput, isTyping } from './parts/keys';
   import { isMarked, type Remembered, swarms } from './remembered';
   import {
     besideAll,
@@ -128,7 +128,7 @@
   function press(event: KeyboardEvent): void {
     // The door may stand before it.
     if (!isBeginning || asked || event.defaultPrevented) return;
-    if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+    if (isForInput(event) || event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.key === 'Escape' && !document.querySelector(':popover-open')) {
       if (isTyping(event)) (event.target as HTMLElement).blur();
       else goTo(besideAll(''), 'push');

@@ -373,3 +373,24 @@ test('in every list a name breaks its line rather than be cut, and so does the p
   expect(await lines(page, 5)).toEqual([LONG, '14 good, 22 bad', 'promises', '50 min 128 214']);
   expect((await lines(page, 4)).at(-1)).toMatch(/^Most disagree 50 min/);
 });
+
+test('above a comment the title of its post reads in its own direction, and stands at the left', async ({
+  page,
+}) => {
+  const [first, last] = ['\u05d4\u05d1\u05d3\u05d9\u05e7\u05d4', '\u05e0\u05db\u05e9\u05dc\u05d4'];
+  await open(page, 'full', 472, { ...COMMENT, on: `${first} backup ${last}` });
+  const { words, room } = await page.locator('.under').evaluate((under) => {
+    const title = under.lastElementChild;
+    const text = title?.firstChild;
+    if (!title || !text?.textContent) throw new Error('No title.');
+    const range = new Range();
+    const words = [...text.textContent.matchAll(/\S+/g)].map(({ 0: word, index }) => {
+      range.setStart(text, index);
+      range.setEnd(text, index + word.length);
+      return range.getBoundingClientRect().left;
+    });
+    return { words, room: title.getBoundingClientRect().left };
+  });
+  expect(words).toEqual(words.toSorted((a, b) => b - a));
+  expect(words.at(-1)).toBeCloseTo(room, 0);
+});

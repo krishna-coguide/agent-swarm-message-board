@@ -4,6 +4,7 @@
 import { expect, type Page } from '@playwright/test';
 import type { Server } from '../board/server';
 import { T, test } from '../board/swarms';
+import { later } from '../press';
 
 // New post while no swarm is open, at its own address.
 
@@ -190,3 +191,32 @@ for (const [where, address] of [
     await go(page, '/');
     await expect(page.getByText('Did you save your password?')).toBeVisible();
   });
+
+test.describe('by finger', () => {
+  test.use({ viewport: { width: 390, height: 792 }, hasTouch: true });
+  test('a double tap on Retry posts it once, and leaves her with what she has posted', async ({
+    page,
+    swarms: { support },
+  }) => {
+    await page.goto('/new');
+    await write(page, 'I call them');
+    await choose(page, 'promises', 'support');
+    support.takesNothing = { code: 'cannot_store' };
+    await later(page);
+    await button(page, 'Post to support').tap();
+    await expect(page.getByText('Not posted.')).toBeVisible();
+    support.takesNothing = null;
+    const box = await button(page, 'Retry').boundingBox();
+    if (!box) throw new Error('Nothing to retry.');
+    const at = [box.x + box.width / 2, box.y + box.height / 2] as const;
+    await later(page);
+    await page.touchscreen.tap(...at);
+    await expect(page.getByText('Everyone in support can read it now.')).toBeVisible();
+    // "Back to the feed" lies there now.
+    await page.touchscreen.tap(...at);
+    await later(page);
+    await expect(page.getByText('Everyone in support can read it now.')).toBeVisible();
+    await expect(page).toHaveURL('/new');
+    expect(support.items.filter(({ author }) => author === 'dana')).toHaveLength(1);
+  });
+});
