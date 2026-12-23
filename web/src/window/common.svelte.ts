@@ -186,12 +186,13 @@ export class CommonInbox {
     if (!isHere(this.#together, this.#first)) this.#first = null;
   }
 
-  /** Null if nothing waited, or else the newest that was not there before: after too many none, because
-   * the list only begins to load. */
-  letIn(): { newest: Placed | null } | null {
+  /** Null if nothing waited. `newest`: the newest that was not there before: after too many none, because
+   * the list only begins to load. `first`: if nothing was new, the uppermost row that has come in. */
+  letIn(): { newest: Placed | null; first: Placed | null } | null {
     const list = this.#together.list(INBOX, '');
     const chosen = this.#list === list ? this.#news : null;
     const { waiting, waitingRead, news: before } = this;
+    const stood = list.rows ?? [];
     list.letIn();
     if (waiting === 0 && waitingRead === 0) {
       // Not chosen yet, it is chosen from what is there now.
@@ -208,10 +209,11 @@ export class CommonInbox {
     if (waiting === 'many') {
       const isThere = () => (list.waiting === 'many' ? null : true);
       void once(isThere, new AbortController().signal).then(makeAnew);
-      return { newest: null };
+      return { newest: null, first: null };
     }
     const isNew = (one: Placed) => !before.some((other) => isSame(one, other));
-    return { newest: this.news.find(isNew) ?? null };
+    const first = waiting ? null : othersSince(stood, list.rows ?? [])[0];
+    return { newest: this.news.find(isNew) ?? null, first: first ? placedOf(first) : null };
   }
 }
 

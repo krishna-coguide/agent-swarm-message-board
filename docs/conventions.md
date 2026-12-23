@@ -305,7 +305,12 @@ acceptable and lag handled. A channel send is not durable delivery.
 - By mouse and finger, the page holds back the second of two presses that are near each
   other and less than half a second apart when what it meets was not there at the first
   (`web/src/parts/double.ts`). Otherwise a double press does what nobody meant, such as
-  posting. So write no timer of your own, and ask five things of a new button:
+  posting. After a reload the page does not know the first press. So until somebody has pressed
+  something or used a key, whatever acts takes no press until half a second after it was
+  drawn; links, what has `data-leads` and form fields take it at once. A press that was held
+  starts the half second anew, so quick presses at one place wait for a pause. A test that
+  presses sooner loads the page with `web/tests/press.ts::loadAnew`. Write no timer of your
+  own, and ask five things of a new button:
   - Does it only lead somewhere? Mark it with `data-leads`, so that "Back" twice goes two
     steps. A link needs no mark. Ground that closes something when it is pressed gets
     `data-acts`.

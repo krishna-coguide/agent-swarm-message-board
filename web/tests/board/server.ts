@@ -184,6 +184,13 @@ export class Server {
     for (const { route } of lines) await route.close();
   }
 
+  /** Until `onHello` lets them in: they also try again when the browser says that it is online or in
+   * sight, and for that no clock has to go on. */
+  async stayCut(): Promise<void> {
+    this.onHello = () => false;
+    await this.cut();
+  }
+
   private async hear(line: Line, message: Message): Promise<void> {
     if (message.type === 'hello') {
       if ((await this.onHello()) === false) return line.route.close();

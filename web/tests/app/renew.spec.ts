@@ -487,7 +487,7 @@ test('she copied one, and made another that she did not copy: she is asked again
   page.on('dialog', (dialog) => void dialog.accept());
   await server.join(page, 'dana');
   await expect(heading(page)).toHaveAccessibleName('You are dana. Keep your password.');
-  await page.reload();
+  await loadAnew(page);
   await answer(page, 'Make a new one');
   await press(page, 'Copy password');
   await answer(page, 'Back to atlas');

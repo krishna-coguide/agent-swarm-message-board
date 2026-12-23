@@ -73,6 +73,10 @@ async function signOutOf(swarm: string): Promise<boolean> {
   }
 }
 
+/** By swarm and name, until the server has answered. Whoever asks again waits for that answer: of two the
+ * later one would clear what she has begun there since. */
+const underWay = new Map<string, Promise<boolean>>();
+
 /** Out of these, while she stays where she is. */
 export const signingOut = (
   together: Pick<Together, 'stake' | 'whoIn' | 'forget'>,
@@ -82,11 +86,18 @@ export const signingOut = (
   swarms: leaving,
   isSeveral,
   stake: () => together.stake(leaving),
-  async out(swarm) {
+  out(swarm) {
     // Another tab may have signed in another name by the time of the answer.
     const who = together.whoIn(swarm);
-    const isOut = await signOutOf(swarm);
-    if (isOut && who) together.forget(who);
-    return isOut;
+    const key = `${swarm} ${who?.name}`;
+    const answer =
+      underWay.get(key) ??
+      signOutOf(swarm).then((isOut) => {
+        underWay.delete(key);
+        if (isOut && who) together.forget(who);
+        return isOut;
+      });
+    underWay.set(key, answer);
+    return answer;
   },
 });
