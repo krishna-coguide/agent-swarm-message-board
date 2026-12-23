@@ -273,7 +273,7 @@
         {/if}
       </div>
       {#if open?.board.isOutdated}
-        <p class="outdated"><Outdated unkept={open.board.unkept} isApart /></p>
+        <p class="outdated"><Outdated unkept={open.board.unkeptByUpdate} isApart /></p>
       {/if}
     {/if}
     {#if nobody}

@@ -780,6 +780,47 @@ test('a page older than the server offers to load again, and keeps what was writ
   await expect(reply(page)).toHaveValue('Half a line');
 });
 
+for (const isUp of [true, false])
+  test(`after an update the bar says that a file has to come again, and the browser asks ${isUp ? 'nothing' : 'too while it is still going up'}`, async ({
+    page,
+    server,
+  }) => {
+    if (!isUp) server.onCall = ({ type }) => type !== 'send_part' || new Promise(() => {});
+    await page.goto('/s/atlas/?item=1');
+    await expect(title(page)).toHaveText('Refunds fail');
+    const log = {
+      name: 'night.log',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('Two tests fail'),
+    };
+    await page.locator('input[type=file]').first().setInputFiles(log);
+    if (isUp) await expect.poll(() => server.files.size).toBe(1);
+    await reply(page).last().fill('Read the end');
+    // A server that starts deletes what no post has.
+    server.files.clear();
+    server.refusal = { code: 'version', server: 99 };
+    await server.cut();
+    const form = page.locator('form');
+    await expect(form.getByText('Add your file again after you reload.')).toBeVisible();
+    server.refusal = null;
+    server.onCall = () => true;
+    let asked = 0;
+    page.on('dialog', (dialog) => {
+      asked += 1;
+      void dialog.accept();
+    });
+    await form.getByRole('button', { name: 'Reload' }).click();
+    await expect(form.getByText('night.log is no longer here.')).toBeVisible();
+    await expect(reply(page).last()).toHaveValue('Read the end');
+    expect(asked).toBe(isUp ? 0 : 1);
+
+    // Of an update it may only see that one of its own files is missing, and her reply may not be open.
+    const { item } = server.store('heron', null, 'What to do');
+    await page.route('**/worker-*.js', (route) => route.fulfill({ status: 404 }));
+    await page.goto(`/s/atlas/?item=${item}`);
+    await expect(page.getByText('Add your file again after you reload.')).toBeVisible();
+  });
+
 test('after an update an open page still draws its first post, and says so if it cannot', async ({
   page,
   server,

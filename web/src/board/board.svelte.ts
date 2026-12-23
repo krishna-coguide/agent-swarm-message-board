@@ -77,6 +77,7 @@ export class LiveBoard implements Board {
     readonly me: string,
     bringBack: BringBack,
     private readonly hasNoRoom: () => boolean,
+    private readonly lostByUpdate: () => Unkept,
   ) {
     const { calls, items } = this;
     const kept = new Kept(swarm, me);
@@ -324,6 +325,10 @@ export class LiveBoard implements Board {
 
   get unkept(): Unkept {
     return this.unkeptBut([]);
+  }
+
+  get unkeptByUpdate(): Unkept {
+    return this.lostByUpdate();
   }
 
   /** Not counting the texts with these IDs. */

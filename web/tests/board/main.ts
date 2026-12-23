@@ -33,4 +33,5 @@ window.openBoard = () =>
     'dana',
     () => false,
     () => false,
+    () => null,
   );

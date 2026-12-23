@@ -385,17 +385,14 @@
       </span>
       {#if isFileRefused}<b>This server takes no files.</b>{/if}
     </p>
+  {:else if (draft.body || isOpen) && board.isOutdated}
+    <!-- Before what is wrong with a file: one on its way would seem to go on by itself. -->
+    <p class="hint"><Outdated unkept={board.unkeptByUpdate} /></p>
   {:else if problem}
     {const [what, ...how] = $derived(problem.split(/(?<=\.) /))}
     <p class="hint" role="status"><b>{what}</b> {how.join(' ')}</p>
   {:else if (draft.body || isOpen) && isOffline}
-    <p class="hint">
-      {#if board.isOutdated}
-        <Outdated unkept={board.unkept} />
-      {:else}
-        {why}
-      {/if}
-    </p>
+    <p class="hint">{why}</p>
   {:else if draft.body || isOpen || isFileRefused}
     <div class="hint" bind:this={hint}>
       <div>
