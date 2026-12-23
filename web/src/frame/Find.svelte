@@ -17,6 +17,9 @@
 
 <script lang="ts">
   import Icon from '../parts/Icon.svelte';
+  import Finished from '../jump/Finished.svelte';
+  import type { Goal } from '../jump/light';
+  import { idOf } from '../jump/option';
   import type { Jump } from '../jump/search.svelte';
   import { isForInput } from '../parts/keys';
 
@@ -31,6 +34,10 @@
       isAsked?: boolean;
       /** Where the letters lead. */
       jump?: Jump;
+      isPhone?: boolean;
+      /** The `listbox` in which they are found. Then the field says where Enter goes, and its keys go
+       * through the rows. */
+      list?: { readonly id: string; readonly rows: readonly Goal[] };
     };
   let {
     words,
@@ -42,9 +49,12 @@
     onleave,
     isAsked = false,
     jump,
+    isPhone = false,
+    list,
   }: Props = $props();
 
   let field = $state<HTMLInputElement>();
+  const lit = $derived(list ? (jump?.lit ?? null) : null);
 
   export function focus(): void {
     field?.focus();
@@ -86,8 +96,17 @@
     if (entered) entered.isInField = false;
   });
 
+  function send(event: SubmitEvent): void {
+    // Or the page would be loaded anew.
+    event.preventDefault();
+    if (list) jump?.enter();
+    // As it did without a form: the list comes in sight.
+    else if (isPhone) field?.blur();
+  }
+
   function hearKey(event: KeyboardEvent): void {
     press?.(event);
+    if (list) jump?.press(event, list.rows);
     if (event.key !== 'Escape' || !onleave || isForInput(event)) return;
     event.preventDefault();
     onleave();
@@ -95,21 +114,34 @@
 </script>
 
 <search>
-  <label class={{ leavable: onleave }}>
-    <Icon name="search" size={17} />
-    <input
-      bind:this={field}
-      bind:value={() => words, type}
-      onfocus={enter}
-      onblur={leave}
-      onkeydown={hearKey}
-      aria-label="Search"
-      placeholder="Search"
-      autocomplete="off"
-      spellcheck="false"
-    />
-    {#if !(onleave || (press && words))}<kbd>/</kbd>{/if}
-  </label>
+  <!-- Round the field alone: a button in a form takes the caret out of a reply. -->
+  <form onsubmit={send}>
+    <label class={{ leavable: onleave, emptied: !onleave && press && words, lit }}>
+      <Icon name="search" size={17} />
+      <Finished typed={words} name={lit && 'name' in lit ? lit.name : null}>
+        <input
+          bind:this={field}
+          bind:value={() => words, type}
+          onfocus={enter}
+          onblur={leave}
+          onkeydown={hearKey}
+          role={list ? 'combobox' : undefined}
+          aria-label="Search"
+          aria-expanded={list && list.rows.length > 0}
+          aria-controls={list?.id}
+          aria-activedescendant={list && lit ? idOf(list.id, lit) : undefined}
+          placeholder="Search"
+          autocomplete="off"
+          spellcheck="false"
+        />
+      </Finished>
+      {#if lit}
+        <span class="sign"><Icon name="enter" size={15} /></span>
+      {:else if !(onleave || (press && words))}
+        <kbd>/</kbd>
+      {/if}
+    </label>
+  </form>
   {#if onleave}
     <button type="button" class="leave" aria-label="Stop searching" onclick={onleave}>
       <Icon name="close" size={14} />
@@ -196,6 +228,33 @@
     padding-right: 34px;
   }
 
+  /* Left of the cross, if there is one. */
+  .sign {
+    position: absolute;
+    right: 11px;
+    color: var(--text-2);
+  }
+
+  .leavable .sign {
+    right: 36px;
+  }
+
+  .emptied .sign {
+    right: 44px;
+  }
+
+  label.lit {
+    padding-right: 37px;
+  }
+
+  label.lit.leavable {
+    padding-right: 62px;
+  }
+
+  label.lit.emptied {
+    padding-right: 70px;
+  }
+
   .below {
     position: absolute;
     inset: 0 0 auto;
@@ -233,7 +292,8 @@
       font-size: 16px;
     }
 
-    kbd {
+    /* Its keyboard says where Enter goes. */
+    :is(kbd, .sign) {
       display: none;
     }
 

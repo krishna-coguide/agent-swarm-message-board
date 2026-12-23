@@ -4,6 +4,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import type { LiveTogether } from '../../src/board/together.svelte';
+  import Find from '../../src/frame/Find.svelte';
   import type { Goal } from '../../src/jump/light';
   import { members } from '../../src/jump/places';
   import { Jump } from '../../src/jump/search.svelte';
@@ -36,7 +37,6 @@
   );
 
   function hear(words: string): void {
-    jump.heard();
     goTo(besideAll(words), typed ? 'replace' : 'push');
   }
   const rows = $derived.by((): Goal[] => {
@@ -48,22 +48,7 @@
 </script>
 
 <button onclick={() => (isShown = !isShown)}>Show</button>
-<search>
-  <form
-    onsubmit={(event) => {
-      event.preventDefault();
-      jump.enter();
-    }}
-  >
-    <input
-      aria-label="Search"
-      bind:value={() => typed, hear}
-      onkeydown={(event) => jump.press(event, rows)}
-      onfocus={() => (jump.isInField = true)}
-      onblur={() => (jump.isInField = false)}
-    />
-  </form>
-</search>
+<Find words={typed} {hear} {jump} list={isShown ? { id: 'found', rows } : undefined} />
 <!-- As in the page: nobody looks while there are no words. -->
 {#if isShown && typed}
   <p role="status">

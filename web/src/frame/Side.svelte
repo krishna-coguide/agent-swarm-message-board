@@ -330,6 +330,7 @@
       onfocus={onask}
       below={own?.below}
       {jump}
+      isPhone={width === 'phone'}
     />
   {/if}
   <div

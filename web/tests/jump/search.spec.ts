@@ -6,7 +6,7 @@ import type { AnyCall } from '../../src/board/checks';
 import type { Server } from '../board/server';
 import { test } from '../board/swarms';
 
-const field = (page: Page) => page.getByRole('textbox', { name: 'Search' });
+const field = (page: Page) => page.getByLabel('Search');
 const lit = (page: Page) => page.getByRole('status');
 /** In a swarm, or in all of them. */
 async function open(page: Page, swarm = 'platform') {
