@@ -13,6 +13,8 @@ const INBOX = { type: 'inbox' } as const;
 
 /** Where `places` has the feed, or a search. */
 export const placeOf = (words: string) => `all ${words}`;
+/** And the feed read best first. */
+export const BEST_PLACE = 'best';
 
 const hasListed = (board: Board | undefined, source: typeof FEED | typeof INBOX): boolean =>
   board !== undefined && board.list(source, '').rows !== null;
@@ -120,7 +122,7 @@ export class CommonInbox {
 /** The page of all swarms as she left it. It outlives the page, so that whoever comes back from one of
  * them finds the same rows, at the same place, and the same post open. */
 export class Common {
-  readonly #together: Pick<Together, 'boards' | 'list'>;
+  readonly #together: Pick<Together, 'boards' | 'list' | 'best'>;
   /** What was open last. It stays while the list grows, and when its swarm has gone nothing takes its
    * place by itself: her next letters would vote on another post. */
   last = $state.raw<Placed | null>(null);
@@ -130,12 +132,14 @@ export class Common {
   round = $state(0);
   /** The feed was pressed in the side, and what waits there has not been let in yet. */
   isPressed = $state(false);
+  /** She reads the feed best first. */
+  isBest = $state(false);
   readonly gathered: Gathered;
   readonly inbox: CommonInbox;
   readonly places: Stood['places'] = {};
   readonly kept: Stood['kept'] = nowhere().kept;
 
-  constructor(together: Pick<Together, 'boards' | 'list'>) {
+  constructor(together: Pick<Together, 'boards' | 'list' | 'best'>) {
     this.#together = together;
     this.gathered = new Gathered(together, () => this.last);
     this.inbox = new CommonInbox(together, this.kept);
@@ -170,6 +174,9 @@ export class Common {
     this.places[placeOf('')] = 0;
     if (inbox.waiting) this.inbox.letIn();
     this.gathered.again();
+    // After the list by time, which says what waits no more.
+    this.#together.best.again();
+    this.places[BEST_PLACE] = 0;
     return waiting;
   }
 }

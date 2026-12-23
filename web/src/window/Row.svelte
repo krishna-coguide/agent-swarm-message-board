@@ -209,11 +209,15 @@
           <b data-breaks={rating?.badly || wasMost || swarm ? '' : undefined}>{listed.author}</b>
           <span class="about">
             {#if rating?.badly}<Rated {rating} />{/if}
-            {#if lift === 'author'}<span class="topic" data-whole>you follow</span>{/if}
+            {#if lift === 'author' || (lift && swarm)}
+              <span class={{ topic: true, whom: lift !== 'author' }} data-whole>you follow</span>
+            {/if}
             {#if typeof lift === 'object' && lift}
-              <span class="topic" data-whole>you follow {lift.topic}</span>
+              <span class="topic" data-whole={swarm ? 'last' : ''}>
+                {swarm ? '' : 'you follow '}{lift.topic}
+              </span>
             {:else if hasTopic && listed.topics[0]}
-              <span class="topic" data-whole>{listed.topics[0]}</span>
+              <span class="topic" data-whole={swarm && lift ? 'last' : ''}>{listed.topics[0]}</span>
             {/if}
           </span>
           {@render place()}
@@ -658,6 +662,11 @@
     overflow: hidden;
     min-width: 0;
     text-overflow: ellipsis;
+  }
+
+  /* One sentence, of which each word goes alone. */
+  .whom:not([hidden]) + .topic {
+    margin-left: calc(0.25em - var(--gap));
   }
 
   .count {

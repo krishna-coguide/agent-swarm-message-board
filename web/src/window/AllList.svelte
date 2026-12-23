@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import type { PlacedRow } from '../board/board';
   import type { LiveTogether } from '../board/together.svelte';
   import type { Search } from '../frame/Frame.svelte';
@@ -15,12 +15,13 @@
   import { isUnheard, Standing } from '../unheard/standing.svelte';
   import Unheard from '../unheard/Unheard.svelte';
   import { woven } from '../unheard/woven';
-  import { type Common, isAwaited, placeOf } from './common.svelte';
+  import { BEST_PLACE, type Common, isAwaited, placeOf } from './common.svelte';
   import Found from './Found.svelte';
   import { FoundInAll } from './foundInAll.svelte';
   import Fresh from './Fresh.svelte';
   import { litAmong, type Placed } from './gathered.svelte';
   import Late from './Late.svelte';
+  import Orders from './Orders.svelte';
   import Queued, { queuedIn } from './Queued.svelte';
   import PlacedRows from './PlacedRows.svelte';
   import SearchHead from './SearchHead.svelte';
@@ -67,8 +68,18 @@
   const queued = $derived(queuedIn(together.boards));
   const textsOf = $derived(textsIn(together.boards));
 
+  // Looked at also under Newest: else it would only be made after the press on Best, and what was let in
+  // before would change it under her eyes. But not before the page stands: a swarm answers one question
+  // after the other.
+  const best = $derived(words || !groups ? null : together.best);
+  const ranked = $derived(best?.rows ?? null);
+  const isBest = $derived(best !== null && common.isBest);
+  const long = $derived(isBest ? (groups?.below(ranked ?? []) ?? []) : (groups?.rest ?? []));
+  // Counted is the whole list, and the way back to Newest stays: what stands above changes.
+  const hasOrders = $derived(isBest || (list.rows?.length ?? 0) > 1);
+
   const lit = $derived.by(() => {
-    const inFeed = groups ? [...groups.calls, ...groups.each, ...groups.rest] : [];
+    const inFeed = groups ? [...groups.calls, ...groups.each, ...long] : [];
     return litAmong(words ? (found.groups ?? []).flatMap(({ rows }) => rows) : inFeed, open);
   });
 
@@ -90,10 +101,28 @@
 
   const isShown = $derived.by(() => {
     if (words) return found.groups !== null;
+    // Without them her place in the list would be lost. With no line they may never come.
+    if (isBest && !ranked && offlineSince === null) return false;
     if (isEmpty && !each.length) return !isAwaited(together, { type: 'swarm' });
     return groups !== null;
   });
   const head = $derived(words ? found.head : 'Feed');
+
+  /** As in the list of one swarm. */
+  async function choose(isChosen: boolean): Promise<void> {
+    common.places[isChosen ? BEST_PLACE : placeOf('')] = 0;
+    common.isBest = isChosen;
+    await tick();
+    if (document.activeElement !== document.body) return;
+    const pressed = document.querySelector<HTMLElement>('.order [aria-pressed="true"]');
+    pressed?.focus({ preventScroll: true });
+  }
+
+  /** Null when nothing older comes. */
+  const end = $derived.by(() => {
+    const { rows, hasMore } = isBest && best ? best : list;
+    return isShown && hasMore ? (rows?.length ?? null) : null;
+  });
 
   let shelf = $state<Shelf>();
   export function toTop(): void {
@@ -118,11 +147,11 @@
   isSearch={words !== ''}
   isAlone={words !== '' && (found.apart !== null || found.isOffline)}
   places={common.places}
-  place={placeOf(words)}
+  place={isBest ? BEST_PLACE : placeOf(words)}
   {open}
   foot={late}
-  end={isShown && list.hasMore ? list.rows?.length : null}
-  more={() => list.more()}
+  {end}
+  more={() => (isBest ? best : list)?.more()}
   children={isShown || (words ? found.isOffline : isUnheard(together)) ? rows : null}
 />
 
@@ -132,7 +161,7 @@
   <SearchHead name={head} {words} {search} {newPost} />
 {/snippet}
 
-{#snippet group(some: readonly PlacedRow[], searched: string, isLead: boolean)}
+{#snippet group(some: readonly PlacedRow[], searched: string, isLead: boolean, isLifted = false)}
   <PlacedRows
     rows={some}
     hrefOf={(swarm, item) => besideAll(words, swarm, item)}
@@ -143,6 +172,7 @@
     round={common.round}
     {isLead}
     {textsOf}
+    liftOf={(one) => (isLifted ? (best?.reasonFor(one) ?? null) : null)}
   />
 {/snippet}
 
@@ -178,10 +208,18 @@
         </button>
       {/if}
     {/if}
-    {#if groups?.rest.length || queued.length}
-      {#if groups?.calls.length || each.length}<h2>Newest</h2>{/if}
+    {#if long.length || queued.length || isBest}
+      {#if hasOrders}
+        <Orders
+          chosen={isBest ? 'best' : 'newest'}
+          canBest={isBest || Boolean(ranked?.length)}
+          onchoose={choose}
+        />
+      {:else if groups?.calls.length || each.length}
+        <h2>Newest</h2>
+      {/if}
       <Queued {queued} round={common.round} isPlaced />
-      {@render group(groups?.rest ?? [], '', false)}
+      {@render group(long, '', false, isBest)}
     {:else if !groups?.calls.length && !each.length && !together.silent.length}
       <p>Nobody has posted here yet</p>
     {/if}
