@@ -16,9 +16,10 @@
   import { isTyping } from '../parts/keys';
   import NewPostLink from '../parts/NewPostLink.svelte';
   import Elsewhere from '../parts/Elsewhere.svelte';
-  import Offline from '../parts/Offline.svelte';
+  import { isCut } from '../parts/Offline.svelte';
   import { liesOver } from '../parts/over';
   import { addressOf, pageAt } from '../router';
+  import OfflineFoot from '../window/OfflineFoot.svelte';
   import Beside from './Beside.svelte';
   import { Going } from './going.svelte';
   import type { Said, Topics } from './made.svelte';
@@ -47,6 +48,7 @@
         typing,
         () => isPhone,
         () => room.search.isAtHead,
+        () => isCut(board),
       ),
   );
 
@@ -88,11 +90,8 @@
       ? 'Nothing new since you were here'
       : 'New since you were here';
   });
-  /** By the latest answer, and not by the page, which stays as it was made. Without a connection
-   * nobody knows. */
-  const silence = $derived(
-    board.offlineSince === null ? silenceOf(board.topics?.topics ?? [], now()) : null,
-  );
+  /** By the latest answer, and not by the page, which stays as it was made. */
+  const silence = $derived(silenceOf(board.topics?.topics ?? [], now()));
 
   const axis = $derived.by(() => {
     if (isQuiet) return isPhone ? 64 : 76;
@@ -231,12 +230,11 @@
         <Icon name="send" size={14} />{topics.spoken} spoke
       </button>
     {/if}
-    <Offline {board} />
     <NewPostLink swarm={board.swarm} isPale={!page} isSign={room.search.isAtHead} />
     {#if !isQuiet}<Herself />{/if}
   </header>
   <div
-    class="box"
+    class={{ box: true, cut: isCut(board) }}
     bind:this={box}
     bind:clientHeight={height}
     {@attach atItsPlace}
@@ -259,7 +257,10 @@
           <div>
             <h2>{sentence}</h2>
             {#if !page.talking.length && silence}
-              <div class="silence">Nobody has spoken {silence}</div>
+              <!-- Without a connection nobody knows, and only its place is there. -->
+              <div class="silence" style:visibility={board.offlineSince === null ? null : 'hidden'}>
+                Nobody has spoken {silence}
+              </div>
             {/if}
           </div>
         </div>
@@ -308,6 +309,7 @@
       {/if}
     {/if}
   </div>
+  <OfflineFoot {board} />
 </section>
 
 <style>
@@ -321,6 +323,8 @@
     min-width: 0;
     min-height: 0;
     background: var(--sheet);
+    --foot-ground: var(--sheet);
+    --foot-side: transparent;
   }
 
   @media (prefers-color-scheme: light) {
@@ -425,6 +429,11 @@
     }
   }
 
+  /* What lies behind the line at the foot is not in sight. */
+  .cut {
+    scroll-padding-bottom: 44px;
+  }
+
   .her {
     display: flex;
     align-items: center;
@@ -525,6 +534,7 @@
   :global([data-width='phone']) {
     .all {
       background: none;
+      --foot-ground: var(--list);
     }
 
     header {
@@ -542,7 +552,7 @@
     }
 
     .box {
-      padding: 0 18px 26px;
+      padding: 0 18px 44px;
 
       > :global(.register) {
         margin-top: 26px;

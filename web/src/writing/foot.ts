@@ -18,7 +18,7 @@ export type Foot =
   | { says: 'near'; topic: string; near: NearTopic }
   | { says: 'refused'; refusal: Refusal; isOffline: boolean }
   /** The words of a draft lie there from an earlier time. `missing` is what they need, in words. */
-  | { says: 'left'; missing: string | null }
+  | { says: 'left'; missing: string | null; isOffline: boolean }
   | { says: 'thrown away'; isFileRefused: boolean }
   | { says: 'offline' }
   | { says: 'problem'; problem: string }
@@ -75,8 +75,10 @@ export function footOf(facts: Facts): Foot {
         : { says: 'refused', refusal, isOffline };
     }
   }
-  if (facts.isLeft)
-    return { says: 'left', missing: facts.problem ?? (facts.topics > 0 ? null : 'Add a topic') };
+  if (facts.isLeft) {
+    const missing = facts.problem ?? (facts.topics > 0 ? null : 'Add a topic');
+    return { says: 'left', missing, isOffline: facts.isOffline };
+  }
   if (facts.isThrownAway) return { says: 'thrown away', isFileRefused: facts.isFileRefused };
   if (facts.isOffline) return { says: 'offline' };
   if (facts.problem) return { says: 'problem', problem: facts.problem };

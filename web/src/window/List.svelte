@@ -52,7 +52,6 @@
   import Herself from '../frame/Herself.svelte';
   import InSwarm from '../frame/InSwarm.svelte';
   import Elsewhere from '../parts/Elsewhere.svelte';
-  import Offline from '../parts/Offline.svelte';
   import { begunIn } from '../parts/said';
   import Head from '../somebody/Head.svelte';
   import Line from '../somebody/Line.svelte';
@@ -62,6 +61,7 @@
   import Late from './Late.svelte';
   import Fresh from './Fresh.svelte';
   import Near from './Near.svelte';
+  import OfflineFoot from './OfflineFoot.svelte';
   import Row from './Row.svelte';
   import { ROWS } from './rows';
   import Shelf from './Shelf.svelte';
@@ -391,7 +391,6 @@
     </div>
   {/if}
   {#if !isFreshBelow}{@render fresh()}{/if}
-  <Offline {board} />
   <NewPostLink
     swarm={board.swarm}
     about={open}
@@ -443,10 +442,13 @@
   {end}
   more={() => void (isBest ? best?.more() : list.more())}
   children={groups || isOffline || board.waitsForTab ? rows : null}
-  foot={late}
+  {foot}
 />
 
-{#snippet late()}<Late {board} {open} />{/snippet}
+{#snippet foot()}
+  <OfflineFoot {board} />
+  <Late {board} {open} />
+{/snippet}
 
 {#snippet topicRows(topics: readonly Topic[])}
   {#each topics as { name } (name)}

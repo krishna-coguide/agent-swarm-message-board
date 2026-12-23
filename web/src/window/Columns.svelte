@@ -244,10 +244,12 @@
   {@render list(isTouched)}
   <section class="post" aria-label="Open post">
     {#if width === 'phone' && !opened}
-      <button type="button" class="back" data-leads onclick={() => goBackTo(closed)}>
-        <Icon name="back" size={20} />{name}
-      </button>
-      {#if open}<span class="offline"><Offline board={open.board} /></span>{/if}
+      <div class="way">
+        <button type="button" data-leads onclick={() => goBackTo(closed)}>
+          <Icon name="back" size={20} /><b>{name}</b>
+        </button>
+        {#if open}<Offline board={open.board} />{/if}
+      </div>
       {#if open?.board.isOutdated}
         <p class="outdated"><Outdated unkept={open.board.unkept} isApart /></p>
       {/if}
@@ -324,23 +326,36 @@
     outline: 0;
   }
 
-  .back {
+  .way {
     display: flex;
     flex: none;
     align-items: center;
-    align-self: flex-start;
-    gap: 4px;
-    height: 48px;
-    padding: 0 18px 0 10px;
-    color: var(--text-2);
-    font-size: 15px;
-    font-weight: 500;
-  }
+    justify-content: space-between;
+    padding-right: 18px;
 
-  .offline {
-    position: absolute;
-    top: 11px;
-    right: 18px;
+    /* A long name ends in dots before what stands beside it. */
+    button {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      min-width: 0;
+      height: 48px;
+      padding: 0 12px 0 10px;
+      color: var(--text-2);
+      font-size: 15px;
+      font-weight: 500;
+
+      > :global(svg) {
+        flex: none;
+      }
+    }
+
+    b {
+      overflow: hidden;
+      font-weight: inherit;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
   }
 
   /* The strip at the foot of the list is covered. */
