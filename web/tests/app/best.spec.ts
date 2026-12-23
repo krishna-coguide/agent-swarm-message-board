@@ -97,24 +97,106 @@ for (const chosen of ['Best', 'Newest'] as const)
     ]);
   });
 
-test('`n` under Newest while support is slow: Best rests until the new order is there', async ({
+/** The order comes only once it is let go. */
+function hold(server: Server): () => void {
+  const waiting: (() => void)[] = [];
+  server.onCall = ({ type }) =>
+    type !== 'ranked' || new Promise((resolve) => waiting.push(() => resolve(true)));
+  return () => {
+    server.onCall = () => true;
+    for (const go of waiting) go();
+  };
+}
+
+test('Best is pressed while its order is still on its way: it is chosen at once, and the list changes once', async ({
   page,
-  swarms: { support },
+  swarms: { platform, support },
 }) => {
   await page.goto('/?in=platform&item=1');
   await expect(word(page, 'Best')).toBeEnabled();
   store(support, 'Last', 7, 8);
   await expect(page.getByRole('button', { name: '1 new' })).toBeVisible();
-  let answer = () => {};
-  support.onCall = ({ type }) =>
-    type !== 'ranked' || new Promise((resolve) => (answer = () => resolve(true)));
+  const letGo = hold(support);
   await page.keyboard.press('n');
   await expect(row(page, 'Last')).toBeVisible();
-  await expect(word(page, 'Best')).toBeDisabled();
-  support.onCall = () => true;
-  answer();
   await readBest(page);
+  await expect(titles(page)).toHaveText(['Last', ...BY_TIME]);
+  store(platform, 'After it', 8, 6);
+  await expect(page.getByRole('button', { name: '1 new' })).toBeVisible();
+  await page.keyboard.press('n');
+  await expect(titles(page)).toHaveText(['After it', 'Last', ...BY_TIME]);
+  letGo();
+  await expect(titles(page)).toHaveText([
+    ...['Lock', 'Last', 'Promises', 'After it', 'Refunds', 'Letter', 'Night'],
+  ]);
+  await expect(word(page, 'Best')).toBeFocused();
+});
+
+test('she reads Best and presses `n` while support is slow: the old order stands until the new one is there', async ({
+  page,
+  swarms: { support },
+}) => {
+  await page.goto('/?in=platform&item=1');
+  await readBest(page);
+  store(support, 'Last', 7, 8);
+  await expect(page.getByRole('button', { name: '1 new' })).toBeVisible();
+  const letGo = hold(support);
+  await page.keyboard.press('n');
+  await expect(page.getByRole('button', { name: '1 new' })).toHaveCount(0);
+  await expect(titles(page)).toHaveText(BY_RANK);
+  letGo();
   await expect(titles(page)).toHaveText(['Lock', 'Last', 'Promises', 'Refunds', 'Letter', 'Night']);
+});
+
+test('she comes to the feed, where Best is chosen, while support is slow: no order stands there that is about to change', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  await page.goto('/?in=platform&item=1');
+  await readBest(page);
+  await page.evaluate(() => void navigation.navigate('/s/support/'));
+  await expect(page.locator('section.list h1')).toHaveText('support');
+  store(platform, 'Later', 6, 6);
+  store(support, 'Last', 7, 8);
+  const side = page.getByRole('navigation', { name: 'Lists' });
+  await expect(side.getByRole('link', { name: 'platform, 1 new' })).toBeVisible();
+  const letGo = hold(support);
+  await side.getByRole('link', { name: 'Feed' }).click();
+  await expect(page.locator('section.list h1')).toHaveText('Feed');
+  await expect(page.getByRole('status', { name: 'Loading' })).toBeVisible();
+  await expect(titles(page)).toHaveCount(0);
+  letGo();
+  // Nothing was counted while nobody looked, and still nothing is missing.
+  await expect(titles(page)).toHaveText([
+    ...['Lock', 'Last', 'Promises', 'Later', 'Refunds', 'Letter', 'Night'],
+  ]);
+});
+
+test('one swarm is pressed in the side, where Best is chosen: what has come meanwhile is in it', async ({
+  page,
+  swarms: { support },
+}) => {
+  await page.goto('/s/support/?item=1');
+  await readBest(page);
+  await page.evaluate(() => void navigation.navigate('/?in=platform&item=1'));
+  await expect(page.locator('section.list h1')).toHaveText('Feed');
+  store(support, 'Last', 7, 8);
+  const side = page.getByRole('navigation', { name: 'Lists' });
+  await side.getByRole('link', { name: 'support, 1 new' }).click();
+  await expect(page.locator('section.list h1')).toHaveText('support');
+  await expect(titles(page)).toHaveText(['Last', 'Promises', 'Letter']);
+});
+
+test('nothing is left in the feed: the two words stand over nothing no more', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  platform.items.length = 0;
+  await page.goto('/?in=support&item=1');
+  await readBest(page);
+  support.turnOut({ code: 'key_changed' });
+  await expect(titles(page)).toHaveCount(0);
+  await expect(word(page, 'Best')).toHaveCount(0);
 });
 
 test('back from a swarm: Best is still chosen, in the same order and at the same place', async ({
@@ -150,15 +232,12 @@ test('back after another swarm has gone: nothing stands there before the new ord
   await expect(page.locator('section.list h1')).toHaveText('support');
   platform.turnOut({ code: 'key_changed' });
   await expect.poll(() => platform.refusal).not.toBeNull();
-  let answer = () => {};
-  support.onCall = ({ type }) =>
-    type !== 'ranked' || new Promise((resolve) => (answer = () => resolve(true)));
+  const letGo = hold(support);
   await page.goBack();
   await expect(page.locator('section.list h1')).toHaveText('Feed');
   await expect(page.getByRole('status', { name: 'Loading' })).toBeVisible();
   await expect(titles(page)).toHaveCount(0);
-  support.onCall = () => true;
-  answer();
+  letGo();
   await expect(row(page, 'Post 10')).toBeVisible();
   expect(await box(page).evaluate((rows) => rows.scrollTop)).toBe(900);
 });
@@ -309,4 +388,37 @@ for (const at of ['/', '/s/support/'])
     await page.keyboard.press('n');
     await expect(row(page, 'Later')).toBeVisible();
     await expect(titles(page).first()).not.toHaveText('New and hers');
+  });
+
+for (const at of ['/', '/s/support/'])
+  test(`${at}: a post of hers that waits goes out while she reads Best: it takes the place of its own row, and nothing moves`, async ({
+    page,
+    swarms: { support },
+  }) => {
+    support.takesNothing = { code: 'over_limit', limit: 'items', seconds: 60 };
+    await page.goto('/s/support/new?topic=talk');
+    await page.getByRole('textbox', { name: 'Title' }).fill('It waits');
+    await page.getByRole('button', { name: 'Post to support' }).click();
+    await expect(page.getByText(/^dana has posted 240\s/)).toBeVisible();
+    await page.evaluate((at) => void navigation.navigate(at), at);
+    await readBest(page);
+    await expect(row(page, 'It waits')).toContainText('Waits until');
+    const seen = await page.evaluateHandle(() => {
+      const seen = new Set<string>();
+      const look = () => {
+        const rows = [...document.querySelectorAll('section.list a.row')];
+        const place = (row: Element) => row.getBoundingClientRect().top;
+        const said = (row: Element) => row.querySelector('.title')?.textContent?.trim();
+        seen.add(rows.map((row) => `${said(row)} ${place(row)}`).join());
+      };
+      look();
+      new MutationObserver(look).observe(document.body, { childList: true, subtree: true });
+      return seen;
+    });
+    support.takesNothing = null;
+    await expect(async () => {
+      await page.clock.runFor(5_000);
+      await expect(row(page, 'It waits')).not.toContainText('Waits until', { timeout: 100 });
+    }).toPass({ intervals: [20] });
+    expect(await seen.evaluate((seen) => seen.size)).toBe(1);
   });

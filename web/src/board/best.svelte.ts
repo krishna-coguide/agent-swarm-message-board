@@ -148,6 +148,7 @@ export class LiveBest implements MergedBest {
   }
 
   get isComing(): boolean {
+    this.follow();
     return this.shown !== this.making;
   }
 
@@ -191,10 +192,10 @@ export class LiveBest implements MergedBest {
         if (ranking.isAway && board) void ranking.refill();
         ranking.isAway = isAway;
       }
-      // At once, or as soon as that list is there.
-      const loaded = board?.list(FEED, '').loaded;
+      // At once, or as soon as that list is there, from its top.
+      const list = board?.list(FEED, '');
       const made = rankings.get(swarm);
-      if (made && loaded) made.since ??= loaded[0]?.item ?? 0;
+      if (made && list?.loaded) made.since ??= list.loaded[0]?.item ?? 0;
     }
   }
 }

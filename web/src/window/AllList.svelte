@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
-  import { tick, untrack } from 'svelte';
+  import { untrack } from 'svelte';
   import type { PlacedRow } from '../board/board';
   import type { LiveTogether } from '../board/together.svelte';
   import type { Search } from '../frame/Frame.svelte';
@@ -73,10 +73,14 @@
   // after the other.
   const best = $derived(words || !groups ? null : together.best);
   const ranked = $derived(best?.rows ?? null);
-  const isBest = $derived(best !== null && common.isBest);
+  /** The order on view. */
+  const isBest = $derived(best !== null && common.isBest && !common.isHeld);
   const long = $derived(isBest ? (groups?.below(ranked ?? []) ?? []) : (groups?.rest ?? []));
   // Counted is the whole list, and the way back to Newest stays: what stands above changes.
-  const hasOrders = $derived(isBest || (list.rows?.length ?? 0) > 1);
+  const hasOrders = $derived((list.rows?.length ?? 0) > (common.isBest ? 0 : 1));
+  $effect(() => {
+    if (best && !best.isComing) common.isHeld = false;
+  });
 
   const lit = $derived.by(() => {
     const inFeed = groups ? [...groups.calls, ...groups.each, ...long] : [];
@@ -101,22 +105,36 @@
 
   const isShown = $derived.by(() => {
     if (words) return found.groups !== null;
-    // Without them her place in the list would be lost. With no line they may never come.
-    if (isBest && !ranked && offlineSince === null) return false;
+    // Whoever comes to it does not see an order that is about to change, and without one her place in the
+    // list would be lost. With no line it may never come.
+    const isAwaitedHere = isBest && (!ranked || (best?.isComing && !hasStood));
+    if (isAwaitedHere && offlineSince === null) return false;
     if (isEmpty && !each.length) return !isAwaited(together, { type: 'swarm' });
     return groups !== null;
   });
+  let hasStood = $state(false);
+  $effect(() => {
+    if (isShown) hasStood = true;
+  });
   const head = $derived(words ? found.head : 'Feed');
 
-  /** As in the list of one swarm. */
-  async function choose(isChosen: boolean): Promise<void> {
+  let isPressed = false;
+  function choose(isChosen: boolean): void {
     common.places[isChosen ? BEST_PLACE : placeOf('')] = 0;
     common.isBest = isChosen;
-    await tick();
+    common.isHeld = isChosen && Boolean(best?.isComing);
+    isPressed = true;
+  }
+  // The list is drawn anew, perhaps only later, and the hand stays on the word it has pressed.
+  $effect(() => {
+    void [common.isBest, isBest];
+    const { isHeld } = common;
+    if (!isPressed) return;
+    isPressed = isHeld;
     if (document.activeElement !== document.body) return;
     const pressed = document.querySelector<HTMLElement>('.order [aria-pressed="true"]');
     pressed?.focus({ preventScroll: true });
-  }
+  });
 
   /** Null when nothing older comes. */
   const end = $derived.by(() => {
@@ -208,11 +226,11 @@
         </button>
       {/if}
     {/if}
-    {#if long.length || queued.length || isBest}
+    {#if long.length || queued.length || (common.isBest && hasOrders)}
       {#if hasOrders}
         <Orders
-          chosen={isBest ? 'best' : 'newest'}
-          canBest={isBest || Boolean(ranked?.length && !best?.isComing)}
+          chosen={common.isBest ? 'best' : 'newest'}
+          canBest={common.isBest || Boolean(ranked?.length)}
           onchoose={choose}
         />
       {:else if groups?.calls.length || each.length}

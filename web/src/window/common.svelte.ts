@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { untrack } from 'svelte';
-import type { Board, Together } from '../board/board';
+import type { Board, PlacedRow, Together } from '../board/board';
 import { once } from '../board/once.svelte';
 import { nowhere, type Stood } from '../board/stood';
 import { swarms } from '../remembered';
@@ -39,6 +39,14 @@ export function isNeverCalled(together: Pick<Together, 'boards' | 'list'>): bool
   const hasAnswered = [...boards, ...known].every((board) => hasListed(board, INBOX));
   return hasAnswered && together.list(INBOX, '').rows?.length === 0;
 }
+
+/** How many of others are there now that were not there before. */
+const othersSince = (before: readonly PlacedRow[], now: readonly PlacedRow[]): number =>
+  now.filter(
+    (one) =>
+      one.row.listed.author !== one.board.me &&
+      !before.some((other) => isSame(placedOf(other), placedOf(one))),
+  ).length;
 
 /** The Inbox of all swarms as she left it. It is the same one beside each of them. Whoever only looked for
  * something, or comes back, finds it as it stood, though she has read some of it meanwhile. */
@@ -132,8 +140,10 @@ export class Common {
   round = $state(0);
   /** The feed was pressed in the side, and what waits there has not been let in yet. */
   isPressed = $state(false);
-  /** She reads the feed best first. */
+  /** She has chosen to read the feed best first. */
   isBest = $state(false);
+  /** That order is still on its way, and until it is there the list stands as it was. */
+  isHeld = $state(false);
   readonly gathered: Gathered;
   readonly inbox: CommonInbox;
   readonly places: Stood['places'] = {};
@@ -160,7 +170,7 @@ export class Common {
   /** Says how much that was. */
   letIn(words: string): number | 'many' {
     const [feed, inbox] = [this.#together.list(FEED, words), this.#together.list(INBOX, '')];
-    const { waiting } = feed;
+    const { waiting, rows } = feed;
     feed.letIn();
     if (words) {
       // Also if nothing waits: what is said of the search is made anew.
@@ -168,8 +178,10 @@ export class Common {
       this.places[placeOf(words)] = 0;
       return waiting;
     }
+    // While nobody looked at it nothing was counted, and has come in all the same.
+    const count = waiting || (rows ? othersSince(rows, feed.rows ?? []) : 0);
     // Only something of her own, or nothing.
-    if (waiting === 0) return 0;
+    if (count === 0) return 0;
     this.round += 1;
     this.places[placeOf('')] = 0;
     if (inbox.waiting) this.inbox.letIn();
@@ -177,6 +189,6 @@ export class Common {
     // After the list by time, which says what waits no more.
     this.#together.best.again();
     this.places[BEST_PLACE] = 0;
-    return waiting;
+    return count;
   }
 }
