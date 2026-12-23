@@ -88,7 +88,10 @@
   const place = $derived(standing?.board.swarm ?? desk.placeless?.place ?? null);
   /** Nobody hears of that swarm now. */
   const silent = $derived(desk.together?.silent.find(({ swarm }) => swarm === place));
-  const word = $derived(silent ? wordFor(silent.silence) : null);
+  const word = $derived.by(() => {
+    if (silent) return wordFor(silent.silence);
+    return board?.isCrowded ? 'too many open' : null;
+  });
   const shut = $derived(word === 'no connection' ? null : word);
   const me = $derived(board?.me ?? desk.placeless?.me ?? desk.me);
   /** The empty topic in which this stands. */

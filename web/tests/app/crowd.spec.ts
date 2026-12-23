@@ -81,6 +81,10 @@ test('files wait while ten are open, and go on when one closes', async ({ page }
   await says('The file goes on');
   await add('three.txt');
   await says('The files go on');
+  // Now hers is gone too.
+  await server.cut();
+  await page.clock.runFor(2_000);
+  await says('The files go on');
   server.refusal = null;
   await page.clock.runFor(5_000);
   await expect(page.getByRole('button', { name: 'Reply', exact: true })).toBeEnabled();
@@ -158,6 +162,72 @@ test('a reply waits for its hour while ten are open: it says that first, and nev
   await expect(post.first()).toBeEnabled();
   await expect(page.getByText(OPEN_TEN)).toHaveCount(0);
 });
+
+test('she writes a reply below one that waits: why nobody hears her stands there once', async ({
+  page,
+}) => {
+  const server = await open(page);
+  await page.goto('/s/atlas/?item=1');
+  await replyInVain(page, server, 'One');
+  server.refusal = TEN;
+  await server.cut();
+  await page.clock.runFor(2_000);
+  await page.getByRole('textbox', { name: /^Reply/ }).fill('Two');
+  await expect(page.getByText('What you wrote stays here.')).toHaveText(
+    'What you wrote stays here.',
+  );
+  await expect(page.getByText(OPEN_TEN)).toHaveCount(1);
+});
+
+for (const isSeveral of [false, true])
+  test(`ten are open while she writes, ${isSeveral ? 'one of two swarms' : 'her only swarm'}: that is why, and not the connection`, async ({
+    page,
+  }) => {
+    const server = await open(page);
+    if (isSeveral) {
+      await new Server('works').open(page);
+      await page.addInitScript(() => localStorage.setItem('name/works', 'dana'));
+    }
+    const crowd = async () => {
+      server.refusal = TEN;
+      await server.cut();
+      await page.clock.runFor(2_000);
+    };
+    const back = async () => {
+      server.refusal = null;
+      await page.clock.runFor(5_000);
+    };
+    await page.goto('/s/atlas/?item=1');
+    await page.getByRole('textbox', { name: /^Reply/ }).fill('I can call them');
+    const send = page.getByRole('button', { name: 'Reply', exact: true });
+    await expect(send).toBeEnabled();
+    await crowd();
+    const why = page.getByText(`${OPEN_TEN} Close one and I let you in.`);
+    await expect(why).toBeVisible();
+    await expect(send).toBeDisabled();
+    await back();
+    await expect(send).toBeEnabled();
+    await expect(why).toHaveCount(0);
+    server.onHello = () => false;
+    await server.cut();
+    await expect(page.getByText('No connection. What you wrote stays here.')).toBeVisible();
+    server.onHello = () => null;
+    await back();
+
+    await page.goto('/s/atlas/new');
+    await page.getByRole('textbox', { name: 'Title' }).fill('Two schools wait');
+    const foot = page.locator('footer');
+    await expect(foot).toContainText('Add a topic');
+    await crowd();
+    await expect(foot).toContainText(OPEN_TEN);
+    await expect(foot).toContainText('Close one and I let you in.');
+    await expect(page.getByRole('button', { name: 'Post to atlas' })).toBeDisabled();
+    await back();
+    await expect(foot).toContainText('Add a topic');
+    server.onHello = () => false;
+    await server.cut();
+    await expect(foot).toContainText('No connection. Go on writing, it is kept here.');
+  });
 
 test.describe('a phone', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 360, height: 740 } });

@@ -76,13 +76,13 @@ export type Together = {
   /** Before New post is shown. If only one swarm is left, what was begun without one comes into its own
    * New post, once that is empty. Until then `draft` holds it. */
   takeOver(): void;
-  /** What signing out of these swarms would lose. `draft` goes only with the last. If its words stay,
-   * `files` names those that would not: no server of the others has them, nor this page. Asked at the
-   * press and not kept, because another tab may have written since. */
+  /** What signing out of these swarms would lose. `draft` goes once nobody is left who was in when she
+   * began it. If its words stay, `files` names those that would not: no server of the others has them,
+   * nor this page. Asked at the press and not kept, because another tab may have written since. */
   stake(leaving: readonly string[]): { stake: Stake; files: readonly string[] };
   /** What signing out there would clear of her words, the latest first, also while nobody is let in: what
-   * is not posted, and with the last swarm each New post that was begun without one. Without a text that
-   * this page cannot read, which `stake` counts. */
+   * is not posted, and each New post that was begun without a swarm if nobody else is left who was in
+   * then. Without a text that this page cannot read, which `stake` counts. */
   wordsIn(swarm: string): readonly Words[];
   /** The `source` of a file could not be read: it was changed or moved on the disk. From then on it is
    * null, and closing the page loses nothing by it. */
