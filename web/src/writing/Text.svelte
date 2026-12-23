@@ -15,6 +15,7 @@
   import { History, type Kind } from './history';
   import { breakAt, type Edit, findUnheard, joinAt, type Piece, readText } from './marks';
   import {
+    belowFiles,
     changed,
     enclosed,
     joinPieces,
@@ -191,7 +192,8 @@
     if (!added.length) return;
     const lines = added.map(({ name, isPicture }) => ({ name, words: isPicture ? '' : null }));
     const place = placeAfter(mine.text, text, mine.at);
-    const asked = spotAt(parts, place);
+    const stood = spotAt(parts, place);
+    const asked = belowFiles(pieces, stood);
     const now = moment();
     const isStill = text === left?.text && now.start === left.start && now.end === left.end;
     const { length } = text;
@@ -207,9 +209,9 @@
           { index: 0, isWords: true, offset: now.start },
         ]
       : enclosed(pieces, asked, lines);
-    // They go behind the whole word, or the picture whose words these are.
+    // They go behind the whole word. Whoever stands right below the pictures goes on below the new one.
     const offset = partsOf(next).find((part) => isIn(asked, part))?.text.length ?? 0;
-    const end = placeOf(parts, { ...asked, offset });
+    const end = placeOf(parts, { ...asked, offset }) - (stood.isWords ? 1 : 0);
     followText();
     const later = waiting.filter((other) => other.at >= place);
     put(next, spot, 'other', false, isOutside);

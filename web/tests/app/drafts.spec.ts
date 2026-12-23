@@ -489,6 +489,11 @@ for (const first of ['one.png', 'two.png'])
         await expect(page.getByRole('textbox', { name: 'What one.png shows' })).toHaveValue(
           'Since noon',
         );
+      // Also when she has said meanwhile what the first one shows.
+      await page.keyboard.type(' today');
+      await chooser.setInputFiles({ ...PHOTO, name: 'three.png' });
+      await expect(page.getByRole('figure')).toHaveCount(3);
+      await expect(page.getByRole('figure').last()).toHaveAccessibleName('three.png');
     });
 
 test('a photo stands behind the word that she corrects while it is read', async ({ page }) => {
