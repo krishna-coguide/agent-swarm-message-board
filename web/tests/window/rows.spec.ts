@@ -399,6 +399,80 @@ test('votes and comments never go: without room at the end of a line they have o
   expect(await lines(page, 1)).toEqual([`${LONG} 50 min`, record, 'Most disagree 7 12']);
 });
 
+test('under Best the reason never goes, with a single swarm too: it goes down, and the age stays', async ({
+  page,
+}) => {
+  const post = { ...PORTO, swarm: null, minutes: 50, up: 9, comments: 1 };
+  const long = 'customers-of-the-northern-region';
+  await open(
+    page,
+    'phone',
+    360,
+    { ...post, lift: { topic: 'releases' } },
+    { ...post, author: LONG, lift: { topic: 'releases' } },
+    { ...post, author: LONG, lift: { topic: long } },
+    { ...post, author: LONG, lift: 'author' },
+    { ...post, author: LONG, lift: { topic: 'releases' }, rating: RATED.rating },
+  );
+  const reasons = page.locator('.topic', { hasText: 'you follow' });
+  await expect(reasons).toHaveText([
+    ...['you follow releases', 'you follow releases', `you follow ${long}`],
+    ...['you follow', 'you follow releases'],
+  ]);
+  const seen = async () => {
+    for (const reason of await reasons.all()) {
+      await expect(reason).toBeVisible();
+      expect(await reason.evaluate((one) => one.scrollWidth <= one.clientWidth)).toBe(true);
+    }
+  };
+  await seen();
+  for (let at = 0; at < 5; at += 1) expect((await lines(page, at))[0]).toContain('50 min');
+
+  // Wider than its line, it takes two.
+  const byLong = { ...post, author: LONG, lift: { topic: long }, rating: RATED.rating };
+  await open(page, 'phone', 320, { ...post, lift: { topic: long } }, byLong);
+  await expect(reasons).toHaveCount(2);
+  await seen();
+  expect(await lines(page, 0)).toEqual(['mail-desk 50 min 9 1', `you follow ${long}`]);
+  expect((await lines(page, 1)).slice(-2)).toEqual([`you follow ${long}`, '9 1']);
+});
+
+test('the numbers stand at the end of the last line of a reason that breaks, if that has room', async ({
+  page,
+}) => {
+  const post = { ...PORTO, swarm: null, author: LONG, minutes: 50, up: 9, comments: 1 };
+  const [short, full] = ['customers-of-the-northern-region', 'customersofthenorthernregionnow1'];
+  const lift = (topic: string) => ({ ...post, lift: { topic } });
+  await open(page, 'phone', 320, lift(short), lift(full), { ...lift(short), rating: RATED.rating });
+  const places = await page.locator('.row').evaluateAll((rows) =>
+    rows.map((row) => {
+      const [topic, votes, facts] = ['.topic', '.count', '.facts'].map((part) =>
+        row.querySelector(part)?.getBoundingClientRect(),
+      );
+      return {
+        lines: Math.round((topic?.height ?? 0) / 18),
+        below: Math.round((votes?.bottom ?? 0) - (topic?.bottom ?? 0)),
+        high: facts?.height,
+      };
+    }),
+  );
+  expect(places).toEqual([
+    { lines: 2, below: 0, high: 56 },
+    { lines: 2, below: 18, high: 76 },
+    { lines: 2, below: 0, high: 76 },
+  ]);
+  // One that grows meanwhile stands on no word.
+  const votes = page.locator('.row').first().locator('.counts');
+  const words = await votes.evaluate((counts) => {
+    const text = counts.querySelector('.count')?.lastChild;
+    if (text) text.textContent = '128000000';
+    const range = new Range();
+    range.selectNodeContents(counts.parentElement?.querySelector('.topic') ?? counts);
+    return [...range.getClientRects()].at(-1)?.right ?? 0;
+  });
+  expect((await votes.boundingBox())?.x).toBeGreaterThanOrEqual(words + 7);
+});
+
 test('a pale row keeps the ground it has while it is open', async ({ page }) => {
   const row = { ...PORTO, swarm: null, isOpen: true };
   await open(page, 'full', 400, row, { ...row, isPale: true });

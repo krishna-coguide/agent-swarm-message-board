@@ -76,9 +76,11 @@
 
   const listed = $derived(row.listed);
   const topic = $derived(brought?.topic ?? listed.topics[0]);
-  /** Nothing else says why the row is there. */
-  const isTopicKept = $derived(
-    hasTopic && !lift && brought !== null && brought.topic !== null && !brought.isByAuthor,
+  /** What says why the row is there, or why it stands so high, never goes. If its author has brought it,
+   * the name says so. */
+  const isReasonKept = $derived(
+    lift !== null ||
+      (hasTopic && brought !== null && brought.topic !== null && !brought.isByAuthor),
   );
   const kind = $derived(listed.kind);
   /** Never cut then. */
@@ -105,8 +107,8 @@
       .join(' ');
   });
   const isRecordShown = $derived(kind.type === 'post' && !sought && rating?.badly === true);
-  /** A topic without room beside the record of its author has a line of its own. */
-  const isUnderRecord = $derived(isTopicKept && isRecordShown && !swarm);
+  /** Without room beside the record of its author it has a line of its own. */
+  const isUnderRecord = $derived(isReasonKept && isRecordShown && !swarm);
   /** Whom others trust least shall not stand there tallest. */
   const canCommentsGo = $derived(wasMost && isRecordShown && !swarm);
   const hasCounts = $derived(balance !== 0 || row.comments > 0 || wasMost);
@@ -142,8 +144,11 @@
   /** More letters would not fit beside the bird. */
   const MOST_NEEDED = 30;
 
-  /** Among several swarms it never goes, and has a line below if it needs one. */
-  const reason = $derived(swarm ? { 'data-sinks': '' } : { 'data-whole': '' });
+  const reason = $derived({
+    'data-whole': isReasonKept ? undefined : '',
+    'data-sinks': isReasonKept ? '' : undefined,
+    'data-stays': isUnderRecord ? '' : undefined,
+  });
 
   const needsText: Attachment = (element) => {
     if (!isFurtherDown) return;
@@ -244,7 +249,7 @@
         talk: kind.type === 'comment' && !swarm,
         searched: kind.type === 'post' && sought,
         rated: isRecordShown,
-        due: isTopicKept,
+        due: isReasonKept,
         both: isUnderRecord,
       }}
       {@attach facts}
@@ -293,12 +298,10 @@
             {#if lift === 'author'}<span class="topic" {...reason}>you follow</span>{/if}
             {#if typeof lift === 'object' && lift}
               <span class="topic" {...reason}>you follow {lift.topic}</span>
-            {:else if hasTopic && topic}
+            {:else if hasTopic && topic && !(lift && isUnderRecord)}
               <span
                 class={{ topic: true, strong: brought?.topic }}
-                data-whole={isTopicKept ? undefined : ''}
-                data-sinks={isTopicKept ? '' : undefined}
-                data-stays={isUnderRecord ? '' : undefined}
+                {...lift ? { 'data-whole': '' } : reason}
               >
                 {topic}
               </span>
@@ -635,6 +638,15 @@
     }
   }
 
+  /* Even alone in its line the reason is too long: it takes two. */
+  .facts:not(.placed):global([data-broken~='sunk']) [data-sinks] {
+    flex: none;
+    /* The numbers behind it stay clipped, until they get a line of their own. */
+    max-width: calc(100% - var(--gap) - 1px);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
   .swarm {
     display: flex;
     flex: none;
@@ -787,6 +799,12 @@
   /* Where the votes and the comments have no room at the end of a line, they have one of their own. */
   .facts:global([data-broken~='clipped']) > .counts {
     flex: 0 0 100%;
+  }
+
+  /* What stands above them breaks, and its last line is short. More room they never take there. */
+  .facts:global([data-broken~='beside']) > .counts {
+    flex: 0 0 var(--room);
+    margin: -18px 0 0 calc(100% - var(--room));
   }
 
   /* What was found has the line above for itself. */

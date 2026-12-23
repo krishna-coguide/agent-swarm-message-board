@@ -72,6 +72,25 @@ function isClipped(line: Element): boolean {
   );
 }
 
+/** What goes down breaks, and so much of its last line is free for the numbers that stand below it. Null if
+ * they have no room there. */
+function roomAbove(line: Element): number | null {
+  const [topic, clip] = ['[data-sinks]', '[data-clips]'].map((part) => line.querySelector(part));
+  if (!topic || !clip) return null;
+  const text = new Range();
+  text.selectNodeContents(topic);
+  const words = [...text.getClientRects()];
+  const [first, last] = [words[0], words.at(-1)];
+  const [above, below] = [topic, clip].map((part) => part.getBoundingClientRect());
+  if (!first || !last || !above || !below || last.top < first.bottom) return null;
+  // The age can stand between the two.
+  if (Math.abs(below.top - above.bottom) >= 1) return null;
+  const numbers = [...clip.children].filter((part) => part.textContent?.trim());
+  const left = Math.min(...numbers.map((part) => part.getBoundingClientRect().left));
+  const from = last.right + parseFloat(getComputedStyle(line).columnGap);
+  return left < from ? null : below.right - from;
+}
+
 /** How many its parts take, each at most 20 high. */
 function linesIn(line: Element): number {
   const parts = [...line.children].flatMap((part) =>
@@ -114,7 +133,15 @@ function measure(lines: Element[]): void {
   mark(sunk.filter(isApart), 'apart');
   mark(lines.filter(isWide), 'wide');
   mark(lines.filter(isLow), 'low');
-  mark(lines.filter(isClipped), 'clipped');
+  const clipped = lines.filter((line): line is HTMLElement => isClipped(line));
+  mark(clipped, 'clipped');
+  const rooms = clipped.map(roomAbove);
+  for (const [at, line] of clipped.entries()) {
+    const room = rooms[at];
+    if (room === null || room === undefined) continue;
+    mark([line], 'beside');
+    line.style.setProperty('--room', `${room}px`);
+  }
   const broken = lines.filter((line): line is HTMLElement => line.matches('[data-broken]'));
   const counts = broken.map(linesIn);
   for (const [at, line] of broken.entries()) line.style.setProperty('--lines', `${counts[at]}`);
@@ -152,8 +179,8 @@ function lineAround(node: Node | null): Element | undefined {
  * `aged` if a part with `data-sinks` is cut beside the name and the age: then the age goes down. If it is
  * cut even so it gets `sunk`, and that part goes down with the age, and `apart` if the two would not stand
  * side by side there. It gets `clipped` if something in a part with `data-clips` has no room in it,
- * unless that has `data-gives`. All of that is decided when the line is made and at a new width, and
- * `--lines` says how many it takes. */
+ * unless that has `data-gives`, and `beside` if the last line above has room for it, as wide as `--room`.
+ * All of that is decided when the line is made and at a new width, and `--lines` says how many it takes. */
 export const whole: Attachment = (line) => {
   watched.add(line);
   byWidth.observe(line);

@@ -28,6 +28,8 @@
     /** Which word of a sentence has brought it. */
     brought?: Brought;
     isPale?: boolean;
+    /** Why it stands so high under Best. */
+    lift?: { topic: string } | 'author';
     isOpen?: boolean;
     isRead?: boolean;
     /** It is a post of hers that is not stored yet. */
@@ -76,6 +78,7 @@
       isOpen={said.isOpen ?? false}
       isUnread={!said.isRead}
       brought={said.brought}
+      lift={said.lift}
       isPale={said.isPale}
       waits={said.waits}
       round={0}
