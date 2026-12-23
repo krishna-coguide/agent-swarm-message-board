@@ -239,6 +239,8 @@
     // The page it leads to is the one that lies under it.
     if (width === 'phone' && isUnfolded && target.closest('a')?.href === location.href) {
       event.preventDefault();
+      // It is "All topics" then, and shows them all.
+      finding?.hear('');
       history.back();
     }
     const row = target.closest<HTMLAnchorElement>('.frame > :not(main) a');
