@@ -402,6 +402,7 @@
               <Place
                 board={shown}
                 boards={isStill ? [shown] : together.boards}
+                swarms={known}
                 {choice}
                 feed={view.source.name}
                 {view}

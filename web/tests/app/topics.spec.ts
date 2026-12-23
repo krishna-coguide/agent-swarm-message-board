@@ -4,6 +4,7 @@
 import { expect, type Page } from '@playwright/test';
 import { Server } from '../board/server';
 import { scrollTo, T, test, waitOnce } from '../board/swarms';
+import { later } from '../press';
 
 // The page of all topics of one swarm, for whoever is in several.
 
@@ -288,12 +289,42 @@ test('on the phone her swarms lie over the page, which stays as it is', async ({
     await expect(yours).toBeHidden();
     await expect(page).toHaveURL('/s/platform/topics');
     expect(await place(page)).toBe(200);
+    await later(page);
   }
   expect(asked()).toBe(before);
   await page.getByRole('button', { name: 'Other swarms' }).click();
   await yours.getByRole('link', { name: 'support' }).click();
   await expect(page).toHaveURL('/s/support/topics');
   await expect(yours).toBeHidden();
+});
+
+test.describe('by finger', () => {
+  test.use({ viewport: { width: 390, height: 792 }, hasTouch: true });
+  for (const [on, part] of [
+    ['the name', (page: Page) => head(page)],
+    ['the arrow', (page: Page) => page.getByRole('button', { name: 'Other swarms' })],
+  ] as const)
+    test(`a double tap on ${on} opens the list of her swarms, and leaves it open`, async ({
+      page,
+      swarms,
+    }) => {
+      fill(swarms);
+      await page.goto('/s/platform/topics');
+      await expect(total(page)).toHaveText('90');
+      const place = await part(page).boundingBox();
+      if (!place) throw new Error('It has no place.');
+      const at = [place.x + place.width / 2, place.y + place.height / 2] as const;
+      const yours = page.getByRole('navigation', { name: 'Topics of your swarms' });
+      await page.touchscreen.tap(...at);
+      await expect(yours).toBeVisible();
+      await page.clock.runFor(180);
+      await page.touchscreen.tap(...at);
+      await page.clock.runFor(180);
+      await expect(yours).toBeVisible();
+      await later(page);
+      await page.touchscreen.tap(...at);
+      await expect(yours).toBeHidden();
+    });
 });
 
 test('on the phone "Topics" below her own page empties the field too', async ({ page, swarms }) => {

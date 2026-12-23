@@ -4,8 +4,12 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import type { Board } from '../board/board';
+  import { followedIn, isTwice } from '../frame/followed';
   import { FOLLOWING } from '../frame/leads';
+  import type { Swarm } from '../frame/swarm';
+  import type { Width } from '../frame/width';
   import { getNow } from '../parts/clock.svelte';
+  import BackLine from '../parts/BackLine.svelte';
   import Offline from '../parts/Offline.svelte';
   import { begunIn } from '../parts/said';
   import { addressOf, type View } from '../router';
@@ -31,12 +35,14 @@
   import { isMany } from './sentence';
   import { longestOf, type Moment, smallLineOf } from './smallLine';
   import SmallLine from './SmallLine.svelte';
+  import Whose from './Whose.svelte';
 
   type Props = {
     board: Board;
     /** Of all her swarms. */
     boards: readonly Board[];
-    isPhone: boolean;
+    swarms: readonly Swarm[];
+    width: Width;
     choice: Choice;
     reading: Reading;
     view: View;
@@ -54,6 +60,8 @@
     isFollowing: boolean;
     /** Twenty feeds with a name, and nothing followed: only by ending one she has room. */
     isCrowded: boolean;
+    /** No list lies behind the open sentence. */
+    isAlone: boolean;
     /** The list stays whole below the open sentence. */
     isLiving: boolean;
     /** Where she came from, for the phone. */
@@ -66,7 +74,8 @@
   let {
     board,
     boards,
-    isPhone,
+    swarms,
+    width,
     choice,
     reading,
     view,
@@ -78,6 +87,7 @@
     out,
     isFollowing,
     isCrowded,
+    isAlone,
     isLiving,
     way,
     onopen,
@@ -85,12 +95,32 @@
     letIn,
   }: Props = $props();
 
+  const isPhone = $derived(width === 'phone');
+  /** With one swarm the page says it everywhere else. */
+  const among = $derived(isFollowing && swarms.length > 1 ? { swarm: board.swarm, swarms } : null);
+  // Decided once every swarm that is heard has said which feeds she has there: one that is made while she
+  // reads would move the rows under her eyes. It remembers that itself, as `first` in Place does: a swarm
+  // she enters meanwhile has not said it yet, and what is told would go and come back.
+  let isTold = false;
+  let told: string | null = null;
+  const twin = $derived.by(() => {
+    if (isTold) return told;
+    isTold = swarms.every(
+      ({ name, word }) =>
+        word || boards.some(({ swarm, feeds }) => swarm === name && feeds !== null),
+    );
+    const one = { board, source: { type: 'subscription', name: reading.name } } as const;
+    told = !isFollowing && isTwice(one, followedIn(boards, one)) ? board.swarm : null;
+    return told;
+  });
+
   const now = getNow();
   const texts = $derived(new Texts(board));
   const { fresh: above, earlier: below } = $derived(reading);
   const looked = $derived(reading.before?.looked ?? null);
   const since = $derived(typeof looked === 'number' ? { at: looked } : looked);
   let isFreshBelow = $state(false);
+  let isOfflineBelow = $state(false);
 
   /** The whole feed in the other order: without the line, for it says nothing of what is new. */
   const best = $derived.by(() => {
@@ -190,7 +220,20 @@
 {/snippet}
 {#snippet fresh()}
   {#if !isNearThumb}{@render news()}{/if}
-  <Offline {board} />
+{/snippet}
+<!-- What has no room in the head. The line it goes to is as high without it. -->
+{#snippet lower()}
+  {#if isFreshBelow}{@render fresh()}{/if}
+  {#if isOfflineBelow && board.offlineSince !== null}
+    <div class="fresh">{@render offline()}</div>
+  {/if}
+{/snippet}
+{#snippet loading()}
+  {#if above === null && isOfflineBelow}<div class="loading">{@render offline()}</div>{/if}
+{/snippet}
+{#snippet besideWay()}
+  {#if !isFreshBelow}{@render fresh()}{/if}
+  {#if !isOfflineBelow}{@render offline()}{/if}
 {/snippet}
 
 {#snippet head()}
@@ -198,12 +241,17 @@
     name={nameOf(view)}
     follows={said ?? reading.follows}
     isLarge={isFollowing}
+    {among}
+    {twin}
+    {width}
     isLate={said === null}
     instead={isCrowded && sentence ? why : undefined}
     back={way}
     {newPost}
     {fresh}
+    {offline}
     bind:isFreshBelow
+    bind:isOfflineBelow
     {stands}
     takesFocus={wasOpen}
     onopen={(at) => {
@@ -212,6 +260,13 @@
     }}
     {onbringback}
   />
+{/snippet}
+
+{#snippet whose()}
+  {#if among}
+    {#if isPhone}<BackLine {...way} />{/if}
+    <div class="whose"><Whose {...among} {width} /></div>
+  {/if}
 {/snippet}
 
 {#snippet why()}
@@ -238,7 +293,8 @@
     offered={sentence.offered}
     name={nameOf(view)}
     back={out}
-    beside={isLiving ? (isFreshBelow ? undefined : fresh) : offline}
+    beside={isLiving ? besideWay : offline}
+    title={isAlone && among ? whose : undefined}
     instead={isCrowded ? head : undefined}
     living={isLiving && above ? rows : null}
     end={best ? reading.best.next : reading.end}
@@ -259,6 +315,7 @@
     name={nameOf(view)}
     {beside}
     {head}
+    note={loading}
     isSearch={false}
     places={choice.places}
     place={best ? bestKeyOf(view) : keyOf(view)}
@@ -307,11 +364,11 @@
       isLow={isFreshBelow}
       onchoose={choose}
     >
-      {#if isFreshBelow}{@render fresh()}{/if}
+      {@render lower()}
       {#if isNearThumb}{@render news()}{/if}
     </Orders>
-  {:else if isFreshBelow}
-    <Orders chosen={null}>{@render fresh()}</Orders>
+  {:else if isFreshBelow || isOfflineBelow}
+    <Orders chosen={null}>{@render lower()}</Orders>
   {/if}
   {#if best}
     {@render group(best)}
@@ -344,6 +401,33 @@
     > :global(*) {
       grid-area: 1 / 1;
     }
+  }
+
+  /* Over the blanks, where the line of the rows will be. */
+  .loading {
+    position: relative;
+
+    > :global(span) {
+      position: absolute;
+      top: 0;
+      right: 18px;
+      z-index: 1;
+    }
+  }
+
+  :global(:is([data-width='middle'], [data-width='narrow'])) .loading > :global(span) {
+    right: 14px;
+  }
+
+  /* As high as beside New post. */
+  .whose {
+    position: relative;
+    display: flex;
+    margin: -1px -2px 12px 0;
+  }
+
+  :global([data-width='phone']) .whose {
+    margin: 0 0 12px;
   }
 
   /* As far from the line as the last new row. */

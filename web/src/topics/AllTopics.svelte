@@ -19,7 +19,7 @@
   import Elsewhere from '../parts/Elsewhere.svelte';
   import Offline from '../parts/Offline.svelte';
   import { isCovered } from '../parts/over';
-  import { addressOf, newPostIn, pageAt } from '../router';
+  import { addressOf, newPostIn, pageAt, topicsOf } from '../router';
   import Beside from './Beside.svelte';
   import { Going } from './going.svelte';
   import type { Said, Topics } from './made.svelte';
@@ -288,7 +288,12 @@
         </span>
       {/if}
       {#if isSeveral && isPhone}
-        {#if !isTyped}<Swarms {swarms} at={board.swarm} />{/if}
+        {#if !isTyped}<Swarms
+            {swarms}
+            at={board.swarm}
+            label="Topics of your swarms"
+            leadTo={topicsOf}
+          />{/if}
         <span {@attach atNameEnd}></span>
       {/if}
     </div>

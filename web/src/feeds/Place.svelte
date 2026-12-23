@@ -8,6 +8,7 @@
   import { once } from '../board/once.svelte';
   import type { Room } from '../frame/Frame.svelte';
   import { FOLLOWING } from '../frame/leads';
+  import type { Swarm } from '../frame/swarm';
   import { getNow } from '../parts/clock.svelte';
   import { sleeps } from '../parts/sleeps';
   import { addressOf, goTo, newPostIn, type View } from '../router';
@@ -29,6 +30,8 @@
     board: Board;
     /** Of all her swarms. */
     boards: readonly Board[];
+    /** Those that nobody hears too. */
+    swarms: readonly Swarm[];
     choice: Choice;
     /** Its name. `following` is one of them. */
     feed: string;
@@ -37,7 +40,7 @@
     /** Which file of the open item is read in its place, from 1. */
     file?: number;
   };
-  let { board, boards, choice, feed, view, room, file }: Props = $props();
+  let { board, boards, swarms, choice, feed, view, room, file }: Props = $props();
   const placeOf = (name: string): View => ({
     source: { type: 'subscription', name },
     words: '',
@@ -94,6 +97,8 @@
   /** She follows nothing, has begun nothing and has no room to: then her feeds stand there, until she
    * leaves. */
   let isCrowded = $state(false);
+  /** She followed nothing when it opened, so no list lies behind it. Until she leaves. */
+  let isAlone = $state(false);
   /** The open sentence says what the list of all she follows is made of, so that stays below it, whole. */
   const isLiving = $derived(
     isFollowing &&
@@ -192,6 +197,7 @@
       board.presses.startFrom(at === 'more' ? () => NOTHING : seenAs(shown));
     }
     if (!attend()) return;
+    isAlone = followsNothing;
     isCrowded =
       followsNothing &&
       sentence !== null &&
@@ -318,7 +324,8 @@
       bind:this={listed}
       {board}
       {boards}
-      {isPhone}
+      {swarms}
+      width={room.width}
       {choice}
       {reading}
       {view}
@@ -329,6 +336,7 @@
       sentence={isOpened ? sentence : null}
       {isFollowing}
       {isCrowded}
+      {isAlone}
       {isLiving}
       {way}
       {out}
