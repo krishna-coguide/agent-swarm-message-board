@@ -89,7 +89,7 @@
     isNarrow?: boolean;
     search: Search;
     /** The feed is headed by its swarm. */
-    isSeveral?: boolean;
+    isSeveral: boolean;
     letIn: () => void;
   };
   let {
@@ -102,7 +102,7 @@
     isPhone,
     isNarrow = false,
     search,
-    isSeveral = false,
+    isSeveral,
     letIn,
   }: Props = $props();
 

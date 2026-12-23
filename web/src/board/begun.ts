@@ -162,8 +162,7 @@ export function dropBegun(id: string, isOnItsWay: boolean): void {
 export const namesOf = (id: string): Remembered[] =>
   (pointed().get(id) ?? []).map(({ who }) => who);
 
-export const isIn = (who: Remembered) =>
-  swarms().some(({ swarm, name }) => swarm === who.swarm && name === who.name);
+export const isIn = (who: Remembered) => swarms().some((one) => isSame(one, who));
 
 /** Without its place, if she is no longer there under that name. Topics are names in one swarm, and a
  * post by its number too. */

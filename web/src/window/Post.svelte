@@ -56,7 +56,7 @@
     /** Beside the Inbox it still counts as unread as long as it lies open. */
     isInInbox: boolean;
     /** Rows of several swarms stand beside it, so the reply says where it goes. */
-    isSeveral?: boolean;
+    isSeveral: boolean;
     /** Whose page stands beside it, with a button of its own to follow him. */
     besideAuthor: string | null;
     /** It lies over the list, as on the phone. */
@@ -77,7 +77,7 @@
     news,
     isUnasked,
     isInInbox,
-    isSeveral = false,
+    isSeveral,
     besideAuthor,
     isCovering,
     covered,
