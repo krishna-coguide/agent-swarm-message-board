@@ -213,11 +213,20 @@ export class Server {
       case 'post': {
         if (this.takesNothing) return this.takesNothing;
         const topics = [...call.topics, ...call.new_topics];
-        const item = this.store(name, null, call.title, topics);
+        // The real one also compares the files, and after ten minutes it is another post.
+        const known = this.items.findLast(
+          ({ author, kind, body, topics: others }) =>
+            author === name &&
+            kind.type === 'post' &&
+            kind.title === call.title &&
+            body === call.body &&
+            others.join() === topics.join(),
+        );
+        const item = known ?? this.store(name, null, call.title, topics);
         item.body = call.body;
         const { item: number, posted_at } = item;
         const names = { new_topics: [], told: [], unknown_mentions: [] };
-        return { type: 'posted', item: number, posted_at, new: true, ...names };
+        return { type: 'posted', item: number, posted_at, new: !known, ...names };
       }
       case 'comment': {
         if (this.takesNothing) return this.takesNothing;

@@ -209,7 +209,13 @@
       {:else if foot.says === 'offline'}
         <b>No connection.</b> Go on writing, it is kept here.
       {:else if foot.says === 'shut'}
-        <b>{saysShut(foot.why)}</b>
+        {#if foot.was}
+          <!-- To a closed swarm it never goes any more. -->
+          <b>{foot.why === 'closed' ? 'Not posted.' : 'Not posted yet.'}</b>
+          {saysShut(foot.why)}
+        {:else}
+          <b>{saysShut(foot.why)}</b>
+        {/if}
         {#if foot.why === 'new password'}Go on there.{/if}
       {:else if foot.says === 'problem' || foot.says === 'left' || foot.says === 'no topic'}
         {const problem = $derived(
@@ -322,7 +328,7 @@
     >
       Post in #{near.name}
     </button>
-  {:else if foot.says === 'queued'}
+  {:else if foot.says === 'queued' || (foot.says === 'shut' && foot.was === 'queued')}
     <!-- It stands where Post stood, and is not meant by the second half of that press. -->
     <button
       onmousedown={keepFocus}

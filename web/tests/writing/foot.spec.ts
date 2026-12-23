@@ -64,6 +64,15 @@ test('what became of a post is never said better than it is known', () => {
   const late = { code: 'over_limit', limit: 'items', seconds: 9 } as const;
   expect(after({ type: 'refused', refusal: { code: 'cannot_store' } }).says).toBe('refused');
   expect(after({ type: 'refused', refusal: late })).toMatchObject({ says: 'late', canRetry: true });
+  for (const sent of [
+    { type: 'refused', refusal: late },
+    { type: 'queued', limit: 'items', until: 9, isAgain: false },
+  ] as const)
+    expect(footOf({ ...WRITTEN, shut: 'new key', sent })).toEqual({
+      says: 'shut',
+      why: 'new key',
+      was: sent.type,
+    });
   // On its way without a connection it would no longer be known that it is not there.
   expect(after({ type: 'refused', refusal: late }, true)).toMatchObject({ canRetry: false });
   const near = { code: 'near_topic', topic: 'exports', near: NEAR } as const;

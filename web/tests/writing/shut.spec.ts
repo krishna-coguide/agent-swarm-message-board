@@ -74,16 +74,20 @@ test('that server is newer than this page: only loading it again helps, and it s
   await expect(text(page)).toHaveValue('I call them.');
 });
 
-test('its file waits too, and still she hears why nothing goes', async ({
-  page,
-  swarms: { support },
-}) => {
-  await write(page);
+async function addPlan(page: Page): Promise<void> {
   const chooser = page.waitForEvent('filechooser');
   await button(page, 'File').click();
   await (
     await chooser
   ).setFiles({ name: 'plan.txt', mimeType: 'text/plain', buffer: Buffer.from('ten') });
+}
+
+test('its file waits too, and still she hears why nothing goes', async ({
+  page,
+  swarms: { support },
+}) => {
+  await write(page);
+  await addPlan(page);
   await expect(button(page, 'Post to support')).toBeEnabled();
   support.onHello = () => false;
   await support.cut();
@@ -246,9 +250,12 @@ for (const [word, { refusal, says, next, way }] of Object.entries(BARRED))
 test('closed while a post is on its way: it goes nowhere, and she can take her words along', async ({
   page,
   context,
+  browserName,
   swarms: { support },
 }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  // No other browser lets a test read what is in the clipboard.
+  const canRead = browserName === 'chromium';
+  if (canRead) await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await write(page);
   support.refusal = { code: 'swarm_closed' };
   support.onAnswer = ({ type }) => type !== 'post';
@@ -258,10 +265,104 @@ test('closed while a post is on its way: it goes nowhere, and she can take her w
   await expect(foot).toContainText('It may be there already. Your words are kept in the Feed.');
   await button(page, 'Copy your words').click();
   await expect(button(page, 'Copied')).toBeVisible();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-    'Two schools\nI call them.',
-  );
+  if (canRead)
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      'Two schools\nI call them.',
+    );
   await expect(foot.getByRole('button')).toHaveCount(1);
+});
+
+const FULL: Refusal = { code: 'over_limit', limit: 'items', seconds: 600 };
+
+const posts = ({ calls }: Server) => calls.filter(({ type }) => type === 'post');
+async function writeAndWait(page: Page, support: Server): Promise<void> {
+  await write(page);
+  await addPlan(page);
+  support.takesNothing = FULL;
+  await button(page, 'Post to support').click();
+  await expect(button(page, 'Take back')).toBeVisible();
+}
+const letIn = async (page: Page, support: Server) => {
+  support.takesNothing = null;
+  support.refusal = null;
+  await page.evaluate(() => void window.together.session('support').connect());
+};
+
+for (const [word, refusal, says, way] of [
+  ['new key', { code: 'key_changed' }, 'support has a new key.', 'Go in'],
+  ['signed out', { code: 'bad_credential' }, 'support needs your password again.', 'Sign in'],
+  ['too many open', TEN, 'support is open ten times as dana.', null],
+] as [string, Refusal, string, string | null][])
+  test(`${word} while a post waits for its hour: she hears why, and once she is in it goes by itself`, async ({
+    page,
+    swarms: { support },
+  }) => {
+    await writeAndWait(page, support);
+    support.refusal = refusal;
+    await support.cut();
+    await comesTo(page, `Not posted yet. ${says}`);
+    await expect(button(page, 'Take back')).toBeVisible();
+    if (way) {
+      await button(page, way).click();
+      await expect(page.getByRole('note')).toHaveText('the door of support');
+    }
+    await letIn(page, support);
+    await expect(page.locator('footer')).toContainText('it posts by itself.');
+    expect(posts(support)).toHaveLength(1);
+    await page.clock.fastForward('11:00');
+    await page.clock.runFor(10_000);
+    await expect.poll(() => posts(support).length).toBe(2);
+  });
+
+test('closed while a post waits for its hour: it goes to another swarm with all that is in it', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  platform.store('heron', null, 'releases', ['releases']);
+  await writeAndWait(page, support);
+  support.turnOut({ code: 'swarm_closed' });
+  await expect(page.locator('footer')).toContainText('Not posted. support is closed.');
+  await expect(page.locator('footer')).toContainText('Only you see this so far.');
+  await button(page, 'Choose another topic').click();
+  await button(page, 'releases in platform').click();
+  await button(page, 'Post to platform').click();
+  await expect.poll(() => posts(platform).length).toBe(1);
+  expect(posts(platform)).toMatchObject([
+    {
+      title: 'Two schools',
+      body: expect.stringContaining('I call them.'),
+      topics: ['releases'],
+      files: [{ name: 'plan.txt' }],
+    },
+  ]);
+  expect(await page.evaluate(() => window.together.wordsIn('support').length)).toBe(0);
+});
+
+test('closed while a post waits for its hour, and later open again: it goes only by her own hand', async ({
+  page,
+  swarms: { support },
+}) => {
+  await writeAndWait(page, support);
+  await button(page, 'Close').click();
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('');
+  support.turnOut({ code: 'swarm_closed' });
+  await expect.poll(() => page.evaluate(() => window.together.silent.length)).toBe(1);
+  await letIn(page, support);
+  await expect.poll(() => page.evaluate(() => window.together.boards.length)).toBe(2);
+  // Its hour is over, and its line is there.
+  await page.clock.fastForward('11:00');
+  await button(page, 'Close').click();
+  await expect(text(page).first()).toHaveValue('I call them.');
+  await expect(page.locator('footer')).toContainText('Not posted yet.');
+  const again = button(page, 'Post to support');
+  await expect(async () => {
+    await page.clock.runFor(1_000);
+    await expect(again).toBeEnabled({ timeout: 250 });
+  }).toPass();
+  await page.clock.runFor(10_000);
+  expect(posts(support)).toHaveLength(1);
+  await again.click();
+  await expect.poll(() => posts(support).length).toBe(2);
 });
 
 test('her other name there never goes, whatever room there is', async ({

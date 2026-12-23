@@ -30,8 +30,8 @@ export type Foot =
   /** The words of a draft lie there from an earlier time. `missing` is what they need, in words. */
   | { says: 'left'; missing: string | null }
   | { says: 'thrown away'; isFileRefused: boolean }
-  /** Nobody is let in where it is to go. */
-  | { says: 'shut'; why: Shut }
+  /** Nobody is let in where it is to go. `was`: it was sent before, and not taken. */
+  | { says: 'shut'; why: Shut; was: 'queued' | 'refused' | null }
   /** The same, and nothing is known of it yet. */
   | { says: 'waits' }
   | { says: 'offline' }
@@ -73,6 +73,9 @@ export function footOf(facts: Facts): Foot {
   const { sent, told, nobody, missed, above } = facts;
   // On its way it has its board, so something is known of its swarm.
   const shut = facts.shut === 'unknown' ? null : facts.shut;
+  // Also of one that waits for its hour: before she is let in it goes nowhere.
+  if (shut && (sent?.type === 'queued' || sent?.type === 'refused'))
+    return { says: 'shut', why: shut, was: sent.type };
   switch (sent?.type) {
     // The page of a stored post has no foot. Until it stands there, nothing changes.
     case 'stored':
@@ -106,7 +109,7 @@ export function footOf(facts: Facts): Foot {
     return { says: 'left', missing: facts.problem ?? (facts.topics > 0 ? null : ask) };
   if (facts.isThrownAway) return { says: 'thrown away', isFileRefused: facts.isFileRefused };
   if (facts.shut === 'unknown') return { says: 'waits' };
-  if (shut) return { says: 'shut', why: shut };
+  if (shut) return { says: 'shut', why: shut, was: null };
   if (facts.isOffline) return { says: 'offline' };
   if (facts.problem) return { says: 'problem', problem: facts.problem };
   if (facts.unfinished) return { says: 'unfinished', topic: facts.unfinished };
