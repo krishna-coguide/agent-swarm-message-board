@@ -89,8 +89,14 @@ export function wayInto(url: URL, last: string | null, mine: readonly string[]):
       : newPostIn(swarm, open?.swarm === swarm ? open.item : null);
   }
   const open = openIn(url);
-  const at = open?.swarm ?? keptIn(url);
+  const kept = keptIn(url);
+  const at = open?.swarm ?? kept;
   const beside = WINDOW.exec(url.pathname)?.groups;
+  // She has signed out of it, and none of its posts is asked for.
+  if (kept !== null && mine.length > 0 && !mine.includes(kept)) {
+    const without = new URL(url.pathname, url);
+    return wayInto(without, last, mine) ?? without.pathname;
+  }
   if (beside?.inbox && at !== null) {
     if (at !== beside.swarm && mine.length > 1 && mine.includes(at)) return null;
     const list = inboxOf(at, at, open?.item);
@@ -314,6 +320,29 @@ export function pressBack(event: MouseEvent, address: string): void {
   if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
   goBackTo(address);
+}
+
+/** For a link out of the door of a swarm. With one of these keys it opens elsewhere, as every link. */
+export function pressOut(event: MouseEvent, address: string, swarm: string): void {
+  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  void leaveFor(address, swarm);
+}
+
+/** Back does not lead to that door again: what she had open in the swarm shows nothing else now. So it
+ * goes back to `address` if that lies behind her, or takes the place of all she had open there last. */
+async function leaveFor(address: string, swarm: string): Promise<void> {
+  if (!('navigation' in window)) return goTo(address, 'replace');
+  const { href } = new URL(address, location.href);
+  const behind = navigation.entries().slice(0, navigation.currentEntry?.index);
+  const there = behind.findLast(({ url, sameDocument }) => sameDocument && url === href);
+  if (there) return void navigation.traverseTo(underneath(there).key);
+  const isInside = ({ url, sameDocument }: NavigationHistoryEntry) =>
+    sameDocument && url !== null && new URL(url).pathname.startsWith(`/s/${swarm}/`);
+  const first = behind[behind.findLastIndex((entry) => !isInside(entry)) + 1];
+  // If that comes to nothing, she still gets out.
+  if (first) await navigation.traverseTo(first.key).finished?.catch(() => {});
+  goTo(address, 'replace');
 }
 
 /** Out of something, to what lies behind it. If she came from there it is the browser's Back, and
