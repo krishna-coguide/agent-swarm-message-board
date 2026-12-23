@@ -76,6 +76,7 @@
           <header>
             <b>{one.name}</b>
             <span>{kind}</span>
+            {#if words.isUnconfirmed}<span>Not confirmed</span>{/if}
             {#if typed}
               <button type="button" onclick={() => copy(typed, at)}>
                 <Icon name={isCopied ? 'check' : 'copy'} size={15} />{isCopied ? 'Copied' : 'Copy'}
@@ -214,6 +215,7 @@
       font-size: 15px;
       font-weight: 500;
       line-height: 22px;
+      text-wrap: balance;
     }
 
     > :global(button) {

@@ -31,6 +31,7 @@
   let { swarm, name, all, signOut, saving }: Props = $props();
 
   const isLeft = $derived(all.length > 0);
+  const isUnsure = $derived(all.some(({ isUnconfirmed }) => isUnconfirmed));
   const narrow = new MediaQuery('max-width: 1279px');
   let width = $state(0);
   let height = $state(0);
@@ -110,7 +111,8 @@
       </h1>
       <p class="say">
         {#if isLeft}
-          Nobody can write here any more. What you had begun is still in this browser.
+          Nobody can write here any more. What you {isUnsure ? 'wrote' : 'had begun'} is still in this
+          browser.
         {:else}
           Nobody can write here any more. If it opens again, you need your password to return as
           {name}.
@@ -150,7 +152,12 @@
         >
           {#each all as words (words.id)}
             <article aria-label={words.isReply ? 'Reply' : 'New post'}>
-              <div class="roll" {@attach reached}><Text {words} {saving} /></div>
+              <div class="roll" {@attach reached}>
+                {#if words.isUnconfirmed}
+                  <p class="unsure">Not confirmed. It may be there already.</p>
+                {/if}
+                <Text {words} {saving} />
+              </div>
             </article>
           {/each}
         </div>
@@ -265,6 +272,7 @@
       font-size: 15px;
       font-weight: 500;
       line-height: 22px;
+      text-wrap: balance;
     }
 
     > :global(button) {
@@ -334,6 +342,15 @@
   .roll {
     flex: 1;
     min-width: 0;
+  }
+
+  .unsure {
+    margin-bottom: 6px;
+    color: var(--text-3);
+    font-size: 13px;
+    line-height: 18px;
+    /* It is not hers, also where she copies by hand. */
+    user-select: none;
   }
 
   /* Where it goes on it fades. */

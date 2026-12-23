@@ -16,25 +16,33 @@
   import { clearOver, lay } from './parts/over';
   import { isMarked, mark, onForgotten, openedLast, swarms } from './remembered';
   import { addressOf, goTo, type Page, signInAt, type View } from './router';
+  import { signingOut, type SigningOut } from './signOut';
   import Swarm from './Swarm.svelte';
+  import AtDoor from './unheard/AtDoor.svelte';
+  import type { Saving } from './unheard/saving.svelte';
+  import { isClosed } from './unheard/says';
+  import type { Common } from './window/common.svelte';
 
   type Props = {
     page: Exclude<Page, { type: 'unknown' | 'all' | 'newAmong' }>;
     together: LiveTogether;
     /** At `/enter`, once the key has said which swarm it opens. */
     onfound: (swarm: string) => void;
-    /** The feed of all swarms was pressed, so what waits there comes in. */
-    onall?: () => void;
+    /** What she sees of all her swarms together. */
+    common: () => Common;
+    saving: Saving;
     /** Before the page of all swarms: she is in at this one already, and the door only asks whether she
      * has saved her password. Called when nothing is asked any more. */
     onanswered?: () => void;
   };
-  let { page, together, onfound, onall = () => {}, onanswered }: Props = $props();
+  let { page, together, onfound, common, saving, onanswered }: Props = $props();
 
   // Long enough that an ordinary slow start stays still.
   const LATE_MS = 1000;
 
   const FEED: View = { source: { type: 'swarm' }, words: '', item: null };
+
+  const CLOSED = { code: 'swarm_closed' } as const;
 
   const CROWD = { code: 'over_limit', limit: 'connections', seconds: 0 } as const;
 
@@ -62,8 +70,22 @@
       ? session.crowd
       : null,
   );
+  /** Who has pressed at the door of a closed swarm. The line can say something else: her cookie may have
+   * expired. */
+  let turnedAway = $state<string | null>(null);
   /** Why the door is shut. A page that is too old could not open it. */
-  const shutOut = $derived(refusal === 'unexpected' || isTooOld ? null : refusal);
+  const shutOut = $derived.by(() => {
+    if (turnedAway !== null && !board) return CLOSED;
+    return refusal === 'unexpected' || isTooOld ? null : refusal;
+  });
+  /** She has a name in the closed swarm, and its door shows what she had begun. Not in place of a password
+   * that stands at the door, and not once another tab has signed in another name. */
+  const outside = $derived.by(() => {
+    const one = together.silent.find(({ swarm }) => swarm === session?.swarm);
+    if (!one) return null;
+    const isHers = turnedAway === null ? !isAtDoor && isClosed(one) : one.name === turnedAway;
+    return isHers ? one : null;
+  });
 
   const place = $derived(
     page.type === 'door' && session
@@ -176,6 +198,18 @@
       return made;
     },
     drop,
+    closed(name: string) {
+      const who = swarms().find(({ swarm }) => swarm === page.swarm);
+      // Anybody else reads nothing here of whoever is remembered, also not after loading the page anew.
+      if (who?.name !== name) return false;
+      turnedAway = name;
+      // The door stays until the line says more. If the swarm has opened again meanwhile, she is in.
+      isAtDoor = false;
+      isIn = true;
+      open(who.swarm);
+      goTo(addressOf(who.swarm, FEED), 'replace');
+      return true;
+    },
   };
 
   /** From the menu. The door comes once the server has taken the new password. */
@@ -256,12 +290,30 @@
     if (page.type === 'door') goTo(addressOf(swarm, FEED), 'replace');
   }
 
+  /** She has signed out of the closed swarm. If it was her last one, its door stays, as strangers see it. */
+  function leaveClosed(): void {
+    if (swarms().length > 0) goTo('/', 'replace');
+  }
+  const signOut = $derived.by((): SigningOut | null => {
+    if (!outside) return null;
+    const leaving = signingOut(together, [outside.swarm], swarms().length > 1);
+    return {
+      ...leaving,
+      async out(swarm) {
+        const isOut = await leaving.out(swarm);
+        if (isOut) leaveClosed();
+        return isOut;
+      },
+    };
+  });
+
   // Another tab has signed out, and forgotten everything already.
   $effect(() => {
     const swarm = session?.swarm;
     if (swarm === undefined) return;
     return onForgotten(swarm, () => {
       if (onanswered) leaveDoor();
+      else if (typeof shutOut === 'object' && shutOut?.code === CLOSED.code) leaveClosed();
       else goTo(signInAt(swarm), 'replace');
     });
   });
@@ -286,21 +338,34 @@
     style:top={isBehind ? null : `${-scrolled}px`}
   >
     {#key crowd !== null}
-      <Door
-        swarm={page.swarm ?? session?.swarm ?? null}
-        refusal={crowd ? CROWD : shutOut}
-        isBack={page.type === 'door' && page.isBack}
-        wasIn={writing !== null}
-        {isLate}
-        {isFirst}
-        hasRoom={crowd === 'gone'}
-        joined={letIn}
-        {enter}
-        {inside}
-        renewal={crowd ? null : (renewal ?? asked)}
-        isAway={session?.isAway}
-        waitsForTab={session?.waitsForTab}
-      />
+      {#if outside && signOut}
+        <!-- A question that dana was asked is none for moss, who has signed in in another tab. -->
+        {#key outside.name}
+          <AtDoor
+            swarm={outside.swarm}
+            name={outside.name}
+            all={together.wordsIn(outside.swarm)}
+            {signOut}
+            {saving}
+          />
+        {/key}
+      {:else}
+        <Door
+          swarm={page.swarm ?? session?.swarm ?? null}
+          refusal={crowd ? CROWD : shutOut}
+          isBack={page.type === 'door' && page.isBack}
+          wasIn={writing !== null}
+          {isLate}
+          {isFirst}
+          hasRoom={crowd === 'gone'}
+          joined={letIn}
+          {enter}
+          {inside}
+          renewal={crowd ? null : (renewal ?? asked)}
+          isAway={session?.isAway}
+          waitsForTab={session?.waitsForTab}
+        />
+      {/if}
     {/key}
   </div>
 {/if}
@@ -314,7 +379,8 @@
       {morning}
       {renewing}
       {seat}
-      {onall}
+      {common}
+      {saving}
       uncover={() => (seat = null)}
     />
   </div>

@@ -34,7 +34,9 @@ const lines = (page: Page, at = 0) =>
     .nth(at)
     .evaluate((row) => {
       const [box, seen] = [row.getBoundingClientRect(), new Map<number, string[]>()];
-      const parts = row.querySelectorAll('.facts b, .topic, .swarm, .badly, time, .most, .count');
+      const parts = row.querySelectorAll(
+        '.facts b, .topic, .swarm, .badly, time, .until, .most, .count',
+      );
       for (const part of parts) {
         const { top, bottom, width } = part.getBoundingClientRect();
         const around = part.parentElement?.getBoundingClientRect();
@@ -134,6 +136,133 @@ test('in the narrowest list the longest name stands whole, and its age goes down
   expect(await lines(page, 1)).toEqual([LONG, 'customer-support 26 min', '7 2']);
   for (const name of await page.locator('.facts > b').all())
     expect(await name.evaluate((one) => one.scrollWidth <= one.clientWidth)).toBe(true);
+});
+
+test('beside the longest swarm the age of the longest name has a line of its own, inside the row', async ({
+  page,
+}) => {
+  const swarm = 'payments-reconciliation-europe-2';
+  const quiet = { author: LONG, title: 'Who is here?', swarm, minutes: 48 };
+  const rows = [quiet, { ...quiet, waits: '18:55' }, { ...quiet, up: 2, down: 9 }];
+  await open(page, 'narrow', 284, ...rows, { ...quiet, swarm: 'support', waits: '18:55' });
+  expect(await lines(page, 0)).toEqual([LONG, swarm, '48 min']);
+  expect(await lines(page, 1)).toEqual([LONG, swarm, 'Waits until 18:55']);
+  expect(await lines(page, 2)).toEqual([LONG, swarm, '48 min Most disagree 7']);
+  expect(await lines(page, 3)).toEqual([LONG, 'support Waits until 18:55']);
+  const [one, two, three, four] = await page
+    .locator('.row')
+    .evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
+  expect([two, three]).toEqual([one, one]);
+  expect(one).toBe((four ?? 0) + 20);
+});
+
+test('a swarm wider than the narrowest list breaks at its hyphens, and is all to be seen', async ({
+  page,
+}) => {
+  const [one, other] = ['communication-warmup-models-team', 'communication-warmup-models-teas'];
+  const quiet = { author: LONG, title: 'Who is here?', swarm: one, minutes: 48 };
+  const on = 'We told a hotel in Porto it would be fixed today';
+  await open(
+    page,
+    'narrow',
+    284,
+    quiet,
+    { ...quiet, swarm: other, up: 2, down: 9 },
+    { ...FAR, swarm: one, up: 0, comments: 0 },
+    { ...COMMENT, swarm: one, on, up: 1, down: 4 },
+    { ...RATED, swarm: 'm'.repeat(32) },
+    { ...quiet, swarm: 'payments-reconciliation-europe-2' },
+  );
+  expect(await lines(page, 0)).toEqual([LONG, one, '48 min']);
+  expect(await lines(page, 1)).toEqual([LONG, other, '48 min Most disagree 7']);
+  expect(await lines(page, 2)).toEqual(['mail-desk promises 2 h', one]);
+  expect(await lines(page, 3)).toEqual([`${LONG} 1 h`, one, 'Most disagree']);
+  const swarms = await page.locator('.swarm').evaluateAll((all) =>
+    all.map((swarm) => {
+      const text = new Range();
+      text.selectNodeContents(swarm.lastChild ?? swarm);
+      const line = swarm.parentElement?.getBoundingClientRect();
+      const parts = [...text.getClientRects()];
+      const isInside = parts.every(({ right }) => right <= (line?.right ?? 0));
+      return [parts.length, isInside];
+    }),
+  );
+  expect(swarms).toEqual([
+    [2, true],
+    [2, true],
+    [2, true],
+    [2, true],
+    [2, true],
+    [1, true],
+  ]);
+  const heights = await page
+    .locator('.row')
+    .evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
+  expect(heights[0]).toBe((heights[5] ?? 0) + 20);
+});
+
+test('an age without room beside the record of its author takes a line that the row has', async ({
+  page,
+}) => {
+  const rating = { good: 0, bad: 0, badly: true };
+  const swarm = 'payments-reconciliation-europe-2';
+  const wide = 'communication-warmup-models-team';
+  const rated = { ...FAR, author: LONG, rating, minutes: 48, swarm };
+  await open(page, 'narrow', 284, rated, { ...rated, swarm: wide });
+  const record = 'Badly rated by trusted members';
+  expect(await lines(page, 0)).toEqual([LONG, record, '48 min', swarm, '7 2']);
+  expect(await lines(page, 1)).toEqual([LONG, record, '48 min', wide, '7 2']);
+});
+
+test('what was found in the text of a post has a line, and the swarm stands below it', async ({
+  page,
+}) => {
+  const told = {
+    ...PORTO,
+    up: 0,
+    comments: 0,
+    title: 'The mint one',
+    opening: 'We told a hotel in Porto. They wait.',
+  };
+  const wide = 'communication-warmup-models-team';
+  const rows = [
+    PORTO,
+    told,
+    { ...told, swarm: wide },
+    { ...told, author: LONG, swarm: wide, rating: RATED.rating },
+    { ...COMMENT, title: 'Do I write to Porto?', on: 'The mint one' },
+  ];
+  const search = async (width: string, list: number, more = '') => {
+    await open(page, width, list, ...rows);
+    await page.goto(`${page.url()}&words=porto${more}`);
+    await page.evaluate(() => document.fonts.ready);
+  };
+  for (const [width, list] of [
+    ['full', 472],
+    ['phone', 360],
+  ] as const) {
+    await search(width, list);
+    expect((await lines(page, 0)).join(' ')).toContain('support 2 h');
+    expect(await lines(page, 1)).toEqual(['mail-desk', 'support']);
+    expect(await lines(page, 2)).toEqual(['mail-desk', wide]);
+    expect(await lines(page, 3)).toEqual([LONG, '14 good, 22 bad', wide]);
+    expect((await lines(page, 4)).join(' ')).toContain('customer-support');
+    const at = (part: string) =>
+      page
+        .locator('.row')
+        .nth(4)
+        .locator(part)
+        .evaluate((one) => one.getBoundingClientRect().top);
+    expect(await at('.swarm')).toBeLessThan(await at('.under'));
+  }
+  await search('narrow', 284);
+  expect(await lines(page, 2)).toEqual(['mail-desk', wide]);
+  const [post, broken] = await page
+    .locator('.row')
+    .evaluateAll((all) => all.slice(1, 3).map((row) => row.getBoundingClientRect().height));
+  expect(broken).toBe((post ?? 0) + 18);
+  await search('narrow', 284, '&bare');
+  expect(await lines(page, 1)).toEqual(['mail-desk']);
 });
 
 test('a comment says its post below, on two lines at most', async ({ page }) => {

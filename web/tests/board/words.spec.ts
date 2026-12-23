@@ -6,13 +6,19 @@ import { post, silent, T, test } from './swarms';
 
 const words = (page: Page) =>
   page.evaluate(() =>
-    window.together.wordsIn('support').map(({ isReply, title, body, files }) => {
+    window.together.wordsIn('support').map(({ isReply, title, body, files, isUnconfirmed }) => {
       const kept = files.map(({ name, size, source }) => [name, size, source?.size ?? null]);
-      return { isReply, title, body, files: kept };
+      return { isReply, title, body, files: kept, isUnconfirmed };
     }),
   );
 const unkept = (page: Page) => page.evaluate(() => window.together.unkept);
-const REPLY = { isReply: true, title: '', body: 'I can call the hotel', files: [] };
+const REPLY = {
+  isReply: true,
+  title: '',
+  body: 'I can call the hotel',
+  files: [],
+  isUnconfirmed: false,
+};
 
 /** With a file that support has. */
 async function begin(page: Page): Promise<void> {
@@ -33,7 +39,12 @@ async function begin(page: Page): Promise<void> {
   await expect.poll(isReady).toBe(true);
 }
 
-const HOURS = { isReply: false, title: 'Hours', body: '[hours.txt](<hours.txt>)' };
+const HOURS = {
+  isReply: false,
+  title: 'Hours',
+  body: '[hours.txt](<hours.txt>)',
+  isUnconfirmed: false,
+};
 
 test('closed: what she had begun and what was refused, the latest first, also loaded anew', async ({
   page,
@@ -54,7 +65,7 @@ test('closed: what she had begun and what was refused, the latest first, also lo
     const draft = window.together.session('support').board?.draft(1);
     if (draft) draft.body = 'I can call the hotel';
   });
-  const out = { isReply: false, title: 'Out', body: 'It is.', files: [] };
+  const out = { isReply: false, title: 'Out', body: 'It is.', files: [], isUnconfirmed: false };
   const all = (source: number | null) => [
     REPLY,
     out,
@@ -177,10 +188,14 @@ test('a reply with a file and one without an answer are there, blanks and topics
   );
   support.turnOut({ code: 'swarm_closed' });
   await expect(silent(page)).toHaveText(/swarm_closed.*with words of hers/s);
-  expect(await words(page)).toEqual([
-    { isReply: true, title: '', body: 'No answer', files: [] },
-    { isReply: true, title: '', body: '[hours.txt](<hours.txt>)', files: [['hours.txt', 4, 4]] },
-  ]);
+  const all = (source: number | null) => [
+    { ...REPLY, body: 'No answer', isUnconfirmed: true },
+    { ...REPLY, body: '[hours.txt](<hours.txt>)', files: [['hours.txt', 4, source]] },
+  ];
+  expect(await words(page)).toEqual(all(4));
+  await page.reload();
+  await expect(silent(page)).toHaveText(/swarm_closed.*with words of hers/s);
+  expect(await words(page)).toEqual(all(null));
 });
 
 test('the browser has no room: it is there all the same', async ({ page, swarms: { support } }) => {
@@ -228,7 +243,7 @@ test('the last swarm closes: what she began without one is there too, until anot
   await expect(silent(page)).toContainText('with words of hers');
   expect(await words(page)).toEqual([
     { ...HOURS, files: [['hours.txt', 4, 4]] },
-    { isReply: false, title: 'Night shift', body: '', files: [] },
+    { ...HOURS, title: 'Night shift', body: '', files: [] },
   ]);
   expect(await unkept(page)).toBe('file');
   const other = await page.context().newPage();

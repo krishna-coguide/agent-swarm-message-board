@@ -1,7 +1,7 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { Board, List, Thread } from './board/board';
+import type { Board, List, Thread, Together } from './board/board';
 import type { LiveSession } from './board/session.svelte';
 
 const LIST: List = {
@@ -61,3 +61,15 @@ export const silentBoard = (
     throw new Error('nothing is open yet');
   },
 });
+
+/** Since when none of her swarms can be reached, in ms. */
+export function offlineSinceIn({
+  boards,
+  silent,
+}: Pick<Together, 'boards' | 'silent'>): number | null {
+  if (boards.some((board) => board.offlineSince === null)) return null;
+  const since = silent.flatMap(({ silence }) =>
+    silence.type === 'unreached' ? silence.since : [],
+  );
+  return since.length ? Math.max(...since) : null;
+}

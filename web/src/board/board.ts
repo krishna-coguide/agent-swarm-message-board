@@ -111,6 +111,8 @@ export type Words = {
   /** `source` is null once this page has the bytes no longer. A file that was changed on the disk since
    * cannot be read. */
   readonly files: readonly { name: string; size: number; source: Blob | null }[];
+  /** It was sent, and nobody knows whether it is stored. */
+  readonly isUnconfirmed: boolean;
 };
 
 /** A row and the board of its swarm, without which its number says nothing. */

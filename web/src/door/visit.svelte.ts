@@ -88,6 +88,9 @@ export type Inside = {
   make: (name: string) => Promise<Renewal | NoneMade | { refusal: Turned }>;
   /** She does not want it any more. */
   drop: () => void;
+  /** Whoever pressed as `name` may come in, but the swarm is closed. True if her own words are about to
+   * stand here in place of the door. */
+  closed: (name: string) => boolean;
 };
 
 /** One person at the door, from the first letter until going in. */
@@ -758,7 +761,9 @@ export class Visit {
     if (meaning === 'name_taken' || meaning === 'swarm_closed') this.#letGo();
     if (meaning === 'swarm_closed') {
       this.secret = this.credential = this.#password = this.#unconfirmed = '';
-      this.step = { at: 'closed' };
+      this.#renewsIn = null;
+      // It waits for them. That nobody can sign in is no answer to her.
+      if (!this.inside.closed(this.name)) this.step = { at: 'closed' };
       return;
     }
     if (meaning === 'key_changed' && this.as === 'back') {

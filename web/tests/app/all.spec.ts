@@ -392,6 +392,63 @@ test('what stands in the side of a swarm that nobody hears goes one step darker,
   await expect.poll(colours).toEqual([as, as, as, as, as]);
 });
 
+test('in the strip a long word breaks in its middle, and the search of the browser finds it whole', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  const breaks = {
+    documentation: ['documen', 'tation'],
+    notifications: ['notifications'],
+    'release-notes-42': ['release-', 'notes-42'],
+    'commercial-warehouse-management1': ['commercial-', 'warehouse-', 'manage', 'ment1'],
+    refunds: ['refunds'],
+  };
+  for (const [at, name] of Object.keys(breaks).entries())
+    platform.store('heron', null, 'Hours', [name], T + at);
+  support.store('heron', null, 'Hours', ['refunds'], T + 9);
+  for (const server of [platform, support]) server.speaking = ['heron-of-the-northern-lakes'];
+  await page.setViewportSize({ width: 1024, height: 1200 });
+  await page.goto('/');
+  await page.evaluate(() => document.fonts.ready);
+  const linesOf = (part: Element) => {
+    const lines = new Map<number, string>();
+    const walker = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const text = walker.currentNode as Text;
+      for (let at = 0; at < text.length; at += 1) {
+        const letter = new Range();
+        letter.setStart(text, at);
+        letter.setEnd(text, at + 1);
+        const { top } = letter.getBoundingClientRect();
+        lines.set(top, (lines.get(top) ?? '') + letter.toString());
+      }
+    }
+    return [...lines.values()].map((line) => line.trim()).filter(Boolean);
+  };
+  for (const [name, lines] of Object.entries(breaks)) {
+    const topic = lists(page).getByRole('link', { name: new RegExp(`^${name}[, ]`) });
+    await expect(topic.first()).toBeVisible();
+    expect(await topic.first().locator('.name').evaluate(linesOf)).toEqual(lines);
+    const isFound = await page.evaluate((name) => {
+      const find = Reflect.get(window, 'find') as (text: string) => boolean;
+      getSelection()?.removeAllRanges();
+      return find.call(window, name);
+    }, name);
+    expect(isFound).toBe(true);
+  }
+  const isWhole = (rows: Element) =>
+    [...rows.querySelectorAll('a')].every(
+      (row) => row.getBoundingClientRect().right <= rows.getBoundingClientRect().right,
+    );
+  expect(await lists(page).locator('.moving').evaluate(isWhole)).toBe(true);
+  // The name of a bird moves nothing.
+  const row = lists(page).getByRole('link', { name: /^documentation/ });
+  const before = await row.boundingBox();
+  await row.locator('.seat').hover();
+  await expect(row.locator('.who')).toBeVisible();
+  expect(await row.boundingBox()).toEqual(before);
+});
+
 test('payments moves in one swarm and is followed in another: both rows say which, and in platform there is one', async ({
   page,
   swarms: { platform, support },
@@ -834,3 +891,53 @@ test('without room the reply leaves out the swarm, whole, and still says it to w
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(shown).toHaveText('Reply to mail-desk in support');
 });
+
+for (const start of ['/', '/inbox'])
+  test(`nothing stands at ${start} yet, and one swarm never answers: the page says so`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    support.onHello = () => new Promise(() => {});
+    await page.goto(start);
+    const feed = page.locator('section.list');
+    const loading = feed.getByRole('status', { name: 'Loading' });
+    const why = feed.getByText(/^support can't be reached since/);
+    await expect(loading).toBeVisible();
+    // It is never empty without a word.
+    for (let seconds = 0; seconds < 60 && !(await why.isVisible()); seconds += 1) {
+      await waitOnce(page);
+      await expect(loading.or(why)).toBeVisible();
+    }
+    await expect(why).toBeVisible();
+    await expect(loading).toHaveCount(0);
+    await expect(feed.getByText('Nobody has')).toHaveCount(0);
+    // Then the head says it of all.
+    platform.onHello = () => false;
+    await platform.cut();
+    await expect(async () => {
+      await waitOnce(page);
+      await expect(feed.getByText(/^No connection since/)).toBeVisible({ timeout: 100 });
+    }).toPass();
+    await expect(why).toHaveCount(0);
+    await expect(loading).toHaveCount(0);
+  });
+
+for (const start of ['/', '/inbox'])
+  test(`nothing stands at ${start} but why office is closed: that does not wait for another one`, async ({
+    page,
+    swarms: { support },
+  }) => {
+    support.onHello = () => new Promise(() => {});
+    const office = new Server('office');
+    office.refusal = { code: 'swarm_closed' };
+    await office.open(page);
+    await page.addInitScript(() => localStorage.setItem('name/office', 'dana'));
+    await page.goto(start);
+    const feed = page.locator('section.list');
+    await expect(async () => {
+      await waitOnce(page);
+      await expect(feed.getByText(/^office is closed/)).toBeVisible({ timeout: 100 });
+    }).toPass();
+    await expect(feed.getByText(/^support/)).toHaveCount(0);
+    await expect(feed.getByText('Nobody has')).toHaveCount(0);
+  });

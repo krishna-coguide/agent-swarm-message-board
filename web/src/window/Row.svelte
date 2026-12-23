@@ -138,6 +138,12 @@
   {/each}
 {/snippet}
 
+{#snippet when()}
+  <span class={{ when: true, until: waits }} data-stays>
+    {#if waits}Waits until {waits}{:else}<Age at={listed.posted_at} />{/if}
+  </span>
+{/snippet}
+
 {#snippet place()}
   {#if swarm}
     <span class="swarm" data-above>
@@ -182,7 +188,7 @@
       {#if kind.type === 'comment' && swarm}
         <b data-breaks>{listed.author}</b>
         {@render place()}
-        <Age at={listed.posted_at} />
+        {@render when()}
         {@render most()}
       {:else if kind.type === 'comment'}
         <b data-breaks={wasMost ? '' : undefined}>{listed.author}</b>
@@ -211,11 +217,7 @@
             {/if}
           </span>
           {@render place()}
-          {#if waits}
-            <span class="until">Waits until {waits}</span>
-          {:else}
-            <Age at={listed.posted_at} />
-          {/if}
+          {@render when()}
         {/if}
         {#if balance || row.comments || wasMost}
           <span class="counts">
@@ -244,6 +246,9 @@
     {/if}
     {#if rating?.badly && kind.type === 'post' && sought}
       <span class="facts"><Rated {rating} /></span>
+    {/if}
+    {#if swarm && kind.type === 'post' && sought}
+      <span class="facts placed where" {@attach whole}>{@render place()}</span>
     {/if}
     <Begun {draft} {me} />
   </span>
@@ -352,6 +357,7 @@
   .until {
     color: var(--text-1);
     font-weight: 500;
+    white-space: nowrap;
   }
 
   .you {
@@ -451,7 +457,7 @@
   /* With its swarm that is what takes the second line, and the numbers go along. The topic comes back
    * if there is room for it then. */
   .placed:global([data-broken]) {
-    --below: calc(20px * (1 + var(--record, 0) + var(--words, 0)));
+    --below: calc(20px * (var(--lines, 2) - 1));
 
     height: calc(18px + var(--below));
     padding-bottom: var(--below);
@@ -497,8 +503,6 @@
   /* Where not even the name and the record of its author stand side by side, that has a line of its
    * own. */
   .placed:global([data-broken~='all']):has(:global(.badly)) {
-    --record: 1;
-
     &::before {
       order: 2;
       width: 100%;
@@ -514,11 +518,11 @@
 
   /* In the narrowest list the longest name stands alone. */
   .placed:global([data-broken~='name']) {
-    > :global(time) {
+    > .when {
       order: 3;
     }
 
-    &:has(:global(.badly)) > :global(time) {
+    &:has(:global(.badly)) > .when {
       order: 1;
     }
   }
@@ -526,8 +530,6 @@
   /* Beside the longest swarm the words and the numbers have a line of their own too. The age comes
    * along if it found no room either. */
   .placed:global([data-broken~='low']) {
-    --words: 1;
-
     align-items: flex-end;
 
     > .most,
@@ -537,6 +539,30 @@
 
     > .counts {
       flex-basis: auto;
+    }
+  }
+
+  /* A swarm that is wider than the whole line breaks, as in the side. */
+  .placed:global([data-broken~='wide']) > .swarm {
+    flex: 0 0 100%;
+    align-items: flex-start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+
+    > :global(svg) {
+      flex: none;
+      margin-top: 3px;
+    }
+  }
+
+  /* What was found has the line above for itself. */
+  .where {
+    margin-top: 2px;
+
+    /* There it begins with the end of an empty first line. */
+    &:global([data-broken]) {
+      margin-top: 0;
     }
   }
 

@@ -27,14 +27,16 @@ export function wayBack(
     const page = pageAt(new URL(entry.url ?? location.href));
     const go = () => returnTo(entry);
     if (page.type === 'all' && isSeveral) {
-      const label = page.words ? 'Results' : 'Feed';
+      const list = page.list === 'inbox' ? 'Inbox' : 'Feed';
+      const label = page.words ? 'Results' : list;
       return { label: page.open ? 'Post' : label, go };
     }
     if (!('swarm' in page) || page.swarm === null) continue;
     if (swarm !== null && page.swarm !== swarm) continue;
     if (page.type === 'topics') return { label: 'All topics', go };
     if (page.type !== 'window') continue;
-    const { source, item: opened } = page.view;
+    const { source } = page.view;
+    const opened = page.elsewhere ?? page.view.item;
     if (source.type === 'author' && source.name === name) continue;
     return { label: opened === null ? nameIn(page.swarm, page.view, isSeveral) : 'Post', go };
   }

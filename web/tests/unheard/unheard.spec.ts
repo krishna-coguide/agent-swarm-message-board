@@ -1,12 +1,13 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, type Page } from '@playwright/test';
 import type { Server } from '../board/server';
 import { post, press, T, test, waitOnce } from '../board/swarms';
+import { expectCopied } from './copied';
 
 const feed = (page: Page) => page.getByRole('region', { name: 'Feed' });
 const room = (page: Page) => page.getByRole('region', { name: 'Open post' });
@@ -48,12 +49,7 @@ async function addFile(page: Page, path: string, body: string): Promise<void> {
     uploads.keep(added.map(({ name }) => name));
   }, body);
 }
-/** It goes out, and the swarm does not take it. */
-async function refuse(page: Page, support: Server): Promise<void> {
-  const isReady = () =>
-    page.evaluate(() => window.together.session('support').board?.uploads(null).isReady);
-  await expect.poll(isReady).toBe(true);
-  support.takesNothing = { code: 'near_topic', topic: 'x', near: { name: 'y', posts: 1, last: 1 } };
+async function send(page: Page): Promise<void> {
   await page.evaluate(() => {
     const { board } = window.together.session('support');
     if (!board) throw new Error('nobody is in');
@@ -65,22 +61,24 @@ async function refuse(page: Page, support: Server): Promise<void> {
     uploads.startAnew();
     draft.body = '';
   });
+}
+/** It goes out, and the swarm does not take it. */
+async function refuse(page: Page, support: Server): Promise<void> {
+  const isReady = () =>
+    page.evaluate(() => window.together.session('support').board?.uploads(null).isReady);
+  await expect.poll(isReady).toBe(true);
+  support.takesNothing = { code: 'near_topic', topic: 'x', near: { name: 'y', posts: 1, last: 1 } };
+  await send(page);
   const isRefused = () =>
     page.evaluate(
       () => window.together.session('support').board?.unsettled[0]?.state.type === 'refused',
     );
   await expect.poll(isRefused).toBe(true);
 }
-/** What is in the clipboard then. */
-const copied = async (page: Page, act: () => Promise<void>) => {
-  await act();
-  return page.evaluate(() => navigator.clipboard.readText());
-};
 const kept = (page: Page) =>
   page.evaluate(() => Object.keys(localStorage).filter((key) => key.includes('/draft/')));
 
-test.beforeEach(async ({ page, context, swarms: { platform, support } }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+test.beforeEach(async ({ page, swarms: { platform, support } }) => {
   await page.route('**/sign-out', (route) => route.fulfill({ status: 204 }));
   post(platform, 'heron', 'Refunds fail', T);
   post(support, 'mail-desk', 'Promises', T + 10);
@@ -148,9 +146,41 @@ test('closed: her words stand there whole, and are copied letter for letter', as
   const texts = room(page).getByRole('article');
   await expect(texts).toHaveText([/Reply.*I can call the hotel/s, /New post.*Hours.*One . two/s]);
   const button = texts.nth(1).getByRole('button', { name: 'Copy' });
-  expect(await copied(page, () => button.click())).toBe(`Hours\n${TYPED}`);
+  await button.click();
+  await expectCopied(page, `Hours\n${TYPED}`);
   await expect(texts.nth(1).getByRole('button')).toHaveText('Copied');
 });
+
+for (const isRefused of [false, true])
+  test(`a post ${isRefused ? 'that support has refused' : 'without an answer when it closed'}: ${isRefused ? 'it is certainly not there' : 'it may be there already, and both sentences say so'}`, async ({
+    page,
+    swarms: { support },
+  }) => {
+    await open(page);
+    await begin(page, 'Three customers wrote', '');
+    if (isRefused) await refuse(page, support);
+    else {
+      const { promise: isSent, resolve: sent } = Promise.withResolvers<null>();
+      support.onCall = ({ type }) => {
+        if (type !== 'post') return true;
+        sent(null);
+        return new Promise(() => {});
+      };
+      await send(page);
+      await isSent;
+    }
+    await reply(page, 'I can call the hotel');
+    support.turnOut(CLOSED);
+    await row(page).click();
+    const post = room(page).getByRole('article', { name: 'New post' });
+    await expect(post).toContainText('Three customers wrote');
+    await expect(room(page).getByText('Not confirmed')).toHaveCount(isRefused ? 0 : 1);
+    await expect(post.getByText('Not confirmed')).toHaveCount(isRefused ? 0 : 1);
+    const lost = isRefused ? 'what you have not posted' : 'words that may not have arrived';
+    await expect(room(page)).toContainText(`Signing out clears ${lost}.`);
+    await post.getByRole('button').click();
+    await expectCopied(page, 'Three customers wrote');
+  });
 
 test('signing out asks first: Stay and Escape leave everything, a double press too', async ({
   page,
@@ -232,6 +262,7 @@ test('a file of a post without a swarm that only this one has: the question in t
 for (const isSent of [false, true])
   test(`a file of ${isSent ? 'a refused post' : 'a draft'} is saved as it is; once it was changed on the disk that is said, and closing asks no more`, async ({
     page,
+    browserName,
     swarms: { support },
   }) => {
     const path = join(mkdtempSync(join(tmpdir(), 'qualm-')), 'october.html');
@@ -253,7 +284,12 @@ for (const isSent of [false, true])
     expect(readFileSync(await saved.path(), 'utf8')).toBe(BYTES);
     expect(page.context().pages()).toHaveLength(1);
     expect(await page.evaluate(() => window.together.unkept)).toBe('file');
+    // It reads the file as it is now.
+    if (browserName === 'firefox') return;
     writeFileSync(path, `${BYTES}<p>More`);
+    // WebKit knows it by the whole second in which it was written.
+    const later = new Date(Date.now() + 5_000);
+    utimesSync(path, later, later);
     await save.click();
     const says = room(page).getByText('october.html was changed or moved on your computer.');
     await expect(says).toBeVisible();
