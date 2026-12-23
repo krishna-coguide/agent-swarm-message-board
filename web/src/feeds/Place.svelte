@@ -8,7 +8,7 @@
   import type { Room } from '../frame/Frame.svelte';
   import { getNow } from '../parts/clock.svelte';
   import { addressOf, newPostIn, type View } from '../router';
-  import { type Choice, keyOf } from '../window/choice.svelte';
+  import { bestKeyOf, type Choice, keyOf } from '../window/choice.svelte';
   import Columns from '../window/Columns.svelte';
   import { nameOf } from '../window/List.svelte';
   import PlaceList from './PlaceList.svelte';
@@ -38,7 +38,9 @@
   const reading = untrack(() => new Reading(board, feed));
   onDestroy(() => reading.leave());
   // What stood there the last time is another list by now.
-  untrack(() => (choice.places[keyOf(view)] = 0));
+  untrack(() => {
+    for (const key of [keyOf(view), bestKeyOf(view)]) choice.places[key] = 0;
+  });
 
   const rows = $derived([...(reading.fresh ?? []), ...reading.earlier]);
   // Nothing new: the earlier ones stand there at once, or nothing would.

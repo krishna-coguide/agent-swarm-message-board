@@ -11,13 +11,11 @@
     hasNew: boolean;
     /** There are some that she has read, and she has not asked for them yet. */
     hasEarlier: boolean;
-    /** Nobody can ask for them any more. Nothing below moves up for that. */
-    isEnded: boolean;
     /** The server would not give them, the last time she asked. */
     isRefused: boolean;
     onearlier: () => void;
   };
-  let { since, hasNew, hasEarlier, isEnded, isRefused, onearlier }: Props = $props();
+  let { since, hasNew, hasEarlier, isRefused, onearlier }: Props = $props();
 
   const now = getNow();
   const line = $derived(endLineOf(since, hasNew, now()));
@@ -27,7 +25,7 @@
   <div class="end">
     <p>{line}</p>
     {#if hasEarlier}
-      <p class={['earlier', isEnded && 'gone']}>
+      <p class="earlier">
         <button type="button" onclick={onearlier}>Earlier ones</button>
         <span role="status">{isRefused ? 'could not be loaded.' : ''}</span>
       </p>
@@ -56,10 +54,6 @@
     &:hover {
       color: var(--text-1);
     }
-  }
-
-  .gone {
-    visibility: hidden;
   }
 
   :global([data-width='middle']) .end {

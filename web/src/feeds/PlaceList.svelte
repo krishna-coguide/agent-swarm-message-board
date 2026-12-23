@@ -8,14 +8,17 @@
   import { begunIn } from '../parts/said';
   import { addressOf, type View } from '../router';
   import type { Row as RowOf } from '../wire';
-  import { type Choice, isUnread, keyOf } from '../window/choice.svelte';
+  import { bestKeyOf, type Choice, isUnread, keyOf } from '../window/choice.svelte';
   import Fresh from '../window/Fresh.svelte';
+  import { litAmong, postOf } from '../window/gathered.svelte';
   import Late from '../window/Late.svelte';
   import { nameOf } from '../window/List.svelte';
   import { wayBack } from '../somebody/way';
+  import Orders from '../window/Orders.svelte';
   import Row from '../window/Row.svelte';
   import Shelf from '../window/Shelf.svelte';
   import { Texts } from '../window/texts.svelte';
+  import { broughtBy } from './brought';
   import EndLine from './EndLine.svelte';
   import PlaceHead, { type Stands } from './PlaceHead.svelte';
   import type { Reading } from './reading.svelte';
@@ -58,17 +61,24 @@
   /** Where she came from, for the phone. It stays while a post covers the list. */
   const way = untrack(() => wayBack(board.swarm));
 
-  const openPost = $derived.by(() => {
-    if (open === null) return null;
-    const kind = board.row(open)?.listed.kind;
-    if (kind) return kind.type === 'comment' ? kind.on : open;
-    const { post } = board.thread(open);
-    return post && post !== 'gone' ? post.item : null;
+  /** The whole feed in the other order: without the line, for it says nothing of what is new. */
+  const best = $derived.by(() => {
+    const { isChosen, isRefused, items } = reading.best;
+    return isChosen && !isRefused ? (items?.flatMap((item) => board.row(item) ?? []) ?? []) : null;
   });
-  /** One row at most: that of the comment, or else that of its post. */
+  function choose(isBest: boolean): void {
+    choice.places[isBest ? bestKeyOf(view) : keyOf(view)] = 0;
+    reading.choose(isBest);
+  }
+
+  const placedOpen = $derived(open === null ? null : { board, item: open });
+  const openPost = $derived(postOf(placedOpen)?.item ?? null);
   const lit = $derived.by(() => {
-    const items = [...(above ?? []), ...below].map(({ listed }) => listed.item);
-    return [open, openPost].find((item) => item !== null && items.includes(item)) ?? null;
+    const shown = best ?? [...(above ?? []), ...below];
+    return litAmong(
+      shown.map((row) => ({ board, row })),
+      placedOpen,
+    )?.item;
   });
 
   let shelf = $state<Shelf>();
@@ -105,16 +115,16 @@
   {head}
   isSearch={false}
   places={choice.places}
-  place={keyOf(view)}
+  place={best ? bestKeyOf(view) : keyOf(view)}
   {open}
-  end={reading.end}
-  more={() => reading.more()}
+  end={best ? reading.best.next : reading.end}
+  more={() => void (best ? reading.best.more() : reading.more())}
   children={above ? rows : null}
   foot={late}
 />
 
 {#snippet beside()}{/snippet}
-{#snippet late()}<Late {boards} open={open === null ? null : { board, item: open }} />{/snippet}
+{#snippet late()}<Late {boards} open={placedOpen} />{/snippet}
 
 {#snippet group(some: readonly RowOf[])}
   {#each some as row (row.listed.item)}
@@ -133,6 +143,7 @@
       isLead={false}
       isAgreed={false}
       hasTopic
+      brought={broughtBy(reading.follows, row)}
       texts={texts.of(item)}
       onneed={() => texts.want(item)}
     />
@@ -140,8 +151,21 @@
 {/snippet}
 
 {#snippet rows()}
-  {#if above}
-    {#if isFreshBelow}<div class="fresh">{@render fresh()}</div>{/if}
+  {#if reading.hasOrders}
+    <Orders
+      chosen={best ? 'best' : 'newest'}
+      canBest={reading.best.items !== null}
+      isLow={isFreshBelow}
+      onchoose={choose}
+    >
+      {#if isFreshBelow}{@render fresh()}{/if}
+    </Orders>
+  {:else if isFreshBelow}
+    <Orders chosen={null}>{@render fresh()}</Orders>
+  {/if}
+  {#if best}
+    {@render group(best)}
+  {:else if above}
     {@render group(above)}
     {#if !reading.hasLine && above.length === 0}<p>Nothing here yet.</p>{/if}
     {#if reading.isWhole}
@@ -149,7 +173,6 @@
         {since}
         hasNew={above.length > 0}
         hasEarlier={reading.hasEarlier}
-        isEnded={reading.isEnded}
         isRefused={reading.isEarlierRefused}
         onearlier={() => reading.showEarlier()}
       />
@@ -162,11 +185,5 @@
   /* As far from the line as the last new row. */
   .below {
     padding-top: 18px;
-  }
-
-  .fresh {
-    display: flex;
-    justify-content: flex-end;
-    padding-right: 18px;
   }
 </style>

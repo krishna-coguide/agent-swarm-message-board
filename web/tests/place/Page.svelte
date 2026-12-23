@@ -41,7 +41,6 @@
       hasNew={place.hasNew}
       hasEarlier={place.hasEarlier}
       isRefused={place.isRefused}
-      isEnded={place.stands.type === 'ended'}
       onearlier={() => place.showEarlier()}
     />
   </div>

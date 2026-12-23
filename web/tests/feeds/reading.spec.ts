@@ -157,7 +157,7 @@ test('ended while one waits: it can still come in, and no other one', async ({ p
   await page.evaluate(async () => {
     await window.session.board?.ask({ type: 'names', start: 'x' });
   });
-  expect(await now(page)).toMatchObject({ isEnded: true, hasEarlier: false, waiting: 1 });
+  expect(await now(page)).toMatchObject({ isEnded: true, hasEarlier: true, waiting: 1 });
   await renew(page);
   const seen = 'releases: Newest release, New release';
   await expect.poll(() => now(page)).toMatchObject({ seen, waiting: 0 });

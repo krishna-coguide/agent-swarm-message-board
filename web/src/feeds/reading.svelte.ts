@@ -89,6 +89,9 @@ export class Reading {
     this.hasLine && this.wantsEarlier ? (this.rows?.filter((row) => !this.isAbove(row)) ?? []) : [],
   );
 
+  /** There is an order to choose, also where none of them is new. */
+  readonly hasOrders = $derived.by(() => (this.rows?.length ?? 0) > 1 && !this.best.isRefused);
+
   /** Every new one stands above the line. Before that it would not be true. */
   readonly isWhole = $derived.by(() => {
     const last = this.rows?.at(-1);
@@ -101,7 +104,7 @@ export class Reading {
   );
 
   readonly hasEarlier = $derived.by(() => {
-    if (!this.hasLine || this.isEnded || !this.rows) return false;
+    if (!this.hasLine || !this.rows) return false;
     if (this.wantsEarlier) return this.isEarlierRefused;
     return this.list.hasMore || this.rows.some((row) => !this.isAbove(row));
   });

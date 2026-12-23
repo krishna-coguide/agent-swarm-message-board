@@ -312,6 +312,70 @@ test('its words are replaced elsewhere, and none of the new ones stands above th
   await expect(post.getByRole('heading', { name: 'New one of hers' })).toBeVisible();
 });
 
+const order = (page: Page, name: 'Newest' | 'Best') =>
+  place(page).getByRole('group', { name: 'Order' }).getByRole('button', { name });
+
+test('best first: the whole feed without the line, and back again as it was', async ({
+  page,
+  server,
+}) => {
+  server.ranks.set(1, 9).set(3, 5);
+  await page.goto(MORNING);
+  await expect(rows(page)).toHaveText([/New release/]);
+  // There are two in all, though only one is new.
+  await order(page, 'Best').click();
+  await expect(rows(page)).toHaveText([/Old release/, /New release/]);
+  await expect(place(page).getByText('That is everything new since')).toHaveCount(0);
+  await expect(place(page).getByRole('button', { name: 'Earlier ones' })).toHaveCount(0);
+  await expect(order(page, 'Best')).toBeFocused();
+  // It opens a post and stays in that order.
+  await rows(page).first().click();
+  await expect(page).toHaveURL(/item=1$/);
+  await expect(rows(page)).toHaveText([/Old release/, /New release/]);
+  await order(page, 'Newest').click();
+  await expect(rows(page)).toHaveText([/New release/]);
+  await expect(place(page).getByText('That is everything new since yesterday.')).toBeVisible();
+});
+
+test('best first goes on at its lower end, and after the feed has ended too', async ({
+  page,
+  server,
+}) => {
+  server.mostRows = 1;
+  server.feeds.set('morning', about(['releases', 'other']));
+  await page.goto(MORNING);
+  await expect(order(page, 'Best')).toBeEnabled();
+  server.feeds.delete('morning');
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(place(page).getByText('This feed has ended.').first()).toBeVisible();
+  await order(page, 'Best').click();
+  await expect(rows(page)).toHaveCount(4);
+});
+
+test('ended elsewhere, the earlier ones can still be read', async ({ page, server }) => {
+  server.mostRows = 1;
+  await end(page, server);
+  await place(page).getByRole('button', { name: 'Earlier ones' }).click();
+  await expect(rows(page)).toHaveText([/New release/, /Old release/]);
+});
+
+test('with a single post there is nothing to order', async ({ page, server }) => {
+  server.store('pip', null, 'New price', ['pricing']);
+  server.feeds.set('morning', about(['pricing']));
+  await page.goto(MORNING);
+  await expect(rows(page)).toHaveText([/New price/]);
+  await expect(place(page).getByRole('group', { name: 'Order' })).toHaveCount(0);
+});
+
+test('the word that has brought a row stands there strong', async ({ page, server }) => {
+  server.feeds.set('morning', about(['releases'], ['kestrel']));
+  await page.goto(MORNING);
+  const strong = (row: number) => rows(page).nth(row).locator('.strong').allTextContents();
+  await expect(rows(page)).toHaveText([/New one of hers/, /New release/]);
+  expect(await strong(0)).toEqual(['kestrel']);
+  expect(await strong(1)).toEqual(['releases']);
+});
+
 test.describe('on the phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
   /** A post covers the list, and behind it the feed becomes another one. */

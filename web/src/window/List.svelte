@@ -44,7 +44,7 @@
 </script>
 
 <script lang="ts">
-  import { getAbortSignal, tick, untrack } from 'svelte';
+  import { getAbortSignal, untrack } from 'svelte';
   import type { Board } from '../board/board';
   import { addressOf, newPostIn, topicIn } from '../router';
   import { apartOf } from './apart';
@@ -316,16 +316,11 @@
     return isWaiting && rested === view.words ? 'Searching' : (title ?? nameOf(view));
   });
 
-  /** The list stands at its top then, and the hand stays on the word it has pressed, unless she is
-   * writing. */
-  async function choose(isChosen: boolean): Promise<void> {
+  /** The list stands at its top then. */
+  function choose(isChosen: boolean): void {
     if (!best) return;
     choice.places[isChosen ? bestKeyOf(view) : key] = 0;
     best.isChosen = isChosen;
-    await tick();
-    if (document.activeElement !== document.body) return;
-    const pressed = document.querySelector<HTMLElement>('.order [aria-pressed="true"]');
-    pressed?.focus({ preventScroll: true });
   }
 
   /** Null when nothing older comes. */
