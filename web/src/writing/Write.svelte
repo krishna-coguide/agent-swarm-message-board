@@ -696,7 +696,7 @@
       <Foot
         {foot}
         reason={reason ?? null}
-        isOdd={topicRow?.hasOdd() ?? false}
+        isOdd={(topicRow ?? whereRow)?.hasOdd() ?? false}
         {offer}
         topics={isPhone ? topicRow?.offers() : null}
         places={isPhone ? whereRow?.offers() : null}

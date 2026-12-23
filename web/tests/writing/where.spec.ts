@@ -148,6 +148,33 @@ test('a new topic, and one after the other is out of reach: each says why, and n
   await expect(button(page, 'Post')).toBeDisabled();
 });
 
+for (const width of [1440, 390])
+  test(`a letter that no topic can have falls out with a word, ${width} wide, but not over what stops her`, async ({
+    page,
+    swarms,
+  }) => {
+    fill(swarms);
+    await page.setViewportSize({ width, height: 800 });
+    await open(page);
+    const says = page.locator('footer p').first();
+    const words = 'a to z, 0 to 9 and -, nothing else.';
+    await page.keyboard.type('\u00fc');
+    await expect(says).toHaveText(words);
+    await page.keyboard.type('gr');
+    await expect(says).toHaveText('Where? Choose a swarm');
+    await page.keyboard.type('\u00fc');
+    await expect(says).toHaveText(words);
+    await expect(line(page)).toHaveValue('gr');
+    await text(page).focus();
+    await expect(says).toHaveText('Where? Choose a swarm');
+    await line(page).focus();
+    for (const server of Object.values(swarms)) server.turnOut({ code: 'key_changed' });
+    await expect(says).toHaveText('None of your swarms can be reached.');
+    await page.keyboard.type('\u00fc');
+    await expect(line(page)).toHaveValue('gr');
+    await expect(says).toHaveText('None of your swarms can be reached.');
+  });
+
 test('none can take it from the start: the foot says so, and typing changes nothing in it', async ({
   page,
   swarms,
