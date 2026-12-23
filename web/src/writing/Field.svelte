@@ -144,8 +144,13 @@
     field.focus({ preventScroll: true });
   }
 
+  /** With a space behind it, or the next letters would belong to the name and tell nobody. One that is there
+   * already is the one, and before a sign there is none. */
   function take(name: string): void {
-    if (caret !== null && start !== null) ontake(caret - start.length, caret, name);
+    if (caret === null || start === null) return;
+    const space = /^(?:[^\S\n]|(?=\n|$))/.exec(text.slice(caret))?.[0];
+    const words = space === undefined ? name : `${name} `;
+    ontake(caret - start.length, caret + (space?.length ?? 0), words);
   }
 
   function onkeydown(event: KeyboardEvent): void {
