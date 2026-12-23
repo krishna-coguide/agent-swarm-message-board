@@ -318,6 +318,24 @@ test('somebody else is let in: nothing of hers goes out any more', async ({ page
   expect(await isOnItsWay(page)).toBe(false);
 });
 
+test('kept, and she is still at it: her next press counts, and goes with her', async ({
+  page,
+  server,
+}) => {
+  await visit(page, 'morning');
+  await take(page, 'pricing');
+  await press(page, 'keep');
+  await expect.poll(() => kept(page)).toEqual(['morning']);
+  const connect = await cut(page, server);
+  await press(page, 'end');
+  expect(await isOnItsWay(page)).toBe(true);
+  await page.evaluate(() => window.session.mine?.giveWay());
+  connect();
+  await expect.poll(() => page.evaluate(() => window.session.mine?.offlineSince)).toBe(null);
+  await page.evaluate(() => window.session.mine?.ask({ type: 'names', start: 'x' }).then(() => {}));
+  expect(server.feeds.has('morning')).toBe(true);
+});
+
 test('whatever is still to be asked steps back for a press, and is asked after it', async ({
   page,
   server,

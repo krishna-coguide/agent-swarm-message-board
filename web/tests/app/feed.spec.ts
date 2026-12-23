@@ -1,53 +1,9 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { expect, type Page, test as base } from '@playwright/test';
-import { NOTHING } from '../../src/feeds/parts';
-import type { Follows } from '../../src/wire';
-import { Server } from '../board/server';
-
-const about = (topics: string[], authors: string[] = []): Follows => ({
-  ...NOTHING,
-  topics,
-  authors,
-});
-const MORNING = '/s/atlas/feed/morning';
-const KEY = 'of/atlas/dana/opened/subscription/morning';
-
-/** Yesterday she had read as far as the second one. */
-const test = base.extend<{ server: Server }>({
-  server: [
-    async ({ page }, use) => {
-      const problems: string[] = [];
-      page.on('pageerror', (error) => problems.push(error.message));
-      const server = new Server();
-      server.store('heron', null, 'Old release', ['releases']);
-      server.store('kestrel', null, 'Old one of hers', ['other']);
-      server.feeds.set('morning', about(['releases']));
-      await page.addInitScript(
-        (mark) => {
-          const key = 'of/atlas/dana/opened/subscription/morning';
-          if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(mark));
-        },
-        {
-          item: 2,
-          posted_at: server.items[1]?.posted_at,
-          looked: Date.now() - 24 * 3_600_000,
-        },
-      );
-      server.store('heron', null, 'New release', ['releases']);
-      server.store('kestrel', null, 'New one of hers', ['other']);
-      await server.open(page);
-      await use(server);
-      expect(problems).toEqual([]);
-    },
-    { auto: true },
-  ],
-});
-
-const place = (page: Page) => page.getByRole('region', { name: 'morning', exact: true });
-const rows = (page: Page) => place(page).locator('.rows a');
-const heading = (page: Page) => page.getByRole('heading', { name: 'morning', exact: true });
+import { expect, type Page } from '@playwright/test';
+import type { Server } from '../board/server';
+import { about, hearFeeds, heading, KEY, MORNING, place, rows, sentence, test } from './morning';
 
 test('what is new since yesterday, a line, and the earlier ones when she asks', async ({
   page,
@@ -114,8 +70,6 @@ test('she opens a post and comes back: the same rows, though she has read them',
   await expect(rows(page)).toHaveText([/New release/]);
   await expect(place(page).getByText('new since yesterday')).toBeVisible();
 });
-
-const sentence = (page: Page) => page.getByRole('button', { name: /^Tell me about/ });
 
 test('changed elsewhere while she reads: words and rows change only when she presses', async ({
   page,
@@ -227,14 +181,6 @@ test('a name that no feed of hers has leads nowhere', async ({ page }) => {
   await expect(page.getByText('/s/atlas/feed/evening')).toBeVisible();
   await expect(heading(page)).toHaveCount(0);
 });
-
-/** She comes back to the tab, and the page has asked what has become of her feeds. */
-async function hearFeeds(page: Page, server: Server): Promise<void> {
-  const asked = () => server.calls.filter(({ type }) => type === 'subscriptions').length;
-  const before = asked();
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  await expect.poll(asked).toBeGreaterThan(before);
-}
 
 test('its topic is taken out elsewhere: the post that is open stays, though its row is gone', async ({
   page,

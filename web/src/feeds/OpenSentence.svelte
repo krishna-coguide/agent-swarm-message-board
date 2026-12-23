@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { type Snippet, untrack } from 'svelte';
   import { notAtOnce } from '../parts/double';
   import Shelf from '../window/Shelf.svelte';
   import Choosing from './Choosing.svelte';
@@ -11,10 +11,20 @@
   import type { Offered } from './offered.svelte';
   import type { Shaping } from './shaping.svelte';
 
+  /** Another sentence makes another one. */
   type Props = {
     shaping: Shaping;
     offered: Offered;
-    back: { href: string; name: string };
+    /** What the list is called. */
+    name: string;
+    /** Out of the sentence. */
+    back: { label: string; go: () => void };
+    /** In the head: that the connection is gone. */
+    beside?: Snippet;
+    /** Stands below the rows while they scroll. */
+    foot?: Snippet;
+    /** What is open beside it. */
+    open?: unknown;
     /** When she last looked at a feed in this browser. Null: never. */
     openedAt: (name: string) => number | null;
     /** Escape, with nothing open any more. */
@@ -22,7 +32,25 @@
     /** What the sentence brings. While she chooses, the names stand in its place. */
     children: Snippet;
   };
-  let { shaping, offered, back, openedAt, onleave, children }: Props = $props();
+  let {
+    shaping: given,
+    offered,
+    name,
+    back,
+    beside,
+    foot,
+    open = null,
+    openedAt,
+    onleave,
+    children,
+  }: Props = $props();
+
+  // Taken out of the page, the button under her focus still says that it has lost it.
+  const shaping = untrack(() => given);
+  let top: Head;
+  export function focus(): void {
+    top.focus();
+  }
 
   const list = $props.id();
   const places: Record<string, number> = {};
@@ -42,14 +70,18 @@
   );
 </script>
 
-{#snippet beside()}{/snippet}
-{#snippet head()}<Head {shaping} {offered} {list} {back} {onleave} />{/snippet}
+{#snippet nothing()}{/snippet}
+{#snippet head()}
+  <Head bind:this={top} {shaping} {offered} {list} {back} {beside} {onleave} />
+{/snippet}
 
 <!-- The names begin at the top each time, and what stood there before is where she left it. -->
 <Shelf
-  name={back.name}
-  {beside}
+  {name}
+  beside={nothing}
   {head}
+  {foot}
+  {open}
   isSearch={false}
   places={shaping.choosing ? {} : places}
   place={shaping.choosing ? 'names' : shaping.needsRoom ? 'feeds' : 'posts'}

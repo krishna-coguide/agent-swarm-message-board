@@ -9,7 +9,7 @@
 </script>
 
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { type Snippet, untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
   import { LIMITS } from '../board/contract';
@@ -37,6 +37,8 @@
     /** It has no room beside the name and stands at the end of the line with Newest and Best. */
     isFreshBelow?: boolean;
     stands: Stands;
+    /** She comes out of the open sentence, and the focus would be lost with that. */
+    takesFocus?: boolean;
     /** `more`: "12 more", for a sentence without words. */
     onopen: (at: 'sentence' | 'plus' | 'more') => void;
     onbringback: () => void;
@@ -50,6 +52,7 @@
     fresh,
     isFreshBelow = $bindable(false),
     stands,
+    takesFocus = false,
     onopen,
     onbringback,
   }: Props = $props();
@@ -93,6 +96,10 @@
   let isPointed = $state(false);
   let heading: HTMLElement;
   let isPressed = false;
+  const keptFocus: Attachment<HTMLElement> = (button) => {
+    if (untrack(() => takesFocus) && document.activeElement === document.body)
+      button.focus({ preventScroll: true });
+  };
   /** The button goes once the feed is back, and the focus would go with it. */
   const keepsFocus: Attachment = () => {
     if (stands.type === 'ended' || !isPressed) return;
@@ -142,6 +149,7 @@
         class="open"
         aria-label={spoken(shortSentenceOf(follows))}
         onclick={() => onopen('sentence')}
+        {@attach keptFocus}
       ></button>
       <p>
         {#each words as word, at (at)}

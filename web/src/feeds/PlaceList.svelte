@@ -20,7 +20,9 @@
   import { Texts } from '../window/texts.svelte';
   import { broughtBy } from './brought';
   import EndLine from './EndLine.svelte';
+  import OpenSentenceShown from './OpenSentence.svelte';
   import PlaceHead, { type Stands } from './PlaceHead.svelte';
+  import type { OpenSentence } from './presses.svelte';
   import type { Reading } from './reading.svelte';
 
   type Props = {
@@ -37,6 +39,11 @@
     isTouched: boolean;
     newPost: string;
     stands: Stands;
+    /** While it is open it stands here, with what it would have brought. */
+    sentence: OpenSentence | null;
+    /** Out of it. */
+    out: { label: string; go: () => void };
+    onopen: (at: 'sentence' | 'plus' | 'more') => void;
     onbringback: () => void;
     letIn: () => void;
   };
@@ -51,6 +58,9 @@
     isTouched,
     newPost,
     stands,
+    sentence,
+    out,
+    onopen,
     onbringback,
     letIn,
   }: Props = $props();
@@ -68,6 +78,22 @@
     const { isChosen, isRefused, items } = reading.best;
     return isChosen && !isRefused ? (items?.flatMap((item) => board.row(item) ?? []) ?? []) : null;
   });
+
+  let stood: readonly RowOf[] | null = null;
+  let wasOpen = $state(false);
+  /** Below the open sentence. Until there is an answer, what stood there stays. */
+  const tried = $derived.by(() => {
+    if (!sentence) return (stood = null);
+    const { rows } = sentence.shaping;
+    if (Array.isArray(rows)) stood = rows;
+    stood ??= untrack(() => best ?? [...(above ?? []), ...below]);
+    return stood.map((row) => board.row(row.listed.item) ?? row);
+  });
+  const leaving = $derived(sentence?.shaping.leaving ?? []);
+  const isEnded = $derived(sentence?.shaping.isEnded ?? false);
+  // Of the sentence that is open, or else of the list.
+  const follows = $derived(sentence?.shaping.wants ?? reading.follows);
+
   function choose(isBest: boolean): void {
     choice.places[isBest ? bestKeyOf(view) : keyOf(view)] = 0;
     reading.choose(isBest);
@@ -76,7 +102,7 @@
   const placedOpen = $derived(open === null ? null : { board, item: open });
   const openPost = $derived(postOf(placedOpen)?.item ?? null);
   const lit = $derived.by(() => {
-    const shown = best ?? [...(above ?? []), ...below];
+    const shown = tried ?? best ?? [...(above ?? []), ...below];
     return litAmong(
       shown.map((row) => ({ board, row })),
       placedOpen,
@@ -89,6 +115,10 @@
     hasNews && isPhone && reading.name !== 'following' && reading.hasOrders,
   );
 
+  let opened = $state<OpenSentenceShown>();
+  export function toSentence(): void {
+    opened?.focus();
+  }
   let shelf = $state<Shelf>();
   export function toTop(): void {
     shelf?.toTop();
@@ -112,26 +142,51 @@
     {fresh}
     bind:isFreshBelow
     {stands}
-    onopen={() => {}}
+    takesFocus={wasOpen}
+    onopen={(at) => {
+      wasOpen = true;
+      onopen(at);
+    }}
     {onbringback}
   />
 {/snippet}
 
-<Shelf
-  bind:this={shelf}
-  name={nameOf(view)}
-  {beside}
-  {head}
-  isSearch={false}
-  places={choice.places}
-  place={best ? bestKeyOf(view) : keyOf(view)}
-  {open}
-  end={best ? reading.best.next : reading.end}
-  more={() => void (best ? reading.best.more() : reading.more())}
-  children={above ? rows : null}
-  foot={late}
-/>
+{#if sentence}
+  <OpenSentenceShown
+    bind:this={opened}
+    shaping={sentence.shaping}
+    offered={sentence.offered}
+    name={nameOf(view)}
+    back={out}
+    beside={offline}
+    foot={late}
+    {open}
+    openedAt={(name) => {
+      const at = board.lastOpened(name)?.looked;
+      return typeof at === 'number' ? at / 1000 : null;
+    }}
+    onleave={out.go}
+  >
+    {@render group(tried ?? [])}
+  </OpenSentenceShown>
+{:else}
+  <Shelf
+    bind:this={shelf}
+    name={nameOf(view)}
+    {beside}
+    {head}
+    isSearch={false}
+    places={choice.places}
+    place={best ? bestKeyOf(view) : keyOf(view)}
+    {open}
+    end={best ? reading.best.next : reading.end}
+    more={() => void (best ? reading.best.more() : reading.more())}
+    children={above ? rows : null}
+    foot={late}
+  />
+{/if}
 
+{#snippet offline()}<Offline {board} />{/snippet}
 {#snippet beside()}{/snippet}
 {#snippet late()}<Late {boards} open={placedOpen} />{/snippet}
 
@@ -152,7 +207,8 @@
       isLead={false}
       isAgreed={false}
       hasTopic
-      brought={broughtBy(reading.follows, row)}
+      brought={broughtBy(follows, row)}
+      isPale={isEnded || leaving.includes(item)}
       texts={texts.of(item)}
       onneed={() => texts.want(item)}
     />

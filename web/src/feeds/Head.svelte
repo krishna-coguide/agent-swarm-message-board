@@ -2,6 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { getNow } from '../parts/clock.svelte';
   import Icon from '../parts/Icon.svelte';
   import type { Follows } from '../wire';
@@ -14,17 +15,22 @@
 
   type Props = {
     shaping: Shaping;
-    /** Where she came from, and what it is called. */
-    back: { href: string; name: string };
+    /** Out of the sentence, and what it is called there. */
+    back: { label: string; go: () => void };
+    /** Beside it: that the connection is gone. */
+    beside?: Snippet;
     offered: Offered;
     /** The id of the list with the names. */
     list: string;
     /** Escape, with nothing open any more. */
     onleave: () => void;
   };
-  let { shaping, offered, list, back, onleave }: Props = $props();
+  let { shaping, offered, list, back, beside, onleave }: Props = $props();
 
   let sentence: Sentence;
+  export function focus(): void {
+    sentence.focus();
+  }
 
   function putBack(part: Follows, isByKey: boolean): void {
     shaping.putBack(part);
@@ -41,7 +47,10 @@
 </script>
 
 <header>
-  <a href={back.href}><Icon name="back" size={16} />{back.name}</a>
+  <div class="top">
+    <button type="button" onclick={back.go}><Icon name="back" size={16} />{back.label}</button>
+    {@render beside?.()}
+  </div>
   <!-- While she chooses, no name slips away from under her hand. -->
   <div {@attach shaping.choosing && keepsRoom}>
     <div class="all">
@@ -69,17 +78,22 @@
     display: flow-root;
   }
 
-  a {
+  .top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 0 0 6px -5px;
+  }
+
+  button {
     display: flex;
     align-items: center;
     gap: 3px;
-    width: fit-content;
     height: 24px;
-    margin: 0 0 6px -5px;
     color: var(--text-2);
     font-size: 13px;
     font-weight: 500;
-    text-decoration: none;
 
     &:hover {
       color: var(--text-1);
@@ -100,10 +114,18 @@
       box-shadow: none;
     }
 
-    a {
-      height: 48px;
+    .top {
       margin-bottom: 2px;
+    }
+
+    button {
+      height: 48px;
       font-size: 15px;
+
+      > :global(svg) {
+        width: 18px;
+        height: 18px;
+      }
     }
   }
 </style>
