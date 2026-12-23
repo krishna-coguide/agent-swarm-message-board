@@ -175,3 +175,75 @@ test('until his swarm has answered the page says only what it knows, and then co
   await expect(facts(page)).toHaveText('8 members of support say good, 1 bad');
   await expect(follow(page)).toBeEnabled();
 });
+
+test('his sentences do not wait for the topics, and stay when the line breaks before those', async ({
+  page,
+  swarms: { support },
+}) => {
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  support.onCall = ({ type }) => type !== 'topics' || promise;
+  await page.goto('/by/heron?in=support');
+  await expect(sentences(page)).toHaveCount(1);
+  // What stands at the left changes once, when all of it is known.
+  await waitOnce(page);
+  await expect(facts(page)).toHaveText('support');
+  await expect(follow(page)).toHaveCount(0);
+  support.onHello = () => false;
+  resolve(false);
+  await expect(facts(page)).toContainText("support can't be reached");
+  await expect(sentences(page)).toHaveCount(1);
+  support.onCall = () => true;
+  support.onHello = () => true;
+  await expect(async () => {
+    await waitOnce(page);
+    await expect(facts(page)).toHaveText('8 members of support say good, 1 bad', { timeout: 100 });
+  }).toPass();
+  await expect(sentences(page)).toHaveCount(1);
+});
+
+test('on the phone they come together with what stands above them', async ({
+  page,
+  swarms: { support },
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const asked = Promise.withResolvers<null>();
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  support.onCall = ({ type }) => {
+    if (type !== 'topics') return true;
+    asked.resolve(null);
+    return promise;
+  };
+  await page.goto('/by/heron?in=support');
+  await asked.promise;
+  await waitOnce(page);
+  await expect(facts(page)).toHaveText('support');
+  await expect(sentences(page)).toHaveCount(0);
+  resolve(true);
+  await expect(sentences(page)).toHaveCount(1);
+  await expect(facts(page)).toHaveText('8 members of support say good, 1 bad');
+});
+
+test('on the phone the way back to somebody of the same name says his swarm', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  const name = 'payments-ops';
+  await page.setViewportSize({ width: 390, height: 600 });
+  post(platform, name, 'Paid twice', T + 20);
+  for (let i = 0; i < 9; i++) post(support, name, `Paid ${i} times`, T + 30 + i);
+  await page.goto(`/by/${name}?in=platform`);
+  await expect(sentences(page)).toHaveCount(1);
+  await page.evaluate((to) => void navigation.navigate(to), `/by/${name}?in=support`);
+  const back = page.getByRole('button', { name: `${name} in platform`, exact: true });
+  await expect(back).toBeVisible();
+  // His own swarm gives way first.
+  await expect(sentences(page)).toHaveCount(9);
+  await page.locator('.somebody').evaluate((box) => box.scrollTo(0, 400));
+  await expect(page.getByRole('button', { name: `${name} in support, to the top` })).toBeVisible();
+  await expect(back.getByText('platform')).toBeInViewport({ ratio: 0.9 });
+  await page.evaluate(() => void navigation.navigate('/by/heron?in=support'));
+  await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
+  await page.goBack();
+  await back.click();
+  await expect(page).toHaveURL(`/by/${name}?in=platform`);
+});

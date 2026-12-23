@@ -4,7 +4,7 @@
 <script lang="ts" module>
   import type { Silence } from '../board/board';
 
-  /** Among several swarms his page comes whole, once. Until then only he stands there, and why the rest
+  /** Among several swarms his wall comes whole, once. Until then only he stands there, and why the rest
    * does not. */
   export type Awaited = { silence: Silence | null };
 </script>
@@ -41,23 +41,26 @@
   const list = $derived(board.list(source, ''));
   const isPlaced = isCommon();
   const addressOf = getAddressOf();
+  const isPhone = $derived(room.width === 'phone');
   /** The side goes on without a swarm that is late. */
   const topicsHere = $derived(room.moving.answerOf(board) ?? board.topics);
-  const isLoaded = $derived(
-    list.rows !== null && (!isPlaced || (topicsHere !== null && board.following !== null)),
-  );
-  const awaited = $derived(isPlaced && !isLoaded ? { silence } : null);
+  const isLoaded = $derived.by(() => {
+    if (!list.rows) return false;
+    if (!isPlaced) return true;
+    // On the phone they stand below the wall, and would jump when it comes.
+    return board.following !== null && (!isPhone || topicsHere !== null);
+  });
+  const isKnown = $derived(isLoaded && topicsHere !== null);
+  const awaited = $derived(isPlaced && !isKnown ? { silence } : null);
   const rows = $derived(isLoaded ? rowsOf(list) : []);
   const heard = $derived(new Heard(board, getAbortSignal()));
-  const isSilent = $derived(isLoaded && rows.length === 0);
-  const isPhone = $derived(room.width === 'phone');
+  const isSilent = $derived(isLoaded && !awaited && rows.length === 0);
   /** Beside an open post the same list stands in another form, with a place of its own. */
   const place = $derived(`page of ${name}`);
 
   const way = untrack(() => wayBack(isPlaced ? null : board.swarm, { swarm: board.swarm, name }));
 
   let round = $state(0);
-  const isKnown = $derived(isLoaded && topicsHere !== null);
   // Taken when both are there and when new ones are let in. Until then nobody comes or goes.
   const around = $derived.by(() => {
     // After more than 200 new ones the list comes a moment later.

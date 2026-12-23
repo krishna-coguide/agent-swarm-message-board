@@ -5,7 +5,12 @@ import { swarms } from '../remembered';
 import { addressOf, besideAll, goTo, pageAt, returnTo } from '../router';
 import { nameIn } from '../window/List.svelte';
 
-export type WayBack = { label: string; go: () => void };
+export type WayBack = {
+  label: string;
+  /** Of somebody with the name of the one whose page this is. */
+  swarm?: string | null;
+  go: () => void;
+};
 
 /** To the last place that was a list, as the browser remembers it, in this swarm or of all of them, but
  * from somebody's page not to him again. If there is none, to the feed with `item` open. No
@@ -22,6 +27,7 @@ export function wayBack(
     go: () => goTo(swarm === null ? besideAll('') : addressOf(swarm, feed), 'push'),
   };
   if (!('navigation' in window)) return toFeed;
+  const swarmOf = (name: string, swarm: string) => (name === person?.name ? swarm : null);
   const here = navigation.currentEntry?.index ?? 0;
   for (const entry of navigation.entries().slice(0, here).reverse()) {
     const page = pageAt(new URL(entry.url ?? location.href));
@@ -33,7 +39,8 @@ export function wayBack(
     }
     if (page.type === 'person' && isSeveral) {
       if (page.swarm === person?.swarm && page.name === person.name) continue;
-      return { label: page.item === null ? page.name : 'Post', go };
+      if (page.item !== null) return { label: 'Post', go };
+      return { label: page.name, swarm: swarmOf(page.name, page.swarm), go };
     }
     if (!('swarm' in page) || page.swarm === null) continue;
     if (swarm !== null && page.swarm !== swarm) continue;
@@ -43,7 +50,9 @@ export function wayBack(
     const opened = page.elsewhere ?? page.view.item;
     if (source.type === 'author' && source.name === person?.name && page.swarm === person.swarm)
       continue;
-    return { label: opened === null ? nameIn(page.swarm, page.view, isSeveral) : 'Post', go };
+    if (opened !== null) return { label: 'Post', go };
+    const twin = source.type === 'author' ? swarmOf(source.name, page.swarm) : null;
+    return { label: nameIn(page.swarm, page.view, isSeveral), swarm: twin, go };
   }
   return toFeed;
 }

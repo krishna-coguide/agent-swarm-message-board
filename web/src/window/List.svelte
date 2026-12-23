@@ -47,7 +47,7 @@
   import { apartOf } from './apart';
   import type { Row as RowOf, Topic } from '../wire';
   import { bestKeyOf, type Choice, isUnread, keyOf, rowsOf } from './choice.svelte';
-  import { getAddressOf } from '../parts/common';
+  import { getAddressOf, isCommon } from '../parts/common';
   import { hyphensIn } from '../parts/name';
   import NewPostLink from '../parts/NewPostLink.svelte';
   import type { Search } from '../frame/Frame.svelte';
@@ -108,6 +108,7 @@
   }: Props = $props();
 
   const addressOf = getAddressOf();
+  const isAmong = isCommon();
   const list = $derived(board.list(view.source, view.words));
   const isInbox = $derived(view.source.type === 'inbox' && !view.words);
   const isFeed = $derived(view.source.type === 'swarm' && !view.words);
@@ -398,7 +399,7 @@
 />
 
 {#snippet late()}
-  <Late {boards} open={placedOpen} />
+  <Late {boards} open={placedOpen} isCommon={isAmong} />
 {/snippet}
 
 {#snippet topicRows(topics: readonly Topic[])}

@@ -45,6 +45,7 @@
 {#if board && page.item !== null}
   <Window
     {board}
+    boards={together.boards}
     {choice}
     {view}
     go={(next, history) => goTo(addressAmong(swarm, next), history)}

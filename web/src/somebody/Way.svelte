@@ -24,17 +24,28 @@
   /** All that stands beside the words: 10 + 20 + 4 + 18 at the way back, 24 + 8 + 18 at him, and
    * 8 + 12 + 5 at the swarm. */
   const BESIDE_PX = 127;
+  const GAP_PX = 8;
   /** Before the place she came from gives way, the swarm goes below the name. */
   const isBelow = $derived.by(() => {
     if (!swarm || !isNamed) return false;
     const words = [widthOf(way.label, 15, 500), widthOf(name, 15, 600), widthOf(swarm, 13, 400)];
+    if (way.swarm) words.push(GAP_PX, widthOf(way.swarm, 13, 400));
     return words.reduce((sum, width) => sum + Math.ceil(width), BESIDE_PX) > wide;
   });
 </script>
 
 <div bind:clientWidth={wide}>
-  <button type="button" class="back" data-leads onclick={way.go}>
-    <Icon name="back" size={20} /><span>{way.label}</span>
+  <button
+    type="button"
+    class="back"
+    data-leads
+    aria-label={way.swarm ? `${way.label} in ${way.swarm}` : undefined}
+    onclick={way.go}
+  >
+    <Icon name="back" size={20} />
+    {#if way.swarm}
+      <span class="placed"><span>{way.label}</span><small>{way.swarm}</small></span>
+    {:else}<span>{way.label}</span>{/if}
   </button>
   {#if isNamed}
     <button
