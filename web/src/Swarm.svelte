@@ -170,16 +170,16 @@
   const openNewPost = (about: number | null, topic: string | null = null) =>
     goTo(newPostIn(swarm, about, topic), 'push');
 
-  let goesOn = false;
+  let brought: File[] | null = null;
   /** From the first line, which has no room for what she has put in. */
-  function goOnInNewPost(): void {
-    goesOn = true;
+  function goOnInNewPost(chosen: File[] = []): void {
+    brought = chosen;
     openNewPost(null);
   }
   /** Once: whoever comes back later finds what lies there from an earlier time. */
-  function takeGoesOn(): boolean {
-    const was = goesOn;
-    goesOn = false;
+  function takeBrought(): File[] | null {
+    const was = brought;
+    brought = null;
     return was;
   }
 
@@ -317,7 +317,7 @@
                 topic={page.topic}
                 opened={page.sent}
                 width={room.width}
-                goesOn={takeGoesOn}
+                {takeBrought}
                 onclose={() => wayBack(swarm, null, page.about).go()}
                 onfeed={() => backToFeed(page.about)}
                 onopen={openInFeed}

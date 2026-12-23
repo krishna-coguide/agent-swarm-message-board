@@ -38,14 +38,15 @@
     isPhone: boolean;
     /** The outline of the page on a phone. */
     outline: string;
-    /** She has begun it on another page a moment ago. */
-    goesOn: () => boolean;
+    /** The files she has put in on the page before, where she has begun it a moment ago, or null. */
+    takeBrought: () => File[] | null;
     /** Null if there is nothing to close: it stands in the empty topic itself. */
     onclose: (() => void) | null;
     /** And who had asked. */
     onsent: (sent: PostSent, asker: string | null) => void;
   };
-  let { board, about, topic, opened, isPhone, outline, goesOn, onclose, onsent }: Props = $props();
+  let { board, about, topic, opened, isPhone, outline, takeBrought, onclose, onsent }: Props =
+    $props();
 
   const now = getNow();
   const draft = $derived(board.draft(null));
@@ -87,10 +88,11 @@
   const isLocked = $derived(sent !== undefined && sent.state.type !== 'refused');
   const chosen = $derived([...text.topics, ...text.new_topics]);
 
+  const brought = untrack(() => takeBrought());
   // As in Reply.svelte: it lies there pale, and the first press only wakes it.
   let stopped = $state.raw(
     untrack(() =>
-      !goesOn() && !sent && draft.changedAt && (draft.title || draft.body)
+      !brought && !sent && draft.changedAt && (draft.title || draft.body)
         ? stoppedAt(draft.changedAt / 1000, now())
         : null,
     ),
@@ -273,6 +275,7 @@
   });
 
   onMount(() => {
+    if (brought?.length) addFiles(brought);
     // A phone would put its keyboard over a place that she has only opened.
     if (isPhone && (!onclose || isLocked)) return;
     // What has come from the first room is only a title, and there she was writing it.

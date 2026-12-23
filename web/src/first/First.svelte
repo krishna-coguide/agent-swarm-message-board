@@ -37,7 +37,7 @@
     /** Somebody has spoken, on these topics. The side seats him there. */
     onsit?: (name: string, topics: readonly string[]) => void;
     /** Leads to New post, with what is begun there. */
-    onnewpost?: () => void;
+    onnewpost?: (chosen?: File[]) => void;
   };
   let {
     board,

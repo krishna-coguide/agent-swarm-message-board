@@ -357,6 +357,28 @@ const paste = (page: Page) =>
     { ...PHOTO, buffer: null, base64: PHOTO.buffer.toString('base64') },
   );
 
+test('a photo for the first post of all opens New post at once, and not in the middle of a word', async ({
+  page,
+}) => {
+  const server = new Server();
+  await server.open(page);
+  await page.goto('/s/atlas/');
+  const room = page.getByRole('region', { name: 'First morning' });
+  await room.getByRole('textbox').first().pressSequentially('Good morning');
+  const { read } = await choosePhoto(page, () => paste(page));
+  // It would stay there for good without the photo.
+  await page.keyboard.press('Control+Enter');
+  await expect(page.getByRole('button', { name: /^Post/ })).toBeDisabled();
+  await page.getByRole('button', { name: 'Topic', exact: true }).click();
+  await page.keyboard.type('releas');
+  await read();
+  await expect(photo(page)).toBeVisible();
+  await page.keyboard.type('enotes');
+  await expect(page.getByRole('combobox', { name: 'Topic' })).toHaveValue('releasenotes');
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('Good morning');
+  expect(server.items).toEqual([]);
+});
+
 test('in the first room she writes on at her place while her first photo is read', async ({
   page,
 }) => {
