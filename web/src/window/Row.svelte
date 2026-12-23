@@ -164,10 +164,14 @@
     };
   };
 
-  /** Made anew with the list, it is measured anew. And a record that comes meanwhile has its line at once. */
+  /** Why it stands there, in words: a vote makes all of `row` anew, and is not to measure the line. */
+  const why = $derived(JSON.stringify([lift, brought]));
+  /** Made anew with the list, it is measured anew. And a record that comes meanwhile has its line at once, as
+   * does another reason. */
   const facts: Attachment = (line) => {
     void round;
     void isRecordShown;
+    void why;
     return whole(line);
   };
 

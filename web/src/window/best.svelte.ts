@@ -67,21 +67,25 @@ export class Best<From extends Source = Source> {
   }
 
   async again(): Promise<void> {
-    if (this.source.type === 'swarm') void this.#learn();
     const newest = this.#newest;
-    const answer = await this.#board.ask({ type: 'ranked', source: this.#question, after: null });
+    // Together, or a reason would come beside a place it has not led to.
+    const [follows, answer] = await Promise.all([
+      this.source.type === 'swarm' ? this.#learn() : null,
+      this.#board.ask({ type: 'ranked', source: this.#question, after: null }),
+    ]);
     this.isRefused = answer.type !== 'ranked';
     if (answer.type !== 'ranked') return;
+    if (follows) this.#follows = follows;
     this.#ranked = answer.rows.map(({ row }) => row.listed.item);
     // The first one is asked for before that list is there.
     this.#since = newest ?? this.#newest ?? Infinity;
     this.next = answer.next;
   }
 
-  async #learn(): Promise<void> {
+  async #learn(): Promise<Follows[] | null> {
     const answer = await this.#board.ask({ type: 'subscriptions' });
-    if (answer.type !== 'subscriptions') return;
-    this.#follows = answer.subscriptions.map(({ follows }) => follows);
+    if (answer.type !== 'subscriptions') return null;
+    return answer.subscriptions.map(({ follows }) => follows);
   }
 
   async more(): Promise<void> {
