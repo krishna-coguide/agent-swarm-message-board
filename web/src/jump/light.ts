@@ -114,30 +114,45 @@ export function follow(before: Light | null, now: Now): Light {
     hasLine: one.hasLine,
     hasSaid: one.topics !== null || answerIn(one.names, now) !== undefined,
   }));
-  /** Or nobody is let in there any more, and nothing of it may stay. Without its line it has still said
-   * what it has. */
-  const isStillThere = ({ swarm, hasSaid }: Light['heard'][number]) =>
-    heard.some((one) => one.swarm === swarm && (one.hasSaid || !hasSaid));
-  const isForThese = before?.typed === typed && before.address === address;
-  const stands = isForThese && before.heard.every(isStillThere) ? before : null;
+  const standing = before?.typed === typed && before.address === address ? before : null;
+  /** Nobody is let in there any more, and nothing of it may stay. Without its line it has still said what it
+   * has. */
+  const gone = (standing?.heard ?? [])
+    .filter(
+      ({ swarm, hasSaid }) =>
+        !heard.some((one) => one.swarm === swarm && (one.hasSaid || !hasSaid)),
+    )
+    .map(({ swarm }) => swarm);
+  // Then all is decided anew, and yet the rows of the others stay as they stand.
+  const stands = gone.length > 0 ? null : standing;
+  const isLeft = ({ swarm }: Place) => !gone.includes(swarm);
+  const drawn = standing?.late
+    ? {
+        shown: standing.shown.filter(isLeft),
+        called: (standing.called ?? []).filter(isLeft),
+        late: standing.late.filter(isLeft),
+        below: standing.below,
+      }
+    : null;
   const isNewAct = before?.act !== act;
   const hasLost = stands?.heard.some(
     ({ swarm, hasLine }) => hasLine && !heard.some((one) => one.swarm === swarm && one.hasLine),
   );
 
   const found = stands?.found ?? foundIn(now);
-  const drawn = stands?.late ? stands : null;
   const place = stands?.place ?? placeOf(found, drawn, now);
   const below = belowIn(place, now);
   const row = whereSheStood(found ?? [], rowsOf(below), now);
   const leads = { found: found ?? (now.isDue ? knownIn(now) : null), place, row: row ?? null };
-  const shown = drawn?.shown ?? shownIn(stands?.shown ?? [], leads, now);
-  const called = drawn?.called ?? calledIn(shown, leads, now);
+  const isRowMissing = row === undefined && canStillCome(below, now);
+  // It has its place among the others then, and nothing has to move for it.
+  const isHeld = isRowMissing && !now.isDue && !stands?.shown.length;
+  const shown = drawn?.shown ?? (isHeld ? [] : shownIn(stands?.shown ?? [], leads, now));
+  const called = drawn?.called ?? (isHeld ? null : calledIn(shown, leads, now));
   const late = drawn ? lateIn(drawn, leads, now) : called && below ? [] : null;
   const isOwed =
     now.swarms.some((swarm) => owes(swarm, now)) ||
     (below === null && now.swarms.some(({ isOpen, hasLine }) => isOpen && hasLine));
-  const isRowMissing = row === undefined && isOwed;
   const best = place === 'none' ? below && (rowsOf(below)[0] ?? 'none') : place;
   const first = stands?.first ?? (isRowMissing ? null : best);
   let reached = stands?.reached ?? null;
@@ -210,11 +225,18 @@ function calledIn(shown: readonly Place[], leads: Leads, now: Now): readonly Pla
   return withMore(all.slice(0, now.cut.members), led);
 }
 
+/** The rows, once they are drawn. */
+type Drawn = Pick<Light, 'below'> & {
+  readonly shown: readonly Place[];
+  readonly called: readonly Place[];
+  readonly late: readonly Place[];
+};
+
 /** Below posts nobody would see it, and where Enter leads the field says too. */
-function lateIn(drawn: Light, leads: Leads, now: Now): readonly Place[] {
-  const late = drawn.late ?? [];
+function lateIn(drawn: Drawn, leads: Leads, now: Now): readonly Place[] {
+  const { late } = drawn;
   if (rowsOf(drawn.below).some(({ kind }) => kind === 'post')) return late;
-  const standing = [...drawn.shown, ...(drawn.called ?? []), ...late];
+  const standing = [...drawn.shown, ...drawn.called, ...late];
   const { older, elsewhere, names } = answersIn(now);
   const hasOther = standing.some((place) => isElsewhere(place, now));
   const others = elsewhere.slice(0, 1).filter((place) => !hasOther || isLedTo(place, leads));
@@ -228,7 +250,7 @@ function lateIn(drawn: Light, leads: Leads, now: Now): readonly Place[] {
   const isMember = ({ kind }: Place) => kind === 'member';
   const roomFor = (areMembers: boolean) => {
     const [most, rows] = areMembers
-      ? [now.cut.members, drawn.called ?? []]
+      ? [now.cut.members, drawn.called]
       : [now.cut.places, drawn.shown];
     return most - rows.length - late.filter((place) => isMember(place) === areMembers).length;
   };
@@ -260,9 +282,9 @@ function withMore(rows: readonly Place[], more: readonly Place[]): readonly Plac
 
 /** If nothing in the open swarms fits, everybody who can has to answer first. Once the list is drawn, what is
  * late is only led to if she can read in the field that it is. */
-function placeOf(found: readonly Place[] | null, drawn: Light | null, now: Now): Light['place'] {
+function placeOf(found: readonly Place[] | null, drawn: Drawn | null, now: Now): Light['place'] {
   if (!found) return null;
-  const standing = drawn && [...drawn.shown, ...(drawn.called ?? [])];
+  const standing = drawn && [...drawn.shown, ...drawn.called];
   const isRead = (place: Place) =>
     !standing || begins(place.name, now.typed) || standing.some((one) => isSame(one, place));
   const first = found.find(isRead);
@@ -339,6 +361,16 @@ function whereSheStood(
   if (!stood) return null;
   const all = [...found, ...askedFor(found, now), ...below];
   return all.find((goal) => isSameGoal(goal, stood));
+}
+
+/** The row she left. Only its own swarm is asked, whoever else may still owe an answer. */
+function canStillCome(below: Light['below'], now: Now): boolean {
+  const stood = answerIn(now.stood, now);
+  if (!stood) return false;
+  if (stood.kind === 'search') return below === null;
+  const heard = now.swarms.find(({ swarm }) => swarm === stood.swarm);
+  if (!heard?.hasLine) return false;
+  return stood.kind === 'post' ? below === null : owes(heard, now);
 }
 
 /** Where an arrow leads. It stops at both ends. Null if there is no such row. */

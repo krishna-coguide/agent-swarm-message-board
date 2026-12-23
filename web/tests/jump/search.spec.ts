@@ -1,7 +1,7 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import type { AnyCall } from '../../src/board/checks';
 import type { LiveTogether } from '../../src/board/together.svelte';
 import { Server } from '../board/server';
@@ -469,15 +469,27 @@ test('nothing is decided anew for a swarm that is only asked again, or whose lin
   await expect(shown(page)).toHaveText([/refunds/, /releases/]);
 });
 
-for (const hand of ['mouse', 'finger'])
+const HANDS = ['mouse', 'finger'] as const;
+/** Over the middle of a row, wherever that goes. */
+async function over(page: Page, hand: (typeof HANDS)[number], row: Locator) {
+  const cdp = await page.context().newCDPSession(page);
+  const finger = (type: 'touchStart' | 'touchEnd', touchPoints: { x: number; y: number }[]) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+  const stood = await row.boundingBox();
+  const at = { x: 100, y: (stood?.y ?? 0) + (stood?.height ?? 0) / 2 };
+  await page.mouse.move(at.x, at.y);
+  return {
+    down: () => (hand === 'mouse' ? page.mouse.down() : finger('touchStart', [at])),
+    up: () => (hand === 'mouse' ? page.mouse.up() : finger('touchEnd', [])),
+  };
+}
+
+for (const hand of HANDS) {
   test(`by ${hand}, a press opens the row that stood there, whatever comes in under it`, async ({
     page,
     swarms: { support },
   }) => {
     support.store('moss', null, 'Birds', ['kestrels']);
-    const cdp = await page.context().newCDPSession(page);
-    const finger = (type: 'touchStart' | 'touchEnd', touchPoints: { x: number; y: number }[]) =>
-      cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
     let calls = 0;
     for (const more of ['', '&bare'])
       for (const isDown of [false, true]) {
@@ -489,10 +501,7 @@ for (const hand of ['mouse', 'finger'])
           await page.clock.runFor(1_100);
           await expect(shown(page)).toHaveText([/kestrel-care/, /kestrel-db/], { timeout: 100 });
         }).toPass();
-        const stood = await shown(page).first().boundingBox();
-        const at = { x: 100, y: (stood?.y ?? 0) + 15 };
-        const down = () => (hand === 'mouse' ? page.mouse.down() : finger('touchStart', [at]));
-        await page.mouse.move(at.x, at.y);
+        const { down, up } = await over(page, hand, shown(page).first());
         if (isDown) await down();
         resolve(true);
         await expect.poll(() => asked(support, 'names')).toBe((calls += 1));
@@ -500,10 +509,74 @@ for (const hand of ['mouse', 'finger'])
         const late = page.locator('a').filter({ hasText: /^kestrels?$/ });
         await expect(late).toHaveCount(more ? 2 : 0);
         if (!isDown) await down();
-        await (hand === 'mouse' ? page.mouse.up() : finger('touchEnd', []));
+        await up();
         await expect(page).toHaveURL('/s/platform/by/kestrel-care');
       }
   });
+
+  test(`by ${hand}, also if that is a third swarm's topic to which Enter leads`, async ({
+    page,
+    swarms: { support },
+  }) => {
+    support.store('moss', null, 'Notes', ['kes-notes']);
+    const office = new Server('office');
+    await office.open(page);
+    await page.addInitScript(() => localStorage.setItem('name/office', 'dana'));
+    for (const title of ['One', 'Two']) office.store('moss', null, title, ['kestrels']);
+    for (const isDown of [false, true]) {
+      const { promise, resolve } = Promise.withResolvers<boolean>();
+      office.onCall = ({ type }) => (type === 'topics' || type === 'names' ? promise : true);
+      await open(page, 'platform', '&bare');
+      await field(page).fill('kes');
+      await expect(shown(page)).toHaveText([/kes-notes/, /kestrel-care/, /kestrel-db/]);
+      const { down, up } = await over(page, hand, shown(page).nth(1));
+      if (isDown) await down();
+      resolve(true);
+      await expect(page.locator('a').last()).toHaveText('kestrels');
+      if (!isDown) {
+        await expect(lit(page)).toHaveText('kestrels in office');
+        await down();
+      }
+      await up();
+      await expect(page).toHaveURL('/s/platform/by/kestrel-care');
+    }
+  });
+}
+
+test('after Back nothing is drawn before the row she left can stand in its place', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  await open(page, 'platform', '&bare');
+  await field(page).fill('kes');
+  const rows = [/kestrel-care/, /kestrel-db/, /kestrel Member.*support/];
+  await expect(shown(page)).toHaveCount(3);
+  for (let at = 0; at < 2; at += 1) await field(page).press('ArrowDown');
+  await expect(lit(page)).toHaveText('kestrel in support');
+  for (const isSlow of [false, true]) {
+    await field(page).press('Enter');
+    await expect(page).toHaveURL('/s/support/by/kestrel');
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    support.onCall = ({ type }) => (type === 'names' ? promise : true);
+    const before = asked(platform, 'names');
+    await page.goBack();
+    await expect.poll(() => asked(platform, 'names')).toBe(before + 1);
+    await expect(field(page)).toBeFocused();
+    await expect(shown(page)).toHaveCount(0);
+    if (isSlow) {
+      // It is not waited for much longer, and stands at the end of what is there.
+      await expect(async () => {
+        await page.clock.runFor(1_100);
+        await expect(shown(page)).toHaveText(rows.slice(0, 2), { timeout: 100 });
+      }).toPass();
+      await expect(lit(page)).toHaveText('nothing');
+    }
+    resolve(true);
+    await expect(lit(page)).toHaveText('kestrel in support');
+    // The last one is late there, and drawn otherwise.
+    await expect(shown(page)).toHaveText(isSlow ? [...rows.slice(0, 2), /^kestrel$/] : rows);
+  }
+});
 
 test('what is lit and has no row is said by the field alone', async ({
   page,
