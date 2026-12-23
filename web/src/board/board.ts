@@ -57,6 +57,8 @@ export type Together = {
     /** As `whoIn` says it. */
     readonly name: string;
     readonly silence: Silence;
+    /** Since when nobody is let in, in ms. Null if it is only out of reach, or not known. */
+    readonly refusedSince: number | null;
     /** `wordsIn` has something. */
     readonly hasWords: boolean;
   }[];

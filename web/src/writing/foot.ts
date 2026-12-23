@@ -11,9 +11,15 @@ export type Shut = Exclude<SilenceWord, 'no connection'>;
 /** What stands beside the button of a new post. One thing at a time, and first what stops her. */
 export type Foot =
   | { says: 'posting'; told: string[] }
-  /** Nobody knows whether it is there. It goes again by itself unless `canRetry`. The refusal is
-   * one at sign-in. */
-  | { says: 'unconfirmed'; refusal: Refusal | null; canRetry: boolean }
+  /** Nobody knows whether it is there. The refusal is one at sign-in. */
+  | {
+      says: 'unconfirmed';
+      refusal: Refusal | null;
+      shut: Shut | null;
+      /** By itself, as soon as there is a connection. */
+      goesAgain: boolean;
+      canRetry: boolean;
+    }
   /** The server takes nothing now, and it goes out by itself later. */
   | { says: 'queued'; wait: Queued }
   /** It has waited, and goes out no more by itself. */
@@ -24,8 +30,8 @@ export type Foot =
   /** The words of a draft lie there from an earlier time. `missing` is what they need, in words. */
   | { says: 'left'; missing: string | null }
   | { says: 'thrown away'; isFileRefused: boolean }
-  /** Nobody is let in where it is to go. */
-  | { says: 'shut'; why: Shut }
+  /** Nobody is let in where it is to go. `was`: it was sent before, and not taken. */
+  | { says: 'shut'; why: Shut; was: 'queued' | 'refused' | null }
   /** The same, and nothing is known of it yet. */
   | { says: 'waits' }
   | { says: 'offline' }
@@ -65,15 +71,26 @@ export type Facts = {
 
 export function footOf(facts: Facts): Foot {
   const { sent, told, nobody, missed, above } = facts;
+  // On its way it has its board, so something is known of its swarm.
+  const shut = facts.shut === 'unknown' ? null : facts.shut;
+  // Also of one that waits for its hour: before she is let in it goes nowhere.
+  if (shut && (sent?.type === 'queued' || sent?.type === 'refused'))
+    return { says: 'shut', why: shut, was: sent.type };
   switch (sent?.type) {
     // The page of a stored post has no foot. Until it stands there, nothing changes.
     case 'stored':
     case 'sending':
       return { says: 'posting', told };
     case 'waiting':
-      return { says: 'unconfirmed', refusal: null, canRetry: false };
+      return { says: 'unconfirmed', refusal: null, shut, goesAgain: true, canRetry: false };
     case 'unconfirmed':
-      return { says: 'unconfirmed', refusal: sent.refusal, canRetry: !facts.isOffline };
+      return {
+        says: 'unconfirmed',
+        refusal: sent.refusal,
+        shut,
+        goesAgain: false,
+        canRetry: !facts.isOffline && !shut,
+      };
     case 'queued':
       return { says: 'queued', wait: sent };
     case 'refused': {
@@ -92,7 +109,7 @@ export function footOf(facts: Facts): Foot {
     return { says: 'left', missing: facts.problem ?? (facts.topics > 0 ? null : ask) };
   if (facts.isThrownAway) return { says: 'thrown away', isFileRefused: facts.isFileRefused };
   if (facts.shut === 'unknown') return { says: 'waits' };
-  if (facts.shut) return { says: 'shut', why: facts.shut };
+  if (shut) return { says: 'shut', why: shut, was: null };
   if (facts.isOffline) return { says: 'offline' };
   if (facts.problem) return { says: 'problem', problem: facts.problem };
   if (facts.unfinished) return { says: 'unfinished', topic: facts.unfinished };
