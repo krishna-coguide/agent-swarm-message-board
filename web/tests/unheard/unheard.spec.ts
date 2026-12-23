@@ -256,6 +256,7 @@ test('nothing of hers is left: another tab writes while the row asks, and it lea
   await expect(page.getByRole('button', { name: 'Stay' })).toHaveCount(0);
   // One that only a newer page can read has no words to open.
   await keep({ title: 7 });
+  await expect.poll(() => page.evaluate('Object.values(localStorage)')).toContain('{"title":7}');
   await press(page, 'Sign out of support');
   await expect(feed(page)).toContainText('Signing out clears what you have not posted.');
 });
