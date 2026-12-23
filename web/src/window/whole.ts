@@ -130,19 +130,19 @@ function measure(lines: Element[]): void {
   for (const line of sunk) line.setAttribute('data-broken', 'sunk');
   fit(sunk);
   breakLines(sunk, ['sunk all', 'sunk all name']);
-  mark(sunk.filter(isApart), 'apart');
-  mark(lines.filter(isWide), 'wide');
+  const [apart, wide] = [sunk.filter(isApart), lines.filter(isWide)];
+  mark(apart, 'apart');
+  mark(wide, 'wide');
   mark(lines.filter(isLow), 'low');
-  const clipped = lines.filter((line): line is HTMLElement => isClipped(line));
-  mark(clipped, 'clipped');
-  const rooms = clipped.map(roomAbove);
-  for (const [at, line] of clipped.entries()) {
+  mark(lines.filter(isClipped), 'clipped');
+  const broken = lines.filter((line): line is HTMLElement => line.matches('[data-broken]'));
+  const rooms = broken.map(roomAbove);
+  for (const [at, line] of broken.entries()) {
     const room = rooms[at];
     if (room === null || room === undefined) continue;
     mark([line], 'beside');
     line.style.setProperty('--room', `${room}px`);
   }
-  const broken = lines.filter((line): line is HTMLElement => line.matches('[data-broken]'));
   const counts = broken.map(linesIn);
   for (const [at, line] of broken.entries()) line.style.setProperty('--lines', `${counts[at]}`);
 }

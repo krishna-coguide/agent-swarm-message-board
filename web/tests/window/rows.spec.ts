@@ -443,7 +443,15 @@ test('the numbers stand at the end of the last line of a reason that breaks, if 
   const post = { ...PORTO, swarm: null, author: LONG, minutes: 50, up: 9, comments: 1 };
   const [short, full] = ['customers-of-the-northern-region', 'customersofthenorthernregionnow1'];
   const lift = (topic: string) => ({ ...post, lift: { topic } });
-  await open(page, 'phone', 320, lift(short), lift(full), { ...lift(short), rating: RATED.rating });
+  await open(
+    page,
+    'phone',
+    320,
+    lift(short),
+    lift(full),
+    { ...lift(short), rating: RATED.rating },
+    { ...lift(short), author: 'moss', up: 2, down: 9, comments: 12 },
+  );
   const places = await page.locator('.row').evaluateAll((rows) =>
     rows.map((row) => {
       const [topic, votes, facts] = ['.topic', '.count', '.facts'].map((part) =>
@@ -460,6 +468,7 @@ test('the numbers stand at the end of the last line of a reason that breaks, if 
     { lines: 2, below: 0, high: 56 },
     { lines: 2, below: 18, high: 76 },
     { lines: 2, below: 0, high: 76 },
+    { lines: 2, below: 0, high: 56 },
   ]);
   // One that grows meanwhile stands on no word.
   const votes = page.locator('.row').first().locator('.counts');

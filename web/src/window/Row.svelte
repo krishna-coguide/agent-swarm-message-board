@@ -638,11 +638,10 @@
     }
   }
 
-  /* Even alone in its line the reason is too long: it takes two. */
-  .facts:not(.placed):global([data-broken~='sunk']) [data-sinks] {
+  /* With a single swarm the reason stands below the name, and takes two lines if it is too long for one. */
+  .facts:not(.placed):global([data-broken]) [data-sinks] {
     flex: none;
-    /* The numbers behind it stay clipped, until they get a line of their own. */
-    max-width: calc(100% - var(--gap) - 1px);
+    max-width: 100%;
     white-space: normal;
     overflow-wrap: anywhere;
   }
