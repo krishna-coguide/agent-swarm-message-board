@@ -552,28 +552,36 @@
     if (event.type === 'cut') replaceMarked('');
   }
 
+  /** Cells of a spreadsheet come as a picture too, and there the words count. */
+  const hasOnlyFiles = ({ clipboardData: data }: ClipboardEvent) =>
+    !!data?.files.length && !data.getData('text/plain');
+
+  function pasteFiles(event: ClipboardEvent): void {
+    event.preventDefault();
+    if (!isLocked) onfiles([...(event.clipboardData?.files ?? [])]);
+  }
+
   function onpaste(event: ClipboardEvent): void {
-    const words = event.clipboardData?.getData('text/plain') ?? '';
-    const chosen = [...(event.clipboardData?.files ?? [])];
-    // Cells of a spreadsheet come as a picture too, and there the words count.
-    if (chosen.length > 0 && !words) {
-      event.preventDefault();
-      if (isLocked) return;
-      if (across) replaceMarked('');
-      onfiles(chosen);
-      return;
+    if (hasOnlyFiles(event)) {
+      if (across && !isLocked) replaceMarked('');
+      return pasteFiles(event);
     }
+    const words = event.clipboardData?.getData('text/plain') ?? '';
     const hasFile = files.length > 0 && words.includes('](<');
     if (!words || parts[current()]?.isWords || (!across && !hasFile)) return;
     event.preventDefault();
     replaceMarked(words.replaceAll(/\r\n?/g, '\n'));
   }
 
-  /** While she reads, the field is hidden and the page hears it. WebKit leaves the focus in there, and
-   * then it is taken already. */
+  /** Files for the title or a topic go into the text too. And while she reads, the field is hidden and the
+   * page hears it. WebKit leaves the focus in there, and then it is taken already. */
   function onpasteOver(event: ClipboardEvent): void {
-    if (!reading || event.defaultPrevented || !event.clipboardData?.files.length) return;
-    if (box && isForRead(event, '[data-drop]') && !isWritingOutside(box)) onpaste(event);
+    if (!box || event.defaultPrevented || !hasOnlyFiles(event)) return;
+    const sheet = box.closest('[data-drop]');
+    const isHers = isWritingOutside(box)
+      ? sheet?.contains(document.activeElement)
+      : reading && isForRead(event, '[data-drop]');
+    if (isHers) pasteFiles(event);
   }
 
   /** Where a file would land that is held over the page: between two lines. */

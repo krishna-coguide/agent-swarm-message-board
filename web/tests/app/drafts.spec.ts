@@ -415,6 +415,29 @@ test('in the title of the first post she writes on at her place while its photo 
   await expect(photo(page).getByRole('textbox')).toHaveValue('From here');
 });
 
+test('a second photo that is pasted into the title goes into the post as well', async ({
+  page,
+}) => {
+  const server = new Server();
+  await server.open(page);
+  await page.goto('/s/atlas/');
+  const room = page.getByRole('region', { name: 'First morning' });
+  await room.getByRole('textbox').first().pressSequentially('Good morning');
+  const { read } = await choosePhoto(page, () => paste(page));
+  await expect(page.getByRole('textbox', { name: 'Title' })).toBeFocused();
+  await paste(page);
+  await read();
+  await expect(page.getByRole('figure')).toHaveCount(2);
+  await expect(page.getByRole('textbox', { name: 'Title' })).toBeFocused();
+  await page.getByRole('button', { name: 'Topic', exact: true }).click();
+  await page.keyboard.type('hello');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Control+Enter');
+  await expect
+    .poll(() => server.calls.findLast((call) => call.type === 'post')?.files.length)
+    .toBe(2);
+});
+
 test('back from New post nobody posts the first line without its photo', async ({ page }) => {
   const server = new Server();
   await server.open(page);
