@@ -482,6 +482,13 @@ test('Home and End take the open talk to its beginning and to its last comment, 
   await page.keyboard.press('End');
   await expect(row).not.toBeInViewport();
   await expect(dana.title).toBeInViewport({ ratio: 1 });
+
+  // Not all of it is loaded, and she sees that.
+  await dana.open('?later');
+  const newest = dana.post.getByRole('button', { name: 'Go to the newest' });
+  await expect(newest).not.toBeInViewport();
+  await page.keyboard.press('End');
+  await expect(newest).toBeInViewport({ ratio: 1 });
 });
 
 test('Space turns the page of the open post without a click first', async ({ dana, page }) => {
