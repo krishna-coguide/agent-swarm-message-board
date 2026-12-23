@@ -18,6 +18,8 @@ export class Best<From extends Source = Source> {
   #ranked = $state.raw<number[] | null>(null);
   /** What she follows in any subscription, also one made in a terminal: the server lifts it. */
   #follows = $state.raw<Follows[]>([]);
+  /** The newest number that the list by time had when this order was asked for. */
+  #since = $state.raw(Infinity);
   /** Where the next page begins. */
   next = $state.raw<Place | null>(null);
 
@@ -34,20 +36,35 @@ export class Best<From extends Source = Source> {
     if (!this.#ranked || !rows || rows === 'gone') return null;
     // A post that still waits behind "3 new" does not come in here by another way.
     const newest = rows[0]?.listed.item ?? 0;
-    return this.#ranked.filter((item) => item <= newest);
+    const own = rows.filter((row) => this.#isOwn(row)).map(({ listed }) => listed.item);
+    return [...own, ...this.#ranked.filter((item) => item <= newest && !own.includes(item))];
+  }
+
+  /** What she has posted since stands on top until the order is made anew. */
+  #isOwn({ listed: { author, item } }: Row): boolean {
+    return author === this.#board.me && item > this.#since;
+  }
+
+  get #newest(): number | null {
+    const { rows } = this.#board.list(this.source, '');
+    return rows && rows !== 'gone' ? (rows[0]?.listed.item ?? 0) : null;
   }
 
   /** Why a post stands higher than its votes and its age say: a topic she follows, or its author. */
   reasonFor(row: Row): { topic: string } | 'author' | null {
-    return liftOf(this.#follows, row);
+    // Of her own on top she knows why.
+    return this.#isOwn(row) ? null : liftOf(this.#follows, row);
   }
 
   async again(): Promise<void> {
     if (this.source.type === 'swarm') void this.#learn();
+    const newest = this.#newest;
     const answer = await this.#board.ask({ type: 'ranked', source: this.source, after: null });
     this.isRefused = answer.type !== 'ranked';
     if (answer.type !== 'ranked') return;
     this.#ranked = answer.rows.map(({ row }) => row.listed.item);
+    // The first one is asked for before that list is there.
+    this.#since = newest ?? this.#newest ?? Infinity;
     this.next = answer.next;
   }
 

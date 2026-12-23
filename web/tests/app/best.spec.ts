@@ -271,3 +271,42 @@ test('only Best says why a post is lifted, and when it gets tight "you follow" g
   }
   expect([...seen].sort()).toEqual(['false,false', 'false,true', 'true,true']);
 });
+
+/** At the address where she is, or beside it. */
+async function writePost(page: Page, words: string, topic: string): Promise<void> {
+  await page.keyboard.press('c');
+  await page.getByRole('textbox', { name: 'Title' }).fill(words);
+  await page.getByRole('button', { name: 'Topic', exact: true }).click();
+  await page.keyboard.type(topic);
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: /^Post to / }).click();
+  await expect(page.getByText(/can read it now\.$/)).toBeVisible();
+}
+
+for (const at of ['/', '/s/support/'])
+  test(`${at}: what she has just posted stands on top of Best, without a reason, until the order is made anew`, async ({
+    page,
+    swarms: { support },
+  }) => {
+    support.followedTopics = ['promises'];
+    support.mostRows = 3;
+    support.ranks.set(support.store('dana', null, 'Old and hers', ['talk'], T + 6).item, -1);
+    support.ranks.set(support.store('heron', null, 'Told', ['promises'], T + 7).item, 2);
+    await page.goto(`${at}?in=support&item=2`);
+    await readBest(page);
+    await expect(row(page, 'Told')).toContainText('you follow promises');
+    const before = await titles(page).allTextContents();
+    expect(before[0]).not.toContain('hers');
+    await writePost(page, 'New and hers', 'promises');
+    await page.evaluate((at) => void navigation.navigate(at), at);
+    await expect(word(page, 'Best')).toHaveAttribute('aria-pressed', 'true');
+    await expect(titles(page)).toHaveText(['New and hers', ...before]);
+    await expect(row(page, 'New and hers')).not.toContainText('you follow');
+
+    // Others are let in, and it takes the place that the server gives it.
+    store(support, 'Later', 9, 8);
+    await expect(page.getByRole('button', { name: '1 new' })).toBeVisible();
+    await page.keyboard.press('n');
+    await expect(row(page, 'Later')).toBeVisible();
+    await expect(titles(page).first()).not.toHaveText('New and hers');
+  });

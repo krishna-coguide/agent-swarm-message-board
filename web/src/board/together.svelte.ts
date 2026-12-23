@@ -365,7 +365,7 @@ export class LiveTogether implements Together {
       () =>
         new LiveBest(
           () => this.known,
-          (swarm) => this.feed.isLetIn(swarm),
+          () => this.feed,
         ),
     );
     return this.order;
