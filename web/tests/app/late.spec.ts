@@ -96,6 +96,26 @@ test('those of two swarms are counted together, and the oldest leads', async ({
   }).toPass();
 });
 
+test('a post that was refused is named once its sheet is closed, and the way leads back to it', async ({
+  page,
+  swarms: { platform },
+}) => {
+  platform.store('heron', null, 'Refunds fail', ['refunds'], T + 1);
+  const near = { name: 'refunds', posts: 1, last: T + 1 };
+  platform.takesNothing = { code: 'near_topic', topic: 'refundz', near };
+  await page.goto('/s/platform/new?topic=refundz');
+  await page.getByRole('textbox', { name: 'Title' }).fill('Two came twice');
+  await page.getByRole('button', { name: 'Post to platform' }).click();
+  const question = page.getByText('Did you mean #refunds?');
+  await expect(question).toBeVisible();
+  await page.clock.runFor(1_000);
+  await page.getByRole('button', { name: 'Close' }).click();
+  await expect(strip(page)).toContainText('Your new post is not posted yet.');
+  await expect(strip(page)).toContainText('platform has a topic #refunds already.');
+  await showIt(page).click();
+  await expect(question).toBeVisible();
+});
+
 test('a post of hers that waits stands at the head of the newest of all swarms, and is there once', async ({
   page,
   swarms: { platform, support },

@@ -36,7 +36,7 @@ export function reasonOf(refusal: Refusal, swarm: string, { by, call }: Refused)
       }
       break;
     case 'near_topic':
-      return `There is a topic ${refusal.near.name} already.`;
+      return `${swarm} has a topic #${refusal.near.name} already.`;
     case 'not_found':
       return 'What it replies to is no longer there.';
     case 'own_item':

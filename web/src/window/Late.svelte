@@ -8,7 +8,7 @@
 
 <script lang="ts">
   import type { Board, Sent } from '../board/board';
-  import { lateOf } from '../parts/busy';
+  import { reasonOf } from '../parts/refusal';
   import { addressOf, besideAll } from '../router';
   import { isPost, placeOf } from '../writing/sent';
   import { isSame, type Placed, postOf } from './gathered.svelte';
@@ -33,17 +33,18 @@
       .map((board) =>
         board.unsettled.flatMap((sent) => {
           const { state, on } = sent;
-          if (state.type !== 'refused' || state.refusal.code !== 'over_limit') return [];
+          if (state.type !== 'refused') return [];
           const isInSight = on !== null && isSame(openPost, { board, item: on });
-          return isInSight ? [] : [{ board, sent, limit: state.refusal.limit }];
+          return isInSight
+            ? []
+            : [{ board, sent, why: reasonOf(state.refusal, board.swarm, sent) }];
         }),
       )
       .toSorted(([a], [b]) => (a?.sent.written ?? 0) - (b?.sent.written ?? 0))
       .flat(),
   );
   const [first] = $derived(late);
-  /** Then the reason of the first one is not that of all. */
-  const isInSeveral = $derived(late.some(({ board }) => board !== first?.board));
+  const hasOtherReasons = $derived(late.some(({ why }) => why !== first?.why));
   const several = $derived.by(() => {
     const { length } = late;
     const kind = late.some(({ sent }) => isPost(sent)) ? 'texts' : 'answers';
@@ -61,7 +62,7 @@
 
 <!-- What only loading again helps is said in the same place. -->
 {#if first && !boards.some(({ isOutdated }) => isOutdated)}
-  {const { board, sent, limit } = $derived(first)}
+  {const { board, sent, why } = $derived(first)}
   <div role="status">
     <p>
       <b>
@@ -76,9 +77,7 @@
         {/if}
         not posted yet.
       </b>
-      <span>
-        {isInSeveral ? 'The first: ' : ''}{lateOf(limit, { swarm: board.swarm, by: sent.by })}
-      </span>
+      <span>{hasOtherReasons ? 'The first: ' : ''}{why}</span>
     </p>
     <a href={whereIs(board.swarm, sent)}>Show it</a>
   </div>
@@ -102,9 +101,10 @@
 
   p {
     flex: 1;
+    overflow-wrap: anywhere;
   }
 
-  /* Breaks between the two sentences if at all, and never in a name. */
+  /* Breaks between the two sentences if it can, and in a name only if that is longer than a line. */
   b,
   span {
     display: inline-block;
