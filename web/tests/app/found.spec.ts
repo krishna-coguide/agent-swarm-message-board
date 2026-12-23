@@ -957,9 +957,21 @@ for (const [when, before] of [
     await expect(blanks).toHaveCount(0);
   });
 
-for (const [where, address, leave] of [
-  ['the empty field', '/', (page: Page) => field(page).fill('')],
-  ['the page of a member', '/s/platform/', (page: Page) => page.keyboard.press('Enter')],
+const typeNight = (page: Page) => field(page).fill('night');
+for (const [where, address, leave, to, begin] of [
+  ['the empty field', '/', (page: Page) => field(page).fill(''), '/', typeNight],
+  [
+    ...(['the page of a member', '/s/platform/'] as const),
+    (page: Page) => page.keyboard.press('Enter'),
+    ...(['/s/platform/by/heron', typeNight] as const),
+  ],
+  [
+    ...(['all topics', '/s/platform/'] as const),
+    (page: Page) => page.getByRole('link', { name: 'All topics' }).click(),
+    '/s/platform/topics',
+    // There the field looks for topics.
+    (page: Page) => page.evaluate(() => void navigation.navigate('/s/platform/search?words=night')),
+  ],
 ] as const)
   test(`after ${where} another search begins without the rows of the last one`, async ({
     page,
@@ -973,9 +985,9 @@ for (const [where, address, leave] of [
     await expect(page).toHaveURL(/words=heron/);
     await expect(rows(page)).toHaveText(/Refunds by heron/);
     await leave(page);
-    await expect(page).toHaveURL(address === '/' ? '/' : '/s/platform/by/heron');
+    await expect(page).toHaveURL(to);
     const held = holdSearch(platform);
-    await field(page).fill('night');
+    await begin(page);
     await expect.poll(held.isAsked).toBe(true);
     await expect(rows(page)).toHaveCount(0);
   });
@@ -998,6 +1010,32 @@ test('a late swarm brings a hit that belongs between those shown: after `n` the 
   await expect(rows(page)).toHaveCount(3);
   await page.keyboard.press('j');
   await expect(title(page)).toHaveText('Refunds, between');
+});
+
+test('in a swarm only its own places have a number, whatever the page knows of another one', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  platform.store('heron', null, 'Ours', ['prompts'], T);
+  platform.speaking = ['heron'];
+  support.store('moss', null, 'Theirs', ['prompts'], T + 1);
+  support.speaking = ['moss', 'heron'];
+  const prompts = (swarm: string) =>
+    list(page).getByRole('option', { name: new RegExp(`^prompts in ${swarm}`) });
+  await page.goto('/');
+  await field(page).fill('prom');
+  await expect(prompts('support')).toHaveAccessibleName(/2 talking/);
+  await expect(prompts('platform')).toHaveAccessibleName(/1 talking/);
+  // The page keeps what it has heard.
+  await field(page).fill('');
+  await page
+    .getByRole('link', { name: /^platform/ })
+    .first()
+    .click();
+  await expect(page).toHaveURL('/s/platform/');
+  await field(page).fill('prom');
+  await expect(prompts('platform')).toHaveAccessibleName(/1 talking/);
+  await expect(prompts('support')).toHaveAccessibleName('prompts in support');
 });
 
 /** Under a finger that is down, something else can come to lie there. */

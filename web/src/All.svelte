@@ -146,7 +146,7 @@
     searched: () => inEach,
     words: searched,
     jump: () => jump,
-    about: (place) => aboutIn(together.boards, calls.news, place),
+    about: (place) => aboutIn(together.boards, calls.news, null, place),
   });
 
   const isWriting = $derived(page.type === 'newAmong');

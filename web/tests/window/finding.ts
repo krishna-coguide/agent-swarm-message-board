@@ -45,7 +45,7 @@ export function findIn(board: ScriptedBoard, view: () => View | null): Hits {
     searched: () => searched,
     words,
     jump: () => jump,
-    about: (place) => aboutIn([board], 0, place),
+    about: (place) => aboutIn([board], 0, swarm, place),
   });
   return hits;
 }

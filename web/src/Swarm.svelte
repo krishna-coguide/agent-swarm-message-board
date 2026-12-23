@@ -245,7 +245,7 @@
     searched: () => (isInAll ? inEach : inThis),
     words: () => view?.words ?? '',
     jump: () => jump,
-    about: (place) => aboutIn(together.boards, calls.news, place),
+    about: (place) => aboutIn(together.boards, calls.news, swarm, place),
   });
 
   const go: Go = (next, history) => goTo(addressOf(swarm, next), history);
