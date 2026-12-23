@@ -1220,3 +1220,43 @@ test('in the strip a press on a name holds while the page rolls or an answer com
   await page.mouse.up();
   await expect(page).toHaveURL('/s/support/topic/returns');
 });
+
+test('in the strip her swarms stand behind the empty field, and go with the first letter', async ({
+  page,
+  swarms,
+}) => {
+  fill(swarms);
+  await join(page, ['atlas', 'data', 'design', 'finance', 'growth', 'legal', 'mobile', 'office']);
+  await page.setViewportSize({ width: 820, height: 600 });
+  await page.goto('/s/platform/topics');
+  await expect(total(page)).toHaveText('90');
+  await page.keyboard.press('/');
+  const links = others(page).getByRole('link');
+  const more = others(page).getByRole('button', { name: /^\d more$/ });
+  const fixed = [page.locator('search'), page.getByRole('link', { name: 'New post' })];
+  const placesOf = () => Promise.all(fixed.map((one) => one.boundingBox()));
+  await expect(links.first()).toHaveText('atlas');
+  await expect(more).toBeVisible();
+  const stood = await placesOf();
+  await field(page).fill('re');
+  await expect(others(page)).toHaveCount(0);
+  expect(await placesOf()).toEqual(stood);
+  await page.getByRole('button', { name: 'Empty the search' }).dblclick();
+  await expect(links.first()).toHaveText('atlas');
+  expect(await placesOf()).toEqual(stood);
+  await expect(page).toHaveURL('/s/platform/topics');
+  await expect(field(page)).toBeFocused();
+
+  await more.click();
+  await expect(links).toHaveCount(9);
+  await expect(field(page)).toBeFocused();
+  expect(await placesOf()).toEqual(stood);
+  // The page keeps its place for the letters.
+  const top = (await box(page).boundingBox())?.y;
+  await field(page).fill('re');
+  await expect(others(page)).toHaveCount(0);
+  expect((await box(page).boundingBox())?.y).toBe(top);
+  await field(page).fill('');
+  await links.filter({ hasText: 'support' }).click();
+  await expect(page).toHaveURL('/s/support/topics');
+});

@@ -56,17 +56,20 @@
   const isTyped = $derived(typing.words.trim() !== '');
   /** Whose topics these are has to be said then. */
   const isSeveral = $derived(swarms.length > 1);
-  /** All her other swarms stand in the head. Folded again when the page is made anew. */
-  let isUnfolded = $derived.by(() => {
+  /** All her other swarms stand in the head, and behind the field once she asks for them there: it leaves them
+   * less room. Folded again when the page is made anew. */
+  let unfolded = $derived.by(() => {
     void page;
-    return false;
+    return { isAtRest: false, isAtField: false };
   });
-  /** In the strip the field stands in their place. */
-  const hasOthers = $derived(isSeveral && !isPhone && !room.search.isAtHead);
-  /** Their lines stay free meanwhile, and the page does not move. */
-  const heldHeight = $derived(
-    isUnfolded && room.search.isAtHead ? untrack(() => headHeight) : null,
-  );
+  const isUnfolded = $derived(unfolded.isAtRest);
+  /** With words in the field at the head there is no room for them. */
+  const hasOthers = $derived(isSeveral && !isPhone && !(room.search.isAtHead && isTyped));
+  /** Their lines stay free while she searches, and the page does not move. */
+  const heldHeight = $derived.by(() => {
+    void [isTyped, unfolded];
+    return isUnfolded && room.search.isAtHead ? untrack(() => headHeight) : null;
+  });
   /** The pill with the gap before it, and her bird with that before it. */
   const FRESH_PX = 104;
   const birdWidth = $derived(isQuiet ? 0 : 52);
@@ -366,10 +369,10 @@
         others={swarms.filter(({ name }) => name !== board.swarm)}
         made={page}
         isAway={isTyped}
-        {isUnfolded}
-        onunfold={() => (isUnfolded = true)}
+        isUnfolded={room.search.isAtHead ? unfolded.isAtField : isUnfolded}
+        onunfold={() => (unfolded = { isAtRest: true, isAtField: room.search.isAtHead })}
         isOffline={board.offlineSince !== null && !onlyOut(board, among)}
-        {news}
+        news={room.search.isAtHead ? undefined : news}
         {instead}
       />
     {:else}

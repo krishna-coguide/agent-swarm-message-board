@@ -83,7 +83,11 @@
 {/snippet}
 
 <!-- What stands there stays, or a press on it would be lost. -->
-<div class={{ beside: true, several: within }} {@attach whole} {@attach onlyWhatLayThere}>
+<div
+  class={{ beside: true, several: within, short: within && !words }}
+  {@attach whole}
+  {@attach onlyWhatLayThere}
+>
   {#if isAlone}
     <!-- It says more than that there is none here. -->
   {:else if words && isNone}
@@ -129,8 +133,8 @@
     min-width: 0;
     /* Whoever stands first brings the room before it along. */
     margin-left: -6px;
-    /* The same without a button in it: `whole` may hide the last one. */
-    height: 32px;
+    /* As the field, also where it stands at the top of several lines. */
+    height: 34px;
     color: var(--text-3);
     font-size: 13px;
     font-variant-numeric: tabular-nums;
@@ -163,6 +167,11 @@
   .beside > .within {
     flex: 0 1 auto;
     min-width: 0;
+  }
+
+  /* Her other swarms stand behind it. */
+  .short {
+    flex: none;
   }
 
   /* It keeps its place, however long the sentence before it is. */
