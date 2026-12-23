@@ -248,6 +248,8 @@ test('while the page tries it again, the lines above the field and the offer to 
   await reply(page).fill('Same here');
   await reply(page).press('Control+Enter');
   const mine = page.getByRole('article').filter({ hasText: 'Same here' });
+  // Each text that is drawn makes the talk longer, and the page follows in the next frame.
+  await expect(page.locator('.comments').locator('.first, .markdown:empty')).toHaveCount(0);
   await expect(mine.getByText('Waits until 14:02')).toBeInViewport();
   await page.evaluate(() => {
     const seen = new Set<string>();
