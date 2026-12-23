@@ -33,7 +33,7 @@
     topicIn,
     type View,
   } from './router';
-  import { signingOut, signOutOf, type SigningOut } from './signOut';
+  import { signingOut, type SigningOut } from './signOut';
   import { offlineSinceIn, silentBoard } from './silent';
   import AllTopics from './topics/AllTopics.svelte';
   import Below from './topics/Below.svelte';
@@ -268,23 +268,17 @@
     else openNewPost(null, topicIn(view));
   }
 
-  const signOut = $derived<SigningOut>({
-    swarms: [swarm],
-    isSeveral,
-    stake: () => together.stake([swarm]),
-    out,
+  const signOut = $derived.by((): SigningOut => {
+    const leaving = signingOut(together, [swarm], isSeveral);
+    return {
+      ...leaving,
+      async out(swarm) {
+        const isOut = await leaving.out(swarm);
+        if (isOut) goTo(signInAt(swarm), 'replace');
+        return isOut;
+      },
+    };
   });
-
-  async function out(): Promise<boolean> {
-    // Another tab may have signed in another name by the time of the answer.
-    const name = shown?.me ?? '';
-    const isOut = await signOutOf(swarm);
-    if (isOut) {
-      together.forget({ swarm, name });
-      goTo(signInAt(swarm), 'replace');
-    }
-    return isOut;
-  }
 
   /** Another list, or another page. What is open beside a list is no other place. */
   const place = $derived(page.type === 'window' ? keyOf(page.view) : page.type);
