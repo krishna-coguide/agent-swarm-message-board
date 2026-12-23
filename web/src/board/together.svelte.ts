@@ -495,6 +495,14 @@ class LiveMergedList implements MergedList {
     return this.merged.waiting.filter(({ swarm, post }) => this.listOf(swarm)?.isTold(post)).length;
   }
 
+  get waitingRead(): number {
+    this.follow();
+    if (this.source.type !== 'inbox') return 0;
+    const isRead = ({ swarm, post }: Placed<Held>) =>
+      post.author !== this.names.get(swarm) && !this.listOf(swarm)?.isTold(post);
+    return this.merged.waiting.filter(isRead).length;
+  }
+
   isLetIn(swarm: string): ((item: number) => boolean) | null {
     this.follow();
     return this.merger.isLetIn(swarm);

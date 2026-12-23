@@ -128,6 +128,9 @@ export type MergedList = {
   readonly rows: readonly PlacedRow[] | null;
   /** As in `List`, of all of them. `many`: more than 200 in one of them. */
   readonly waiting: number | 'many';
+  /** How many calls of others wait beside those, and are not counted there because they are not new to
+   * her. */
+  readonly waitingRead: number;
   /** Whether `more` can bring something now. A swarm out of reach does not count. */
   readonly hasMore: boolean;
   /** The list begins at the top and can be shorter than before. It does not count as opening the

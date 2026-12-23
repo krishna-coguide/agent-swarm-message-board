@@ -240,6 +240,8 @@ for (const start of ['/', '/s/support/'])
       await expect(page.getByText(/^dana has posted 240\s/)).toBeVisible();
       await page.clock.runFor(1_000);
       await page.getByRole('button', { name: 'Close' }).click();
+      // Back takes a moment, and WebKit tells the page if something overtakes it.
+      await expect(page).toHaveURL('/s/support/');
     }
     const lists = page.getByRole('navigation', { name: 'Lists' });
     await lists.getByRole('link', { name: start === '/' ? 'Feed' : /^support/ }).click();

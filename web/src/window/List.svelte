@@ -293,6 +293,7 @@
     }));
   }
 
+  const hasFresh = $derived(Boolean(groups && list.waiting) && board.offlineSince === null);
   const placedOpen = $derived(open === null ? null : { board, item: open });
   const openPost = $derived(postOf(placedOpen)?.item ?? null);
   /** One row at most: that of the comment, or else that of its post. */
@@ -315,6 +316,11 @@
 
   const isWaiting = $derived(view.words !== '' && !groups);
   const isOffline = $derived(isWaiting && board.offlineSince !== null);
+  /** Into an empty list what is new comes by itself, and what is said there has the whole width. Beside
+   * the way to all swarms it has a place already. */
+  const hasCorner = $derived(
+    view.words !== '' && search.isAtHead && !isSeveral && !isOffline && groups?.length !== 0,
+  );
   /** Whose sentences these are. */
   const author = $derived(view.source.type === 'author' && !view.words ? view.source.name : null);
   const head = $derived.by(() => {
@@ -337,7 +343,7 @@
 </script>
 
 {#snippet fresh()}
-  {#if groups && list.waiting && board.offlineSince === null}
+  {#if hasFresh}
     <Fresh waiting={list.waiting} {letIn} isShort={isFreshShort} isRoomy={freshRoom >= newPx} />
   {/if}
 {/snippet}
@@ -374,6 +380,7 @@
       words={view.words}
       open={isPhone ? null : open}
       isClose={apart !== null || isOffline}
+      fresh={search.isAtHead && hasFresh ? fresh : undefined}
     />
   {/if}
 {/snippet}
@@ -396,6 +403,7 @@
   head={search.isAtHead ? field : author ? ofAuthor : undefined}
   {beside}
   note={why}
+  corner={hasCorner ? fresh : undefined}
   isSearch={view.words !== ''}
   isAlone={apart !== null || isOffline}
   places={choice.places}

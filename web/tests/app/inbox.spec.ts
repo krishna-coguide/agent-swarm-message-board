@@ -78,6 +78,33 @@ test('calls of all swarms by time, each opened in its own, and one number for th
   await expect(rows(page).first()).not.toHaveClass(/unread/);
 });
 
+for (const how of ['out', 'late'])
+  test(`opened while a swarm is ${how}, and all that is there is new: "New" has its name from the start, and nothing moves when that swarm comes`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    call(platform, 'heron', 'the plan', 9);
+    call(support, 'moss', 'long ago', 1);
+    support.store('dana', null, 'Hers', ['talk'], T + 2);
+    let letIn = () => {};
+    const late = () => new Promise((resolve) => (letIn = () => resolve(true)));
+    support.onHello = how === 'late' ? late : () => false;
+    const count = (count: number) =>
+      expect(async () => {
+        await waitOnce(page);
+        await expect(rows(page)).toHaveCount(count, { timeout: 100 });
+      }).toPass();
+    await page.goto('/inbox');
+    await count(1);
+    const plan = rows(page).filter({ hasText: 'the plan' });
+    const before = await plan.boundingBox();
+    support.onHello = () => true;
+    letIn();
+    await count(2);
+    await expect(headings(page)).toHaveText(['New', 'Earlier']);
+    expect(await plan.boundingBox()).toEqual(before);
+  });
+
 test('more are new than are drawn at once: "New" has its name from the start, and nothing moves when the older ones come', async ({
   page,
   swarms,
@@ -340,6 +367,148 @@ test('what a late swarm brings below the end waits as well, moves nothing by its
   await expect(title(page)).toHaveText('@dana long read 17');
   await page.keyboard.press('j');
   await expect(title(page)).toHaveText('@dana the newest');
+});
+
+/** Support comes only once the calls of platform stand there. */
+async function openBefore(
+  page: Page,
+  support: Server,
+  there: RegExp[],
+  address = '/inbox',
+): Promise<void> {
+  const answer = holdUp(support);
+  await page.goto(address);
+  await expect(async () => {
+    await waitOnce(page);
+    await expect(rows(page)).toHaveText(there, { timeout: 100 });
+  }).toPass();
+  answer();
+}
+
+test('of what a late swarm brings, the unread waits and stands nowhere, and what she has read comes in under Earlier', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  call(platform, 'heron', 'the plan', 20);
+  call(support, 'moss', 'read below', 1);
+  support.store('dana', null, 'Hers', ['talk'], T + 2);
+  call(support, 'moss', 'new below', 10);
+  const { item, posted_at } = call(support, 'moss', 'read above', 30);
+  call(support, 'moss', 'new above', 31);
+  await page.addInitScript(
+    (read) => localStorage.setItem('of/support/dana/read', JSON.stringify([read])),
+    { item, posted_at },
+  );
+  await openBefore(page, support, [/the plan/]);
+  const fresh = list(page).getByRole('button', { name: / new$/ });
+  await expect(fresh).toHaveText('2 new');
+  await expect(inSide(page)).toHaveAccessibleName('Inbox, 3 new');
+  await expect(rows(page)).toHaveText([/the plan/, /read below/]);
+  await expect(headings(page)).toHaveText(['New', 'Earlier']);
+  await page.keyboard.press('j');
+  await page.keyboard.press('Enter');
+  await expect(title(page)).toHaveText('@dana read below');
+  await page.keyboard.press('k');
+  await expect(title(page)).toHaveText('@dana the plan');
+  await fresh.click();
+  await expect(rows(page)).toHaveText([
+    /new above/,
+    /new below/,
+    /read above/,
+    /the plan/,
+    /read below/,
+  ]);
+  await expect(headings(page)).toHaveText(['New', 'Earlier']);
+  await expect(list(page).getByRole('button', { name: / (new|more)$/ })).toBeHidden();
+});
+
+for (const press of ['the button', 'n'])
+  test(`a late swarm brings only what she has read, and most of it belongs further up: ${press} brings it`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    for (let at = 1; at < 20; at += 1) call(platform, 'heron', `the plan ${at}`, 2 * at);
+    for (let at = 0; at < 33; at += 1) call(support, 'moss', `long read ${at}`, at && at + 6);
+    support.store('dana', null, 'Hers', ['talk'], T + 100);
+    await openBefore(page, support, Array<RegExp>(19).fill(/the plan/));
+    const more = list(page).getByRole('button', { name: '32 more', exact: true });
+    await expect(more).toHaveText('32 more');
+    await rows(page).last().scrollIntoViewIfNeeded();
+    await expect(rows(page)).toHaveCount(20);
+    await expect(headings(page)).toHaveText(['New', 'Earlier']);
+    await expect(inSide(page)).toHaveAccessibleName('Inbox, 19 new');
+    if (press === 'n') await page.keyboard.press('n');
+    else await more.click();
+    await expect(more).toBeHidden();
+    await expect(rows(page).first()).toBeInViewport();
+    await rows(page).last().scrollIntoViewIfNeeded();
+    await expect(rows(page)).toHaveCount(52);
+    await expect(list(page).locator('h2:text("Earlier") ~ a')).toHaveCount(33);
+    await expect(headings(page)).toHaveText(['New', 'Earlier']);
+    await expect(inSide(page)).toHaveAccessibleName('Inbox, 19 new');
+    // Nothing of it is new, and nothing opens by itself.
+    await expect(title(page)).toHaveText('@dana the plan 19');
+  });
+
+test('what waits has been read in another tab: it waits all the same, and of more than 200 nobody says how many', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  support.mostRows = 300;
+  call(platform, 'heron', 'the plan', 1);
+  for (let at = 2; at < 203; at += 1) call(support, 'moss', `long read ${at}`, at);
+  support.store('dana', null, 'Hers', ['talk'], T + 300);
+  const { item, posted_at } = call(support, 'moss', 'the call', 301);
+  await openBefore(page, support, [/the plan/]);
+  await expect(list(page).getByRole('button', { name: '1 new' })).toBeVisible();
+  await page.evaluate(
+    (read) => {
+      const key = 'of/support/dana/read';
+      localStorage.setItem(key, JSON.stringify([read]));
+      window.dispatchEvent(new StorageEvent('storage', { key }));
+    },
+    { item, posted_at },
+  );
+  await expect(list(page).getByRole('button', { name: '200+ more' })).toHaveText('200+ more');
+  await expect(rows(page)).toHaveText([/the plan/]);
+});
+
+test('platform lets her in no more, and only what waits of a late swarm is left: that stands there at once', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  call(platform, 'heron', 'the plan', 20);
+  call(support, 'moss', 'the call', 10);
+  await openBefore(page, support, [/the plan/]);
+  const fresh = list(page).getByRole('button', { name: / new$/ });
+  await expect(fresh).toHaveText('1 new');
+  await expect(rows(page)).toHaveText([/the plan/]);
+  platform.turnOut({ code: 'key_changed' });
+  await expect(rows(page)).toHaveText([/the call/]);
+  await expect(fresh).toBeHidden();
+});
+
+test('the call of a late swarm that she has open has its row, also once she goes on without having touched the page', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  // To the browser every step of a test is a touch.
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, 'userActivation', { value: { hasBeenActive: false } }),
+  );
+  call(platform, 'heron', 'the plan', 20);
+  call(support, 'moss', 'the call', 10);
+  await openBefore(page, support, [/the plan/], '/inbox?in=support&item=1');
+  await expect(title(page)).toHaveText('@dana the call');
+  await expect(rows(page)).toHaveText([/the plan/, /the call/]);
+  const fresh = list(page).getByRole('button', { name: / new$/ });
+  await expect(fresh).toBeHidden();
+  // As with the browser's own way back: nothing says that she has read it.
+  await page.evaluate(() => void navigation.navigate('/inbox?in=platform&item=1'));
+  await expect(title(page)).toHaveText('@dana the plan');
+  await expect(rows(page).nth(1)).toHaveClass(/unread/);
+  await expect(rows(page)).toHaveText([/the plan/, /the call/]);
+  await expect(fresh).toBeHidden();
 });
 
 test('only a late swarm has brought something: the next `j` leads to the newest of that, also below one that was new before', async ({

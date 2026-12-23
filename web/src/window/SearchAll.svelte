@@ -2,6 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { awaitField } from '../parts/keys';
   import { besideAll } from '../router';
 
@@ -13,8 +14,11 @@
     open: number | null;
     /** A sentence follows, and no row. */
     isClose: boolean;
+    /** What is new, where the head has no place for it. The way to all of them stays where it is, or she
+     * would press the wrong one. */
+    fresh?: Snippet;
   };
-  let { swarm, words, open, isClose }: Props = $props();
+  let { swarm, words, open, isClose, fresh }: Props = $props();
 
   /** She goes on typing there. With one of these keys it opens elsewhere, and she stays here. */
   function goOn({ ctrlKey, metaKey, shiftKey, altKey }: MouseEvent): void {
@@ -24,14 +28,16 @@
 
 <!-- The same whatever is found, so it stands still while she types. -->
 <p class={{ close: isClose }}>
-  <span>Only in {swarm}</span>
+  <span class={{ covered: fresh }}>Only in {swarm}</span>
   <a href={besideAll(words, open === null ? null : swarm, open)} onclick={goOn}>
     Search all swarms
   </a>
+  {#if fresh}<span class="fresh">{@render fresh()}</span>{/if}
 </p>
 
 <style>
   p {
+    position: relative;
     display: flex;
     flex: none;
     flex-wrap: wrap;
@@ -62,8 +68,21 @@
     }
   }
 
-  :global([data-width='middle']) p {
-    padding-inline: 20px 14px;
+  .covered {
+    visibility: hidden;
+  }
+
+  .fresh {
+    position: absolute;
+    top: 0;
+  }
+
+  :global(:is([data-width='middle'], [data-width='narrow'])) p {
+    padding: 0 14px 7px 20px;
+
+    > :is(a, span:not(.fresh)) {
+      margin-block: 4px;
+    }
   }
 
   :global([data-width='narrow']) p {
