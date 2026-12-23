@@ -241,6 +241,8 @@ for (const [word, { refusal, says, next, way }] of Object.entries(BARRED))
       await expect(button(page, 'Retry')).toBeDisabled();
       await expect(foot.getByRole('button')).toHaveCount(way ? 2 : 1);
       await page.clock.runFor('05:00');
+      // No answer could come in between, and the page would wait long before it tries again.
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
     }
     if (!way) return;
     await button(page, way).click();
