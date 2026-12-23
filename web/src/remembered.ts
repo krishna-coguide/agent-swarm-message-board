@@ -30,7 +30,8 @@ export function swarms(): Remembered[] {
     .map((key) => ({
       swarm: key.slice(nameKey('').length),
       name: localStorage.getItem(key) ?? '',
-    }));
+    }))
+    .filter(({ name }) => name !== '');
 }
 
 /** The swarm that was open last, or another one if she has signed out of it. */
@@ -46,8 +47,9 @@ export function remember({ swarm, name }: Remembered): void {
     localStorage.setItem(nameKey(swarm), name);
   } catch {
     // The browser has no room. She is in all the same. Only another name must not stay: the next
-    // welcome would look like somebody else's cookie. Other tabs hear of it as of signing out.
-    if (before !== name) localStorage.removeItem(nameKey(swarm));
+    // welcome would look like somebody else's cookie. Nobody stands there then, and not nothing: that is
+    // signing out, and clears what is kept. It is shorter, so there is room for it.
+    if (before !== null && before !== name) localStorage.setItem(nameKey(swarm), '');
   }
 }
 
@@ -66,7 +68,7 @@ export function forget({ swarm, name }: Remembered): void {
   if (openedLast() === swarm) localStorage.removeItem(LAST);
   // Last, because the other tabs hear of this one.
   localStorage.removeItem(nameKey(swarm));
-  leaveAnywhere({ swarm, name });
+  clearLeft({ swarm, name });
 }
 
 /** A post that belongs to no swarm yet. False if the browser has no room. */
@@ -105,16 +107,15 @@ export function dropPointers(id: string): void {
   }
 }
 
-/** In every tab that hears of her signing out: a pointer can have been written in that same moment, and
- * of two tabs that leave the last two swarms each still sees the pointer of the other. A pointer to
- * nothing is no reason to drop it: a post is written after its pointers. */
-export function leaveAnywhere({ swarm, name }: Remembered): void {
-  const own = Object.keys(localStorage).filter((key) => key.startsWith(keyOf(swarm, name, '')));
-  // She can be in again by now. And a browser without room forgets a name that has not signed out: then
-  // more is left than what was written in this moment.
-  const isLeft = own.every((key) => key.startsWith(keyOf(swarm, name, ANYWHERE)));
-  if (localStorage.getItem(nameKey(swarm)) === name || !isLeft) return;
-  dropAll(keyOf(swarm, name, ANYWHERE));
+/** She has signed out, and nobody has come in since. */
+export const isLeft = (swarm: string): boolean => localStorage.getItem(nameKey(swarm)) === null;
+
+/** In every tab that hears of her signing out: something can have been written in that same moment, and of
+ * two tabs that leave the last two swarms each still sees the pointer of the other. A tab that has slept
+ * hears late, so what is hers stays if anybody is in: it may have been begun since. A pointer to nothing
+ * is no reason to drop it: a post is written after its pointers. */
+export function clearLeft({ swarm, name }: Remembered): void {
+  if (isLeft(swarm)) dropAll(keyOf(swarm, name, ''));
   const pointed = new Set(pointers().map(({ id }) => ANYWHERE + id));
   for (const key of Object.keys(localStorage))
     if (key.startsWith(ANYWHERE) && !pointed.has(key)) localStorage.removeItem(key);
@@ -163,7 +164,7 @@ export const refusedSince = ({ swarm, name }: Remembered): number | null =>
 export function onForgotten(swarm: string, then: () => void): () => void {
   const listen = (event: StorageEvent) => {
     // The key is null when the whole storage was cleared.
-    if (event.key === null || (event.key === nameKey(swarm) && event.newValue === null)) then();
+    if (event.key === null || (event.key === nameKey(swarm) && !event.newValue)) then();
   };
   window.addEventListener('storage', listen);
   return () => window.removeEventListener('storage', listen);
@@ -177,7 +178,7 @@ export function onRemembered(
   const listen = ({ key, newValue, oldValue }: StorageEvent) => {
     if (key === null) then(null, false, null);
     else if (key.startsWith(nameKey('')))
-      then(key.slice(nameKey('').length), newValue !== null, oldValue);
+      then(key.slice(nameKey('').length), Boolean(newValue), oldValue || null);
   };
   window.addEventListener('storage', listen);
   return () => window.removeEventListener('storage', listen);

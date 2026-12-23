@@ -42,6 +42,12 @@ export class Anywhere implements Shelf, Moving {
     return this.unkept.size > 0;
   }
 
+  /** The name that it was found by has signed out, or somebody else is in there. */
+  get isLeft(): boolean {
+    const [first] = this.names;
+    return first !== undefined && !isIn(first);
+  }
+
   // Of its words.
 
   read(): Text | null {
@@ -60,7 +66,10 @@ export class Anywhere implements Shelf, Moving {
     if (text.changedAt < than.changedAt || JSON.stringify(text) === JSON.stringify(than)) {
       this.names = names;
       this.learn(homes);
-      return null;
+      const { id, place } = this;
+      if (!place || isIn(place)) return null;
+      // Another tab has left that swarm, and then written what is older than this.
+      return this.goTo(placed({ id, names, place, homes: this.homes, text: than }));
     }
     return this.goTo(found);
   }
@@ -78,9 +87,10 @@ export class Anywhere implements Shelf, Moving {
       this.goTo(null);
       return;
     }
-    if (this.names.length === 0) this.names = swarms();
+    this.names = (this.names.length > 0 ? this.names : swarms()).filter(isIn);
     const { id, names, place, homes } = this;
-    this.write({ id, names, place, homes, text });
+    // Another tab has signed out everywhere, and this one is about to hear of it.
+    if (names.length > 0) this.write({ id, names, place, homes, text });
   }
 
   /** The one on view, as it is kept. */
@@ -238,7 +248,9 @@ export class Anywhere implements Shelf, Moving {
     return found?.text ?? null;
   }
 
-  private write(found: Found): void {
+  /** Without a place that she has left, whoever has read it. */
+  private write(read: Found): void {
+    const found = placed(read);
     const { id, names, place } = found;
     const isNew = place && !names.some((who) => isSame(who, place));
     const all = isNew ? { ...found, names: [...names, place] } : found;
@@ -330,7 +342,10 @@ export class LivePlaceless extends LiveDraft implements Placeless {
   }
 
   protected override write(change: Partial<Text>): void {
+    // The field hands over all that stands in it, and that must not become a text of whoever is in now.
+    const isLeft = this.anywhere.isLeft;
     this.catchUp();
+    if (isLeft && !this.written) return;
     const { topics = this.topics, new_topics = this.new_topics } = change;
     const isPlaced = this.place !== null && topics.length + new_topics.length > 0;
     if (!isPlaced) this.anywhere.place = null;

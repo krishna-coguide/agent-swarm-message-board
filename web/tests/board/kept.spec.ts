@@ -4,7 +4,7 @@
 import { expect, test } from '@playwright/test';
 import { isNewer, Kept } from '../../src/board/kept';
 import { stakeIn } from '../../src/board/stake';
-import { forget, losesAnywhere, remember } from '../../src/remembered';
+import { forget, isLeft, losesAnywhere, remember, swarms } from '../../src/remembered';
 
 const EMPTY = {
   title: '',
@@ -320,6 +320,24 @@ test('a post that belongs to no swarm goes with the last one, and only hers', ()
   forget(atlas);
   const left = Object.keys(localStorage).filter((key) => key.startsWith('anywhere/'));
   expect(left).toEqual(['anywhere/b', 'anywhere/d']);
+});
+
+test('no room for another name: nobody is in then, and she has not signed out', () => {
+  remember({ swarm: 'atlas', name: 'dana' });
+  localStorage.setItem('of/atlas/dana/draft/new', 'hers');
+  const { setItem } = localStorage;
+  Object.assign(Object.getPrototypeOf(localStorage), {
+    setItem: (key: string, value: string) => {
+      if (value.length > (localStorage.getItem(key) ?? '').length) throw new Error('full');
+      setItem(key, value);
+    },
+  });
+  remember({ swarm: 'atlas', name: 'heron' });
+  remember({ swarm: 'support', name: 'heron' });
+  expect(swarms()).toEqual([]);
+  expect(isLeft('atlas')).toBe(false);
+  expect(isLeft('support')).toBe(true);
+  expect(localStorage.getItem('of/atlas/dana/draft/new')).toBe('hers');
 });
 
 test('signing out says what it would lose, in the browser or only on the page', () => {

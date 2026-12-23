@@ -4,8 +4,9 @@
 import { untrack } from 'svelte';
 import { createSubscriber, SvelteMap } from 'svelte/reactivity';
 import {
+  clearLeft,
   forget,
-  leaveAnywhere,
+  isLeft,
   onRemembered,
   refusedSince,
   type Remembered,
@@ -94,8 +95,8 @@ export class LiveTogether implements Together {
           this.end(gone);
         }
       if (swarm === null || isIn || name === null) return;
-      this.anywhere.leave({ swarm, name });
-      leaveAnywhere({ swarm, name });
+      if (isLeft(swarm)) this.anywhere.leave({ swarm, name });
+      clearLeft({ swarm, name });
     });
     const { signal } = this.closed;
     const hear = (event: StorageEvent) => {

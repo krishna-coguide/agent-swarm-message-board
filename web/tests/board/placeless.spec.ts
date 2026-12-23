@@ -972,6 +972,115 @@ test('out of support and in again before this tab hears of it: what she has begu
   expect(await left(page, 'It is out.')).toHaveLength(1);
 });
 
+for (const isNobody of [false, true])
+  test(`${isNobody ? 'the browser had no room for another name' : 'out of support and in again'}, then moss is in, before this tab hears of it: what is only hers there stays`, async ({
+    page,
+    swarms,
+  }) => {
+    const other = await another(await open(page), swarms);
+    await stopped(page, async () => {
+      if (!isNobody) await signOut(other, 'support');
+      await other.evaluate((isNobody) => {
+        localStorage.setItem('name/support', 'dana');
+        localStorage.setItem('of/support/dana/anywhere/new', '{}');
+        localStorage.setItem('anywhere/new', JSON.stringify({ text: { body: 'Begun since' } }));
+        if (isNobody) localStorage.setItem('name/support', '');
+        localStorage.setItem('name/support', 'moss');
+      }, isNobody);
+    });
+    await hasHeard(other, page);
+    expect(await left(page, 'Begun since')).toHaveLength(1);
+  });
+
+test('this tab writes something of support while another one signs out there: nothing of it stays', async ({
+  page,
+  swarms,
+}) => {
+  const other = await another(await open(page), swarms);
+  await write(page, RELEASE_WORDS);
+  await hasHeard(page, other);
+  await other.route('**/between', async (route) => {
+    // As when the server throws this tab out.
+    await page.evaluate(() => localStorage.setItem('of/support/dana/refused', '1'));
+    await route.fulfill();
+  });
+  await other.evaluate(() => {
+    const { removeItem } = Storage.prototype;
+    Storage.prototype.removeItem = function (key: string) {
+      if (key === 'name/support') {
+        const request = new XMLHttpRequest();
+        request.open('GET', '/between', false);
+        request.send();
+      }
+      removeItem.call(this, key);
+    };
+  });
+  await signOut(other, 'support');
+  await hasHeard(other, page);
+  await hasHeard(page, other);
+  for (const tab of [page, other]) expect(await left(tab, 'of/support/dana/')).toEqual([]);
+  expect(await shown(page)).toEqual(RELEASE);
+});
+
+test('she has left its place, and what is kept is older than what stands here: nothing of it comes back', async ({
+  page,
+}) => {
+  await open(page);
+  await write(page, RELEASE_WORDS);
+  await choose(page, 'support', 'builds');
+  // Another tab did it, and this one has not heard of it.
+  await page.evaluate(() => {
+    for (const { id, text } of window.lying()) {
+      const { title, body } = text;
+      const older = { title, body, changedAt: Number(text.changedAt) - 1 };
+      localStorage.removeItem(`of/support/dana/anywhere/${id}`);
+      localStorage.setItem(`anywhere/${id}`, JSON.stringify({ text: older }));
+    }
+    localStorage.removeItem('name/support');
+  });
+  await write(page, { body: 'It is out, all of it.' });
+  const now = { ...RELEASE, body: 'It is out, all of it.' };
+  expect(await shown(page)).toEqual(now);
+  for (const word of ['builds', 'of/support/dana/anywhere'])
+    expect(await left(page, word)).toEqual([]);
+  await page.reload();
+  expect(await shown(page)).toEqual(now);
+});
+
+test("another tab leaves every swarm between two letters: nothing is written that is nobody's", async ({
+  page,
+  swarms,
+}) => {
+  const other = await another(await open(page), swarms);
+  await write(page, RELEASE_WORDS);
+  await hasHeard(page, other);
+  await meanwhile(page, async () => {
+    await signOut(other, 'platform');
+    await signOut(other, 'support');
+  });
+  await write(page, { body: 'It is out, all of it.' });
+  await hasHeard(other, page);
+  expect(await lies(page)).toEqual([]);
+  // Nobody is in, and no message has come yet.
+  await write(page, { body: 'More' });
+  expect(await lies(page)).toEqual([]);
+  expect(await left(page, 'It is out')).toEqual([]);
+});
+
+test('moss is in where she was, and this tab has not heard of it: her next letter gives him nothing', async ({
+  page,
+}) => {
+  await open(page);
+  await write(page, RELEASE_WORDS);
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage)) if (key !== 'last') localStorage.removeItem(key);
+    localStorage.setItem('name/platform', 'moss');
+  });
+  await write(page, { body: 'It is out. N' });
+  expect(await shown(page)).toEqual(EMPTY);
+  expect(await left(page, 'It is out')).toEqual([]);
+});
+
 test('what signing out would lose: this one only with the last, also from both at once', async ({
   page,
 }) => {
