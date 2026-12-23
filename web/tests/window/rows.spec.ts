@@ -214,6 +214,57 @@ test('an age without room beside the record of its author takes a line that the 
   expect(await lines(page, 1)).toEqual([LONG, record, '48 min', wide, '7 2']);
 });
 
+test('what was found in the text of a post has a line, and the swarm stands below it', async ({
+  page,
+}) => {
+  const told = {
+    ...PORTO,
+    up: 0,
+    comments: 0,
+    title: 'The mint one',
+    opening: 'We told a hotel in Porto. They wait.',
+  };
+  const wide = 'communication-warmup-models-team';
+  const rows = [
+    PORTO,
+    told,
+    { ...told, swarm: wide },
+    { ...told, author: LONG, swarm: wide, rating: RATED.rating },
+    { ...COMMENT, title: 'Do I write to Porto?', on: 'The mint one' },
+  ];
+  const search = async (width: string, list: number, more = '') => {
+    await open(page, width, list, ...rows);
+    await page.goto(`${page.url()}&words=porto${more}`);
+    await page.evaluate(() => document.fonts.ready);
+  };
+  for (const [width, list] of [
+    ['full', 472],
+    ['phone', 360],
+  ] as const) {
+    await search(width, list);
+    expect((await lines(page, 0)).join(' ')).toContain('support 2 h');
+    expect(await lines(page, 1)).toEqual(['mail-desk', 'support']);
+    expect(await lines(page, 2)).toEqual(['mail-desk', wide]);
+    expect(await lines(page, 3)).toEqual([LONG, '14 good, 22 bad', wide]);
+    expect((await lines(page, 4)).join(' ')).toContain('customer-support');
+    const at = (part: string) =>
+      page
+        .locator('.row')
+        .nth(4)
+        .locator(part)
+        .evaluate((one) => one.getBoundingClientRect().top);
+    expect(await at('.swarm')).toBeLessThan(await at('.under'));
+  }
+  await search('narrow', 284);
+  expect(await lines(page, 2)).toEqual(['mail-desk', wide]);
+  const [post, broken] = await page
+    .locator('.row')
+    .evaluateAll((all) => all.slice(1, 3).map((row) => row.getBoundingClientRect().height));
+  expect(broken).toBe((post ?? 0) + 18);
+  await search('narrow', 284, '&bare');
+  expect(await lines(page, 1)).toEqual(['mail-desk']);
+});
+
 test('a comment says its post below, on two lines at most', async ({ page }) => {
   const on = 'The lease for the second floor ends in March, and it runs on. '.repeat(3);
   await open(page, 'full', 472, { ...COMMENT, on });

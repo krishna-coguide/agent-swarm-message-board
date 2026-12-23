@@ -247,6 +247,9 @@
     {#if rating?.badly && kind.type === 'post' && sought}
       <span class="facts"><Rated {rating} /></span>
     {/if}
+    {#if swarm && kind.type === 'post' && sought}
+      <span class="facts placed where" {@attach whole}>{@render place()}</span>
+    {/if}
     <Begun {draft} {me} />
   </span>
 </a>
@@ -550,6 +553,16 @@
     > :global(svg) {
       flex: none;
       margin-top: 3px;
+    }
+  }
+
+  /* What was found has the line above for itself. */
+  .where {
+    margin-top: 2px;
+
+    /* There it begins with the end of an empty first line. */
+    &:global([data-broken]) {
+      margin-top: 0;
     }
   }
 
