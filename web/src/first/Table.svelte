@@ -579,11 +579,13 @@
       <div class="said" aria-live="polite" bind:offsetHeight={above}>
         {#if isPost}
           <p class="who" aria-live="off">
-            {#if !others.length || shown}
-              <b>{board.me}</b>{#if isAlone}, the first one here{/if}
-            {:else}
-              <b>{others[0]}</b> has joined
-            {/if}
+            <span class="whose">
+              {#if !others.length || shown}
+                <b>{board.me}</b>{#if isAlone}, the first one here{/if}
+              {:else}
+                <b>{others[0]}</b> has joined
+              {/if}
+            </span>
             {#if shown && faster}
               <span class="note">
                 <b>{faster}</b> has {now ? 'posted' : 'joined'}{line ? '' : '. Say hello'}
@@ -908,16 +910,31 @@
     font-weight: 650;
   }
 
+  /* As in Said.svelte. */
   .who {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, auto) 1fr minmax(0, auto);
     font-size: 15px;
     font-weight: 500;
     line-height: 22px;
     white-space: pre;
   }
 
+  .whose {
+    display: flex;
+    min-width: 0;
+  }
+
   .note {
-    margin: 0 6px 0 auto;
+    display: flex;
+    grid-column: 3;
+    margin: 0 6px 0 12px;
+  }
+
+  .whose > b,
+  .note > b {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   /* For screen readers. */
@@ -1488,6 +1505,10 @@
 
     .who {
       line-height: 21px;
+
+      &:not(:has(.note)) {
+        padding-right: 120px;
+      }
     }
 
     .note {

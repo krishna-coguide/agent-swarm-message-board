@@ -263,12 +263,27 @@
     font-weight: 650;
   }
 
-  /* Where the topic has no room it goes to a line that nobody sees. The name stays whole. */
+  /* A short name stays whole, and two long ones share the room. Before the note is what is left. */
+  .who:not(.before) {
+    display: grid;
+    grid-template-columns: minmax(0, auto) auto 1fr minmax(0, auto);
+  }
+
+  /* Where the topic has no room it goes to a line that nobody sees. */
   .whose {
     display: flex;
     flex-wrap: wrap;
+    min-width: 0;
     height: 1lh;
     overflow-y: clip;
+  }
+
+  .whose > b,
+  .before > b,
+  .note > b {
+    overflow: hidden;
+    max-width: 100%;
+    text-overflow: ellipsis;
   }
 
   .hidden {
@@ -289,7 +304,9 @@
   }
 
   .note {
-    margin: 0 6px 0 auto;
+    display: flex;
+    grid-column: 4;
+    margin: 0 6px 0 12px;
   }
 
   .before {
@@ -297,6 +314,7 @@
     padding-right: 6px;
 
     b {
+      flex: none;
       margin-right: 8px;
     }
 
@@ -389,16 +407,22 @@
 
     .before {
       margin-bottom: 9px;
-      padding-right: 118px;
+      padding-right: 120px;
     }
 
     .note {
       margin-right: 0;
     }
 
+    /* The row of "Let others in". The line of the one before is inert as it goes. */
+    .now:not(:has(.before:not([inert]))) + .now .who:not(.high, :has(.note)) {
+      padding-right: 120px;
+    }
+
     /* Two lines. Whose it is stands in the upper one, beside "Let others in" or what stands there for
        it, and where it has no room it goes down to the sentence. */
-    .high {
+    .now .high {
+      display: flex;
       flex-flow: row-reverse wrap;
       gap: 9px 8px;
       align-content: start;
