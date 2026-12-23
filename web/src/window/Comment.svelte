@@ -7,6 +7,7 @@
   import type { Item } from '../wire';
   import Age from '../parts/Age.svelte';
   import Body from '../parts/Body.svelte';
+  import { isRepeated } from '../parts/double';
   import { ownFiles } from '../parts/files';
   import Icon from '../parts/Icon.svelte';
   import Somebody from '../parts/Somebody.svelte';
@@ -134,7 +135,9 @@
             aria-label={agreed ? `Agree, ${agreed}` : 'Agree'}
             aria-pressed={isMine}
             disabled={board.offlineSince !== null}
-            onclick={vote}
+            onclick={() => {
+              if (!isRepeated()) vote();
+            }}
           >
             <Icon name="up" size={15} />{agreed}
           </button>

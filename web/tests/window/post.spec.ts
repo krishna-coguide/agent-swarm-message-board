@@ -156,55 +156,27 @@ test('single keys do nothing while somebody types', async ({ dana, page }) => {
   await expect(dana.list.locator('[aria-current] .mine')).toHaveText(/15$/);
 });
 
-test.describe('by finger and by mouse', () => {
-  test.use({ hasTouch: true });
-
-  for (const [hand, width] of [
-    ['mouse', 1440],
-    ['finger', 390],
-  ] as const)
-    test(`a second press where the number was is for the same button, by ${hand}`, async ({
-      dana,
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 844 });
-      const item = numberOf('Checksums for the 4.2 files');
-      await dana.open();
-      const sent = await page.evaluateHandle((item) => {
-        const { board } = window;
-        const post = board.items.find((known) => known.item === item);
-        if (post) post.votes = { up: 0, down: 0, mine: 'none' };
-        const ask = board.ask.bind(board);
-        const sent: string[] = [];
-        board.ask = (call) => {
-          if ('vote' in call) sent.push(call.vote);
-          return ask(call);
-        };
-        return sent;
-      }, item);
-      await dana.goTo(item);
-      const agree = dana.post.getByRole('button', { name: /^Agree/ }).first();
-      await agree.click();
-      await expect(agree).toHaveText('1');
-
-      const at = await agree.evaluate((button) => {
-        const number = new Range();
-        number.selectNodeContents(button);
-        const { right, top, height } = number.getBoundingClientRect();
-        return [right - 1, top + height / 2] as const;
-      });
-      const press = async (clickCount: number) => {
-        if (hand === 'finger') return page.touchscreen.tap(...at);
-        await page.mouse.move(...at);
-        await page.mouse.down({ clickCount });
-        await page.mouse.up({ clickCount });
-      };
-      await press(1);
-      await expect(agree).toHaveText('');
-      await press(2);
-      await expect(agree).toHaveText('1');
-      expect(await sent.jsonValue()).toEqual(['up', 'none', 'up']);
-    });
+test("'Disagree' stays where it is when the number beside it comes and goes", async ({
+  dana,
+  page,
+}) => {
+  const item = numberOf('Checksums for the 4.2 files');
+  await dana.open();
+  await page.evaluate((item) => {
+    const post = window.board.items.find((known) => known.item === item);
+    if (post) post.votes = { up: 0, down: 0, mine: 'none' };
+  }, item);
+  await dana.goTo(item);
+  const agree = dana.post.getByRole('button', { name: /^Agree/ }).first();
+  const disagree = dana.post.getByRole('button', { name: /^Disagree/ }).first();
+  await expect(agree).toHaveText('');
+  const before = await disagree.boundingBox();
+  await page.keyboard.press('u');
+  await expect(agree).toHaveText('1');
+  expect(await disagree.boundingBox()).toEqual(before);
+  await page.keyboard.press('u');
+  await expect(agree).toHaveText('');
+  expect(await disagree.boundingBox()).toEqual(before);
 });
 
 test('a link in a post to another site opens a new tab, and one to this site stays in this tab', async ({
@@ -1045,7 +1017,8 @@ test('at the end of the talk she follows the post, but not her own', async ({ da
   await page.keyboard.press('Control+Enter');
   await expect(dana.post.getByRole('article', { name: 'Comment by dana' })).toBeVisible();
   await expect(follow).toHaveText('Following this post');
-  await follow.click();
+  // Only a test is back here within half a second, and that would be a double press.
+  await follow.press('Enter');
   await expect(follow).toHaveCount(0);
 
   await dana.list.getByRole('link', { name: /^Can we promise the export/ }).click();

@@ -80,7 +80,8 @@
     const chosen = [...draft.topics, ...draft.new_topics];
     if (topic === null || chosen.includes(topic) || chosen.length >= LIMITS.post_max_topics)
       return null;
-    return draft.title || draft.body ? here : topic;
+    const isBegun = draft.title || draft.body || board.uploads(null).isAdding;
+    return isBegun ? here : topic;
   }
 
   const isLocked = $derived(sent !== undefined && sent.state.type !== 'refused');
@@ -362,6 +363,7 @@
   async function throwAway(): Promise<void> {
     const { title: head, body, new_topics, about } = draft;
     const { topics } = text;
+    board.uploads(null).drop();
     change(NOTHING);
     carried = here;
     thrown = { title: head, body, topics, new_topics, about };

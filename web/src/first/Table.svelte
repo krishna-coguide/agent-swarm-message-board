@@ -13,7 +13,6 @@
   import { lateOf, waitOf } from '../parts/busy';
   import { isRepeated, keepWriting, onlyFirst } from '../parts/double';
   import { commentProblem, titleProblem } from '../parts/limits';
-  import { joinPieces } from '../parts/fileLine';
   import { NAME_LETTERS, namesOnly } from '../parts/name';
   import Outdated from '../parts/Outdated.svelte';
   import { reasonOf } from '../parts/refusal';
@@ -25,7 +24,7 @@
   import { laidIn, shortened } from './laid';
   import { edgeOf, lettersFor, linesOf } from './letters';
   import type { Morning } from './morning.svelte';
-  import Said from './Said.svelte';
+  import Said, { type Note } from './Said.svelte';
   import WithFiles from './WithFiles.svelte';
   import type { Item, Listed } from '../wire';
 
@@ -181,8 +180,14 @@
     const timer = setTimeout(() => (came = null), CAME_MS);
     return () => clearTimeout(timer);
   });
-  /** Something stands at the right, where the phone has "Let others in". */
-  const isNoted = $derived(silent ?? morning.coming ?? came ?? morning.waiting.length > 0);
+  /** What stands at the right of a sentence, where the phone has "Let others in" otherwise. */
+  const note = $derived.by((): Note | null => {
+    const answer = morning.waiting.at(-1);
+    if (answer) return { type: 'waiting', name: answer.author };
+    if (addressee && addressee !== now?.author) return { type: 'addressee', name: addressee };
+    const joined = silent ?? morning.coming ?? came;
+    return joined && joined !== now?.author ? { type: 'joined', name: joined } : null;
+  });
   const invitation = $derived.by((): { name?: string; words: string } => {
     if (isPost) return { words: others.length ? 'Say hello' : 'Say the first thing' };
     if (answered && seen && seen.author !== board.me) {
@@ -195,7 +200,7 @@
   });
   const letters = $derived(lettersFor(shown || invitation.words, { width, isPhone }));
   const uploads = $derived(morning.on === null ? null : board.uploads(morning.on));
-  /** She has just put in the first file, and it is still being read. */
+  /** She has just put in the first file, and its line does not stand there yet. */
   let isAdding = $state(false);
   let withFiles = $state<WithFiles>();
   /** Files stand in the line, with her words beside the first one. */
@@ -358,9 +363,12 @@
     return isHers && draft.body.startsWith(call.body);
   }
 
-  /** Whom it answers stays as it was at the first letter, whoever says something meanwhile. */
+  /** Whom it answers stays as it was at the first letter or file, whoever says something meanwhile.
+   * This is asked with each change, and other fields ask only once, as they open. `isAdding` lasts
+   * until the line of the file stands here, and `uploads` knows of it also if she was away. */
   function begin(): void {
-    if (!draft.body) draft.to = answered?.kind.type === 'comment' ? answered.item : null;
+    if (draft.body || isAdding || uploads?.isAdding) return;
+    draft.to = answered?.kind.type === 'comment' ? answered.item : null;
   }
 
   async function change(): Promise<void> {
@@ -384,12 +392,8 @@
     else if (isPost) {
       // A first sentence has no room for them, and New post has. Some pictures are made anew first, and
       // meanwhile somebody may have posted here, or she writes there already.
-      const [post, into] = [draft, board.uploads(null)];
-      const added = await into.add(chosen);
-      const files = added.map(({ name, isPicture }) => ({ name, words: isPicture ? '' : null }));
-      post.body = joinPieces({ texts: [post.body, ...files.map(() => '')], files });
-      // If the room has gone and New post does not stand, only this keeps them with their lines.
-      into.keep([...post.files, ...files].map(({ name }) => name));
+      const into = board.uploads(null);
+      into.append(await into.add(chosen));
       if (button) onnewpost?.();
     } else {
       begin();
@@ -595,10 +599,8 @@
             {lie}
             {before}
             topic={morning.topic}
-            {addressee}
-            waiting={morning.waiting.at(-1)?.author ?? null}
+            {note}
             onhear={() => morning.hear()}
-            joined={silent ?? morning.coming ?? came}
             isUngreeted={silent !== null && line === '' && !isGreeted}
             {isSeated}
             isBrief={holds !== null && !isApart}
@@ -611,7 +613,13 @@
     </div>
     {#if isPhone}
       <!-- Only the button gives way: what it has opened stays until she closes it. -->
-      <div class={{ invite: true, away: isPost ? shown && faster : isNoted }}>
+      <div
+        class={{
+          invite: true,
+          away: isPost ? shown && faster : note,
+          beside: note?.type === 'addressee',
+        }}
+      >
         <Invite swarm={board.swarm} />
       </div>
     {/if}
@@ -1471,6 +1479,11 @@
 
     .away > :global(button) {
       visibility: hidden;
+    }
+
+    /* Below the small line whom she answers has a row of its own. That line is inert as it goes. */
+    .head:has(:global(.before:not([inert]))) + .beside > :global(button) {
+      visibility: visible;
     }
 
     .who {
