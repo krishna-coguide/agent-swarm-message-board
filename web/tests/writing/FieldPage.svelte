@@ -42,8 +42,15 @@
   }
   const uploads = new ScriptedUploads();
 
+  let asked = 0;
   const names = new Names((async (call: Call) => {
     if (call.type !== 'names') throw new Error(`Nobody answers ${call.type} here.`);
+    if (call.start === 'lost') {
+      asked += 1;
+      // At last no answer comes, or a page that asks on and on would hang and not turn the test red.
+      if (asked < 20) throw new Error('The question failed.');
+      await new Promise(() => {});
+    }
     return { type: 'names', names: NAMES.filter((name) => name.startsWith(call.start)) };
   }) as Board['ask']);
   const who = followTold(names, () => ({
@@ -65,6 +72,9 @@
     },
     set reading(next: boolean) {
       reading = next;
+    },
+    get asked() {
+      return asked;
     },
     insert: (at, words) => field?.insert(at, words),
     enclose: (...files) => field?.enclose(files.map((name) => new File(['1'], name))),

@@ -268,12 +268,13 @@
     return looksOf(names, places, seen, speakers.at(-2));
   });
 
-  /** What was heard of each before anybody moved: whoever comes up speaks once he is there. Without a
-   * prototype, or somebody called 'constructor' would stand in it from the start. */
-  const heard: Record<string, number> = Object.create(null);
+  /** What was heard of each before anybody moved: whoever comes up speaks once he is there. */
+  let heard: ReadonlyMap<string, number> = new Map();
   function syllablesOnce(name: string): number {
     const isMoving = stage.current !== stage.target && name !== writer;
-    return (heard[name] = (isMoving ? heard[name] : undefined) ?? syllablesOf(name));
+    const syllables = (isMoving ? heard.get(name) : undefined) ?? syllablesOf(name);
+    heard = new Map([...heard, [name, syllables]]);
+    return syllables;
   }
 
   /** Two look at each other. More look at whoever speaks. */

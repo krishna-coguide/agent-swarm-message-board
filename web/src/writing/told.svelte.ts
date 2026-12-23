@@ -1,6 +1,7 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { untrack } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
 import type { Board } from '../board/board';
 import { LIMITS } from '../board/contract';
@@ -15,9 +16,8 @@ const ASK_AGAIN_MS = 5000;
 /** Who there is in the swarm, as far as somebody has asked. */
 export class Names {
   readonly #exists = new SvelteMap<string, boolean>();
-  /** When each was asked for last. Never again while no answer has come. An object without a prototype:
-   * else 'constructor' would stand in it from the start. */
-  readonly #asked: Record<string, number> = Object.create(null);
+  /** When each was asked for last. Never again while no answer has come. */
+  readonly #asked = new SvelteMap<string, number>();
 
   constructor(private readonly ask: Board['ask']) {}
 
@@ -39,12 +39,14 @@ export class Names {
 
   /** Whoever is not here yet may join while she writes, so only a yes holds. */
   askFor(name: string): void {
-    const isFresh = Date.now() - (this.#asked[name] ?? 0) < ASK_AGAIN_MS;
+    // Or a question that failed would be asked again at once, and so on.
+    const last = untrack(() => this.#asked.get(name) ?? 0);
+    const isFresh = Date.now() - last < ASK_AGAIN_MS;
     if (!isName(name) || this.exists(name) || isFresh) return;
-    this.#asked[name] = Infinity;
+    this.#asked.set(name, Infinity);
     this.find(name).then(
-      () => (this.#asked[name] = Date.now()),
-      () => (this.#asked[name] = 0),
+      () => this.#asked.set(name, Date.now()),
+      () => this.#asked.set(name, 0),
     );
   }
 }
