@@ -462,7 +462,9 @@ export class Jump {
     const field = document.activeElement;
     if (field instanceof HTMLElement && field.matches('search input')) field.blur();
     const address = this.hrefOf(to);
-    onenter?.(address);
+    // As a press on a row in the side it lets in what waits there. A post has no number that promised that,
+    // and the list in which it stands would move under her.
+    if ('name' in to) onenter?.(address);
     goTo(address, 'push');
   }
 }

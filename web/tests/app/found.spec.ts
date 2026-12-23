@@ -708,6 +708,62 @@ for (const width of [1440, 820])
     await expect(page).toHaveURL('/s/platform/search?words=refunds+nine+x');
   });
 
+for (const width of [1440, 390])
+  for (const address of ['/', '/s/platform/search'])
+    test(`${width} wide at ${address}, Enter on a post lets in nothing that waits, and its row stays where it was`, async ({
+      page,
+      swarms: { platform, support },
+    }) => {
+      for (let at = 1; at <= 25; at += 1) store(platform, `Refunds, day ${at}`, at);
+      store(support, 'Refunds, late', 99);
+      await page.setViewportSize({ width, height: 800 });
+      const held = holdSearch(support);
+      await page.goto(`${address}?words=refunds`);
+      await expect(async () => {
+        await waitOnce(page);
+        await expect(rows(page)).toHaveCount(25, { timeout: 100 });
+      }).toPass({ intervals: [10] });
+      held.letGo();
+      const fresh = list(page).locator('button', { hasText: '1 new' });
+      await expect(fresh).toHaveCount(1);
+      await field(page).focus();
+      const row = rows(page).filter({ hasText: /day 9(?!\d)/ });
+      await expect(async () => {
+        await page.keyboard.press('ArrowDown');
+        await expect(row).toHaveAttribute('aria-selected', 'true', { timeout: 50 });
+      }).toPass({ intervals: [10] });
+      const high = () => row.evaluate((row) => row.getBoundingClientRect().top);
+      const before = await high();
+      await page.keyboard.press('Enter');
+      await expect(title(page)).toHaveText('Refunds, day 9');
+      await rest(page);
+      await expect(fresh).toHaveCount(1);
+      await expect(rows(page)).toHaveCount(25);
+      expect(await high()).toBe(before);
+      await page.goBack();
+      await expect(page).toHaveURL(`${address}?words=refunds`);
+      await rest(page);
+      await expect(fresh).toHaveCount(1);
+      await expect(rows(page)).toHaveCount(25);
+      expect(await high()).toBe(before);
+    });
+
+test('Enter on a topic lets in what waits there, as a press in the side does', async ({
+  page,
+  swarms: { platform },
+}) => {
+  store(platform, 'The first', 1);
+  await page.goto('/s/platform/topic/talk');
+  await expect(rows(page)).toHaveCount(1);
+  store(platform, 'The second', 2);
+  store(platform, 'The third', 3);
+  await expect(page.getByRole('button', { name: '2 new' })).toBeVisible();
+  await field(page).fill('talk');
+  await field(page).press('Enter');
+  await expect(page).toHaveURL('/s/platform/topic/talk');
+  await expect(rows(page)).toHaveCount(3);
+});
+
 test('in the search of all from one swarm, n lets in what has come in another', async ({
   page,
   swarms: { platform, support },
