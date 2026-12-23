@@ -269,7 +269,7 @@ test('a comment says its post below, on two lines at most', async ({ page }) => 
   const on = 'The lease for the second floor ends in March, and it runs on. '.repeat(3);
   await open(page, 'full', 472, { ...COMMENT, on });
   expect(await lines(page)).toEqual([`${LONG} customer-support 1 h`]);
-  const under = page.locator('.under > span');
+  const under = page.locator('.under > bdi');
   expect(await under.evaluate((one) => one.clientHeight)).toBe(36);
   await open(page, 'phone', 360, { ...COMMENT, on, up: 1, down: 4 });
   expect(await lines(page)).toEqual([`${LONG} 1 h`, 'customer-support Most disagree']);
