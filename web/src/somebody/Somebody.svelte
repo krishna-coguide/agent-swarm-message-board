@@ -263,7 +263,8 @@
     position: absolute;
     inset: 0 auto 0 0;
     width: var(--wall);
-    overflow: hidden;
+    /* Not `hidden`: what is out of sight at its edge could be scrolled into it, and the bird with it. */
+    overflow: clip;
     background: var(--list);
     box-shadow: inset -1px 0 var(--edge);
   }
