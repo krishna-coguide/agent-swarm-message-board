@@ -3,6 +3,7 @@
 
 <script lang="ts">
   import { flushSync, onMount, untrack } from 'svelte';
+  import { isIn as isHere } from './board/begun';
   import type { LiveBoard } from './board/board.svelte';
   import { isTooOld as isOld } from './board/session.svelte';
   import type { LiveTogether } from './board/together.svelte';
@@ -312,9 +313,11 @@
     const swarm = session?.swarm;
     if (swarm === undefined) return;
     return onForgotten(swarm, () => {
+      const me = session?.mine?.me;
       if (onanswered) leaveDoor();
       else if (typeof shutOut === 'object' && shutOut?.code === CLOSED.code) leaveClosed();
-      else goTo(signInAt(swarm), 'replace');
+      // Heard of late, she can be in again.
+      else if (me === undefined || !isHere({ swarm, name: me })) goTo(signInAt(swarm), 'replace');
     });
   });
 

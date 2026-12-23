@@ -46,6 +46,7 @@
   <Window
     {board}
     boards={together.boards}
+    among={together.boards}
     {choice}
     {view}
     go={(next, history) => goTo(addressAmong(swarm, next), history)}
@@ -53,5 +54,5 @@
     file={page.file}
   />
 {:else}
-  <Somebody board={shown} {choice} {name} {room} {silence} />
+  <Somebody board={shown} among={together.boards} {choice} {name} {room} {silence} />
 {/if}

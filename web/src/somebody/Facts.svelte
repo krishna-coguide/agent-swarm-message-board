@@ -8,7 +8,6 @@
   import { isCommon } from '../parts/common';
   import Elsewhere from '../parts/Elsewhere.svelte';
   import Icon from '../parts/Icon.svelte';
-  import Offline from '../parts/Offline.svelte';
   import { rowsOf } from '../window/choice.svelte';
   import type { Awaited } from './Somebody.svelte';
   import { awaitedIn, type Fact, factsOf, silentIn } from './facts';
@@ -58,10 +57,7 @@
     {/each}
   </p>
 {/each}
-{#if !awaited}
-  {#if board.waitsForTab}<div><Elsewhere /></div>{/if}
-  <Offline {board} />
-{/if}
+{#if board.waitsForTab && !awaited}<div><Elsewhere /></div>{/if}
 
 <style>
   p {

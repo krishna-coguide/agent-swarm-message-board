@@ -19,7 +19,7 @@
   import { followWidth } from './frame/width';
   import { isForInput, isTyping } from './parts/keys';
   import Elsewhere from './parts/Elsewhere.svelte';
-  import Offline from './parts/Offline.svelte';
+  import Offline, { onlyOut } from './parts/Offline.svelte';
   import { rememberOpen, swarms } from './remembered';
   import {
     addressOf,
@@ -33,7 +33,7 @@
     topicIn,
     type View,
   } from './router';
-  import { signingOut, signOutOf, type SigningOut } from './signOut';
+  import { signingOut, type SigningOut } from './signOut';
   import { offlineSinceIn, silentBoard } from './silent';
   import AllTopics from './topics/AllTopics.svelte';
   import Below from './topics/Below.svelte';
@@ -167,6 +167,8 @@
     return swarms();
   });
   const isSeveral = $derived(remembered.length > 1);
+  /** What one of them has refused is said once she is let in here. */
+  const boards = $derived(isStill && shown ? [shown] : together.boards);
   const others = $derived(together.boards.filter((other) => other.swarm !== swarm));
   const newsIn = (name: string) =>
     others.find((other) => other.swarm === name)?.list({ type: 'swarm' }, '').news ?? 0;
@@ -268,23 +270,17 @@
     else openNewPost(null, topicIn(view));
   }
 
-  const signOut = $derived<SigningOut>({
-    swarms: [swarm],
-    isSeveral,
-    stake: () => together.stake([swarm]),
-    out,
+  const signOut = $derived.by((): SigningOut => {
+    const leaving = signingOut(together, [swarm], isSeveral);
+    return {
+      ...leaving,
+      async out(swarm) {
+        const isOut = await leaving.out(swarm);
+        if (isOut) goTo(signInAt(swarm), 'replace');
+        return isOut;
+      },
+    };
   });
-
-  async function out(): Promise<boolean> {
-    // Another tab may have signed in another name by the time of the answer.
-    const name = shown?.me ?? '';
-    const isOut = await signOutOf(swarm);
-    if (isOut) {
-      together.forget({ swarm, name });
-      goTo(signInAt(swarm), 'replace');
-    }
-    return isOut;
-  }
 
   /** Another list, or another page. What is open beside a list is no other place. */
   const place = $derived(page.type === 'window' ? keyOf(page.view) : page.type);
@@ -344,7 +340,10 @@
             <div class="held"><p><Elsewhere /></p></div>
           {:else if page.type === 'new' && isStill}
             <!-- No field before there is a board: nobody would keep what she types. -->
-            <div class="waiting" role="status" aria-label="Loading"><Offline board={shown} /></div>
+            {const only = $derived(onlyOut(shown, together.boards))}
+            <div class="waiting" role="status" aria-label="Loading">
+              <Offline board={shown} swarm={only} isPlain={only !== null} />
+            </div>
           {:else if page.type === 'new'}
             <!-- Each time anew, also from the finished post. -->
             {#key page}
@@ -363,7 +362,7 @@
               />
             {/key}
           {:else if page.type === 'topics' && topics}
-            <AllTopics board={shown} {room} {topics} swarms={known} />
+            <AllTopics board={shown} among={together.boards} {room} {topics} swarms={known} />
           {:else if isRoom && morning}
             <First
               board={shown}
@@ -378,10 +377,24 @@
               onsit={(name, topics) => room.moving.sit(shown, name, topics)}
             />
           {:else if nobody !== null && view?.item === null && choice}
-            {#key nobody}<Nobody board={shown} {choice} name={nobody} {go} {room} />{/key}
+            {#key nobody}<Nobody
+                board={shown}
+                {boards}
+                among={together.boards}
+                {choice}
+                name={nobody}
+                {go}
+                {room}
+              />{/key}
           {:else if view?.source.type === 'author' && !view.words && view.item === null && choice}
             {#key view.source.name}
-              <Somebody board={shown} {choice} name={view.source.name} {room} />
+              <Somebody
+                board={shown}
+                among={together.boards}
+                {choice}
+                name={view.source.name}
+                {room}
+              />
             {/key}
           {:else if isUncalled}
             <NeverCalled
@@ -417,7 +430,8 @@
           {:else if view && choice && !isUndecided}
             <Window
               board={shown}
-              boards={isStill ? [shown] : together.boards}
+              {boards}
+              among={together.boards}
               {choice}
               view={nobody === null ? view : { ...view, source: { type: 'swarm' } }}
               {go}

@@ -51,7 +51,7 @@ function shortened(name: string): string {
   return letters.length > room ? `${letters.slice(0, room - 1).join('')}…${ending}` : stem + ending;
 }
 
-export async function signOutOf(swarm: string): Promise<boolean> {
+async function signOutOf(swarm: string): Promise<boolean> {
   try {
     const signal = AbortSignal.timeout(PATIENCE_MS);
     return (await fetch(`/s/${swarm}/sign-out`, { method: 'POST', signal })).ok;

@@ -3,7 +3,7 @@
 
 import type { Together } from '../board/board';
 import { timeOf } from '../parts/age';
-import { wordFor } from '../parts/silence';
+import { UNREACHED, wordFor } from '../parts/silence';
 
 export type Silent = Together['silent'][number];
 
@@ -25,8 +25,11 @@ export const openTen = (swarm: string, name: string) => ({
   second: 'Close one and I let you in',
 });
 
-/** `now` in Unix seconds. */
-export function saysOf({ swarm, name, silence, hasWords }: Silent, now: number): Says {
+/** `now` in Unix seconds. `back`: it is heard again since then, in ms. */
+export function saysOf(one: Silent & { readonly back?: number | null }, now: number): Says {
+  const { swarm, name, silence, hasWords, back } = one;
+  if (back)
+    return { first: `${swarm} is back`, small: `since ${timeOf(back / 1000, now)}`, way: null };
   switch (silence.type) {
     case 'crowded':
       return { ...openTen(swarm, name), small: null, way: null };
@@ -36,7 +39,7 @@ export function saysOf({ swarm, name, silence, hasWords }: Silent, now: number):
     }
     case 'unreached': {
       const small = `since ${timeOf(silence.since / 1000, now)}, trying again`;
-      return { first: `${swarm} can't be reached`, small, way: null };
+      return { first: `${swarm} ${UNREACHED}`, small, way: null };
     }
     case 'refused': {
       const word = wordFor(silence);

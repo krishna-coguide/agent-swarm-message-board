@@ -656,6 +656,79 @@ test.describe('a post that was begun without a swarm, and that support does not 
     expect(await texts(page)).toEqual([['It is out.', null]]);
   });
 
+  /** She is out of support and in again in `tab`, as the door does it. */
+  async function outAndIn(tab: Page): Promise<void> {
+    await signOut(tab, 'support');
+    await tab.evaluate(() => {
+      localStorage.setItem('of/support/dana/in', '');
+      localStorage.setItem('name/support', 'dana');
+      window.together.letIn('support');
+    });
+    await expect(tab.getByText('dana in support')).toBeVisible();
+  }
+  const statesIn = (tab: Page) =>
+    tab.evaluate(() => {
+      const sents = window.together.session('support').board?.unsettled ?? [];
+      return sents.map(({ state }) => state.type);
+    });
+  const OVER = { code: 'over_limit', limit: 'items', seconds: 60 } as const;
+
+  for (const [what, refusal, state] of [
+    ['waits', OVER, 'queued'],
+    ['was refused', NEAR, 'refused'],
+  ] as const)
+    test(`out of support and in again before this tab hears of it: what ${what} there since stays there`, async ({
+      page,
+      swarms,
+    }) => {
+      const { support } = swarms;
+      const other = await another(page, swarms);
+      await stopped(page, async () => {
+        await outAndIn(other);
+        support.takesNothing = refusal;
+        await write(other, RELEASE_WORDS);
+        await choose(other, 'support', 'release');
+        await post(other);
+        await expect.poll(() => statesIn(other)).toEqual([state]);
+      });
+      await hasHeard(other, page);
+      await hasHeard(page, other);
+      expect(await left(page, 'It is out.')).toEqual([
+        expect.stringMatching(/^of\/support\/dana\/sent\//),
+      ]);
+      expect(await statesIn(other)).toEqual([state]);
+      expect(await statesIn(page)).toEqual(['refused']);
+      if (refusal !== OVER) return;
+      support.takesNothing = null;
+      const posts = () => support.calls.filter(({ type }) => type === 'post').length;
+      const before = posts();
+      await expect(async () => {
+        await page.clock.runFor(5_000);
+        expect(await statesIn(other)).toEqual([]);
+      }).toPass({ intervals: [20] });
+      await expect.poll(() => statesIn(page)).toEqual([]);
+      expect(posts()).toBe(before + 1);
+    });
+
+  test('no room, out of support and in again before this tab hears of it: what stands only here stays', async ({
+    page,
+    swarms,
+  }) => {
+    const other = await another(page, swarms);
+    await page.evaluate(() => {
+      const { setItem } = Storage.prototype;
+      Storage.prototype.setItem = function (key: string, value: string) {
+        if (key.includes('/sent/')) throw new DOMException('full', 'QuotaExceededError');
+        setItem.call(this, key, value);
+      };
+    });
+    await send(page, swarms.support);
+    await stopped(page, () => outAndIn(other));
+    await hasHeard(other, page);
+    expect(await statesIn(page)).toEqual(['refused']);
+    expect(await texts(page)).toEqual([]);
+  });
+
   /** Of the words that one tab empties step by step the other still sees `seen` when she signs out of
    * support there, and it goes on only once they are gone. */
   for (const [seen, isTaken] of [
@@ -1385,6 +1458,503 @@ test.describe('its files', () => {
         return route.fulfill(isThere ? { body: HOURS } : { status: 404 });
       });
     await open(page);
+  });
+
+  for (const next of ['', 'Another title'])
+    test(`she takes it out and empties the title${next && ', and writes another one'}: undo brings it back`, async ({
+      page,
+      swarms: { support },
+    }) => {
+      await write(page, { title: 'Hours' });
+      await add(page);
+      await page.evaluate(() => {
+        const { draft, uploads } = window.together;
+        draft.body = '';
+        uploads.keep([]);
+      });
+      await write(page, { title: '' });
+      if (next) await write(page, { title: next });
+      await page.evaluate(() => {
+        window.dispatchEvent(new Event('focus'));
+        const { draft, uploads } = window.together;
+        draft.body = '[hours.txt](<hours.txt>)';
+        uploads.keep(['hours.txt']);
+      });
+      expect(await states(page)).toBe('waiting');
+      await choose(page, 'support', 'release');
+      await expect.poll(() => states(page)).toBe('there');
+      expect([...support.files]).toEqual([HASH]);
+    });
+
+  test.describe('for undo it stays after she has emptied the text', () => {
+    const empty = async (page: Page) => {
+      await write(page, { title: 'Hours' });
+      await add(page);
+      await page.evaluate(() => {
+        const { draft, uploads } = window.together;
+        draft.body = '';
+        uploads.keep([]);
+        draft.title = '';
+      });
+    };
+    const sheet = (page: Page) => page.evaluate(() => window.together.draft.sheet);
+    /** With each letter the field does this. */
+    const pasteLine = (page: Page) =>
+      page.evaluate(() => {
+        const { draft, uploads } = window.together;
+        draft.body = '[hours.txt](<hours.txt>)';
+        uploads.keep(uploads.names);
+        return uploads.list.length;
+      });
+    const letIn = async (page: Page, swarms: Swarms, name: string) => {
+      for (const server of Object.values(swarms)) server.name = name;
+      await page.evaluate((name) => {
+        for (const swarm of ['platform', 'support']) {
+          localStorage.setItem(`name/${swarm}`, name);
+          window.together.letIn(swarm);
+        }
+      }, name);
+      await expect(page.getByText(`In: ${name} in platform, ${name} in support`)).toBeVisible();
+    };
+
+    for (const name of ['moss', 'dana'])
+      test(`she signs out everywhere, and ${name} comes in: it is gone`, async ({
+        page,
+        swarms,
+      }) => {
+        await empty(page);
+        for (const swarm of ['platform', 'support']) await signOut(page, swarm);
+        await letIn(page, swarms, name);
+        expect(await pasteLine(page)).toBe(0);
+      });
+
+    test('moss comes in over her: it is gone', async ({ page, swarms }) => {
+      await empty(page);
+      await letIn(page, swarms, 'moss');
+      expect(await pasteLine(page)).toBe(0);
+    });
+
+    test('moss is in, and this tab has not heard of it: he does not get it', async ({ page }) => {
+      await empty(page);
+      await page.evaluate(() => {
+        for (const swarm of ['platform', 'support']) localStorage.setItem(`name/${swarm}`, 'moss');
+      });
+      expect(await pasteLine(page)).toBe(0);
+    });
+
+    test('she goes on in a swarm that she has come into since: what she adds there stays', async ({
+      page,
+    }) => {
+      await signOut(page, 'support');
+      await empty(page);
+      await page.evaluate(() => {
+        localStorage.setItem('name/support', 'dana');
+        window.together.letIn('support');
+      });
+      await expect(page.getByText('dana in support')).toBeVisible();
+      await write(page, { title: 'More hours' });
+      await add(page);
+      const before = await sheet(page);
+      await signOut(page, 'platform');
+      expect((await shown(page)).title).toBe('More hours');
+      expect(await states(page)).toBe('waiting');
+      expect(await sheet(page)).toBe(before);
+    });
+
+    test('moss is in at platform, and she empties a text of support that she has only opened: it goes with support', async ({
+      page,
+      swarms: { platform },
+    }) => {
+      platform.name = 'moss';
+      await page.evaluate(() => {
+        localStorage.setItem('name/platform', 'moss');
+        const owner = { swarm: 'support', name: 'dana' };
+        window.lay({ id: 'hers', owner, text: { title: 'Hours', body: '', changedAt: 2 } });
+      });
+      await page.reload();
+      await expect(page.getByText('In: moss in platform, dana in support')).toBeVisible();
+      expect((await shown(page)).title).toBe('Hours');
+      await write(page, { title: '' });
+      const before = await sheet(page);
+      await signOut(page, 'support');
+      expect(await sheet(page)).toBe(before + 1);
+    });
+
+    test('moss was in, and she is again before this tab hears of it: nothing goes', async ({
+      page,
+    }) => {
+      await empty(page);
+      for (const name of ['moss', 'dana'])
+        await page.evaluate((name) => {
+          for (const swarm of ['platform', 'support']) localStorage.setItem(`name/${swarm}`, name);
+        }, name);
+      const before = await sheet(page);
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      expect(await sheet(page)).toBe(before);
+      expect(await pasteLine(page)).toBe(1);
+    });
+
+    test('moss is in, and this tab has not heard of it: her undo gives him no words either', async ({
+      page,
+    }) => {
+      await empty(page);
+      await page.evaluate(() => {
+        for (const swarm of ['platform', 'support']) localStorage.setItem(`name/${swarm}`, 'moss');
+      });
+      await write(page, { title: 'Hours' });
+      expect(await shown(page)).toEqual(EMPTY);
+      expect(await lies(page)).toEqual([]);
+      await write(page, { title: 'His own' });
+      expect((await shown(page)).title).toBe('His own');
+    });
+
+    test('moss was in at support for a while, and she leaves platform: her file stays', async ({
+      page,
+    }) => {
+      await add(page);
+      await page.evaluate(() => localStorage.setItem('name/support', 'moss'));
+      await write(page, { title: 'Hours' });
+      await page.evaluate(() => localStorage.setItem('name/support', 'dana'));
+      await signOut(page, 'platform');
+      expect((await shown(page)).title).toBe('Hours');
+      expect(await states(page)).toBe('waiting');
+    });
+
+    test('she signs out of one: undo still brings it back', async ({ page }) => {
+      await empty(page);
+      await signOut(page, 'platform');
+      expect(await pasteLine(page)).toBe(1);
+      expect(await states(page)).toBe('waiting');
+    });
+  });
+
+  test.describe('one that support did not take comes back in front of it', () => {
+    const NEAR = { name: 'releases', posts: 3, last: 1 };
+    const hashOf = (text: string) => createHash('sha256').update(text).digest('hex');
+    const unkept = (page: Page) => page.evaluate(() => window.together.unkept);
+
+    const enclose = (page: Page, text: string) =>
+      page.evaluate(async (text) => {
+        const { uploads } = window.together;
+        uploads.append(await uploads.add([new File([text], 'hours.txt')]));
+      }, text);
+    const goOn = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event('focus')));
+
+    /** As New post does it. */
+    const post = (page: Page) =>
+      page.evaluate(() => {
+        const { draft, draftBoard, uploads } = window.together;
+        const { id, title, body, topics } = draft;
+        const files = uploads.attached;
+        const words = { type: 'post', title, body } as const;
+        draftBoard?.send({ ...words, topics: [...topics], new_topics: [], files }, null, null, id);
+        Object.assign(draft, { title: '', body: '', topics: [] });
+        uploads.startAnew();
+      });
+
+    /** It was refused, and she has begun another one with a file that only this page has. */
+    async function begin(page: Page, support: Server, words: { body?: string; file?: string }) {
+      support.takesNothing = { code: 'near_topic', topic: 'release', near: NEAR };
+      await write(page, { title: 'Refused', body: words.body ?? '' });
+      await choose(page, 'support', 'release');
+      if (words.file) await enclose(page, words.file);
+      if (words.file) await expect.poll(() => states(page)).toBe('there');
+      await post(page);
+      await expect
+        .poll(() =>
+          page.evaluate(() => window.together.boards.flatMap((b) => b.unsettled)[0]?.state.type),
+        )
+        .toBe('refused');
+      // Emptied, it is another text from then on.
+      await write(page, { title: 'Some' });
+      await write(page, { title: '' });
+      await write(page, { title: 'The next', body: 'Its words' });
+      await enclose(page, HOURS);
+      expect(await unkept(page)).toBe('file');
+    }
+    const takeBack = (page: Page) =>
+      page.evaluate(() => {
+        window.together.boards.flatMap((board) => board.unsettled)[0]?.takeBack();
+        return window.together.draft.title;
+      });
+    const throwAway = (page: Page) =>
+      page.evaluate(() => {
+        const { draft, uploads } = window.together;
+        uploads.drop();
+        Object.assign(draft, { title: '', body: '', topics: [], new_topics: [] });
+        uploads.keep([]);
+      });
+
+    for (const [what, words] of [
+      ['only a title', {}],
+      ['words', { body: 'Its own' }],
+      ['a file of the same name', { file: 'Another file' }],
+    ] as const)
+      test(`with ${what}: the file of the next one is there again after it`, async ({
+        page,
+        swarms: { support },
+      }) => {
+        await begin(page, support, words);
+        expect(await takeBack(page)).toBe('Refused');
+        // Closing the page would lose it.
+        await expect.poll(() => unkept(page)).toBe('file');
+        expect(support.files.has(HASH)).toBe(false);
+        await throwAway(page);
+        await goOn(page);
+        expect((await shown(page)).title).toBe('The next');
+        expect(await states(page)).toBe('waiting');
+        await choose(page, 'support', 'release');
+        await expect.poll(() => states(page)).toBe('there');
+        expect(support.files.has(HASH)).toBe(true);
+        expect(await unkept(page)).toBe(null);
+      });
+
+    test('posted, the next one still has its file', async ({ page, swarms: { support } }) => {
+      await begin(page, support, { file: 'Another file' });
+      await takeBack(page);
+      support.takesNothing = null;
+      await post(page);
+      await expect.poll(() => support.items.length).toBe(1);
+      expect(support.files.has(hashOf('Another file'))).toBe(true);
+      await goOn(page);
+      expect((await shown(page)).title).toBe('The next');
+      expect(await states(page)).toBe('waiting');
+    });
+
+    test('it was going up: it begins anew, and gets there', async ({
+      page,
+      swarms: { support },
+    }) => {
+      await begin(page, support, { body: 'Its own' });
+      const { promise, resolve } = Promise.withResolvers<boolean>();
+      const asked = Promise.withResolvers<null>();
+      support.onCall = (call) => {
+        if (call.type !== 'send_part') return true;
+        asked.resolve(null);
+        return promise;
+      };
+      await choose(page, 'support', 'release');
+      await asked.promise;
+      await takeBack(page);
+      expect(await unkept(page)).not.toBe(null);
+      support.onCall = () => true;
+      resolve(true);
+      // What was still going up says nothing any more, also not of the one on view.
+      await expect.poll(() => unkept(page)).toBe('file');
+      expect(await page.evaluate((hash) => window.together.draft.homesOf(hash), HASH)).toEqual([]);
+      await throwAway(page);
+      await goOn(page);
+      expect((await shown(page)).title).toBe('The next');
+      await expect.poll(() => states(page)).toBe('there');
+      expect(await unkept(page)).toBe(null);
+    });
+
+    test('she signs out everywhere, and moss comes in: nothing of the file is left', async ({
+      page,
+      swarms,
+    }) => {
+      await begin(page, swarms.support, { body: 'Its own' });
+      await takeBack(page);
+      for (const swarm of ['platform', 'support']) await signOut(page, swarm);
+      expect(await page.evaluate(() => window.together.unkept)).toBe(null);
+      for (const server of Object.values(swarms)) server.name = 'moss';
+      await page.evaluate(() => {
+        for (const swarm of ['platform', 'support']) {
+          localStorage.setItem(`name/${swarm}`, 'moss');
+          window.together.letIn(swarm);
+        }
+      });
+      await expect(page.getByText('In: moss in platform, moss in support')).toBeVisible();
+      await goOn(page);
+      expect(await shown(page)).toEqual(EMPTY);
+      expect(await states(page)).toBe('');
+      expect(await page.evaluate(() => window.together.unkept)).toBe(null);
+    });
+
+    test('moss comes in on this page: nothing of the file is left', async ({ page, swarms }) => {
+      await begin(page, swarms.support, { body: 'Its own' });
+      await takeBack(page);
+      for (const server of Object.values(swarms)) server.name = 'moss';
+      await page.evaluate(() => {
+        for (const swarm of ['platform', 'support']) {
+          localStorage.setItem(`name/${swarm}`, 'moss');
+          window.together.letIn(swarm);
+        }
+      });
+      await expect(page.getByText('In: moss in platform, moss in support')).toBeVisible();
+      await expect.poll(() => unkept(page)).toBe(null);
+    });
+
+    test('the next one is thrown away in another tab: its file does not hold the page', async ({
+      page,
+      swarms,
+    }) => {
+      await begin(page, swarms.support, { body: 'Its own' });
+      await takeBack(page);
+      const other = await another(page, swarms);
+      await other.evaluate(() => {
+        for (const { id, text } of window.lying())
+          if (text.title === 'The next') localStorage.removeItem(`anywhere/${id}`);
+      });
+      await hasHeard(other, page);
+      expect(await unkept(page)).toBe(null);
+    });
+
+    test('taken back while the file of the next one is being read to go up: that begins anew', async ({
+      page,
+      swarms: { support },
+    }) => {
+      await begin(page, support, { body: 'Its own' });
+      const gate = await page.evaluateHandle(() => {
+        const { arrayBuffer } = Blob.prototype;
+        const [asked, read] = [Promise.withResolvers<null>(), Promise.withResolvers<null>()];
+        Blob.prototype.arrayBuffer = async function () {
+          asked.resolve(null);
+          await read.promise;
+          return arrayBuffer.call(this);
+        };
+        return { asked: asked.promise, read };
+      });
+      await choose(page, 'support', 'release');
+      await gate.evaluate(({ asked }) => asked);
+      const hashed = page.evaluate(async () => {
+        const upload = window.together.uploads.list[0]?.upload;
+        while (upload && !upload.hash) await new Promise((done) => setTimeout(done));
+      });
+      await takeBack(page);
+      await gate.evaluate(({ read }) => read.resolve(null));
+      await page.clock.runFor(100);
+      await hashed;
+      expect((await shown(page)).title).toBe('Refused');
+      await throwAway(page);
+      await goOn(page);
+      await expect.poll(() => states(page)).toBe('there');
+      expect(support.files.has(HASH)).toBe(true);
+    });
+
+    test('while this tab slept it was thrown away, and the next one got another place: its file goes up there', async ({
+      page,
+      swarms: { platform, support },
+    }) => {
+      await begin(page, support, { body: 'Its own' });
+      await choose(page, 'support', 'release');
+      await expect.poll(() => states(page)).toBe('there');
+      await takeBack(page);
+      await choose(page, 'platform', 'release');
+      await page.evaluate(() => {
+        for (const { id, text } of window.lying()) {
+          if (text.title === 'Refused') localStorage.removeItem(`anywhere/${id}`);
+          if (text.title !== 'The next') continue;
+          const [from, to] = [`of/support/dana/anywhere/${id}`, `of/platform/dana/anywhere/${id}`];
+          localStorage.setItem(to, localStorage.getItem(from) ?? '');
+          localStorage.setItem(from, JSON.stringify({ since: 1 }));
+        }
+      });
+      await goOn(page);
+      expect(await shown(page)).toMatchObject({ title: 'The next', place: 'platform' });
+      await expect.poll(() => platform.files.has(HASH)).toBe(true);
+      await expect.poll(() => states(page)).toBe('there');
+    });
+
+    for (const place of [null, 'platform'] as const)
+      test(`it is gone from support, and the next one comes on view ${place ? `for ${place}` : 'without a place'}: support hears nothing of its file`, async ({
+        page,
+        swarms: { platform, support },
+      }) => {
+        await begin(page, support, { body: 'Its own' });
+        const { promise, resolve } = Promise.withResolvers<boolean>();
+        platform.onCall = ({ type }) => type !== 'send_part' || promise;
+        if (place) await choose(page, place, 'release');
+        await takeBack(page);
+        expect(await shown(page)).toMatchObject({ title: 'Refused', place: 'support' });
+        // As New post does it when it opens.
+        await page.evaluate(() => {
+          for (const { id, text } of window.lying())
+            if (text.title === 'Refused') localStorage.removeItem(`anywhere/${id}`);
+          window.together.draft.look();
+        });
+        expect(await shown(page)).toMatchObject({ title: 'The next', place });
+        await page.clock.runFor(1_000);
+        resolve(true);
+        await expect.poll(() => states(page)).toBe(place ? 'there' : 'waiting');
+        expect([...platform.files]).toEqual(place ? [HASH] : []);
+        expect(support.calls.filter(({ type }) => type === 'send_part')).toEqual([]);
+      });
+
+    test('only support is left: each comes into its New post with its own file', async ({
+      page,
+      swarms: { support },
+    }) => {
+      await begin(page, support, { file: 'Another file' });
+      await takeBack(page);
+      await signOut(page, 'platform');
+      await page.evaluate(() => window.together.takeOver());
+      expect((await own(page, 'support')).body).toBe('[hours.txt](<hours.txt>)');
+      expect((await shown(page)).title).toBe('The next');
+      expect(await states(page)).toBe('waiting');
+      await page.evaluate(() => {
+        const board = window.together.session('support').board;
+        Object.assign(board?.draft(null) ?? {}, { title: '', body: '', topics: [] });
+        board?.uploads(null).keep([]);
+        window.together.takeOver();
+      });
+      expect((await own(page, 'support')).body).toContain('Its words');
+      await expect.poll(() => support.files.has(HASH)).toBe(true);
+    });
+
+    test('its own file is still on this page when she signs out of support', async ({
+      page,
+      swarms: { support },
+    }) => {
+      await begin(page, support, { file: 'Another file' });
+      await choose(page, 'platform', 'release');
+      await expect.poll(() => states(page)).toBe('there');
+      await takeBack(page);
+      await expect.poll(() => states(page)).toBe('there');
+      // That of the next one is in platform.
+      expect(await unkept(page)).toBe(null);
+      expect(await onlyIn(page, 'support')).toEqual([]);
+      await signOut(page, 'support');
+      expect((await shown(page)).title).toBe('Refused');
+      expect(await states(page)).toBe('waiting');
+    });
+
+    test('the file of the next one cannot be read any more: it does not hold the page', async ({
+      page,
+      swarms: { support },
+    }) => {
+      await begin(page, support, { body: 'Its own' });
+      const source = await page.evaluateHandle(
+        () => window.together.uploads.list[0]?.upload.source ?? new Blob(),
+      );
+      await takeBack(page);
+      await page.evaluate((source) => window.together.forgetBytes(source), source);
+      expect(await unkept(page)).toBe(null);
+    });
+
+    test('support is closed, and has the file of the next one: closing the page would lose it', async ({
+      page,
+      swarms: { support },
+    }) => {
+      await begin(page, support, { body: 'Its own' });
+      await choose(page, 'support', 'release');
+      await expect.poll(() => states(page)).toBe('there');
+      await takeBack(page);
+      expect(await unkept(page)).toBe(null);
+      support.turnOut({ code: 'swarm_closed' });
+      await expect.poll(() => unkept(page)).toBe('file');
+    });
+
+    test('signing out of support takes nothing from it', async ({ page, swarms: { support } }) => {
+      await begin(page, support, { body: 'Its own' });
+      await choose(page, 'support', 'release');
+      await expect.poll(() => states(page)).toBe('there');
+      await takeBack(page);
+      expect(await unkept(page)).toBe(null);
+      expect(await onlyIn(page, 'support')).toEqual([]);
+      await signOut(page, 'support');
+      expect(await unkept(page)).toBe('file');
+    });
   });
 
   test('one waits for a place, and goes up once, whichever tab chooses it', async ({

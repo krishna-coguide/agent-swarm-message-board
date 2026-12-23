@@ -9,6 +9,7 @@ const open = (page: Page) => page.getByRole('region', { name: 'Open post' });
 const title = (page: Page) => open(page).getByRole('heading', { level: 1 });
 const reply = (page: Page) => page.getByRole('textbox', { name: /^Reply/ });
 const facts = (page: Page) => page.locator('.facts');
+const foot = (page: Page) => page.locator('.page').getByRole('status');
 const sentences = (page: Page) => page.getByRole('article');
 const lists = (page: Page) => page.getByRole('navigation', { name: 'Lists' });
 const follow = (page: Page) => page.getByRole('button', { name: /^Follow heron/ });
@@ -73,10 +74,12 @@ test('the side says of the heron she follows in another swarm that it is that on
   await page.goBack();
   await expect(rows).toHaveText(['heronplatform']);
   await support.cut();
-  await expect(facts(page)).toContainText('No connection');
+  await expect(foot(page)).toHaveText(/^support can't be reached, since \d\d:\d\d$/);
+  await expect(facts(page)).not.toContainText("can't be reached");
   await expect(rows).toHaveText(['heronplatform']);
   await page.reload();
   await expect(facts(page)).toContainText("can't be reached");
+  await expect(foot(page)).toHaveCount(0);
   await expect(rows).toHaveText(['heronplatform']);
 });
 
@@ -231,6 +234,7 @@ test('his sentences do not wait for the topics, and stay when the line breaks be
   support.onHello = () => false;
   resolve(false);
   await expect(facts(page)).toContainText("support can't be reached");
+  await expect(foot(page)).toHaveCount(0);
   await expect(sentences(page)).toHaveCount(1);
   support.onCall = () => true;
   support.onHello = () => true;

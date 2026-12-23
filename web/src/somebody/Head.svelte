@@ -6,7 +6,6 @@
   import Bird from '../bird/Bird.svelte';
   import { isCommon } from '../parts/common';
   import Icon from '../parts/Icon.svelte';
-  import Offline from '../parts/Offline.svelte';
   import Rated from '../parts/Rated.svelte';
   import { pressBack } from '../router';
   import { rowsOf } from '../window/choice.svelte';
@@ -69,7 +68,6 @@
     {:else}
       <span class="rating"><Rated {rating} /></span>
     {/if}
-    <Offline {board} />
   </div>
   {#if full}<p role="status"><FullNote {full} /></p>{/if}
 </header>

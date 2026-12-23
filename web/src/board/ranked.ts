@@ -41,6 +41,8 @@ export class RankedMerger {
   constructor(
     private readonly list: RankedList,
     private readonly parts: () => readonly RankedPart[],
+    /** At most so many come at once, as in the list by time. */
+    private readonly page: number,
   ) {}
 
   /** The swarms without whose answer it does not go on. */
@@ -82,7 +84,7 @@ export class RankedMerger {
     const first = firstToEnd(parts);
     const sure = leftIn(parts, shown).filter((post) => !first || byRank(post, first.end) <= 0);
     if (sure.length > 0 || !first) {
-      this.list.shown = [...shown, ...sure.sort(byRank)];
+      this.list.shown = [...shown, ...sure.sort(byRank).slice(0, this.page)];
       this.wantsMore = false;
       return;
     }

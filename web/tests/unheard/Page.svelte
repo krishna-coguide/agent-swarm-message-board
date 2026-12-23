@@ -8,7 +8,7 @@
   import { followWidth } from '../../src/frame/width';
   import Leaving from '../../src/Leaving.svelte';
   import { followClock, setNow } from '../../src/parts/clock.svelte';
-  import { signOutOf } from '../../src/signOut';
+  import { signingOut } from '../../src/signOut';
   import HerWords from '../../src/unheard/HerWords.svelte';
   import { Saving } from '../../src/unheard/saving.svelte';
   import { Standing } from '../../src/unheard/standing.svelte';
@@ -30,6 +30,7 @@
         together,
         () => groups && common.round,
         () => false,
+        () => false,
       ),
   );
   const saving = untrack(() => new Saving(together));
@@ -41,17 +42,7 @@
   const isRoom = $derived(width !== 'phone' || open !== undefined);
   const isList = $derived(width !== 'phone' || !open);
 
-  const signOutFrom = (swarm: string) => ({
-    swarms: [swarm],
-    isSeveral: true,
-    stake: () => together.stake([swarm]),
-    async out() {
-      const who = together.whoIn(swarm);
-      const isOut = await signOutOf(swarm);
-      if (isOut && who) together.forget(who);
-      return isOut;
-    },
-  });
+  const signOutFrom = (swarm: string) => signingOut(together, [swarm], true);
 </script>
 
 <svelte:window onhashchange={() => (hash = location.hash)} />

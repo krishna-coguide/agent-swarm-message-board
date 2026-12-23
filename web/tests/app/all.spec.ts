@@ -1,7 +1,7 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { Server } from '../board/server';
 import { press, T, test, waitOnce } from '../board/swarms';
 import { later } from '../press';
@@ -181,6 +181,32 @@ test('on the phone too the feed of one swarm has its name, and so has the way ba
   await expect(page).toHaveURL('/s/support/');
 });
 
+test('a late swarm brings one that belongs between those shown: after `n` the next `j` leads to that one, and not to the top of the list', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  store(platform, 'Old', 1);
+  store(platform, 'Newest', 9);
+  store(support, 'Between', 5);
+  let answer = () => {};
+  const isLet = new Promise<boolean>((resolve) => (answer = () => resolve(true)));
+  support.onCall = () => isLet;
+  await page.goto('/');
+  await expect(async () => {
+    await page.clock.runFor(1000);
+    await expect(title(page)).toHaveText('Newest', { timeout: 100 });
+  }).toPass();
+  support.onCall = () => true;
+  answer();
+  await expect(page.getByRole('button', { name: '1 new' })).toBeVisible();
+  await expect(title(page)).toHaveText('Newest');
+  await page.keyboard.press('n');
+  await expect(title(page)).toHaveText('Newest');
+  await expect(row(page, 'Between')).toBeVisible();
+  await page.keyboard.press('j');
+  await expect(title(page)).toHaveText('Between');
+});
+
 test('the open post stays while the list grows, and `j` leads to the new one of that swarm', async ({
   page,
   swarms: { platform, support },
@@ -228,6 +254,30 @@ test('back from a swarm: the same rows, the same post, and how far she had read'
   await press(page, '1 new');
   await expect(row(page, 'Meanwhile')).toBeVisible();
   await expect(title(page)).toHaveText('Post 12');
+});
+
+test('far down in the feed `n` with nothing new, and the feed in the side, take no row away and leave her where she is', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  for (let at = 1; at <= 90; at += 1) store(at % 2 ? platform : support, `Post ${at}`, at);
+  await page.goto('/');
+  const box = page.locator('section.list .rows');
+  const all = box.locator('a[data-item]');
+  await expect(all).toHaveCount(50);
+  await all.last().scrollIntoViewIfNeeded();
+  await expect(all).toHaveCount(90);
+  await all.nth(80).click();
+  await expect(title(page)).toHaveText('Post 10');
+  const top = await box.evaluate((rows) => rows.scrollTop);
+  await page.keyboard.press('n');
+  await expect(all).toHaveCount(90);
+  expect(await box.evaluate((rows) => rows.scrollTop)).toBe(top);
+  await lists(page).getByRole('link', { name: 'Inbox' }).click();
+  await expect(all).toHaveCount(0);
+  await lists(page).getByRole('link', { name: 'Feed', exact: true }).click();
+  await expect(all).toHaveCount(90);
+  expect(await box.evaluate((rows) => rows.scrollTop)).toBe(top);
 });
 
 test('a scroll that is said only once the page has gone does not move her place in the post', async ({
@@ -745,7 +795,7 @@ test('closing the page asks for words that are kept nowhere, and otherwise not',
   await expect.poll(asks).toBe(true);
 });
 
-test('nothing can be reached: the head says since when', async ({
+test('nothing can be reached: the foot of the list says since when', async ({
   page,
   swarms: { platform, support },
 }) => {
@@ -753,6 +803,53 @@ test('nothing can be reached: the head says since when', async ({
   await page.goto('/');
   await expect(page.getByText(/^No connection since/)).toBeVisible();
 });
+
+for (const [address, width] of [
+  ['/', 1440],
+  ['/', 390],
+  ['/inbox', 1440],
+] as const)
+  test(`${address}, ${width} wide: only when every swarm is gone the foot says so, over nothing that is lit, and nothing moves`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    for (const server of [platform, support])
+      for (let at = 1; at <= 12; at += 1) store(server, `@dana look at ${at}`, at);
+    await page.setViewportSize({ width, height: 700 });
+    await page.goto(address);
+    const list = page.locator('section.list');
+    const rows = list.locator('a[data-item]');
+    await expect(rows.first()).toBeVisible();
+    await list.locator('.rows').evaluate((box) => box.scrollTo(0, box.scrollHeight));
+    await expect(rows.last()).toBeInViewport({ ratio: 1 });
+    const says = list.getByText(/^No connection since/);
+    const parts = [list.getByRole('heading', { level: 1 }), rows.last()];
+    const places = () => Promise.all(parts.map((part) => part.boundingBox()));
+    const drop = async (server: Server) => {
+      server.onHello = () => false;
+      await server.cut();
+      await expect(async () => {
+        await waitOnce(page);
+        expect(server.visitors).toBe(0);
+      }).toPass();
+    };
+    await drop(support);
+    await page.clock.runFor(1000);
+    await expect(says).toHaveCount(0);
+    const stood = await places();
+    await drop(platform);
+    await expect(async () => {
+      await waitOnce(page);
+      await expect(says).toBeVisible({ timeout: 100 });
+    }).toPass();
+    expect(await places()).toEqual(stood);
+    // Reached from above it comes to rest over the line.
+    await list.locator('.rows').evaluate((box) => box.scrollTo(0, 0));
+    await rows.last().evaluate((row) => row.scrollIntoView({ block: 'nearest' }));
+    const [last, line] = [await rows.last().boundingBox(), await says.locator('..').boundingBox()];
+    expect((last?.y ?? 0) + (last?.height ?? 0)).toBeLessThanOrEqual(line?.y ?? 0);
+    expect(line?.height).toBe(44);
+  });
 
 test('nobody has posted: said only if every swarm lets her look', async ({
   page,
@@ -818,9 +915,10 @@ test('out of the first and not out of the second: that one is named, and what sh
 
 const LONGEST = 'payments-reconciliation-europe-2';
 
-for (const [where, swarm, list] of [
-  ['swarm', LONGEST, `/s/${LONGEST}/`],
-  ['topic', 'support', `/s/support/topic/${LONGEST}`],
+for (const [where, swarm, list, says] of [
+  // Its name has no room whole there.
+  ['swarm', LONGEST, `/s/${LONGEST}/`, "can't be reached"],
+  ['topic', 'support', `/s/support/topic/${LONGEST}`, "support can't be reached"],
 ] as const)
   test(`on the phone nothing moves under her when the line drops, beside the longest name of a ${where}`, async ({
     page,
@@ -840,13 +938,18 @@ for (const [where, swarm, list] of [
     const top = await topOf();
     server.onHello = () => false;
     await server.cut();
-    const offline = post(page).getByText(/^No connection since/);
+    const offline = post(page)
+      .getByText(/be reached$/)
+      .filter({ visible: true });
     await expect(async () => {
       await waitOnce(page);
       await expect(offline).toBeInViewport({ ratio: 1, timeout: 100 });
     }).toPass();
-    await expect(name).not.toBeInViewport();
-    await expect(back).toBeInViewport();
+    await expect(offline).toHaveText(says);
+    // It ends in dots before it.
+    const [way, line] = [await back.boundingBox(), await offline.boundingBox()];
+    expect(way?.width).toBeGreaterThanOrEqual(44);
+    expect((way?.x ?? 0) + (way?.width ?? 0)).toBeLessThanOrEqual(line?.x ?? 0);
     expect(await topOf()).toBe(top);
     server.onHello = () => true;
     await expect(async () => {
@@ -968,14 +1071,14 @@ for (const start of ['/', '/inbox'])
     await expect(why).toBeVisible();
     await expect(loading).toHaveCount(0);
     await expect(feed.getByText('Nobody has')).toHaveCount(0);
-    // Then the head says it of all.
+    // Then the head says it of all, and the row stays where it stood.
     platform.onHello = () => false;
     await platform.cut();
     await expect(async () => {
       await waitOnce(page);
       await expect(feed.getByText(/^No connection since/)).toBeVisible({ timeout: 100 });
     }).toPass();
-    await expect(why).toHaveCount(0);
+    await expect(why).toBeVisible();
     await expect(loading).toHaveCount(0);
   });
 
@@ -998,3 +1101,60 @@ for (const start of ['/', '/inbox'])
     await expect(feed.getByText(/^support/)).toHaveCount(0);
     await expect(feed.getByText('Nobody has')).toHaveCount(0);
   });
+
+/** Until the page has noticed. */
+async function drop(page: Page, server: Server, says: Locator): Promise<void> {
+  server.onHello = () => false;
+  await server.cut();
+  await expect(async () => {
+    await waitOnce(page);
+    await expect(says).toBeVisible({ timeout: 100 });
+  }).toPass();
+}
+
+for (const width of [1440, 390])
+  test(`${width} wide, on the pages of support: it is named as long as another swarm can be reached`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    store(platform, 'Refunds fail', 1);
+    store(support, 'Promises', 2);
+    const says = page.getByRole('status').filter({ hasText: /be reached|No connection/ });
+    await page.setViewportSize({ width, height: 700 });
+    await page.goto('/s/support/');
+    await expect(row(page, 'Promises')).toBeVisible();
+    await drop(page, support, says);
+    for (const address of [
+      '/s/support/',
+      '/s/support/topic/talk',
+      '/s/support/topics',
+      '/s/support/by/heron',
+    ]) {
+      await goTo(page, address);
+      await expect(says).toHaveText(/^\s*support can't be reached, since \d\d:\d\d\s*$/);
+    }
+    await goTo(page, '/s/platform/');
+    await expect(row(page, 'Refunds fail')).toBeVisible();
+    await expect(says).toHaveCount(0);
+    await goTo(page, '/s/support/');
+    await drop(page, platform, page.getByText(/^No connection since/));
+    for (const address of ['/s/support/', '/s/support/topics']) {
+      await goTo(page, address);
+      await expect(says).toHaveText(/^No connection since \d\d:\d\d$/);
+    }
+  });
+
+test('a new post in support, which has never answered: that one is named, and not the whole window', async ({
+  page,
+  swarms: { support },
+}) => {
+  support.onHello = () => false;
+  await page.goto('/s/support/new');
+  const says = page.getByRole('status', { name: 'Loading' });
+  await expect(async () => {
+    await waitOnce(page);
+    await expect(says).toHaveText(/^\s*support can't be reached, since \d\d:\d\d\s*$/, {
+      timeout: 100,
+    });
+  }).toPass();
+});

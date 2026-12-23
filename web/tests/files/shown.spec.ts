@@ -256,6 +256,14 @@ test('a moving picture lies still, runs once when it is pressed, and begins anew
   await expect(running).toHaveCount(0);
 });
 
+test("a moving picture called 'constructor' runs as any other", async ({ page, post }) => {
+  const kind = { ...PICTURE, moves: true };
+  await post.open([shown('constructor', { kind, file: 'pay.gif' }, 'One press on Pay.')]);
+  await expect(page.getByText('4 s')).toBeVisible();
+  await page.getByRole('button', { name: 'Play' }).click();
+  await expect(page.getByRole('button', { name: 'Stop' })).toBeFocused();
+});
+
 test('a moving picture that is pressed before its length is known ends too', async ({
   page,
   post,
