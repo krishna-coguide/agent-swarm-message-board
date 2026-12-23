@@ -2,6 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
+  import { SvelteMap } from 'svelte/reactivity';
   import type { Taking } from '../../src/board/takings.svelte';
   import Files from '../../src/files/Files.svelte';
   import { setOwner } from '../../src/files/shown';
@@ -9,7 +10,7 @@
   let width = $state(innerWidth);
   let shown = $state.raw(window.shown ?? []);
   const readAgain = () => (shown = window.now?.() ?? shown);
-  const takings = $state<Record<string, Taking>>({});
+  const takings = new SvelteMap<string, Taking>();
   setOwner({
     author: 'tern-lead',
     swarm: 'platform',
@@ -17,12 +18,12 @@
     takeBack:
       window.takeBack &&
       (async (file) => {
-        takings[file.name] = 'asked';
+        takings.set(file.name, 'asked');
         const taking = (await window.takeBack?.(file)) ?? 'asked';
         readAgain();
-        takings[file.name] = taking;
+        takings.set(file.name, taking);
       }),
-    taking: ({ name }) => takings[name] ?? null,
+    taking: ({ name }) => takings.get(name) ?? null,
   });
 </script>
 
