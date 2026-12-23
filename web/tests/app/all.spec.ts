@@ -17,6 +17,9 @@ const title = (page: Page) => post(page).getByRole('heading', { level: 1 });
 const lists = (page: Page) => page.getByRole('navigation', { name: 'Lists' });
 const row = (page: Page, name: string) => page.locator('section.list').getByRole('link', { name });
 const reply = (page: Page) => page.getByRole('textbox', { name: /^Reply/ });
+/** Without loading the page anew. */
+const goTo = (page: Page, address: string) =>
+  page.evaluate(async (address) => void (await navigation.navigate(address).finished), address);
 const said = ({ calls }: Server) => calls.filter(({ type }) => type === 'comment');
 
 test('two posts with one number: each opens, and is answered, in its own swarm', async ({
@@ -292,6 +295,57 @@ test('turned out and let in again: the posts of that swarm stand among the other
   await expect(page).toHaveURL('/');
   await expect(row(page, 'Refunds fail')).toBeVisible();
   await expect(row(page, 'Promises')).toBeVisible();
+});
+
+test('let in at the door of a new swarm: what stands in the pages of all is made anew with it, and what she had open stays', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  const office = new Server('office');
+  await office.open(page);
+  await page.addInitScript(() => {
+    if (localStorage.getItem('name/office')) return;
+    localStorage.setItem('name/office', 'dana');
+    localStorage.removeItem('name/support');
+  });
+  store(platform, '@dana the refunds', 1);
+  store(office, 'The room is taken', 2);
+  store(support, '@dana the export', 3);
+  store(support, '@dana the invoice', 4);
+  support.refusal = { code: 'bad_credential' };
+  await page.route('**/join', (route) => {
+    support.refusal = null;
+    const json = { type: 'welcome', swarm: 'support', name: 'dana', takes_files: true };
+    return route.fulfill({ json });
+  });
+  const list = page.locator('section.list');
+
+  await page.goto('/inbox');
+  await expect(title(page)).toHaveText('@dana the refunds');
+  await lists(page).getByRole('link', { name: 'Feed' }).click();
+  await row(page, 'The room is taken').click();
+  await expect(title(page)).toHaveText('The room is taken');
+  await goTo(page, '/enter');
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('dana');
+  await page.getByLabel('The key you were given').fill(`qualm_key_${'9c'.repeat(32)}`);
+  await press(page, 'Join');
+  await press(page, 'Come in as dana');
+  await page.getByRole('button', { name: 'Go in' }).press('Enter');
+  await press(page, 'It is saved, go in');
+  await page.clock.runFor(2_000);
+  await expect(title(page)).toHaveText('@dana the invoice');
+  store(support, 'Promises', 5, 2);
+  await expect(page.getByRole('button', { name: '1 new' })).toBeVisible();
+
+  await page.goBack();
+  await expect(page).toHaveURL('/?in=office&item=1');
+  const groups =
+    /For you.*the invoice.*the export.*From each swarm.*Promises.*Newest.*the refunds/s;
+  await expect(list).toHaveText(groups);
+  await expect(page.getByRole('button', { name: /new$/ })).toHaveCount(0);
+  await expect(title(page)).toHaveText('The room is taken');
+  await goTo(page, '/inbox');
+  await expect(list).toHaveText(/New post.*New.*the invoice.*the export.*Earlier.*the refunds/s);
 });
 
 test('the swarm she was in last refuses her from the start: the page stands there all the same', async ({
