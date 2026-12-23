@@ -17,6 +17,7 @@ const RATED: Record<string, Rating> = {
 
 // ?name=skua&good=5&bad=11&badly. Without numbers as in the table above, and with `unrated` nobody
 // has rated the name, and with `own` the reader has it. `as` gives all that is his to another name.
+// `in` is the swarm, and it is read together with others.
 // The page then has the address it has in the application.
 const asked = new URLSearchParams(location.search);
 const known = asked.get('name') ?? 'heron-ops';
@@ -34,8 +35,12 @@ const rating = asked.has('good')
 const data = JSON.parse(
   JSON.stringify(dataWith(known, rating)).replaceAll(`"${known}"`, `"${name}"`),
 ) as Data;
-window.board = new ScriptedBoard({ ...data, me: asked.has('own') ? name : data.me });
+window.board = new ScriptedBoard({
+  ...data,
+  swarm: asked.get('in') ?? data.swarm,
+  me: asked.has('own') ? name : data.me,
+});
 const view = { source: { type: 'author', name }, words: '', item: null } as const;
 history.replaceState(null, '', addressOf(window.board.swarm, view));
 if (!asked.has('silent')) window.board.answer();
-mount(Page, { target: document.body, props: { board: window.board } });
+mount(Page, { target: document.body, props: { board: window.board, isCommon: asked.has('in') } });

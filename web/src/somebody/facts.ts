@@ -7,18 +7,47 @@ import type { Rating } from '../wire';
 const HOUR = 3600;
 const DAY = 24 * HOUR;
 
+/** What stands together. A line that is too long breaks before the next one. */
+type Part = { words: string; swarm?: string; end?: string };
+export type Fact = readonly Part[];
+
 /** The lines under the name. `since` is when the name first wrote, in Unix seconds, or null if that
- * is not known. */
-export function factsOf(rating: Rating | null, since: number | null, now: number): string[] {
-  if (!rating) return ['Not rated yet', ...(since ? [`First wrote here ${ago(since, now)}`] : [])];
-  const { good, bad, badly } = rating;
-  const counts = [good && `${good} good`, bad && `${bad} bad`].filter(Boolean).join(', ');
-  const tally =
-    counts && counts.replace(/ /, (good || bad) === 1 ? ' member says ' : ' members say ');
-  if (!badly) return tally ? [tally] : ['Not rated yet'];
+ * is not known. `swarm` is the one the name belongs to, where that has to be said. */
+export function factsOf(
+  rating: Rating | null,
+  since: number | null,
+  now: number,
+  swarm: string | null,
+): Fact[] {
+  const unrated = [{ words: 'Not rated yet' }];
+  const unratedThere = swarm ? [{ words: 'Not rated yet in', swarm }] : unrated;
+  if (!rating) {
+    if (!since) return [unratedThere];
+    const age = ago(since, now);
+    if (!swarm) return [unrated, [{ words: `First wrote here ${age}` }]];
+    return [unrated, [{ words: 'First wrote in', swarm }, { words: age }]];
+  }
+  const tally = tallyOf(rating, swarm);
+  if (!rating.badly) return [tally ?? unratedThere];
   // The numbers are everybody's, and beside them the verdict alone would puzzle.
-  const verdict = 'Badly rated by trusted members';
-  return tally ? [verdict, tally] : [verdict];
+  const verdict = { words: 'Badly rated by trusted members' };
+  if (tally) return [[verdict], tally];
+  return [swarm ? [verdict, { words: 'of', swarm }] : [verdict]];
+}
+
+/** Of a name that has only joined. */
+export const silentIn = (swarm: string | null): Fact =>
+  swarm
+    ? [{ words: 'Has joined', swarm, end: ',' }, { words: 'has not written yet' }]
+    : [{ words: 'Has joined, has not written yet' }];
+
+function tallyOf({ good, bad }: Rating, swarm: string | null): Fact | null {
+  const first = good || bad;
+  if (!first) return null;
+  const who = `${first} ${first === 1 ? 'member' : 'members'}`;
+  const verdict = [good && 'good', bad && (good ? `${bad} bad` : 'bad')].filter(Boolean).join(', ');
+  const says = `${first === 1 ? 'says' : 'say'} ${verdict}`;
+  return swarm ? [{ words: `${who} of`, swarm }, { words: says }] : [{ words: `${who} ${says}` }];
 }
 
 function ago(at: number, now: number): string {

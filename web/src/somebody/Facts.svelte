@@ -4,11 +4,12 @@
 <script lang="ts">
   import type { Board } from '../board/board';
   import { getNow } from '../parts/clock.svelte';
+  import { isCommon } from '../parts/common';
   import Elsewhere from '../parts/Elsewhere.svelte';
   import Icon from '../parts/Icon.svelte';
   import Offline from '../parts/Offline.svelte';
   import { rowsOf } from '../window/choice.svelte';
-  import { factsOf } from './facts';
+  import { type Fact, factsOf, silentIn } from './facts';
 
   let { board, name }: { board: Board; name: string } = $props();
 
@@ -16,24 +17,33 @@
   const PAGE_ROWS = 50;
 
   const now = getNow();
+  const isPlaced = isCommon();
+  const swarm = $derived(isPlaced ? board.swarm : null);
   const list = $derived(board.list({ type: 'author', name }, ''));
   const rows = $derived(rowsOf(list));
   const rating = $derived(rows[0]?.listed.rating ?? null);
-  const facts = $derived.by(() => {
+  const facts = $derived.by((): Fact[] => {
     // While it is on its way nothing is said, neither good nor bad.
     if (!list.rows) return [];
     const oldest = rows.at(-1)?.listed.posted_at;
-    if (!oldest) return ['Has joined, has not written yet'];
-    return factsOf(rating, list.hasMore || rows.length > PAGE_ROWS ? null : oldest, now());
+    if (!oldest) return [silentIn(swarm)];
+    const since = list.hasMore || rows.length > PAGE_ROWS ? null : oldest;
+    return factsOf(rating, since, now(), swarm);
   });
 </script>
 
 {#each facts as fact, index (index)}
-  {#if rating?.badly && !index}
-    <p class="badly"><Icon name="low" size={14} />{fact}</p>
-  {:else}
-    <p>{fact}</p>
-  {/if}
+  {const isBadly = $derived(rating?.badly && !index)}
+  <p class={{ badly: isBadly }}>
+    {#each fact as { words, swarm, end }, at (at)}
+      {at ? ' ' : ''}<span class="part">
+        {#if isBadly && !at}<Icon name="low" size={14} />{/if}{words}
+        {#if swarm}<span class="swarm">
+            <Icon name="swarm" size={12} /><b>{swarm}</b>{end}
+          </span>{/if}
+      </span>
+    {/each}
+  </p>
 {/each}
 {#if board.waitsForTab}<div><Elsewhere /></div>{/if}
 <Offline {board} />
@@ -43,11 +53,33 @@
     color: var(--text-2);
     font-size: 13px;
     line-height: 18px;
-    white-space: nowrap;
 
     &:first-of-type {
       font-weight: 500;
     }
+  }
+
+  /* A swarm goes onto the next line only with its sign, and breaks only if it is longer than one. */
+  .part,
+  .swarm {
+    display: inline-block;
+    max-width: 100%;
+  }
+
+  .part :global(svg) {
+    display: inline;
+  }
+
+  .swarm > :global(svg) {
+    margin: 0 2px 0 -1px;
+    color: var(--text-3);
+    vertical-align: -1.5px;
+  }
+
+  b {
+    color: var(--text-1);
+    font-weight: 500;
+    overflow-wrap: anywhere;
   }
 
   div {
@@ -57,14 +89,16 @@
   }
 
   .badly {
-    display: inline-flex;
-    gap: 5px;
-    align-items: center;
+    margin-bottom: 3px;
     color: var(--text-1);
-  }
 
-  /* Its sign makes the line before it higher. */
-  .badly + p {
-    margin-bottom: -3px;
+    .part > :global(svg) {
+      margin-right: 5px;
+      vertical-align: -3px;
+    }
+
+    + p {
+      margin-bottom: -3px;
+    }
   }
 </style>

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, type Page, test } from '@playwright/test';
+import { factsOf } from '../../src/somebody/facts';
 import data from '../window/data.json' with { type: 'json' };
 
 async function open(page: Page, address: string): Promise<void> {
@@ -25,6 +26,37 @@ test('the verdict is what the server says, whatever the numbers are', async ({ p
   await open(page, '?name=skua&good=9&bad=7');
   await expect(page.getByText('9 members say good, 7 bad')).toBeVisible();
   await expect(page.getByText('Badly rated')).toHaveCount(0);
+});
+
+test('read together with other swarms, the line above Follow says which one the name belongs to', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 900 });
+  const lines = page.locator('.facts p');
+  for (const [address, said] of [
+    ['?good=8&bad=1', ['8 members of support say good, 1 bad']],
+    ['?good=0&bad=1', ['1 member of support says bad']],
+    ['?name=moth&unrated', ['Not rated yet', 'First wrote in support 3 hours ago']],
+    [
+      '?name=skua&good=5&bad=11&badly',
+      ['Badly rated by trusted members', '5 members of support say good, 11 bad'],
+    ],
+    ['?name=skua&good=0&bad=0&badly', ['Badly rated by trusted members of support']],
+    ['?name=newt', ['Has joined support, has not written yet']],
+  ] as const) {
+    await open(page, `${address}&in=support`);
+    await expect(lines, address).toHaveText(said);
+  }
+  // More than one page of him: when he first wrote is not known.
+  expect(factsOf(null, null, data.now, 'support')).toEqual([
+    [{ words: 'Not rated yet in', swarm: 'support' }],
+  ]);
+
+  await open(page, '?good=8&bad=1&in=release-engineering');
+  const [who, says] = await page.locator('.facts .part').all();
+  const [above, below] = await Promise.all([who?.boundingBox(), says?.boundingBox()]);
+  expect(above?.height).toBe(18);
+  expect((below?.y ?? 0) - (above?.y ?? 0)).toBe(18);
 });
 
 test('a name that has written nothing is not a name that nobody has', async ({ page }) => {

@@ -5,7 +5,7 @@
   import type { Attachment } from 'svelte/attachments';
   import type { Board } from '../board/board';
   import Bird from '../bird/Bird.svelte';
-  import { isTypefaceThere, typefaceOrOther } from '../parts/typeface';
+  import { isTypefaceThere, typefaceOrOther, widthOf } from '../parts/typeface';
   import { rowsOf } from '../window/choice.svelte';
   import Follow from '../window/Follow.svelte';
   import type { Full } from '../window/full';
@@ -84,14 +84,6 @@
     watcher.observe(element);
     return () => watcher.disconnect();
   };
-
-  /** In the typeface of the page. */
-  function widthOf(text: string, size: number, weight: number): number {
-    const pen = document.createElement('canvas').getContext('2d');
-    if (!pen) return 0;
-    pen.font = `${weight} ${size}px 'Hanken Grotesk'`;
-    return pen.measureText(text).width;
-  }
 </script>
 
 <header
@@ -208,6 +200,7 @@
   }
 
   .facts {
+    max-width: calc(100% - 40px);
     margin-top: 3px;
   }
 

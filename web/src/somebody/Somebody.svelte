@@ -6,6 +6,7 @@
   import type { Attachment } from 'svelte/attachments';
   import type { Board } from '../board/board';
   import type { Room } from '../frame/Frame.svelte';
+  import { isCommon } from '../parts/common';
   import Icon from '../parts/Icon.svelte';
   import { isTyping } from '../parts/keys';
   import { addressOf, goTo, newPostIn } from '../router';
@@ -36,6 +37,7 @@
   /** Beside an open post the same list stands in another form, with a place of its own. */
   const place = $derived(`page of ${name}`);
 
+  const isPlaced = isCommon();
   const way = untrack(() => wayBack(board.swarm, name));
 
   let round = $state(0);
@@ -185,6 +187,7 @@
     <Way
       {way}
       {name}
+      swarm={isPlaced ? board.swarm : null}
       isBadly={rows[0]?.listed.rating?.badly ?? false}
       isNamed={!isNameSeen}
       onup={() => page?.scrollTo(0, 0)}
