@@ -106,6 +106,64 @@ test('nor when she opens it directly, and what else is there is heard of only th
   expect(await news(page)).toEqual([]);
 });
 
+/** Opened directly. The page learns only after `meanwhile` what else there is in the swarm. */
+async function lookDirectly(
+  page: Page,
+  server: Server,
+  meanwhile: () => Promise<void>,
+): Promise<void> {
+  await keepMark(page, server);
+  await reopen(page, 1);
+  await opened(page);
+  await meanwhile();
+  await hearTopics(page);
+  await page.evaluate(async () => {
+    for (let i = 0; i < 4; i += 1) await window.session.board?.ask({ type: 'names', start: 'x' });
+  });
+  await add(page, 'pricing');
+}
+const hears = (page: Page, item: number) =>
+  expect
+    .poll(() => page.evaluate((item) => window.session.board?.row(item)?.listed.item, item))
+    .toBe(item);
+
+test('opened directly, what comes before the page knows what else there is stays new, and only that', async ({
+  page,
+  server,
+}) => {
+  await lookDirectly(page, server, async () => {
+    for (const title of ['New price', 'Newer price']) server.store('pip', null, title, ['pricing']);
+    await hears(page, 4);
+  });
+  await expect.poll(() => page.evaluate(() => window.listed.rows)).toHaveLength(4);
+  expect(await news(page)).toEqual(['Newer price', 'New price']);
+});
+
+test('also if the feed itself brings one after it', async ({ page, server }) => {
+  await lookDirectly(page, server, async () => {
+    server.store('pip', null, 'New price', ['pricing']);
+    server.store('heron', null, 'New release', ['releases']);
+    await expect.poll(() => waiting(page)).toBe(1);
+  });
+  await expect.poll(() => page.evaluate(() => window.listed.rows)).toHaveLength(4);
+  expect(await news(page)).toEqual(expect.arrayContaining(['New release', 'New price']));
+});
+
+test('and what is posted while the line is down', async ({ page, server }) => {
+  await lookDirectly(page, server, async () => {
+    server.onHello = () => false;
+    await server.cut();
+    await expect
+      .poll(() => page.evaluate(() => window.session.mine?.offlineSince ?? null))
+      .not.toBe(null);
+    server.store('pip', null, 'New price', ['pricing']);
+    server.onHello = () => true;
+    await expect.poll(() => page.evaluate(() => window.session.board?.feeds?.size)).toBe(1);
+  });
+  await expect.poll(() => page.evaluate(() => window.listed.rows)).toHaveLength(3);
+  expect(await news(page)).toContain('New price');
+});
+
 test('nor when it was posted while the line was down', async ({ page, server }) => {
   await reopen(page, 1);
   await hearTopics(page);

@@ -108,7 +108,7 @@
     return () => scrolling.removeEventListener('scroll', keep);
   };
 
-  const opened: Attachment = () => untrack(() => list.opened());
+  const opened: Attachment = () => void untrack(() => list.opened());
 
   const goesOn: Attachment = (end) => {
     const watcher = new IntersectionObserver(

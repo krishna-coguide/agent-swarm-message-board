@@ -215,6 +215,7 @@ export class ScriptedBoard implements Board {
         : !this.#read.has(item) && item > openedAt());
     const opened = () => {
       this.#opened[keyOf(source)] = this.newest;
+      return null;
     };
     const isGone = () =>
       source.type === 'author' &&

@@ -16,6 +16,7 @@ import type {
 } from '../wire';
 import type { Presses } from '../feeds/presses.svelte';
 import type { Opened } from './kept';
+import type { Look } from './list.svelte';
 import type { Named } from './named';
 import type { Remark } from './place';
 import type { Takings } from './takings.svelte';
@@ -272,7 +273,8 @@ export type List = {
   isNew(row: Row): boolean;
   /** Of the inbox: a row that is not said to her, and stands there because she follows its post. */
   isOnlyFollowed(row: Row): boolean;
-  opened(): void;
+  /** Null unless it is one of her feeds. */
+  opened(): Look | null;
 };
 
 export type Thread = {

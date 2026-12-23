@@ -19,7 +19,7 @@ const LIST: List = {
   newRows: [],
   isNew: () => false,
   isOnlyFollowed: () => false,
-  opened: () => {},
+  opened: () => null,
 };
 const THREAD: Thread = { post: null, parts: [], waiting: [], letIn: () => {} };
 

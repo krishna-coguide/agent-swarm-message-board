@@ -25,6 +25,18 @@ class LiveRows implements Rows<Held> {
   many = $state.raw(false);
 }
 
+/** She looks at one of her feeds. */
+export class Look {
+  /** How far the swarm had come then. Too low until its newest item is known. */
+  upTo: Mark = $state.raw({ item: 0, posted_at: 0 });
+  /** The same by the first item that has come since. */
+  before: Mark | null = null;
+
+  constructor(upTo: Mark) {
+    this.upTo = upTo;
+  }
+}
+
 export class LiveList implements List, Live {
   private readonly held = new LiveRows();
   private readonly keeper: ListKeeper<Held>;
@@ -79,7 +91,7 @@ export class LiveList implements List, Live {
   private asked: { newest: Mark | undefined; isSure: boolean; first: Held | undefined } | null =
     null;
   /** She has opened it before the newest item of the swarm was known, so the mark falls short. */
-  private fallsShort = false;
+  private short: Look | null = null;
   private users = 0;
   private unused = new AbortController();
   private readonly count = createSubscriber(() => this.use());
@@ -194,10 +206,10 @@ export class LiveList implements List, Live {
     this.unused.signal.addEventListener('abort', then);
   }
 
-  opened(): void {
+  opened(): Look | null {
     const { shown, waiting, many } = this.held;
     // Before the rows are there, the first page says what is newest.
-    if (this.source.type === 'inbox' || !Array.isArray(shown)) return;
+    if (this.source.type === 'inbox' || !Array.isArray(shown)) return null;
     // Only what she was shown: what waits is still new to her, also below what she has just written.
     const oldest = waiting.at(-1);
     let seen: Mark | undefined = oldest ? shown.find((row) => isNewer(oldest, row)) : shown[0];
@@ -207,15 +219,18 @@ export class LiveList implements List, Live {
     if (!isKnown) this.setMark(seen);
     if (isFeed && this.mark)
       this.shared.kept.keepOpened(this.source, this.mark, this.shared.heardUntil());
-    this.fallsShort = isFeed && !this.asked?.isSure;
+    if (!isFeed || !this.mark) return null;
+    const look = this.short ?? new Look(this.mark);
+    this.short = this.asked?.isSure ? null : look;
     this.complete();
+    return look;
   }
 
   /** An address that is opened directly asks for its rows before anything else. So it asks once more as
    * soon as the newest item is known. */
   complete(): void {
     const isLookedAt = this.lookers > 0;
-    if (this.fallsShort && isLookedAt && this.shared.items.knowsLast) this.keeper.connected();
+    if (this.short && isLookedAt && this.shared.items.knowsLast) this.keeper.connected();
   }
 
   /** The newest item of the swarm that would stand here if the feed brought it. So one that a word added
@@ -228,10 +243,11 @@ export class LiveList implements List, Live {
     return later(this.asked.newest, top);
   }
 
-  private reachFurther(): void {
-    this.fallsShort = false;
+  private reachFurther(look: Look): void {
+    this.short = null;
     const { shown, waiting, many } = this.held;
     if (!Array.isArray(shown) || waiting.length > 0 || many) return;
+    look.upTo = later(this.asked?.newest, look.upTo) ?? look.upTo;
     const seen = this.covered(shown);
     if (seen && this.mark && isNewer(seen, this.mark)) this.setMark(seen);
   }
@@ -245,11 +261,15 @@ export class LiveList implements List, Live {
   }
 
   connected(): void {
+    // What was posted without a line looks like what was there before.
+    this.short = null;
     this.keeper.connected();
   }
 
   knock(row: Row, isForInbox: boolean): void {
-    const { source } = this;
+    const { source, short } = this;
+    // Every post of the swarm comes by here, not only those of this feed.
+    if (short) short.before ??= rightBefore(row.listed);
     const isAsked =
       source.type === 'subscription'
         ? isIn(this.partsOf(source.name), row)
@@ -347,7 +367,7 @@ export class LiveList implements List, Live {
     // Nothing comes above any more. As lost it would stay wanted, and older ones would wait for it.
     if (this.isEnded && before === null) return { rows: this.all ?? [], next: this.held.next };
     // One that is heard of while the question is under way may be missing in the answer.
-    const [newest, isSure] = [items.last, items.knowsLast];
+    const [newest, isSure] = [this.short?.before ?? items.last, items.knowsLast];
     const answer = await calls
       .ask(
         { type: 'feed', source: this.question, words: this.words || null, before },
@@ -369,7 +389,7 @@ export class LiveList implements List, Live {
     const rows = answer.rows.map((row) => items.hearRow(row));
     if (before === null) {
       if (this.source.type === 'subscription') this.asked = { newest, isSure, first: rows[0] };
-      if (this.fallsShort && isSure) this.reachFurther();
+      if (this.short && isSure) this.reachFurther(this.short);
       if (!this.words && (!this.mark || this.isComingAnew)) {
         const last = this.source.type === 'inbox' ? await this.askOwnLast() : rows[0];
         if (last === 'lost') return 'lost';
@@ -405,6 +425,8 @@ function newestOf({ shown, waiting }: Rows<Held>): Held[] {
 }
 
 const inOrder = (rows: Held[]) => rows.sort((a, b) => b.item - a.item);
+
+const rightBefore = ({ item, posted_at }: Mark): Mark => ({ item: item - 1, posted_at });
 
 const later = (one: Mark | undefined, other: Mark | undefined) =>
   one && other ? (isNewer(other, one) ? other : one) : (one ?? other);

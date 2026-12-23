@@ -6,6 +6,7 @@ import type { Board, List } from '../board/board';
 import { LIMITS } from '../board/contract';
 import { isNewer, type Opened } from '../board/kept';
 import { MAX_NEW_PAGES } from '../board/list';
+import type { Look } from '../board/list.svelte';
 import type { Mark, Named } from '../board/named';
 import { once } from '../board/once.svelte';
 import type { Follows, Row, Source } from '../wire';
@@ -26,7 +27,7 @@ export class Reading {
   /** She wants to see the older ones too. */
   private wantsEarlier = $state.raw(false);
   /** How far it went when she first saw it now. */
-  private arrived: Mark | null = null;
+  private arrived: Look | null = null;
   /** Whether a row stands above the line is settled when it comes, and not again when she has read it. */
   private readonly settled: Record<number, boolean> = {};
   private renewing = new AbortController();
@@ -138,8 +139,8 @@ export class Reading {
 
   /** She sees what stands there. */
   opened(): void {
-    this.list.opened();
-    this.arrived ??= this.board.lastOpened(this.name);
+    const look = this.list.opened();
+    this.arrived ??= look;
   }
 
   choose(isBest: boolean): void {
@@ -192,7 +193,7 @@ export class Reading {
 
   /** It holds until she comes again, also for a list that is made anew. */
   private isAfter(row: Mark): boolean {
-    const from = this.hasLine ? this.before : this.arrived;
+    const from = this.hasLine ? this.before : (this.arrived?.upTo ?? null);
     return from !== null && isNewer(row, from);
   }
 
@@ -203,7 +204,7 @@ export class Reading {
     // Her own are new only if they came while she was here.
     const isHers = listed.author === this.board.me;
     const isNew = isHers
-      ? listed.item > (this.arrived?.item ?? Infinity)
+      ? listed.item > (this.arrived?.upTo.item ?? Infinity)
       : !untrack(() => this.board.isRead(row));
     const isAbove = this.isAfter(listed) && isNew;
     this.settled[listed.item] = isAbove;

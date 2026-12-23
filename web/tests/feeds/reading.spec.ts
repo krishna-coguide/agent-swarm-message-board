@@ -254,10 +254,21 @@ test('what she has read elsewhere meanwhile is not counted', async ({ page, serv
   await expect.poll(() => now(page)).toMatchObject({ waiting: 0 });
 });
 
-test('the side has counted it, but she has never been here: new is what comes from now on', async ({
-  page,
-  server,
-}) => {
+/** She has come by the address of the feed, and only now the page hears what is newest in the swarm. */
+async function hearNewest(page: Page, server: Server): Promise<void> {
+  const asked = () => server.calls.filter(({ type }) => type === 'feed').length;
+  const before = asked();
+  await page.evaluate(async () => {
+    await window.session.board?.ask({ type: 'topics' });
+  });
+  await expect.poll(asked).toBeGreaterThan(before);
+  await page.evaluate(async () => {
+    await window.session.board?.ask({ type: 'subscriptions' });
+  });
+}
+
+/** Opened directly, in a browser that has never been there. */
+async function readAtNight(page: Page, server: Server): Promise<void> {
   server.feeds.set('night', about(['releases']));
   await page.addInitScript(
     (mark) => localStorage.setItem('of/atlas/dana/opened/subscription/night', JSON.stringify(mark)),
@@ -267,10 +278,55 @@ test('the side has counted it, but she has never been here: new is what comes fr
   await expect.poll(() => page.evaluate(() => window.session.board?.feeds?.size)).toBe(2);
   await page.evaluate(() => void (window.atFeed = window.readIn('night')));
   await expect.poll(() => now(page)).toMatchObject({ seen: 'releases: New release, Old release' });
+}
+
+test('the side has counted it, but she has never been here: new is what comes from now on', async ({
+  page,
+  server,
+}) => {
+  await readAtNight(page, server);
+  await hearNewest(page, server);
   server.feeds.set('night', about(['releases'], ['kestrel']));
   await change(page, server, about(['releases']));
+  await expect.poll(() => page.evaluate(() => !!window.session.board?.row(4))).toBe(true);
+  expect(await now(page)).toMatchObject({ waiting: 0 });
   server.store('kestrel', null, 'Newest one of hers', ['other']);
   await expect.poll(() => now(page)).toMatchObject({ waiting: 1 });
+});
+
+test('what comes in while she is there does not hide what came before it', async ({
+  page,
+  server,
+}) => {
+  await readAtNight(page, server);
+  server.store('kestrel', null, 'Newest one of hers', ['other']);
+  server.store('heron', null, 'Newest release', ['releases']);
+  await expect.poll(() => now(page)).toMatchObject({ waiting: 1 });
+  await renew(page);
+  await hearNewest(page, server);
+  server.feeds.set('night', about(['releases'], ['kestrel']));
+  await change(page, server, about(['releases']));
+  await expect.poll(() => page.evaluate(() => !!window.session.board?.row(4))).toBe(true);
+  await expect.poll(() => now(page)).toMatchObject({ waiting: 1 });
+});
+
+test('what she had written before she came is not new, by whatever word it comes', async ({
+  page,
+  server,
+}) => {
+  server.store('dana', null, 'Her own from before', ['other']);
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => window.session.board?.feeds?.size)).toBe(1);
+  await readIn(page, 'releases: New release');
+  await hearNewest(page, server);
+  server.store('dana', null, 'Her own from now', ['other']);
+  await change(page, server, about(['releases', 'other']));
+  await renew(page);
+  await expect
+    .poll(() => now(page))
+    .toMatchObject({
+      seen: 'releases other: Her own from now, New one of hers, New release',
+    });
 });
 
 test('ended while there is more below: that still comes, and nothing newer', async ({
