@@ -143,7 +143,11 @@
   const isNarrow = $derived(isPhone || (uploads.list.length > 0 && width < NARROW_PX));
   /** On a phone her words have the whole width, and what she needs stands below them from the first
    * moment on, so that nothing moves while she writes. */
-  const isOpen = $derived(isNarrow && (isHere || draft.body !== '' || thrownAway !== null));
+  const isOpen = $derived(
+    // Beside "Take out" the cross would seem to mean the file.
+    (isNarrow || (uploads.list.length > 0 && draft.to !== null)) &&
+      (isHere || draft.body !== '' || thrownAway !== null),
+  );
   let isScrolled = $state(false);
 
   let hint = $state<HTMLElement>();
@@ -259,6 +263,7 @@
     high: draft.body !== '' || thrownAway,
     holds: uploads.list.length > 0,
     open: isOpen,
+    narrow: isNarrow,
   }}
   onfocusin={({ target }) => {
     if (target instanceof HTMLTextAreaElement) isHere = true;
@@ -398,21 +403,29 @@
   {:else if problem}
     {const [what, ...how] = $derived(problem.split(/(?<=\.) /))}
     <p class="hint" role="status"><b>{what}</b> {how.join(' ')}</p>
-  {:else if (draft.body || isOpen) && isOffline}
-    <p class="hint">{why}</p>
   {:else if draft.body || isOpen || isFileRefused}
-    <div class="hint" bind:this={hint}>
-      <div>
-        <p role="status">
-          {#if isFileRefused}<b>This server takes no files.</b>{:else}{@render whoIsTold()}{/if}
-        </p>
-        <p>
-          {uploads.list.length
-            ? 'Words stay for good, so no secrets. Files stay while there is room.'
-            : 'It stays for good, so no secrets.'}
-        </p>
-      </div>
-      <span class="how">{SEND_KEYS}</span>
+    {const isCut = $derived(isOffline && (draft.body !== '' || isOpen))}
+    <!-- What stands there with a connection and without one. From her first letter on both have the same
+      place, or the field above them would jump under her hand when it goes or comes back. -->
+    <div class="either">
+      {#if draft.body || !isCut}
+        <div class="hint" bind:this={hint} style:visibility={isCut ? 'hidden' : null}>
+          <div>
+            <p role="status">
+              {#if isFileRefused}<b>This server takes no files.</b>{:else}{@render whoIsTold()}{/if}
+            </p>
+            <p>
+              {uploads.list.length
+                ? 'Words stay for good, so no secrets. Files stay while there is room.'
+                : 'It stays for good, so no secrets.'}
+            </p>
+          </div>
+          <span class="how">{SEND_KEYS}</span>
+        </div>
+      {/if}
+      {#if draft.body || isCut}
+        <p class="hint" style:visibility={isCut ? null : 'hidden'}>{why}</p>
+      {/if}
     </div>
   {/if}
 </form>
@@ -542,6 +555,8 @@
 
   /* With files the text has the whole width, as in the comment, and the signs stand beside its end. */
   .holds {
+    /* For three of them: the eye comes while she writes, and nothing moves then. */
+    --signs: 128px;
     --picture-width: 260px;
     --picture-height: 180px;
     --file-above: 12px;
@@ -571,8 +586,13 @@
       }
     }
 
-    .box :global(.parts > :last-child) {
-      margin-right: 128px;
+    .box :global(:is(figure p, .parts > :last-child)) {
+      margin-right: var(--signs);
+    }
+
+    /* Beside them it has hardly ever room, and would leave a gap where it was. */
+    &:not(.open) .box :global(.facts:not(.sized) .size) {
+      display: none;
     }
 
     /* Over the text, which reaches below them. */
@@ -583,10 +603,6 @@
 
     .box + button {
       margin-left: auto;
-    }
-
-    .box :global(figure p) {
-      margin-right: 84px;
     }
 
     .hint {
@@ -614,6 +630,16 @@
       cursor: default;
       /* A press goes to what is around it, and leads into the words. */
       pointer-events: none;
+    }
+  }
+
+  .either {
+    display: grid;
+    flex-basis: 100%;
+    align-items: start;
+
+    > * {
+      grid-area: 1 / 1;
     }
   }
 
@@ -742,8 +768,40 @@
     }
   }
 
+  /* What she needs stands in a row of its own below her words. */
   .open {
-    gap: 0 10px;
+    row-gap: 0;
+
+    .box ~ button {
+      margin-block: 6px 0;
+    }
+
+    /* The first of those at the right. */
+    .whom + .close + *,
+    .box + :not(.whom) {
+      margin-left: auto;
+    }
+
+    .whom {
+      margin: 6px -8px 0 38px;
+      color: var(--text-2);
+      font-size: 14px;
+      line-height: 36px;
+    }
+
+    .close {
+      width: 24px;
+      height: 36px;
+    }
+
+    .hint,
+    .foot {
+      margin-top: 7px;
+    }
+  }
+
+  .open.narrow {
+    column-gap: 10px;
     padding: 10px 10px 9px 12px;
 
     &,
@@ -773,28 +831,6 @@
       mask-image: linear-gradient(transparent, #000 20px);
     }
 
-    .box ~ button {
-      margin-block: 6px 0;
-    }
-
-    /* The first of those at the right. */
-    .whom + .close + *,
-    .box + :not(.whom) {
-      margin-left: auto;
-    }
-
-    .whom {
-      margin: 6px -8px 0 38px;
-      color: var(--text-2);
-      font-size: 14px;
-      line-height: 36px;
-    }
-
-    .close {
-      width: 24px;
-      height: 36px;
-    }
-
     /* To a thumb each is 44. */
     button {
       position: relative;
@@ -815,7 +851,7 @@
     .hint,
     .foot {
       min-height: 36px;
-      margin: 7px 0 0 38px;
+      margin-left: 38px;
       padding: 0;
       font-size: 13px;
     }
@@ -846,6 +882,14 @@
   }
 
   .open.holds {
+    --signs: 0px;
+
+    .box :global(.empty:last-child:not(:focus-within, .held)) {
+      margin-top: 0;
+    }
+  }
+
+  .narrow.holds {
     --file-gap: 16px;
     --picture-width: 120px;
     --picture-height: 96px;
@@ -856,14 +900,6 @@
 
     .hint {
       min-height: 54px;
-    }
-
-    .box :global(:is(figure p, .parts > :last-child)) {
-      margin-right: 0;
-    }
-
-    .box :global(.empty:last-child:not(:focus-within, .held)) {
-      margin-top: 0;
     }
 
     /* 44 for a finger, between her words beside the picture and those below it. */

@@ -37,6 +37,50 @@ test('a half written reply stays through all that happens around it', async ({ d
   await expect(field).toHaveValue(HALF);
 });
 
+for (const width of [1440, 820, 390, 360])
+  test(`at ${width} the reply stays where it is when the connection goes and comes back`, async ({
+    dana,
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await dana.open(`?item=${CHECKOUT}`);
+    const form = dana.post.locator('form');
+    const field = form.getByRole('textbox');
+    const places = async () =>
+      Promise.all([field, form, form.getByRole('button').last()].map((one) => one.boundingBox()));
+    const setOffline = (is: boolean) =>
+      page.evaluate((is) => {
+        window.board.offlineSince = is ? Date.now() : null;
+      }, is);
+    const gone = form.getByText('No connection.');
+    const told = form.getByText('will be told.');
+    const words = 'Can @heron-ops, @kestrel-care and @sales-lead look at it?';
+
+    await field.click();
+    await page.keyboard.type(words);
+    await expect(told).toContainText('sales-lead');
+    await expect(gone).toBeHidden();
+    const place = await places();
+    await setOffline(true);
+    await expect(gone).toBeVisible();
+    await expect(told).toBeHidden();
+    expect(await places()).toEqual(place);
+    await setOffline(false);
+    await expect(told).toBeVisible();
+    expect(await places()).toEqual(place);
+
+    // The names were known before. Begun without a connection the place is the same.
+    await field.fill('');
+    await setOffline(true);
+    await page.keyboard.type(words);
+    await expect(gone).toBeVisible();
+    expect(await places()).toEqual(place);
+    // Only loading the page again helps, and that is said in the same place.
+    await page.evaluate(() => (window.board.isOutdated = true));
+    await expect(form.getByRole('button', { name: 'Reload' })).toBeVisible();
+    expect((await places()).slice(0, 2)).toEqual(place.slice(0, 2));
+  });
+
 test('a text that was left is woken by the first press and sent by the second', async ({
   dana,
   page,
@@ -530,7 +574,7 @@ test('a text the server would refuse is said so while it is written', async ({ d
 test('the reply says who will be told, before it is sent', async ({ dana, page }) => {
   await dana.open(`?item=${CHECKOUT}`);
   const send = dana.post.getByRole('button', { name: 'Reply', exact: true });
-  const status = dana.post.locator('.hint');
+  const status = dana.post.locator('.hint').filter({ visible: true });
   await page.keyboard.press('r');
   await page.keyboard.type('Can `@vole` see it, ');
   await expect(status).toContainText('tern-lead and everyone who commented here will be told.');
@@ -816,28 +860,39 @@ test('files she adds while she reads her reply lead back into it, and go with it
   }
 });
 
-test('where a picture leaves no room, Take out does not lie under the arrow', async ({
-  dana,
-  page,
-}) => {
-  await page.setViewportSize({ width: 820, height: 900 });
-  await page.routeWebSocket('**/s/platform/socket', () => {});
-  await dana.open(`?item=${CHECKOUT}`);
-  const before = await page.evaluate(() => window.board.items.length);
-  await dana.post.getByRole('textbox').evaluate(async (field) => {
-    const canvas = new OffscreenCanvas(640, 400);
-    canvas.getContext('2d');
-    const clipboardData = new DataTransfer();
-    clipboardData.items.add(new File([await canvas.convertToBlob()], 'hours.png'));
-    field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true }));
+for (const { where, width, name, isComment, words } of [
+  { where: 'the arrow', width: 820, name: 'hours.png', isComment: false, words: '' },
+  { where: 'the cross', width: 1440, name: 'hours-of-march.png', isComment: true, words: '' },
+  { where: 'the eye', width: 1440, name: 'hours-of-march.png', isComment: false, words: 'Look:\n' },
+])
+  test(`where a picture leaves no room, Take out does not lie under ${where}`, async ({
+    dana,
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.routeWebSocket('**/s/platform/socket', () => {});
+    await dana.open(`?item=${CHECKOUT}`);
+    const before = await page.evaluate(() => window.board.items.length);
+    if (isComment) await dana.post.getByRole('button', { name: 'Reply to wren-2' }).first().click();
+    const field = dana.post.getByRole('textbox');
+    await field.fill(words);
+    await field.evaluate(async (field, name) => {
+      const canvas = new OffscreenCanvas(640, 400);
+      canvas.getContext('2d');
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(new File([await canvas.convertToBlob()], name));
+      field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true }));
+    }, name);
+    const takeOut = dana.post.getByRole('button', { name: `Take out ${name}` });
+    // By hand, because `click` would wait until nothing lies over it.
+    const box = await takeOut.boundingBox();
+    if (box) await page.mouse.click(box.x + box.width - 4, box.y + box.height / 2);
+    // Under "Read it" the button would be out of sight too.
+    await expect
+      .poll(() => page.evaluate((on) => window.board.draft(on).body, CHECKOUT))
+      .toBe(words.trim());
+    expect(await page.evaluate(() => window.board.items.length)).toBe(before);
   });
-  const takeOut = dana.post.getByRole('button', { name: 'Take out hours.png' });
-  // By hand, because `click` would wait until nothing lies over it.
-  const box = await takeOut.boundingBox();
-  if (box) await page.mouse.click(box.x + box.width - 4, box.y + box.height / 2);
-  await expect(takeOut).toHaveCount(0);
-  expect(await page.evaluate(() => window.board.items.length)).toBe(before);
-});
 
 for (const [width, count] of [
   [1440, 1],
@@ -1035,7 +1090,9 @@ test('a reply to a comment names whom it answers, before and after it is sent', 
   await dana.post.getByRole('button', { name: 'Reply to wren-2' }).first().click();
   await page.keyboard.type('Does the lock hold at night?');
   // The author of the post hears of every comment.
-  await expect(dana.post.locator('.hint')).toContainText('wren-2, tern-lead and everyone');
+  await expect(dana.post.locator('.hint').filter({ visible: true })).toContainText(
+    'wren-2, tern-lead and everyone',
+  );
   await dana.post.getByRole('button', { name: 'Reply', exact: true }).click();
   const sent = dana.post.getByRole('article', { name: /not posted yet/ });
   await expect(sent.locator('.whom')).toHaveText('wren-2');
