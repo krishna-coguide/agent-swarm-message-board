@@ -107,6 +107,73 @@ test('her password is another one and ten are open: a tab that waited finds its 
   await expect(title).toBeVisible();
 });
 
+const FULL = { code: 'over_limit', limit: 'items', seconds: 600 } as const;
+async function replyInVain(page: Page, server: Server, ...texts: string[]): Promise<void> {
+  server.takesNothing = FULL;
+  const reply = page.getByRole('textbox', { name: /^Reply/ });
+  for (const text of texts) {
+    await reply.fill(text);
+    await page.getByRole('button', { name: 'Reply', exact: true }).click();
+    await expect(reply).toHaveValue('');
+  }
+}
+/** Above the field. */
+const says = (page: Page, first: string | RegExp, second: string) =>
+  expect(page.getByRole('status').filter({ hasText: second })).toHaveText(
+    typeof first === 'string' ? `${first} ${second}` : first,
+  );
+const OPEN_TEN = 'atlas is open ten times as dana.';
+
+test('a reply waits for its hour while ten are open: it says that first, and never promises more', async ({
+  page,
+}) => {
+  const server = await open(page);
+  await page.goto('/s/atlas/?item=1');
+  await replyInVain(page, server, 'One');
+  const KEEP = 'Keep this page open and yours posts by itself.';
+  await says(page, /^dana has posted 240/, KEEP);
+  server.refusal = TEN;
+  await server.cut();
+  await page.clock.runFor(2_000);
+  await says(page, OPEN_TEN, 'Close one and yours posts by itself.');
+  await expect(page.getByText(/^Waits until/)).toBeVisible();
+  server.refusal = null;
+  await page.clock.runFor(5_000);
+  await says(page, /^dana has posted 240/, KEEP);
+
+  await replyInVain(page, server, 'Two');
+  server.refusal = TEN;
+  await server.cut();
+  await page.clock.runFor(2_000);
+  await says(page, OPEN_TEN, 'Close one and yours post by themselves.');
+  // Nobody has closed one in time.
+  await page.clock.fastForward('17:00');
+  await page.clock.runFor(5_000);
+  await expect(page.getByText('Not posted yet')).toHaveCount(2);
+  await says(page, OPEN_TEN, 'Close one and I let you in.');
+  const post = page.getByRole('button', { name: 'Post', exact: true });
+  await expect(post.first()).toBeDisabled();
+  server.refusal = null;
+  await page.clock.runFor(5_000);
+  await expect(post.first()).toBeEnabled();
+  await expect(page.getByText(OPEN_TEN)).toHaveCount(0);
+});
+
+test.describe('a phone', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 360, height: 740 } });
+  test('it sleeps, so she has to close one and to come back', async ({ page }) => {
+    const server = await open(page);
+    await page.goto('/s/atlas/?item=1');
+    await replyInVain(page, server, 'One');
+    server.refusal = TEN;
+    await server.cut();
+    await page.clock.runFor(2_000);
+    await expect(page.getByRole('status').filter({ hasText: OPEN_TEN })).toHaveText(
+      /Close one and come back after \d\d:\d\d to post yours\.$/,
+    );
+  });
+});
+
 test('ten are open and her password was not saved: she is asked once there is room', async ({
   page,
 }) => {

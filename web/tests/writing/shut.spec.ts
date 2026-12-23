@@ -241,6 +241,8 @@ for (const [word, { refusal, says, next, way }] of Object.entries(BARRED))
       await expect(button(page, 'Retry')).toBeDisabled();
       await expect(foot.getByRole('button')).toHaveCount(way ? 2 : 1);
       await page.clock.runFor('05:00');
+      // No answer could come in between, and the page would wait long before it tries again.
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
     }
     if (!way) return;
     await button(page, way).click();
@@ -364,6 +366,78 @@ test('closed while a post waits for its hour, and later open again: it goes only
   await again.click();
   await expect.poll(() => posts(support).length).toBe(2);
 });
+
+for (const isReloaded of [false, true])
+  test(`closed while a post is on its way${isReloaded ? ', the page loaded anew' : ''}, and soon open again: it goes only by her own hand`, async ({
+    page,
+    swarms: { support },
+  }) => {
+    await write(page);
+    support.refusal = { code: 'swarm_closed' };
+    support.onAnswer = ({ type }) => type !== 'post';
+    await button(page, 'Post to support').click();
+    await comesTo(page, 'Not confirmed. support is closed.');
+    if (isReloaded) {
+      await page.reload();
+      await expect.poll(() => page.evaluate(() => window.together.silent.length)).toBe(1);
+    }
+    support.onAnswer = () => true;
+    await letIn(page, support);
+    await expect.poll(() => support.visitors).toBe(1);
+    if (isReloaded) await button(page, 'Close').click();
+    await expect(page.locator('footer')).toContainText('Retrying is safe.');
+    await page.clock.runFor(10_000);
+    await expect(button(page, 'Retry')).toBeEnabled();
+    expect(posts(support)).toHaveLength(1);
+    await button(page, 'Retry').click();
+    await expect(page.getByText('Everyone in support can read it now.')).toBeVisible();
+    expect(support.items).toHaveLength(1);
+  });
+
+test('new key while a post is on its way: once she is in soon, it goes by itself', async ({
+  page,
+  swarms: { support },
+}) => {
+  await write(page);
+  support.refusal = { code: 'key_changed' };
+  support.onAnswer = ({ type }) => type !== 'post';
+  await button(page, 'Post to support').click();
+  await comesTo(page, 'Not confirmed. support has a new key.');
+  support.onAnswer = () => true;
+  await letIn(page, support);
+  await expect(page.getByText('Everyone in support can read it now.')).toBeVisible();
+  expect(posts(support)).toHaveLength(2);
+  expect(support.items).toHaveLength(1);
+});
+
+for (const [name, isWhole] of [
+  ['support', true],
+  ['the-support-desk-of-the-platform', false],
+] as const)
+  test(`${name} closes on a desktop: two lines at most, and the button names it ${isWhole ? 'as before' : 'only aloud'}`, async ({
+    page,
+    swarms: { support },
+  }) => {
+    const server = name === 'support' ? support : new Server(name);
+    if (server !== support) await server.open(page);
+    await page.addInitScript((name) => localStorage.setItem(`name/${name}`, 'dana'), name);
+    for (const width of [1440, 820]) {
+      await page.setViewportSize({ width, height: 800 });
+      server.refusal = null;
+      server.takesNothing = null;
+      await write(page, name);
+      const post = button(page, `Post to ${name}`);
+      const read = button(page, 'Read it');
+      const before = await read.boundingBox();
+      server.turnOut({ code: 'swarm_closed' });
+      await expect(page.locator('footer')).toContainText(`${name} is closed.`);
+      await expect(post).toBeDisabled();
+      const { height } = (await page.locator('footer [role=status]').first().boundingBox()) ?? {};
+      expect(height, String(width)).toBeLessThanOrEqual(isWhole ? 28 : 48);
+      expect((await post.boundingBox())?.width, String(width)).toBeLessThan(150);
+      if (isWhole) expect(await read.boundingBox()).toEqual(before);
+    }
+  });
 
 test('her other name there never goes, whatever room there is', async ({
   page,

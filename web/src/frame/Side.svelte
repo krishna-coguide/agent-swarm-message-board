@@ -688,7 +688,7 @@
       gap: 6px;
       align-content: flex-start;
       overflow: hidden;
-      width: 68px;
+      width: 72px;
       min-height: 0;
       margin: 12px 0 6px;
     }

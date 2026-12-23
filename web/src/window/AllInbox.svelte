@@ -12,7 +12,7 @@
   import { offlineSinceIn } from '../silent';
   import { isUnheard, Standing } from '../unheard/standing.svelte';
   import Unheard from '../unheard/Unheard.svelte';
-  import { type CommonInbox, isNeverCalled } from './common.svelte';
+  import { type CommonInbox, isAwaited, isNeverCalled } from './common.svelte';
   import Fresh from './Fresh.svelte';
   import { isSame, litAmong, type Placed, placedOf } from './gathered.svelte';
   import Late from './Late.svelte';
@@ -53,6 +53,7 @@
 
   const list = $derived(together.list({ type: 'inbox' }, ''));
   const isLoaded = $derived(list.rows !== null);
+  const isEmpty = $derived(list.rows?.length === 0);
   const offlineSince = $derived(offlineSinceIn(together));
   const textsOf = $derived(textsIn(together.boards));
 
@@ -73,8 +74,18 @@
   const standing = new Standing(
     untrack(() => together),
     () => (isLoaded || isUnheard(together) ? inbox.round : null),
+    () => isEmpty,
   );
   const unheard = $derived(standing.rowsBeside(offlineSince !== null || together.isTooOld));
+  /** From its second day on such a row stands below what is new, if anything is. */
+  const below = $derived(
+    groups?.length && groups[0]?.name !== 'Earlier' ? unheard.filter(({ isOld }) => isOld) : [],
+  );
+  const above = $derived(unheard.filter((one) => !below.includes(one)));
+  const isShown = $derived.by(() => {
+    if (isEmpty && !unheard.length) return !isAwaited(together, { type: 'inbox' });
+    return isLoaded || isUnheard(together);
+  });
   const lit = $derived(litAmong(list.rows ?? [], open));
 
   let shelf = $state<Shelf>();
@@ -88,7 +99,7 @@
     <Fresh waiting={list.waiting} {letIn} />
   {/if}
   <Offline board={{ offlineSince, isOutdated: together.isTooOld }} />
-  <NewPostLink href={newPost} isPale={!groups} />
+  <NewPostLink href={newPost} isPale={!isShown} />
   <Herself />
 {/snippet}
 
@@ -102,15 +113,15 @@
   {open}
   end={groups && list.hasMore ? list.rows?.length : null}
   more={() => list.more()}
-  children={groups || isUnheard(together) ? rows : null}
+  children={isShown ? rows : null}
   foot={late}
 />
 
 {#snippet late()}<Late boards={together.boards} {open} {isCommon} />{/snippet}
 
-{#snippet rows()}
-  <!-- It is no call: it has no heading and counts in no number. -->
-  {#each unheard as one (one.swarm)}
+<!-- It is no call: it has no heading and counts in no number. -->
+{#snippet why(some: typeof unheard)}
+  {#each some as one (one.swarm)}
     <Unheard
       {one}
       href={keptOf(one.swarm)}
@@ -118,6 +129,10 @@
       signOut={signOutFrom(one.swarm)}
     />
   {/each}
+{/snippet}
+
+{#snippet rows()}
+  {@render why(above)}
   {#each groups ?? [] as { name, rows } (name)}
     {#if name}<h2>{name}</h2>{/if}
     <PlacedRows
@@ -130,6 +145,7 @@
       {textsOf}
       isUnread={(one) => list.isNew(one)}
     />
+    {#if name !== 'Earlier'}{@render why(below)}{/if}
   {:else}
     {#if isNeverCalled(together)}<p>Nobody has named you or answered you yet</p>{/if}
   {/each}

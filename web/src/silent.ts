@@ -33,6 +33,7 @@ export const silentBoard = (
   get waitsForTab() {
     return session.waitsForTab;
   },
+  isCrowded: false,
   isOutdated: false,
   takesFiles: false,
   topics: null,

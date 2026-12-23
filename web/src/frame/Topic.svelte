@@ -8,6 +8,17 @@
 
   /** Between the line and the birds beside it, in px. */
   const GAP = 7;
+  /** So many letters between two hyphens can be too wide for the strip. */
+  const LONG = 10;
+
+  /** Where a name may break in the strip: at its hyphens, and a long part in its middle, or its last
+   * letter would stand alone. Boxes of their own would hide it from the search of the browser. */
+  const piecesOf = (name: string) =>
+    name.split(/(?<=-)(?=[^\d-])/).flatMap((part) => {
+      const letters = part.replace(/-$/, '').length;
+      const half = Math.ceil(letters / 2);
+      return letters < LONG ? [part] : [part.slice(0, half), part.slice(half)];
+    });
 
   type Props = {
     topic: Topic;
@@ -92,6 +103,10 @@
   }
 </script>
 
+{#snippet broken(name: string)}
+  {#each piecesOf(name) as piece, at (at)}{#if at}<wbr />{/if}{piece}{/each}
+{/snippet}
+
 <a
   class={{
     topic: true,
@@ -116,13 +131,19 @@
     <span class="words">
       {#if said}<span class="who">{said.name}</span>{/if}
       <span class="what">
-        <span class="name">{topic.name}</span>
+        <span class="name">
+          {#if isSmall}{@render broken(topic.name)}{:else}{topic.name}{/if}
+        </span>
         {#if swarm && !isBelow}<span class="swarm" {@attach fit}>{swarm}</span>{/if}
         <span class="number"><span class="voices" title={names}>{voices}</span></span>
       </span>
     </span>
   </span>
-  {#if swarm && isBelow}<span class="swarm below">{swarm}</span>{/if}
+  {#if swarm && isBelow}
+    <span class="swarm below">
+      {#if isSmall}{@render broken(swarm)}{:else}{swarm}{/if}
+    </span>
+  {/if}
   <span class={{ crowd: true, single: birds.length === 1 }} bind:this={crowd}>
     {#each birds as name (name)}
       <span
@@ -395,9 +416,9 @@
     display: flex;
     flex-direction: column;
     gap: 5px;
-    width: 68px;
+    width: 72px;
     margin: 0;
-    padding: 7px 0 6px;
+    padding: 7px 2px 6px;
 
     .line {
       order: 2;
@@ -417,20 +438,16 @@
 
     .below {
       order: 3;
-      padding: 0 4px;
+      width: 100%;
+      padding: 0;
       font-size: 11.5px;
       line-height: 14px;
       text-align: center;
     }
 
-    /* A long name breaks at its hyphens. */
     .words,
     .what {
       height: auto;
-    }
-
-    .what {
-      padding: 0 4px;
     }
 
     .name {

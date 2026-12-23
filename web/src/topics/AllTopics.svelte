@@ -122,10 +122,10 @@
   const atItsPlace: Attachment<HTMLElement> = (box) => {
     // Made anew it begins at the top.
     void topics.page;
-    box.scrollTop = untrack(() => topics.place);
+    box.scrollTop = untrack(() => topics.left.place);
     // What is typed moves the page, and Back should not find that.
     const keep = () => {
-      if (!isTyped) topics.place = box.scrollTop;
+      if (!isTyped) topics.left.place = box.scrollTop;
     };
     box.addEventListener('scroll', keep, { passive: true });
     return () => box.removeEventListener('scroll', keep);

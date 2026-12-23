@@ -14,14 +14,28 @@ const INBOX = { type: 'inbox' } as const;
 /** Where `places` has the feed, or a search. */
 export const placeOf = (words: string) => `all ${words}`;
 
+const hasListed = (board: Board | undefined, source: typeof FEED | typeof INBOX): boolean =>
+  board !== undefined && board.list(source, '').rows !== null;
+
+/** One of her swarms has not said yet what it has, and nothing is known to be wrong with it. An empty
+ * list of all of them says nothing until then. */
+export const isAwaited = (
+  { boards, silent }: Pick<Together, 'boards' | 'silent'>,
+  source: typeof FEED | typeof INBOX,
+): boolean =>
+  swarms().some(({ swarm }) => {
+    if (silent.some((one) => one.swarm === swarm)) return false;
+    const board = boards.find((board) => board.swarm === swarm);
+    return !hasListed(board, source);
+  });
+
 /** Nobody has ever called her by name or answered her, in any swarm. False as long as one of them has
  * not said so. One that has and drops its line then takes nothing away. */
 export function isNeverCalled(together: Pick<Together, 'boards' | 'list'>): boolean {
   const { boards } = together;
-  const hasAnswered = (board: Board | undefined) =>
-    Boolean(board && board.list(INBOX, '').rows !== null);
   const known = swarms().map(({ swarm }) => boards.find((board) => board.swarm === swarm));
-  return [...boards, ...known].every(hasAnswered) && together.list(INBOX, '').rows?.length === 0;
+  const hasAnswered = [...boards, ...known].every((board) => hasListed(board, INBOX));
+  return hasAnswered && together.list(INBOX, '').rows?.length === 0;
 }
 
 /** The Inbox of all swarms as she left it. It is the same one beside each of them. Whoever only looked for

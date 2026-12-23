@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { SvelteSet } from 'svelte/reactivity';
-import { keyOf, swarms } from '../remembered';
+import { dropPointers, keyOf, swarms } from '../remembered';
 import type { Source } from '../wire';
 import type { DraftFile, Sent } from './board';
 import {
@@ -21,7 +21,7 @@ import {
   word,
   wordOf,
 } from './checks';
-import type { Letter } from './delivery';
+import { type Letter, LONG_AGO } from './delivery';
 import type { Mark } from './named';
 import type { Remark } from './place';
 
@@ -150,6 +150,8 @@ export class Kept {
   private isClosed = false;
   /** The keys of the texts that this browser has no room for. */
   private readonly unkept = new SvelteSet<string>();
+  /** `from` of the letters among them. */
+  private readonly unkeptFrom = new Map<string, string | null>();
 
   constructor(
     private readonly swarm: string,
@@ -198,11 +200,26 @@ export class Kept {
 
   /** Before the text goes out, or a crash in between would lose it. */
   keepLetter(letter: Letter): void {
-    this.keepText(this.key(`sent/${letter.id}`), letter);
+    const key = this.key(`sent/${letter.id}`);
+    this.keepText(key, letter);
+    if (this.unkept.has(key)) this.unkeptFrom.set(letter.id, letter.from);
+    else this.unkeptFrom.delete(letter.id);
   }
 
-  dropLetter({ id }: Letter): void {
+  /** The swarm has closed, and no board is there that would know it. */
+  closed(): void {
+    for (const letter of this.letters())
+      if (!letter.refusal) this.keepLetter({ ...letter, at: LONG_AGO });
+  }
+
+  /** With the last letter of a New post that was begun while no swarm was open nobody has to know any more
+   * whose that was. */
+  dropLetter({ id, from }: Letter): void {
     this.dropText(this.key(`sent/${id}`));
+    this.unkeptFrom.delete(id);
+    if (from === null) return;
+    const others = [...this.unkeptFrom.values(), ...this.letters().map((letter) => letter.from)];
+    if (!others.includes(from)) dropPointers(from);
   }
 
   /** False once another tab has sent the text, taken it back or thrown it away, or she has signed out

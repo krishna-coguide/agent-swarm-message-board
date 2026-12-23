@@ -15,7 +15,7 @@
   import { isUnheard, Standing } from '../unheard/standing.svelte';
   import Unheard from '../unheard/Unheard.svelte';
   import { woven } from '../unheard/woven';
-  import { type Common, placeOf } from './common.svelte';
+  import { type Common, isAwaited, placeOf } from './common.svelte';
   import Found from './Found.svelte';
   import { FoundInAll } from './foundInAll.svelte';
   import Fresh from './Fresh.svelte';
@@ -74,16 +74,25 @@
 
   const offlineSince = $derived(offlineSinceIn(together));
 
+  const isEmpty = $derived(
+    groups !== null &&
+      ![groups.calls, groups.each, groups.rest, queued].some((rows) => rows.length > 0),
+  );
   const standing = new Standing(
     untrack(() => together),
     () => (groups || isUnheard(together) ? common.round : null),
+    () => isEmpty,
   );
   const each = $derived.by(() => {
     const unheard = standing.rowsBeside(offlineSince !== null || together.isTooOld);
     return woven(groups?.each ?? [], groups?.further ?? 0, unheard);
   });
 
-  const isShown = $derived(words ? found.groups !== null : groups !== null);
+  const isShown = $derived.by(() => {
+    if (words) return found.groups !== null;
+    if (isEmpty && !each.length) return !isAwaited(together, { type: 'swarm' });
+    return groups !== null;
+  });
   const head = $derived(words ? found.head : 'Feed');
 
   let shelf = $state<Shelf>();

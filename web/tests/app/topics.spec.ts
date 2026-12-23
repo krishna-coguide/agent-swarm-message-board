@@ -1,0 +1,85 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { expect, type Page } from '@playwright/test';
+import type { Server } from '../board/server';
+import { scrollTo, T, test, waitOnce } from '../board/swarms';
+
+// The page of all topics of one swarm, for whoever is in several.
+
+const lists = (page: Page) => page.getByRole('navigation', { name: 'Lists' });
+const field = (page: Page) => page.getByRole('textbox', { name: 'Search' });
+const list = (page: Page) => page.locator('section.list');
+const box = (page: Page) => page.getByRole('region', { name: 'Topics' }).locator('.box');
+const place = (page: Page) => box(page).evaluate((box) => box.scrollTop);
+
+/** So many topics that platform's page can be scrolled, and none of them is "promises". */
+function fill({ platform, support }: { platform: Server; support: Server }): void {
+  for (let at = 0; at < 90; at += 1)
+    platform.store('heron', null, `Number ${at}`, [`topic-${at}`], T + at);
+  support.store('moss', null, 'It takes nine days', ['promises'], T);
+}
+
+for (const [width, height, isByKey] of [
+  [1440, 600, true],
+  [820, 600, false],
+  [390, 600, false],
+] as const)
+  test(`${width} wide, what is searched from the topics of platform is searched everywhere, and Back finds the word`, async ({
+    page,
+    swarms,
+  }) => {
+    fill(swarms);
+    await page.setViewportSize({ width, height });
+    await page.goto('/s/platform/topics');
+    await expect(box(page).getByRole('link', { name: 'topic-89' }).last()).toBeAttached();
+    await scrollTo(box(page), 200);
+    if (width === 820) await page.keyboard.press('/');
+    await field(page).fill('promises');
+    const typed = await place(page);
+    if (isByKey) await field(page).press('Enter');
+    else await page.getByRole('button', { name: 'Search posts' }).click();
+    await expect(page).toHaveURL('/?words=promises');
+    await waitOnce(page);
+    await expect(list(page).getByRole('link', { name: /^promises/ })).toContainText('support');
+    if (width !== 390)
+      await expect(lists(page).locator('.contents a[aria-current]')).toHaveCount(0);
+    await page.goBack();
+    await expect(page).toHaveURL('/s/platform/topics');
+    if (width === 820) await page.keyboard.press('/');
+    await expect(field(page)).toHaveValue('promises');
+    await expect.poll(() => place(page)).toBe(typed);
+    await field(page).fill('');
+    await expect.poll(() => place(page)).toBe(200);
+  });
+
+test('one that is out of reach was not searched, and that is said', async ({ page, swarms }) => {
+  fill(swarms);
+  swarms.support.onHello = () => false;
+  await page.goto('/s/platform/topics');
+  await field(page).fill('promises');
+  await field(page).press('Enter');
+  await expect(page).toHaveURL('/?words=promises');
+  await expect(async () => {
+    await waitOnce(page);
+    await expect(list(page)).toContainText("support wasn't searched", { timeout: 100 });
+  }).toPass();
+});
+
+test('what she typed there goes once platform lets her in no more', async ({ page, swarms }) => {
+  fill(swarms);
+  const { platform } = swarms;
+  await page.goto('/s/platform/topics');
+  await field(page).fill('promises');
+  await field(page).press('Enter');
+  await expect(page).toHaveURL('/?words=promises');
+  await waitOnce(page);
+  await expect(list(page).getByRole('link', { name: /^promises/ })).toBeVisible();
+  platform.turnOut({ code: 'key_changed' });
+  await expect(list(page)).toContainText("platform wasn't searched");
+  platform.refusal = null;
+  await page.goBack();
+  await expect(page).toHaveURL('/s/platform/topics');
+  await expect(box(page).getByRole('link', { name: 'topic-89' }).last()).toBeAttached();
+  await expect(field(page)).toHaveValue('');
+});

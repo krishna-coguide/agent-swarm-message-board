@@ -3,6 +3,7 @@
 
 import { expect, type Page } from '@playwright/test';
 import type { Refusal } from '../../src/wire';
+import { layAnywhere } from '../board/laid';
 import { post, press, T, test } from '../board/swarms';
 
 const CLOSED = { code: 'swarm_closed' } as const;
@@ -21,16 +22,13 @@ const keep = (page: Page, begun: Record<string, object>) =>
   page.evaluate((begun) => {
     const empty = { title: '', body: '', topics: [], new_topics: [], changedAt: 1 };
     for (const [key, text] of Object.entries(begun)) {
-      const isPlaceless = key.startsWith('anywhere/');
-      const { owner, ...words } = text as { owner?: object };
-      const whole = { ...empty, ...words };
-      const value = isPlaceless ? { owner, place: null, text: whole } : whole;
-      localStorage.setItem(key, JSON.stringify(value));
+      localStorage.setItem(key, JSON.stringify({ ...empty, ...text }));
     }
   }, begun);
 /** Another tab of hers, without the page. */
 async function another(page: Page): Promise<Page> {
   const other = await page.context().newPage();
+  await layAnywhere(other);
   await other.route('**/other', (route) => route.fulfill({ contentType: 'text/html', body: '' }));
   await other.goto('/other');
   return other;
@@ -112,11 +110,14 @@ test('dana in the closed one, moss in the other: its door shows only what dana b
   platform.name = 'moss';
   support.refusal = CLOSED;
   const other = await remember(page, { support: 'dana', platform: 'moss' });
-  const HIS = {
+  await keep(other, {
+    'of/support/dana/draft/1/1': { body: 'Of dana' },
     'of/platform/moss/draft/1/1': { body: 'Of moss' },
-    'anywhere/his': { owner: { swarm: 'platform', name: 'moss' }, title: 'Night shift' },
-  };
-  await keep(other, { 'of/support/dana/draft/1/1': { body: 'Of dana' }, ...HIS });
+  });
+  await other.evaluate(() => {
+    const text = { title: 'Night shift', body: '', changedAt: 1 };
+    window.lay({ id: 'his', owner: { swarm: 'platform', name: 'moss' }, text });
+  });
   await page.goto('/');
   await page.getByRole('link', { name: /^support, closed/ }).click();
   await expect(texts(page)).toHaveText('Of dana');
@@ -126,7 +127,8 @@ test('dana in the closed one, moss in the other: its door shows only what dana b
   await expect(page.getByRole('link', { name: 'Refunds fail' })).toBeVisible();
   const left = await kept(page);
   expect(left.filter((key) => key.includes('support'))).toEqual([]);
-  expect(left).toEqual(expect.arrayContaining(Object.keys(HIS)));
+  const his = ['anywhere/his', 'of/platform/moss/anywhere/his', 'of/platform/moss/draft/1/1'];
+  expect(left).toEqual(expect.arrayContaining(his));
   expect(await page.evaluate(() => localStorage.getItem('anywhere/his'))).toContain('Night shift');
   await page.goBack();
   await expect(page).toHaveURL('/s/platform/');

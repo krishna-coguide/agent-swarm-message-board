@@ -10,6 +10,9 @@ import type { Mark } from './named';
 const MINUTE_MS = 60_000;
 /** Only so long after Send the page tries by itself. */
 const BY_ITSELF_MS = 5 * MINUTE_MS;
+/** In place of when a text was sent, once its swarm has closed. She was told to take her words along, so
+ * it must not go out by itself if that opens again. Her own Retry first looks whether it is there. */
+export const LONG_AGO = 0;
 
 /** What is kept of a text on its way, so that a crash does not lose it. */
 export type Letter = {
@@ -137,8 +140,8 @@ export class Delivery {
     const clock = setTimeout(() => over.abort(), BY_ITSELF_MS);
     const areThere = await this.bringFiles(refusal.files, over.signal).catch(() => false);
     clearTimeout(clock);
-    // No clock rings while a computer sleeps.
-    if (!areThere || Date.now() > at + BY_ITSELF_MS) return false;
+    // No clock rings while a computer sleeps. And the swarm may have closed meanwhile.
+    if (!areThere || Date.now() > at + BY_ITSELF_MS || this.letter.at === LONG_AGO) return false;
     this.letter.at = at;
     this.letter.after = this.newest();
     this.changed({ type: 'sending' });

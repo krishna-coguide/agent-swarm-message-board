@@ -88,11 +88,15 @@ export class Typing {
     /** Null until the page is there. */
     private readonly shown: () => Shown | null,
     private readonly isMade: Promise<unknown>,
+    private readonly left: { words: string },
     private readonly ways: Ways,
-  ) {}
+  ) {
+    if (left.words) this.hear(left.words);
+  }
 
   hear(words: string): void {
     this.words = words;
+    this.left.words = words;
     this.reached = null;
     this.isThere = null;
     this.asking.abort();
