@@ -624,6 +624,21 @@ const namesOf = (rows: readonly Place[] | null | undefined) => rows?.map(({ name
 const rowsIn = (light: Light | undefined) =>
   [light?.shown, light?.called, light?.late].map((rows) => namesOf(rows));
 
+test('nothing has the word, and then a post comes: it is lit, and no Enter from before leads to it', () => {
+  const { known, older, names, support } = answersTo({ typed: 'zebra' });
+  const none: Step = { below: () => ({ typed: 'zebra', found: [] }) };
+  const came: Step = { below: () => ({ typed: 'zebra', found: [post(60)] }) };
+  const before = [known, older, names, support, none];
+  expect(ends('zebra', before)?.first).toBe('none');
+  // Whoever is called so and comes late does not take the light, as anywhere.
+  const zebra: Step = { support: { names: { typed: 'zebra', found: ['zebra-9'] } } };
+  expect(ends('zebra', [...before, zebra])?.first).toBe('none');
+  const lights = run('zebra', [...before, enter(), came]);
+  expect(ledTo(lights)).toEqual([]);
+  expect(lights.at(-1)?.first).toEqual(post(60));
+  expect(ledTo(run('zebra', [...before, came, enter()]))).toEqual([post(60)]);
+});
+
 test('nothing moves what is drawn: what is late stands at the end, and below posts nowhere', () => {
   const { known, older, names, below, support } = answersTo({
     ...{ typed: 're', older: 're', names: ['reed-9'] },

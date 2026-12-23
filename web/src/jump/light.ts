@@ -195,7 +195,9 @@ export function follow(before: Light | null, now: Now): Light {
     someoneOwes(now) ||
     (below === null && now.swarms.some(({ isOpen, hasLine }) => isOpen && hasLine));
   const best = place === 'none' ? below && (rowsOf(below)[0] ?? 'none') : place;
-  const first = stands?.first ?? (isRowMissing ? null : best);
+  // Where nothing was lit, what comes by itself takes no light from anything.
+  const lit = stands?.first === 'none' ? null : stands?.first;
+  const first: Light['first'] = lit ?? (isRowMissing ? null : best);
   let reached = stands?.reached ?? null;
   if (isNewAct && act?.type === 'reach') reached = act.goal;
   else if (!stands?.first && first) reached ??= row ?? null;
