@@ -14,7 +14,7 @@
   import AllList from './AllList.svelte';
   import { rowsOf } from './choice.svelte';
   import Columns from './Columns.svelte';
-  import type { Common } from './common.svelte';
+  import { type Common, othersSince } from './common.svelte';
   import type { Placed } from './gathered.svelte';
 
   type Props = {
@@ -120,12 +120,11 @@
 
   /** Also what the key `n` does. */
   function letIn(words: string): void {
+    const before = together.list(FEED, words).rows ?? [];
     const count = common.letIn(words);
     if (count === 0) return;
     listed?.toTop();
-    const newest = together
-      .list(FEED, words)
-      .rows?.find(({ board, row }) => row.listed.author !== board.me);
+    const [newest] = othersSince(before, together.list(FEED, words).rows ?? []);
     // After too many the list only begins to load.
     if (newest && count !== 'many')
       columns?.showFresh(besideAll(words, newest.board.swarm, newest.row.listed.item));

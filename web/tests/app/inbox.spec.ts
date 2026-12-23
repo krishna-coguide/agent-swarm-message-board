@@ -276,6 +276,100 @@ test('a loud swarm has newer ones, and all are read: For you has what is new in 
   await expect(title(page)).toHaveText('@dana three');
 });
 
+/** Until then it answers nothing. */
+function holdUp(server: Server): () => void {
+  let answer = () => {};
+  const isLet = new Promise<boolean>((resolve) => (answer = () => resolve(true)));
+  server.onCall = () => isLet;
+  return () => {
+    server.onCall = () => true;
+    answer();
+  };
+}
+
+test('what a late swarm brings below the end waits as well, moves nothing by itself, and is let in with the rest', async ({
+  page,
+  swarms,
+}) => {
+  drown(swarms);
+  const { platform, support } = swarms;
+  const answer = holdUp(support);
+  await page.goto('/inbox');
+  await expect(async () => {
+    await page.clock.runFor(1000);
+    await expect(headings(page)).toHaveText(['Earlier'], { timeout: 100 });
+  }).toPass();
+  await expect(title(page)).toHaveText('@dana long read 17');
+  const fresh = list(page).getByRole('button', { name: / new$/ });
+  await expect(fresh).toBeHidden();
+  answer();
+  await expect(fresh).toHaveText('3 new');
+  await expect(inSide(page)).toHaveAccessibleName('Inbox, 3 new');
+  await expect(headings(page)).toHaveText(['Earlier']);
+  await expect(rows(page).first()).toContainText('long read 17');
+  await expect(title(page)).toHaveText('@dana long read 17');
+  // With one that waits above, both are one number.
+  call(platform, 'heron', 'the newest', 30);
+  await expect(fresh).toHaveText('4 new');
+  await expect(rows(page).first()).toContainText('long read 17');
+  await page.keyboard.press('n');
+  await expect(headings(page)).toHaveText(['New', 'Earlier']);
+  await expect(rows(page)).toContainText(['the newest', 'three', 'two', 'one', 'long read 17']);
+  await expect(fresh).toBeHidden();
+  await expect(title(page)).toHaveText('@dana long read 17');
+  await page.keyboard.press('j');
+  await expect(title(page)).toHaveText('@dana the newest');
+});
+
+test('only a late swarm has brought something: the next `j` leads to the newest of that, also below one that was new before', async ({
+  page,
+  swarms,
+}) => {
+  drown(swarms);
+  const { platform, support } = swarms;
+  call(platform, 'heron', 'new before', 30);
+  const answer = holdUp(support);
+  await page.goto('/inbox');
+  await expect(async () => {
+    await page.clock.runFor(1000);
+    await expect(headings(page)).toHaveText(['New', 'Earlier'], { timeout: 100 });
+  }).toPass();
+  await expect(title(page)).toHaveText('@dana new before');
+  answer();
+  const fresh = list(page).getByRole('button', { name: '3 new' });
+  await fresh.click();
+  await expect(fresh).toBeHidden();
+  await expect(rows(page)).toContainText(['new before', 'three', 'two', 'one', 'long read 17']);
+  await expect(title(page)).toHaveText('@dana new before');
+  await page.keyboard.press('j');
+  await expect(title(page)).toHaveText('@dana three');
+  await expect(list(page).locator('a[aria-current]')).toContainText('three');
+});
+
+test('a swarm that was away brings what is new below the end: that waits as well', async ({
+  page,
+  swarms,
+}) => {
+  drown(swarms);
+  const { support } = swarms;
+  await page.goto('/inbox');
+  await expect(headings(page)).toHaveText(['New', 'Earlier']);
+  await expect(rows(page)).toHaveCount(11);
+  await support.cut();
+  call(support, 'moss', 'four', 5);
+  const fresh = list(page).getByRole('button', { name: / new$/ });
+  await expect(async () => {
+    await waitOnce(page);
+    await expect(fresh).toHaveText('1 new', { timeout: 100 });
+  }).toPass();
+  await expect(list(page).locator('h2:text("Earlier") ~ a')).toContainText(['long read 17']);
+  await fresh.click();
+  await expect(rows(page)).toContainText(['four', 'three', 'two', 'one', 'long read 17']);
+  await page.keyboard.press('j');
+  await expect(title(page)).toHaveText('@dana four');
+  await expect(fresh).toBeHidden();
+});
+
 for (const [where, inbox, feed] of [
   ['of all', '/inbox', '/?in=platform&item=3'],
   ['beside platform', '/s/platform/inbox', '/s/platform/?item=3'],
