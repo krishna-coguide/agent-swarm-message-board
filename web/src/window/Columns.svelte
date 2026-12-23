@@ -42,8 +42,8 @@
     closed: string;
     /** That list with the swarm of the open post, to which the number of an item is added. */
     beside: string;
-    /** Where Escape leads. Null where there is nothing behind. */
-    back: string | null;
+    /** Where Escape leads, or what it closes. Null where there is nothing behind. */
+    back: string | (() => void) | null;
     isSearch: boolean;
     /** Nobody pressed the open post: it is what the list begins with. */
     isUnasked: boolean;
@@ -159,7 +159,8 @@
     else if (width === 'phone' && (open || lost || instead)) goBackTo(closed);
     else if (isTyping(event) && !isSearch) (event.target as HTMLElement).blur();
     else if (isSearch || room.search.isAtHead) room.search.leave();
-    else if (back !== null) goBackTo(back);
+    else if (typeof back === 'string') goBackTo(back);
+    else back?.();
   }
 
   function unfold() {

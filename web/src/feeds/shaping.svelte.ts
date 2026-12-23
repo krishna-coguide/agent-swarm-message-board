@@ -160,9 +160,13 @@ export class Shaping {
     return this.full === null ? 'keeps' : null;
   });
 
+  /** No press counts while another one is on its way, or without a line: what she pressed an hour ago is
+   * no longer in her mind. */
+  readonly takesPresses = $derived.by(() => !this.around.running && !this.around.isOffline);
+
   /** It stands there and takes no press. */
   readonly isResting = $derived.by(() => {
-    if (this.around.running) return true;
+    if (!this.takesPresses) return true;
     if (this.button !== 'keeps') return false;
     return this.isOver || (this.name === null && !this.said.isFree);
   });
@@ -268,13 +272,13 @@ export class Shaping {
   /** This one, or another one that she has. */
   async end(name: string): Promise<void> {
     const saw = this.around.feeds.get(name);
-    if (!saw || this.around.running) return;
+    if (!saw || !this.takesPresses) return;
     await this.press({ type: 'ends', name }, { type: 'end', name, saw });
   }
 
   async bringBack(name: string): Promise<void> {
     const wants = this.ended.get(name) ?? (name === this.name ? this.left : null);
-    if (!wants || this.around.running) return;
+    if (!wants || !this.takesPresses) return;
     await this.press({ type: 'bringsBack', name }, { type: 'make', name, wants });
   }
 

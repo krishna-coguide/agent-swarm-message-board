@@ -100,7 +100,15 @@
     padding-inline: 18px;
 
     > :global(.fresh) {
+      position: relative;
       margin-block: -9px;
+    }
+
+    /* Larger to the finger, as far as the first row leaves room. */
+    > :global(.fresh)::after {
+      position: absolute;
+      inset: 0 0 -4px;
+      content: '';
     }
   }
 </style>

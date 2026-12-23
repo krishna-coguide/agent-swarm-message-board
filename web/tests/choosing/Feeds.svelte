@@ -46,6 +46,7 @@
     {ended}
     hand={shown}
     {running}
+    isResting={running !== null}
     onpoint={(name) => (hand = name === null ? null : { type: 'ends', name })}
     onend={(name) => press('ends', name)}
     onbringback={(name) => press('bringsBack', name)}

@@ -245,7 +245,10 @@ export class OpenSentence {
       this.begun.became({ wants: press.wants, called: press.name });
     // Ended meanwhile and made whole again: the line says so, and she has to be here to read it.
     const isKept = isDone && pressed.type === 'keeps' && !outcome.isBack && !this.hasGoneOn(press);
-    if (isKept || (!this.onkept && isWell(pressed, outcome))) this.drop(this);
+    // The next new one begins at once. One with a name can be pressed again as long as she is at it, and
+    // that has to count.
+    if ((isKept && this.name === null) || (!this.onkept && isWell(pressed, outcome)))
+      this.drop(this);
     if (isKept) this.onkept?.(pressed.name);
   }
 

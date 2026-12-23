@@ -60,14 +60,74 @@ async function cut(page: Page, server: Server): Promise<() => void> {
   return () => (server.onHello = () => true);
 }
 
+/** The line breaks under her press, before the server has heard anything of it. */
+async function pressAndCut(
+  page: Page,
+  server: Server,
+  what: 'keep' | 'end' | 'bringBack',
+): Promise<() => void> {
+  // Only then: a call of the page's own could break it before.
+  const held = Promise.withResolvers<boolean>();
+  server.onCall = () => held.promise;
+  await press(page, what);
+  server.onHello = () => false;
+  held.resolve(false);
+  await isOffline(page);
+  server.onCall = () => true;
+  return () => (server.onHello = () => true);
+}
+
+test('without a line every press rests, and wakes with it', async ({ page, server }) => {
+  const isResting = () => page.evaluate(() => window.visit.sentence.shaping.isResting);
+  await visit(page, 'morning');
+  await take(page, 'pricing');
+  let connect = await cut(page, server);
+  expect(await isResting()).toBe(true);
+  for (const what of ['keep', 'end'] as const) await press(page, what);
+  expect(await isOnItsWay(page)).toBe(false);
+  connect();
+  await expect.poll(isResting).toBe(false);
+  await page.evaluate(() => window.session.mine?.ask({ type: 'names', start: 'x' }).then(() => {}));
+  expect(sent(server)).toEqual([]);
+  await press(page, 'end');
+  await expect.poll(() => line(page)).toBe('morning has ended. The posts stay.');
+  connect = await cut(page, server);
+  await press(page, 'bringBack');
+  expect(await isOnItsWay(page)).toBe(false);
+  connect();
+  await expect.poll(isResting).toBe(false);
+  await page.evaluate(() => window.session.mine?.ask({ type: 'names', start: 'y' }).then(() => {}));
+  expect(sent(server)).toEqual(['unsubscribe']);
+  await press(page, 'bringBack');
+  await expect.poll(() => line(page)).toBe('morning is back, from now on.');
+  expect(sent(server)).toEqual(['unsubscribe', 'subscribe']);
+});
+
+test('Enter in the name without a line leaves nothing behind that goes out later', async ({
+  page,
+  server,
+}) => {
+  await visit(page, null);
+  await take(page, 'refunds');
+  await page.evaluate(() => window.visit.sentence.shaping.type('evening', false));
+  const connect = await cut(page, server);
+  // What Enter does there.
+  await press(page, 'keep');
+  connect();
+  await expect.poll(() => page.evaluate(() => window.visit.sentence.shaping.isResting)).toBe(false);
+  await page.evaluate(() => window.session.mine?.ask({ type: 'names', start: 'x' }).then(() => {}));
+  expect(sent(server)).toEqual([]);
+  await press(page, 'keep');
+  await expect.poll(() => kept(page)).toEqual(['evening']);
+});
+
 test('she leaves while Keep waits for the line, and comes back to the same sentence', async ({
   page,
   server,
 }) => {
   await visit(page, 'morning');
   await take(page, 'pricing');
-  const connect = await cut(page, server);
-  await press(page, 'keep');
+  const connect = await pressAndCut(page, server, 'keep');
   expect(await isOnItsWay(page)).toBe(true);
   await leave(page);
   await visit(page, 'morning');
@@ -88,8 +148,7 @@ test('it goes on without her, and what has not gone well waits for her', async (
 }) => {
   await visit(page, 'morning');
   await take(page, 'pricing');
-  const connect = await cut(page, server);
-  await press(page, 'keep');
+  const connect = await pressAndCut(page, server, 'keep');
   await leave(page);
   server.feeds.answer = () => ({ code: 'cannot_store' });
   connect();
@@ -105,8 +164,7 @@ test('ended in a terminal while Keep waits: none is made, and it can be brought 
 }) => {
   await visit(page, 'morning');
   await take(page, 'pricing');
-  const connect = await cut(page, server);
-  await press(page, 'keep');
+  const connect = await pressAndCut(page, server, 'keep');
   server.feeds.delete('morning');
   connect();
   await expect.poll(() => line(page)).toBe('morning has ended. The posts stay.');
@@ -144,8 +202,7 @@ test('what she has made of a new one since Keep stays, and she with it', async (
   await visit(page, null);
   await take(page, 'refunds');
   await page.evaluate(() => window.visit.sentence.shaping.type('evening', false));
-  const connect = await cut(page, server);
-  await press(page, 'keep');
+  const connect = await pressAndCut(page, server, 'keep');
   // It is kept in the browser, so nothing would be lost with the page.
   expect(await isOnItsWay(page)).toBe(false);
   await take(page, 'pricing');
@@ -172,8 +229,7 @@ test('the server lets her in no more: what came goes, her words and her press st
   await visit(page, 'morning');
   await take(page, 'pricing');
   await expect.poll(() => page.evaluate(() => window.visit.rows)).toBe(0);
-  const connect = await cut(page, server);
-  await press(page, 'keep');
+  const connect = await pressAndCut(page, server, 'keep');
   await page.evaluate(() => window.session.mine?.empty());
   expect(await page.evaluate(() => window.visit.rows)).toBe(null);
   expect(await wants(page)).toBe('releases pricing');
@@ -237,8 +293,7 @@ test('ended in a terminal while Keep waits and she is elsewhere: her words are s
 }) => {
   await visit(page, 'morning');
   await take(page, 'pricing');
-  const connect = await cut(page, server);
-  await press(page, 'keep');
+  const connect = await pressAndCut(page, server, 'keep');
   await leave(page);
   server.feeds.delete('morning');
   connect();
@@ -307,8 +362,7 @@ test('without a line she can still choose, though Following was never open', asy
 
 test('somebody else is let in: nothing of hers goes out any more', async ({ page, server }) => {
   await visit(page, 'morning');
-  const connect = await cut(page, server);
-  await press(page, 'end');
+  const connect = await pressAndCut(page, server, 'end');
   await page.evaluate(() => window.session.mine?.giveWay());
   connect();
   await expect.poll(() => page.evaluate(() => window.session.mine?.offlineSince)).toBe(null);
@@ -316,6 +370,23 @@ test('somebody else is let in: nothing of hers goes out any more', async ({ page
   await page.evaluate(() => window.session.mine?.ask({ type: 'names', start: 'x' }).then(() => {}));
   expect(server.feeds.has('morning')).toBe(true);
   expect(await isOnItsWay(page)).toBe(false);
+});
+
+test('kept, and she is still at it: her next press counts, and goes with her', async ({
+  page,
+  server,
+}) => {
+  await visit(page, 'morning');
+  await take(page, 'pricing');
+  await press(page, 'keep');
+  await expect.poll(() => kept(page)).toEqual(['morning']);
+  const connect = await pressAndCut(page, server, 'end');
+  expect(await isOnItsWay(page)).toBe(true);
+  await page.evaluate(() => window.session.mine?.giveWay());
+  connect();
+  await expect.poll(() => page.evaluate(() => window.session.mine?.offlineSince)).toBe(null);
+  await page.evaluate(() => window.session.mine?.ask({ type: 'names', start: 'x' }).then(() => {}));
+  expect(server.feeds.has('morning')).toBe(true);
 });
 
 test('whatever is still to be asked steps back for a press, and is asked after it', async ({
@@ -345,11 +416,33 @@ test('whatever is still to be asked steps back for a press, and is asked after i
     .toEqual(['feed', 'subscriptions', 'unsubscribe', 'feed', 'feed', 'feed']);
 });
 
+test('a question gives way to a press, and then the line breaks: it is asked all the same', async ({
+  page,
+  server,
+}) => {
+  server.store('heron', null, 'New price', ['pricing']);
+  await visit(page, 'morning');
+  await expect.poll(() => page.evaluate(() => window.visit.rows)).toBe(0);
+  const held = Promise.withResolvers<boolean>();
+  const arrived: string[] = [];
+  server.onCall = ({ type }) => {
+    arrived.push(type);
+    return held.promise;
+  };
+  await take(page, 'pricing');
+  await expect.poll(() => arrived).toEqual(['feed']);
+  await press(page, 'keep');
+  held.resolve(false);
+  await isOffline(page);
+  server.onCall = () => true;
+  await expect.poll(() => page.evaluate(() => window.visit.rows)).toBe(1);
+  expect(topicsOf(server, 'morning')).toEqual(['releases', 'pricing']);
+});
+
 test('handed back after a press has waited, it asks anew', async ({ page, server }) => {
   await visit(page, 'morning');
   await expect.poll(() => page.evaluate(() => window.visit.rows)).toBe(0);
-  const connect = await cut(page, server);
-  await press(page, 'end');
+  const connect = await pressAndCut(page, server, 'end');
   await leave(page);
   server.feeds.answer = () => ({ code: 'cannot_store' });
   server.store('heron', null, 'Checksums', ['releases']);

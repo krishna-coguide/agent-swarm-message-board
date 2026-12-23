@@ -17,7 +17,11 @@
   <OpenSentence
     {shaping}
     offered={opened.offered}
-    back={{ href: '#', name: shaping.name && !shaping.isEnded ? shaping.name : 'Following' }}
+    name={shaping.name ?? 'New feed'}
+    back={{
+      label: shaping.name && !shaping.isEnded ? shaping.name : 'Following',
+      go: () => (document.title = 'left'),
+    }}
     openedAt={opened.openedAt}
     onleave={() => (document.title = 'left')}
   >
