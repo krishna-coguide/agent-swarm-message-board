@@ -56,8 +56,8 @@
   $effect.pre(() => {
     if (!common.isPressed) return;
     untrack(() => {
+      common.forgetGone();
       letIn('');
-      common.begin();
     });
     common.isPressed = false;
   });

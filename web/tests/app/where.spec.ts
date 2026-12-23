@@ -135,6 +135,49 @@ test('one swarm is left and both are begun: the one without a place waits, and i
   await expect(said).toHaveCount(0);
 });
 
+test('one swarm is left, and a text without a place waits: a photo for the first line does not go into that', async ({
+  page,
+  platform,
+}) => {
+  await page.addInitScript(() => {
+    if (localStorage.getItem('name/platform')) return;
+    localStorage.setItem('name/platform', 'dana');
+    const text = { title: 'Two schools', body: 'I call them.', changedAt: 2 };
+    localStorage.setItem('of/platform/dana/anywhere/one', '{}');
+    localStorage.setItem('anywhere/one', JSON.stringify({ text }));
+  });
+  await page.goto('/s/platform/');
+  const room = page.getByRole('region', { name: 'First morning' });
+  await room.getByRole('textbox').first().click();
+  const read = await page.evaluateHandle(() => {
+    const { promise, resolve } = Promise.withResolvers<null>();
+    const look = window.createImageBitmap;
+    window.createImageBitmap = async (file: ImageBitmapSource) => promise.then(() => look(file));
+    return resolve;
+  });
+  await page.evaluate(async () => {
+    const photo = new OffscreenCanvas(1, 1);
+    photo.getContext('2d');
+    const files = new DataTransfer();
+    files.items.add(new File([await photo.convertToBlob()], 'photo.png', { type: 'image/png' }));
+    const how = { bubbles: true, cancelable: true, clipboardData: files };
+    document.activeElement?.dispatchEvent(new ClipboardEvent('paste', how));
+  });
+  const title = page.getByRole('textbox', { name: 'Title' });
+  const said = page.getByText('You have another draft in platform.');
+  await expect(title).toHaveValue('');
+  // She leaves while it is still being read, and comes back.
+  await page.goBack();
+  await expect(title).toHaveCount(0);
+  await page.goForward();
+  await expect(title).toHaveValue('');
+  await read.evaluate((read) => read(null));
+  await expect(page.getByRole('figure', { name: 'photo.png' })).toBeVisible();
+  await expect(said).toBeVisible();
+  await expect(title).toHaveValue('');
+  expect(isPosted(platform)).toBe(false);
+});
+
 test('one swarm is left, a post of its own was refused, and one without a place waits: they stay two', async ({
   page,
   platform,

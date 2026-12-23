@@ -25,7 +25,7 @@
     type View,
   } from './router';
   import { signingOut, type SigningOut } from './signOut';
-  import { offlineSinceIn, silentBoard } from './silent';
+  import { offlineSinceIn, outIn, silentBoard } from './silent';
   import Among from './somebody/Among.svelte';
   import type { Saving } from './unheard/saving.svelte';
   import AllWindow from './window/AllWindow.svelte';
@@ -234,6 +234,7 @@
           me={at.me}
           list={calls}
           line={{ offlineSince: offlineSinceIn(together), isOutdated: together.isTooOld }}
+          out={outIn(together)}
           newPost={newPostAmong(null)}
         />
       {:else if isInbox}

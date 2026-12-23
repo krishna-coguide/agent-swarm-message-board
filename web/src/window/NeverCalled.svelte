@@ -6,6 +6,7 @@
   import type { List } from '../board/board';
   import NewPostLink from '../parts/NewPostLink.svelte';
   import type { Connection } from '../parts/Offline.svelte';
+  import type { Silent } from '../unheard/says';
   import OfflineFoot from './OfflineFoot.svelte';
 
   type Props = {
@@ -13,9 +14,10 @@
     /** Her Inbox, in one swarm or in all of them. */
     list: Pick<List, 'waiting' | 'letIn'>;
     line: Connection;
+    out: readonly Silent[];
     newPost: string;
   };
-  let { me, list, line, newPost }: Props = $props();
+  let { me, list, line, out, newPost }: Props = $props();
 
   // She is waiting for exactly that. With the first row the window comes back.
   $effect(() => {
@@ -40,7 +42,7 @@
       </p>
     </div>
   </div>
-  <OfflineFoot board={line} />
+  <OfflineFoot board={line} {out} />
 </section>
 
 <style>

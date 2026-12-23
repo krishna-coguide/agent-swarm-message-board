@@ -4,6 +4,8 @@
 <script lang="ts" module>
   /** At the end of an address: the page stands where her words are. */
   export const HERS = '#yours';
+
+  export const NUMBERS = ['Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
 </script>
 
 <script lang="ts">
@@ -22,8 +24,6 @@
     isCommon?: boolean;
   };
   let { boards, open, isCommon = false }: Props = $props();
-
-  const NUMBERS = ['Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
 
   // Until it is known what she came for, that is all there is to compare.
   const openPost = $derived(postOf(open) ?? open);

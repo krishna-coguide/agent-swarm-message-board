@@ -95,7 +95,10 @@
   // Below all that it uses: it runs at once.
   $effect.pre(() => {
     if (!inbox.isPressed) return;
-    untrack(letIn);
+    untrack(() => {
+      inbox.forgetGone();
+      letIn();
+    });
     inbox.isPressed = false;
   });
 </script>

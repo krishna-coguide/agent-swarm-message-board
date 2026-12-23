@@ -20,7 +20,7 @@
   import { amongAll, inSwarm } from './desk';
   import { lookAt, move, type Places, type Stood } from './moment';
   import Posted from './Posted.svelte';
-  import { type Own, ownAmong, ownIn } from './sent';
+  import { type Brought, type Own, ownAmong, ownIn } from './sent';
   import { sheetPath, type Step } from './sheet';
   import Write from './Write.svelte';
 
@@ -45,8 +45,8 @@
     /** A post of hers that she has opened, by its `id`. */
     opened?: string | null;
     width: Width;
-    /** She has begun it on another page a moment ago. */
-    goesOn?: () => boolean;
+    /** What she brings from the page before, where she has begun it a moment ago, or null. */
+    takeBrought?: () => Brought | null;
     /** Back to where she came from. Null where it stands in the topic itself. */
     onclose: (() => void) | null;
     /** From the finished post. */
@@ -61,7 +61,7 @@
     topic,
     opened = null,
     width,
-    goesOn = () => false,
+    takeBrought = () => null,
     onclose,
     onfeed,
     onopen,
@@ -72,6 +72,7 @@
   let areaWidth = $state(0);
   let areaHeight = $state(0);
 
+  const brought = untrack(() => takeBrought());
   /** What this page has shown on its way, also from before a crash. */
   let last = $state.raw(
     untrack(() => {
@@ -82,8 +83,9 @@
         return ownAmong(where.together.boards, opened);
       }
       const own = ownIn(where.board, opened);
-      // Written on, a refused one takes in what lies in its draft: that would be both in one post.
-      if (!own) where.together.takeOver();
+      // Written on, a refused one takes in what lies in its draft: that would be both in one post. So
+      // would the files that she brings, which are not in the draft yet.
+      if (!own && !brought?.files.length) where.together.takeOver();
       return own;
     }),
   );
@@ -197,7 +199,7 @@
     />
   {:else}
     <Write
-      {goesOn}
+      {brought}
       {desk}
       first={last}
       {about}

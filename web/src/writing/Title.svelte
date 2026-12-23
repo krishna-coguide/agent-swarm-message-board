@@ -29,8 +29,10 @@
     text.slice(0, start) + [...text.slice(start)].slice(0, LIMITS.title_max_chars).join(''),
   );
 
-  export function focus(): void {
+  /** Where she comes from a line with the same words, the caret goes on at its place. */
+  export function focus(line?: HTMLTextAreaElement): void {
     field.focus({ preventScroll: true });
+    if (line) field.setSelectionRange(line.selectionStart, line.selectionEnd);
   }
 
   function onkeydown(event: KeyboardEvent): void {

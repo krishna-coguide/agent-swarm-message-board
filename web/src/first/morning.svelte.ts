@@ -304,15 +304,16 @@ export class Morning {
 
   get #fits(): boolean | null {
     if (this.#rows === null) return null;
-    // A text begun under New post would be sent without anybody seeing it here, and one that was not
-    // stored would be forgotten. Of one that was begun while no swarm was open that is true of its title too.
+    // A text begun under New post would be sent without anybody seeing it here, also a photo that is
+    // still being read for it, and one that was not stored would be forgotten. Of one that was begun
+    // while no swarm was open that is true of its title too.
     if (this.#rows.length === 0) {
       const isUnstored = this.#board.unsettled.some(
         (sent) => sent.call.type === 'post' && (sent.from ? !isElsewhere(sent) : sent.call.body),
       );
       // The first hello gets a topic from here, and to some only she may give one.
       const isHello = this.#newPost.body === '' && !this.#newPost.awaitsPlace;
-      return isHello && !isUnstored;
+      return isHello && !this.#board.uploads(null).isAdding && !isUnstored;
     }
     if (this.#rows.length > 1) return false;
     if (!this.#thread?.post) return null;

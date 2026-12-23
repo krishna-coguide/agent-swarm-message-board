@@ -16,6 +16,9 @@ export const placeOf = (words: string) => `all ${words}`;
 /** And the feed read best first. */
 export const BEST_PLACE = 'best';
 
+const isHere = ({ boards }: Pick<Together, 'boards'>, one: Placed | null | undefined): boolean =>
+  boards.some((board) => board === one?.board);
+
 const hasListed = (board: Board | undefined, source: typeof FEED | typeof INBOX): boolean =>
   board !== undefined && board.list(source, '').rows !== null;
 
@@ -51,7 +54,7 @@ export const othersSince = (before: readonly PlacedRow[], now: readonly PlacedRo
 /** The Inbox of all swarms as she left it. It is the same one beside each of them. Whoever only looked for
  * something, or comes back, finds it as it stood, though she has read some of it meanwhile. */
 export class CommonInbox {
-  readonly #together: Pick<Together, 'list'>;
+  readonly #together: Pick<Together, 'boards' | 'list'>;
   /** What was open last. */
   last = $state.raw<Placed | null>(null);
   // Not state: both are decided when they are first asked for, and stay.
@@ -68,7 +71,7 @@ export class CommonInbox {
   readonly places: Stood['places'] = {};
 
   constructor(
-    together: Pick<Together, 'list'>,
+    together: Pick<Together, 'boards' | 'list'>,
     /** The same as beside the feed: one post is open at a time. */
     readonly kept: Stood['kept'],
   ) {
@@ -124,6 +127,12 @@ export class CommonInbox {
   begin(): void {
     this.#news = null;
     this.#first = null;
+  }
+
+  /** She has pressed it, and the swarm of what it opened with has gone. By itself nothing takes its
+   * place, but now the first of the others opens. */
+  forgetGone(): void {
+    if (!isHere(this.#together, this.#first)) this.#first = null;
   }
 
   /** Null if nothing waited, or else the newest that was not there before: after too many none, because
@@ -197,13 +206,11 @@ export class Common {
     }
   }
 
-  /** She came for the feed: where nothing is left of what was open, its first one opens again. */
-  begin(): void {
-    const { boards } = this.#together;
-    const isGone = (one: Placed | null | undefined) => !one || !boards.includes(one.board);
-    if (isGone(this.last)) this.last = undefined;
-    // She may still be on her way out of a search.
-    if (this.#before && isGone(this.#before.open)) this.#before.open = undefined;
+  /** As in the Inbox. What was open when a search began comes back after the press. */
+  forgetGone(): void {
+    if (!isHere(this.#together, this.last)) this.last = undefined;
+    if (this.#before && !isHere(this.#together, this.#before.open))
+      this.#before = { open: undefined };
   }
 
   /** Says how much that was. */
