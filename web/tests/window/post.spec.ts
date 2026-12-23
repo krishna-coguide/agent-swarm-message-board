@@ -105,6 +105,7 @@ test('a text that was left is woken by the first press and sent by the second', 
 });
 
 test('what was thrown away comes back until something new is written', async ({ dana, page }) => {
+  await page.routeWebSocket('**/s/platform/socket', () => {});
   await dana.open(`?item=${CHECKOUT}`);
   const field = dana.post.getByRole('textbox');
   const back = dana.post.getByRole('button', { name: 'Bring it back' });
@@ -124,6 +125,17 @@ test('what was thrown away comes back until something new is written', async ({ 
   await expect(field).toHaveValue('\n');
   await back.click();
   await expect(field).toHaveValue(HALF);
+
+  // She goes on at its end, also where a file stands before that.
+  await field.evaluate((field) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File(['ten'], 'till.log'));
+    field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true }));
+  });
+  await expect(field).toHaveCount(2);
+  await throwAway();
+  await back.click();
+  await expect(field.last()).toBeFocused();
 
   await throwAway();
   // A picture that cannot come is no reason to lose them either, and she hears why it does not.
