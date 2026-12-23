@@ -4,7 +4,19 @@
 import { expect, type Page } from '@playwright/test';
 import type { Item } from '../../src/wire';
 import { changePassword, type Server } from './server';
-import { cutOff, feeds, post, posts, press, rows, silent, T, test, waitOnce } from './swarms';
+import {
+  cutOff,
+  feeds,
+  letIn,
+  post,
+  posts,
+  press,
+  rows,
+  silent,
+  T,
+  test,
+  waitOnce,
+} from './swarms';
 
 test('two swarms stand in one list, and letting in opens neither', async ({ page, swarms }) => {
   const { platform, support } = swarms;
@@ -47,7 +59,7 @@ test('the number at a swarm: what came since it was open, not her own, not what 
   support.store('moss', 1, 'A comment is no post');
   await cutOff(page, support);
   support.store('moss', null, 'While the line was down');
-  await waitOnce(page);
+  await letIn(page, support);
   await expect(page.getByText('support: 2')).toBeVisible();
 });
 
@@ -185,10 +197,10 @@ test('another swarm comes in while she reads one alone: nothing moves there', as
   await expect(page.getByText('platform alone: 0 new')).toBeVisible();
   support.turnOut({ code: 'key_changed' });
   await expect(silent(page)).toHaveText(/^support/);
-  await platform.cut();
+  await platform.stayCut();
   await expect(silent(page).first()).toHaveText(/^platform: unreached/);
   for (let hour = 1; hour < 12; hour += 1) post(platform, 'heron', `Night ${hour}`, T + hour);
-  await waitOnce(page);
+  await letIn(page, platform);
   await expect(page.getByText('platform alone: many new')).toBeVisible();
   support.refusal = null;
   await press(page, 'Into support');
@@ -220,7 +232,7 @@ test('another name comes in without a door: nothing of the one before stands the
   support.name = 'moss';
   await page.evaluate(() => localStorage.setItem('name/support', 'moss'));
   await cutOff(page, support);
-  await waitOnce(page);
+  await letIn(page, support);
   await expect(page.getByText('moss in support')).toBeVisible();
   await expect(posts(page)).toHaveText(['Refunds fail in platform']);
   support.onCall = () => true;
@@ -393,7 +405,8 @@ test('as many are open as may be: that is the reason, and what is loaded stays',
   await page.goto('/together/');
   await expect(posts(page)).toHaveCount(2);
   support.refusal = { code: 'over_limit', limit: 'connections', seconds: 45 };
-  await cutOff(page, support);
+  await support.cut();
+  await expect(silent(page)).toHaveText(/^support: (unreached|crowded)/);
   await waitOnce(page);
   await expect(silent(page)).toHaveText(/^support: crowded/);
   await expect(posts(page)).toHaveCount(2);
@@ -674,7 +687,8 @@ test('there is room again, and her password is another one: too many are no long
   await page.goto('/together/');
   await expect(page.getByText('In: dana in platform, dana in support')).toBeVisible();
   support.refusal = { code: 'over_limit', limit: 'connections', seconds: 45 };
-  await cutOff(page, support);
+  await support.cut();
+  await expect(silent(page)).toHaveText(/^support: (unreached|crowded)/);
   await waitOnce(page);
   await expect(silent(page)).toHaveText(/^support: crowded/);
   await changePassword(page, 'support');
