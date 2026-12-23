@@ -175,6 +175,48 @@ test('she presses what is found while one still owes the names: no row goes away
   expect(await counts.evaluate((counts) => [...counts])).toEqual([1]);
 });
 
+test('one that never answers is waited for once, and not for the names again', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  store(platform, 'Refunds fail', 1);
+  store(support, 'Promises', 2);
+  platform.members = ['refunds-bot'];
+  await page.goto('/');
+  await expect(rows(page)).toHaveCount(2);
+  support.members = ['refunds-desk'];
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  support.onCall = (call) =>
+    !(call.type === 'names' || (call.type === 'feed' && call.words)) || promise;
+  const begun = await page.evaluate(() => Date.now());
+  await field(page).fill('refunds');
+  await expect(async () => {
+    await page.clock.runFor(100);
+    await expect(rows(page)).toHaveText(/Refunds fail/, { timeout: 50 });
+  }).toPass({ intervals: [10] });
+  await expect(list(page).locator('a[data-near]')).toHaveText(/refunds-bot/);
+  expect(await page.evaluate((since) => Date.now() - since, begun)).toBeLessThan(1_300);
+  // Nobody was sure of the names, so for the same word they are asked for anew.
+  resolve(true);
+  await expect(async () => {
+    await field(page).fill('refund');
+    await field(page).fill('refunds');
+    await expect(list(page).locator('a[data-near]')).toHaveCount(2, { timeout: 500 });
+  }).toPass();
+  // Now they are known, also to whoever comes Back from one of them.
+  const asked = () => support.calls.filter(({ type }) => type === 'names').length;
+  const before = asked();
+  await field(page).fill('refund');
+  await field(page).fill('refunds');
+  await expect(rows(page)).toHaveText(/Refunds fail/);
+  await list(page).locator('a[data-near]').first().click();
+  await expect(page).toHaveURL('/s/platform/by/refunds-bot');
+  await page.goBack();
+  await expect(rows(page)).toHaveText(/Refunds fail/);
+  await expect(list(page).locator('a[data-near]')).toHaveCount(2);
+  expect(asked()).toBe(before);
+});
+
 test('nowhere is not said of a word that is still being typed', async ({
   page,
   swarms: { platform, support },

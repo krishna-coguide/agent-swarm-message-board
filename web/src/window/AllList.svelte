@@ -61,6 +61,7 @@
     untrack(() => together),
     () => words,
     () => common.round,
+    () => common.members,
   );
   export const enter = (): void => found.searching.enter();
   const { gathered } = $derived(common);
