@@ -513,6 +513,42 @@ test('what is shown stands from the letter on, and what comes late takes no plac
   expect(names(light)).toBe('road-2 road');
 });
 
+for (const cut of [IN_WINDOW, IN_TOPICS])
+  test(`with nobody in hers the rows wait for support too, or he would stand below them for good: ${cut === IN_TOPICS ? 'topics' : 'window'}`, () => {
+    const { known, older, names, support } = answersTo({ typed: 'kes', strangers: ['kestrel-9'] });
+    const [search, none] = [[{ kind: 'search' } as const], []];
+    const below: Step = {
+      below: () => ({ typed: 'kes', found: cut === IN_TOPICS ? search : none }),
+    };
+    const drawn: Step[] = [{ cut, ...known, ...below }, names, older];
+    expect(ends('kes', drawn)).toMatchObject({ called: null, late: null, first: null });
+    const light = ends('kes', [...drawn, support]);
+    expect(rowsIn(light)).toEqual([[], ['kestrel-9'], []]);
+    expect(light?.first).toEqual(place('member', 'kestrel-9', 'support'));
+    // One of hers waits for nobody, and is not lit yet.
+    const kesha: Step = { platform: { names: { typed: 'kes', found: ['kesha'] } } };
+    const own = ends('kes', [{ cut, ...known, ...below }, kesha, older]);
+    expect(rowsIn(own)).toEqual([[], ['kesha'], []]);
+    expect(own?.first).toBe(null);
+    // Nor does the old topic of hers, and nobody waits for that one alone.
+    const old: Step = { platform: { older: { typed: 'kes', found: 'kes' } } };
+    expect(rowsIn(ends('kes', [{ cut, ...known, ...below }, names, old]))).toEqual([
+      ['kes'],
+      [],
+      [],
+    ]);
+    const nobody: Step = { support: { topics: [], names: { typed: 'kes', found: [] } } };
+    expect(rowsIn(ends('kes', [{ cut, ...known, ...below }, names, nobody]))).toEqual([[], [], []]);
+    // Too late, or nobody is left who could say anything.
+    expect(rowsIn(ends('kes', [...drawn, { isDue: true }, support]))).toEqual([
+      ...[[], []],
+      ['kestrel-9'],
+    ]);
+    expect(rowsIn(ends('kes', [...drawn, drops('support')]))).toEqual([[], [], []]);
+    const off: Step[] = [{ cut, ...known, ...below }, drops('platform'), drops('support')];
+    expect(rowsIn(ends('kes', off))).toEqual([[], [], []]);
+  });
+
 test('members wait for the open swarm, and stand in their order', () => {
   const names = (light: Light | undefined) => light?.called?.map(({ name }) => name).join(' ');
   const called = (swarm: keyof Swarms, ...found: string[]): Step => ({
@@ -638,16 +674,21 @@ test('one topic of another swarm has a row, and a second one only if Enter leads
     [swarm]: { topics: [{ name, posts, swarm }], names: { typed: 'ro', found: [] } },
   });
   const search: Step = { below: () => ({ typed: 'ro', found: [{ kind: 'search' }] }) };
-  const at = (topics: string[], posts: number) => {
+  const at = (topics: string[], posts: number, isDue = false) => {
     const known: Step = { platform: { topics: topics.map((name) => topicIn(name)) } };
-    const steps = [known, says('support', 'roe', 5), names, search, older];
+    const steps = [known, says('support', 'roe', 5), names, search, older, { isDue }];
     return run('ro', [...steps, says('office', 'roc', posts)], null, all).at(-1);
   };
   expect(rowsIn(at(['roa'], 9))).toEqual([['roa', 'roe'], [], []]);
   expect(rowsIn(at([], 1))).toEqual([['roe'], [], []]);
+  const roc = place('topic', 'roc', 'office');
   const light = at([], 9);
-  expect(rowsIn(light)).toEqual([['roe'], [], ['roc']]);
-  expect(light && litIn(light)).toEqual(place('topic', 'roc', 'office'));
+  expect(rowsIn(light)).toEqual([['roe', 'roc'], [], []]);
+  expect(light && litIn(light)).toEqual(roc);
+  // It has let her wait for too long.
+  const late = at([], 9, true);
+  expect(rowsIn(late)).toEqual([['roe'], [], []]);
+  expect(late?.first).toEqual(place('topic', 'roe', 'support'));
 });
 
 test('Enter leads to what is late only if she can read it in the field, and only if nothing is lit', () => {
@@ -671,6 +712,7 @@ test('Enter leads to what is late only if she can read it in the field, and only
     kes.names,
     search,
     kes.older,
+    due,
     late('kes', ['old-kestrels']),
   ]);
   expect(rowsIn(onTopics)).toEqual([[], [], ['old-kestrels']]);

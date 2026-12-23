@@ -28,8 +28,9 @@
   const { drawn } = $derived(typing);
   const places = $derived(list?.places ?? []);
   const all = $derived([...places, ...drawn.members, ...drawn.late]);
-  /** On the phone the sentence stands beside the rows, and other words would move them. */
-  const isNowhere = $derived(isPhone ? drawn.wasNowhere : typing.isNowhere);
+  /** The only swarm the sentence is about. On the phone it stands beside the rows, and other words would move
+   * them. */
+  const only = $derived((isPhone ? drawn.wasNowhere : typing.isNowhere) ? null : within);
   const SEARCH = { kind: 'search' } as const;
 
   onDestroy(() => typing.forget());
@@ -39,7 +40,7 @@
 
 {#snippet none()}
   <span class={{ none: true, phone: isPhone }} style:visibility={typing.saysNone ? null : 'hidden'}>
-    {#if within}<None {words} within={isNowhere ? null : within} />{:else}No topic is called <b>
+    {#if within}<None {words} within={only} hasDots={isPhone} />{:else}No topic is called <b>
         {words}
       </b>{/if}
   </span>

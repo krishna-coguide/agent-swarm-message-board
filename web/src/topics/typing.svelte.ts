@@ -3,7 +3,7 @@
 
 import { tick } from 'svelte';
 import type { Board } from '../board/board';
-import { type Goal, isSameGoal, rowsOf } from '../jump/light';
+import { asksPosts, type Goal, isSameGoal, rowsOf } from '../jump/light';
 import { begins, isSame, type Place, places as placesFor } from '../jump/places';
 import type { Jump } from '../jump/search.svelte';
 import { isForInput } from '../parts/keys';
@@ -70,6 +70,8 @@ export class Typing {
   readonly elsewhere = $derived.by(
     () => this.#topics.find(({ swarm }) => swarm !== this.board.swarm) ?? null,
   );
+  /** A member who came once the light had gone elsewhere. */
+  readonly late = $derived.by(() => this.drawn.late.find(({ kind }) => kind === 'member') ?? null);
   /** All topics of this swarm that fit. */
   readonly hits = $derived.by((): readonly string[] => {
     const { swarm } = this.board;
@@ -122,10 +124,10 @@ export class Typing {
     const [others, topics] = [places.filter((one) => !isTopic(one)), places.filter(isTopic)];
     return [...others, ...topics, ...this.drawn.members, ...this.drawn.late];
   });
-  /** One of the topics that stand beside the field. */
+  /** One of those who stand beside the field in any case. */
   readonly #isApart = (place: Place): boolean =>
-    [this.elsewhere, this.beside].some((one) => one !== null && isSame(one, place));
-  /** Those, and where Enter leads if nothing else says it. */
+    [this.elsewhere, this.beside, this.late].some((one) => one !== null && isSame(one, place));
+  /** They, and where Enter leads if nothing else says it. */
   readonly apart = $derived.by((): readonly Place[] => {
     const { unsaid } = this;
     const isLed = (place: Place) => unsaid !== null && isSame(unsaid, place);
@@ -137,6 +139,10 @@ export class Typing {
   /** That is what the letters now in the field have found. */
   readonly isDrawn = $derived.by(() => this.drawn.words === this.words.trim());
   readonly canSearch = $derived.by(() => this.board.offlineSince === null);
+  /** The search will be offered in any case, whatever anybody answers. */
+  readonly willSearch = $derived.by(
+    () => this.canSearch && asksPosts({ typed: this.words, place: null }) === true,
+  );
   /** Nothing fits, and nobody can say yet that no topic is called so. */
   readonly isUnsure = $derived.by(
     () => this.hits.length === 0 && (!this.shown() || !this.#found?.knows),

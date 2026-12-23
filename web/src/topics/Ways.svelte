@@ -23,8 +23,9 @@
   };
   let { typing, jump, none }: Props = $props();
 
-  type Way = Goal | 'away';
+  type Way = Goal | 'away' | 'none';
   const SEARCH = { kind: 'search' } as const;
+  const isGoal = (way: Way): way is Goal => typeof way !== 'string';
   const { drawn } = $derived(typing);
   const words = $derived(typing.words.trim());
   const places = $derived(jump.list?.places ?? []);
@@ -38,19 +39,21 @@
   });
   const ways = $derived.by((): Way[] => {
     const all: Way[] = [
-      ...(drawn.canSearch ? [SEARCH] : []),
+      ...(drawn.canSearch || typing.willSearch ? [SEARCH] : []),
+      // Behind it: that one has stood there since the second letter.
+      ...(drawn.isNone ? (['none'] as const) : []),
       ...(typing.away ? (['away'] as const) : []),
       ...pills,
     ];
     const isAhead = (way: Way) =>
-      way !== 'away' && ahead?.words === words && isSameGoal(way, ahead.goal);
+      isGoal(way) && ahead?.words === words && isSameGoal(way, ahead.goal);
     return [...all.filter(isAhead), ...all.filter((way) => !isAhead(way))];
   });
   const keyOf = (way: Way) => {
-    if (way === 'away') return way;
+    if (!isGoal(way)) return way;
     return 'name' in way ? `${way.kind} ${way.swarm} ${way.name}` : way.kind;
   };
-  const isLit = (way: Way) => way !== 'away' && jump.lit !== null && isSameGoal(way, jump.lit);
+  const isLit = (way: Goal) => jump.lit !== null && isSameGoal(way, jump.lit);
 
   /** Where Enter leads. Not every swarm may have answered yet, but if no place fits it will be the first pill:
    * whatever comes later stands behind. */
@@ -75,8 +78,8 @@
     look(row);
     if (decided === words) return;
     if (typing.isDrawn) decided = words;
-    const index = ways.findIndex((way) => way !== 'away' && led !== null && isSameGoal(way, led));
-    const pill = row.querySelectorAll('a, button')[index];
+    const index = ways.findIndex((way) => isGoal(way) && led !== null && isSameGoal(way, led));
+    const pill = row.children[index];
     if (!pill) return;
     const { left, right } = row.getBoundingClientRect();
     const at = pill.getBoundingClientRect();
@@ -107,9 +110,10 @@
   {@attach byWidth}
   {@attach onlyWhatLayThere}
 >
-  {#if drawn.isNone}<div class="nothing">{@render none()}</div>{/if}
   {#each ways as way (keyOf(way))}
-    {#if way === 'away'}
+    {#if way === 'none'}
+      <div class="nothing">{@render none()}</div>
+    {:else if way === 'away'}
       <button
         class={{ lit: typing.away?.says === typing.lit }}
         onpointerdown={stay}
@@ -143,10 +147,11 @@
   /* From edge to edge of the screen. */
   .ways {
     --soft: 16px;
+    --gap: 8px;
 
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--gap);
     overflow: auto hidden;
     height: 36px;
     margin: 0 -14px 6px;
@@ -167,10 +172,11 @@
     mask-image: linear-gradient(to right, #0000, #000 var(--soft) calc(100% - var(--soft)), #0000);
   }
 
-  /* 'Search posts' has room beside it. */
+  /* No pill, so it keeps more room from the one before it. */
   .nothing {
     flex: none;
-    max-width: calc(100% - 128px);
+    max-width: calc(100% - 132px);
+    margin-left: calc(12px - var(--gap));
   }
 
   a,
@@ -217,8 +223,11 @@
   @media (width <= 375px) {
     .ways {
       --soft: 8px;
+      --gap: 6px;
+    }
 
-      gap: 6px;
+    .nothing {
+      max-width: calc(100% - 126px);
     }
 
     a,

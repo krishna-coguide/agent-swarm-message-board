@@ -83,8 +83,8 @@ export type Light = {
   readonly found: readonly Place[] | null;
   /** Of these and of what was asked for beside them, the ones that have a row. */
   readonly shown: readonly Place[];
-  /** The members below them. Null until every open swarm has said whom it has, or has let the others wait
-   * for too long. */
+  /** The members below them. Null until everybody who has to has said whom he has (`calledIn`), or has let the
+   * others wait for too long. */
   readonly called: readonly Place[] | null;
   /** Below all else, what has come since the list was drawn. Null until then: it is drawn in one go, once
    * there are members and `below`. She may be about to press what stands, so nothing moves it. */
@@ -183,7 +183,7 @@ export function follow(before: Light | null, now: Now): Light {
     ? lateIn(stays, leads, now)
     : { late: called && below ? [] : null, waiting: [] };
   const isOwed =
-    now.swarms.some((swarm) => owes(swarm, now)) ||
+    someoneOwes(now) ||
     (below === null && now.swarms.some(({ isOpen, hasLine }) => isOpen && hasLine));
   const best = place === 'none' ? below && (rowsOf(below)[0] ?? 'none') : place;
   const first = stands?.first ?? (isRowMissing ? null : best);
@@ -246,8 +246,8 @@ function shownIn(before: readonly Place[], leads: Leads, now: Now): readonly Pla
 const isElsewhere = ({ kind, swarm }: Place, { swarms }: Now) =>
   kind === 'topic' && swarms.some((heard) => heard.swarm === swarm && !heard.isOpen);
 
-/** The rows of members, below them. Null until the open swarms have said whom they have, and above posts
- * all of them: what is late gets no row there. */
+/** The rows of members, below them. Null until the open swarms have said whom they have. All of them have to
+ * above posts, where what is late gets no row, and where nothing in the open ones fits. */
 function calledIn(
   shown: readonly Place[],
   below: Light['below'],
@@ -258,8 +258,17 @@ function calledIn(
     ({ isOpen, hasLine, names }) =>
       (isOpen || hasPosts(below)) && hasLine && answerIn(names, now) === undefined,
   );
-  if (!leads.found || (isAwaited && !now.isDue)) return null;
+  if (!leads.found) return null;
   const all = members(now.typed, answersIn(now).names, leads.found, shown);
+  const isInOpen = (place: Place) =>
+    now.swarms.some(({ isOpen, swarm }) => isOpen && swarm === place.swarm);
+  // Not for an old topic of hers: it is asked for only after a rest, and the posts would wait for that.
+  const canBring = ({ hasLine, topics, names }: Heard) =>
+    hasLine && (topics === null || answerIn(names, now) === undefined);
+  // The light waits for everybody then, and who comes meanwhile would be late.
+  const isUndecided =
+    leads.place === null && !askedFor([], now).some(isInOpen) && now.swarms.some(canBring);
+  if ((isAwaited || isUndecided) && !now.isDue) return null;
   const led = all.filter((member) => isLedTo(member, leads));
   return withMore(all.slice(0, now.cut.members), led);
 }
@@ -334,7 +343,7 @@ function placeOf(found: readonly Place[] | null, drawn: Drawn | null, now: Now):
     !standing || begins(place.name, now.typed) || standing.some((one) => isSame(one, place));
   const first = found.find(isRead);
   if (first) return first;
-  const isOwed = now.swarms.some((swarm) => owes(swarm, now));
+  const isOwed = someoneOwes(now);
   if (isOwed && !now.isDue) return null;
   const best = exactFirst(now.typed, askedFor([], now)).find(isRead);
   if (best) return best;
@@ -351,6 +360,7 @@ const hasAnswered = ({ isOpen, topics, hasAllTopics, older, names }: Heard, now:
   (!isOpen || hasAllTopics || answerIn(older, now) !== undefined);
 
 const owes = (swarm: Heard, now: Now) => swarm.hasLine && !hasAnswered(swarm, now);
+const someoneOwes = (now: Now) => now.swarms.some((swarm) => owes(swarm, now));
 
 const postsIn = (now: Now) => answerIn(now.below(), now) ?? null;
 

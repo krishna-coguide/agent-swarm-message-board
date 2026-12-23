@@ -657,11 +657,11 @@ test('what platform does not have is found in support, and Enter waits for it', 
   await scrollTo(box(page), 200);
   await field(page).fill('promi');
   const rows = page.getByRole('option');
-  await expect(rows).toHaveText(['Search posts']);
-  await expect(page.locator('.none > span:not(.none):visible')).toHaveText(
-    'No topic here is called that',
-  );
   await field(page).press('Enter');
+  // Nobody says yet that there is none.
+  await page.clock.runFor(500);
+  await expect(rows).toHaveCount(0);
+  await expect(page.locator('.none > span:not(.none):visible')).toHaveCount(0);
   resolve(true);
   await expect(page).toHaveURL('/s/support/topic/promises');
   // The next key is for what has opened, and one press leads back.
@@ -783,7 +783,11 @@ for (const width of [1440, 390])
     for (const words of ['promi', 'xq']) {
       await field(page).fill(words);
       const search = page.locator('.below, .ways').getByText('Search posts');
-      await expect(search).toBeVisible();
+      // For support she waits once.
+      await expect(async () => {
+        await waitOnce(page);
+        await expect(search).toBeVisible({ timeout: 100 });
+      }).toPass({ intervals: [10] });
       const stood = await search.boundingBox();
       if (words === 'promi') resolve(true);
       const said = page.locator('.none > span:not(.none):visible');
@@ -1373,4 +1377,242 @@ for (const [typed, to, says] of [
     if (says === 'the field') await expect(page.locator('.finished .rest')).not.toBeEmpty();
     await field(page).press('Enter');
     await expect(page).toHaveURL((url) => `${url.pathname}${url.search}`.endsWith(to));
+  });
+
+test('on the phone a member of support who is there in time stands whole in the row, and nothing says that there is none', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  platform.store('heron', null, 'Paid', ['payments'], T);
+  support.members = ['kes'];
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.goto('/s/platform/topics');
+  await expect(total(page)).toHaveText('1');
+  await field(page).fill('kes');
+  const row = page.locator('.ways');
+  const member = row.getByRole('link', { name: 'kes in support' });
+  await expect(member).toHaveClass(/lit/);
+  // The clock has not moved, so nobody was waited for in vain.
+  await waitOnce(page);
+  await expect(row).not.toContainText('No topic');
+  await expect(row).not.toHaveClass(/right|left/);
+  await expect(member).toHaveText(/kes\s*support/);
+  await field(page).press('Enter');
+  await expect(page).toHaveURL('/s/support/by/kes');
+});
+
+for (const width of [390, 820])
+  test(`${width} wide, with one silent swarm nothing moves and nothing goes empty while she types, and nobody says too early that there is none`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    for (const name of ['kiosks', 'kettles']) platform.store('heron', null, 'Paid', [name], T);
+    support.members = ['kes'];
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    support.onCall = ({ type }) => !['names', 'topics'].includes(type) || promise;
+    await page.setViewportSize({ width, height: 700 });
+    await page.goto('/s/platform/topics');
+    await expect(total(page)).toHaveText('2');
+    await page.clock.resume();
+    if (width === 820) await page.keyboard.press('/');
+    else await field(page).focus();
+    // Each frame: when it is, how the row stands, whether it is empty, and what it says there is not.
+    const frames = await page.evaluateHandle(() => {
+      const seen: { at: number; stands: string; isEmpty: boolean; says: string }[] = [];
+      const look = () => {
+        const row = document.querySelector('.ways, .beside:not(.short)');
+        const [list, input] = ['.all .box', 'input[placeholder=Search]'].map((one) =>
+          document.querySelector(one)?.getBoundingClientRect(),
+        );
+        if (row && list && input) {
+          const { top, height } = row.getBoundingClientRect();
+          const isSeen = (part: Element) => part.checkVisibility({ visibilityProperty: true });
+          seen.push({
+            at: performance.now(),
+            stands: [top, height, list.top, list.height, input.top].join(' '),
+            isEmpty: ![...row.querySelectorAll('a')].some(isSeen),
+            says: [...row.querySelectorAll('span')]
+              .filter((part) => isSeen(part) && !part.querySelector('span'))
+              .map((part) => part.textContent?.trim())
+              .filter((words) => words?.startsWith('No topic'))
+              .join(' '),
+          });
+        }
+        requestAnimationFrame(look);
+      };
+      look();
+      return seen;
+    });
+    const start = await page.evaluate(() => performance.now());
+    await page.keyboard.type('kes', { delay: 180 });
+    const search = page.locator('.ways, .beside').getByRole('link', { name: 'Search posts' });
+    await expect(search).toBeVisible();
+    // Longer than anybody is waited for.
+    await page.waitForTimeout(1_500);
+    const waited = await frames.jsonValue();
+    resolve(true);
+    const row = page.locator('.ways, .beside');
+    await expect(row.locator('a[aria-label="kes in support"]')).toHaveCount(1);
+    await expect(row).toContainText('No topic in platform is called kes');
+    // She has waited once, and he is late.
+    await expect(search).toHaveClass(/lit/);
+    const all = await frames.jsonValue();
+
+    expect(new Set(all.map(({ stands }) => stands)).size).toBe(1);
+    const first = all.findIndex(({ isEmpty }) => !isEmpty);
+    expect(all.slice(first).filter(({ isEmpty }) => isEmpty)).toEqual([]);
+    // Nothing is said while support is waited for, once for all letters, and then only of platform.
+    const early = waited.filter(({ at }) => at < start + 900);
+    expect([...new Set(early.map(({ says }) => says))]).toEqual(['']);
+    expect(waited.map(({ says }) => says).filter((says) => /^No topic is/.test(says))).toEqual([]);
+    // Once said it stands.
+    const said = all.map(({ says }) => says).filter(Boolean);
+    expect(new Set(said).size).toBe(1);
+  });
+
+test('in the strip a member of support who comes too late for the light stands behind the sentence, whole or not at all, at each width', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  test.slow();
+  platform.store('heron', null, 'Paid', ['payments'], T);
+  support.members = ['kestrel-of-the-evening'];
+  let widthOfHis = 0;
+  let hidden = 0;
+  for (let width = 1279; width >= 761; width -= 20) {
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    support.onCall = ({ type }) => type !== 'names' || promise;
+    await page.setViewportSize({ width, height: 600 });
+    await page.goto('/s/platform/topics');
+    await expect(total(page)).toHaveText('1');
+    await page.keyboard.press('/');
+    await field(page).fill('kes');
+    const line = page.locator('.beside');
+    const search = line.getByRole('link', { name: 'Search posts' });
+    await expect(async () => {
+      await waitOnce(page);
+      await expect(search).toHaveClass(/lit/, { timeout: 100 });
+    }).toPass();
+    const none = line.locator('.none > *').filter({ visible: true });
+    await expect(none).toHaveText(/^No topic/);
+    const seen = async () => ({
+      says: await none.innerText(),
+      none: await none.boundingBox(),
+      search: await search.boundingBox(),
+    });
+    const before = await seen();
+    resolve(true);
+    const member = line.locator('.pill[aria-label="kestrel-of-the-evening in support"]');
+    await expect(member).toBeAttached();
+    await waitOnce(page);
+    const at = `${width} wide`;
+    expect(await seen(), at).toEqual(before);
+    await expect(search, at).toHaveClass(/lit/);
+    await expect(member, at).not.toHaveClass(/lit|leads/);
+    const [left, right] = [
+      (before.none?.x ?? 0) + (before.none?.width ?? 0),
+      before.search?.x ?? 0,
+    ];
+    const his = await member.boundingBox();
+    if (!his) {
+      hidden += 1;
+      expect(right - left, at).toBeLessThan(widthOfHis);
+      // The arrow leads to him all the same, and then the sentence makes room.
+      await page.keyboard.press('ArrowUp');
+      await expect(member, at).toHaveClass(/lit/);
+      await expect(member, at).toBeVisible();
+      continue;
+    }
+    widthOfHis ||= his.width;
+    expect(his.width, at).toBeCloseTo(widthOfHis, 1);
+    expect(his.x, at).toBeGreaterThanOrEqual(left);
+    expect(his.x + his.width, at).toBeLessThanOrEqual(right + 0.1);
+  }
+  expect(widthOfHis).toBeGreaterThan(0);
+  expect(hidden).toBeGreaterThan(0);
+});
+
+for (const typed of ['xq', 'kes'])
+  test(`on the phone "Search posts" stands from the second letter on, and ${typed === 'xq' ? 'the sentence' : 'a member of support'} comes behind it`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    platform.store('heron', null, 'Paid', ['payments'], T);
+    support.members = ['kes'];
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    support.onCall = ({ type }) => type !== 'names' || promise;
+    await page.setViewportSize({ width: 390, height: 700 });
+    await page.goto('/s/platform/topics');
+    await expect(total(page)).toHaveText('1');
+    const row = page.locator('.ways');
+    const search = row.getByRole('link', { name: 'Search posts' });
+    await field(page).fill(typed.slice(0, 1));
+    await expect(row).toBeAttached();
+    await expect(search).toHaveCount(0);
+    await field(page).fill(typed);
+    await expect(search).toBeVisible();
+    await expect(row.locator('.lit')).toHaveCount(0);
+    await expect(row).toHaveText('Search posts');
+    const stood = await search.boundingBox();
+    // Within the wait, or after it.
+    if (typed === 'kes') resolve(true);
+    else for (let seconds = 0; seconds < 2; seconds += 1) await waitOnce(page);
+    const next =
+      typed === 'kes' ? row.getByRole('link', { name: 'kes in support' }) : row.locator('.nothing');
+    await expect(row.locator('.lit')).toHaveText(
+      typed === 'kes' ? /^\s*kes\s*support\s*$/ : 'Search posts',
+    );
+    if (typed === 'xq') await expect(next).toContainText('No topic is called xq');
+    expect(await search.boundingBox()).toEqual(stood);
+    const box = await next.boundingBox();
+    expect((box?.x ?? 0) - (stood?.x ?? 0) - (stood?.width ?? 0)).toBeCloseTo(
+      typed === 'kes' ? 8 : 12,
+      1,
+    );
+    expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390);
+  });
+
+for (const width of [390, 375, 360])
+  test(`on the phone, ${width} wide, the sentence beside "Search posts" ends in dots inside a long word, or has no word at all`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    platform.store('heron', null, 'Paid', ['payments'], T);
+    await page.setViewportSize({ width, height: 700 });
+    await page.goto('/s/platform/topics');
+    await expect(total(page)).toHaveText('1');
+    const row = page.locator('.ways');
+    const none = row.locator('.none .none');
+    const words = 'xanthophyll-invoices-of-november';
+    await field(page).fill(words);
+    const word = none.locator('b');
+    await expect(none.getByText('No topic is called', { exact: true })).toBeVisible();
+    const { width: seen = 0, x = 0 } = (await word.boundingBox()) ?? {};
+    expect(await word.evaluate((word) => word.scrollWidth > word.clientWidth)).toBe(true);
+    expect(seen).toBeGreaterThan(40);
+    expect(x + seen).toBeLessThanOrEqual(width - 18);
+    await expect(row).not.toHaveClass(/right|left/);
+
+    // It is known of platform alone, and that takes more room.
+    support.onCall = ({ type }) => type !== 'topics';
+    await page.reload();
+    for (const each of [words, 'refund', 'kest', 'kes', 'xq']) {
+      await field(page).fill(each);
+      for (let seconds = 0; seconds < 3; seconds += 1) await waitOnce(page);
+      // By its typeface a short one has room or not. Then it is not there, and nothing is ever cut.
+      const seen = () =>
+        none.evaluate((line, edge) => {
+          const parts = [...line.children].filter((part) => part.checkVisibility());
+          const isCut = (part: Element) =>
+            part.scrollWidth > part.clientWidth || part.getBoundingClientRect().right > edge;
+          const says = parts.map((part) => part.textContent?.trim()).join(' ');
+          return parts.some(isCut) ? `cut: ${says}` : says;
+        }, width - 18);
+      const short = 'No topic here is called that';
+      const whole = `No topic in platform is called ${each}`;
+      await expect
+        .poll(async () => (each === words ? [short] : [short, whole]).includes(await seen()))
+        .toBe(true);
+      await expect(row).not.toHaveClass(/right|left/);
+    }
   });

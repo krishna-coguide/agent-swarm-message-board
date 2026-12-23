@@ -11,8 +11,10 @@
     within: string | null;
     /** The field stands in the place of the head, so nothing else says which swarm it is. */
     isAtHead?: boolean;
+    /** Its word can end in dots, as long as enough of it is left. It stands whole in the field. */
+    hasDots?: boolean;
   };
-  let { words, within, isAtHead = false }: Props = $props();
+  let { words, within, isAtHead = false, hasDots = false }: Props = $props();
 
   const start = $derived(within ? `No topic in ${within} is called` : 'No topic is called');
 </script>
@@ -20,7 +22,13 @@
 <!-- Measured anew with each letter. -->
 {#key [words, within]}
   <span class="none" {@attach whole}>
-    <span data-whole>{start} <b>{words}</b></span>
+    {#if hasDots}
+      <span class="start" data-whole>{`${start} `}</span><b class={{ long: words.length > 6 }}>
+        {words}
+      </b>
+    {:else}
+      <span data-whole>{start} <b>{words}</b></span>
+    {/if}
     <span class="short" data-whole="last">{start} that</span>
     <span class={{ shortest: true, two: isAtHead }}>
       {isAtHead && within ? `No topic in ${within}` : 'No topic here is called that'}
@@ -47,6 +55,30 @@
 
     > :global([hidden] + .short:not([hidden])),
     > :global([hidden] + .short[hidden] + .shortest) {
+      display: block;
+    }
+  }
+
+  /* A long word gives way first, down to a few letters. A short one stands whole or not at all. */
+  .start {
+    white-space: pre;
+
+    + b {
+      flex: none;
+    }
+
+    + .long {
+      flex: 0 1e6 auto;
+      min-width: 5ch;
+      text-overflow: ellipsis;
+    }
+
+    &:global([hidden]) + b {
+      display: none;
+    }
+
+    &:global([hidden]) + b + :global(.short:not([hidden])),
+    &:global([hidden]) + b + :global(.short[hidden] + .shortest) {
       display: block;
     }
   }

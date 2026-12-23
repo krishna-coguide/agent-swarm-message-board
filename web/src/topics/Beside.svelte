@@ -30,7 +30,9 @@
   const { lit } = $derived(jump);
   const { apart, away, elsewhere, led } = $derived(typing);
   const SEARCH = { kind: 'search' } as const;
-  const { canSearch, isNone } = $derived(typing.drawn);
+  const { isNone } = $derived(typing.drawn);
+  /** At the right end it moves nobody, so it waits for nobody. */
+  const canSearch = $derived(typing.drawn.canSearch || typing.willSearch);
   onDestroy(() => typing.forget());
   const isLit = (goal: Goal) => lit !== null && isSameGoal(goal, lit);
   /** Not state: the letters for which it stood alone. */
@@ -44,6 +46,10 @@
   });
   const leads = (goal: Goal) =>
     [led, isAlone ? elsewhere : null].some((one) => one !== null && isSameGoal(goal, one));
+  /** Nobody stands there but who came too late for the light, and that is no topic. */
+  const isStillNone = $derived(
+    isNone && apart.every((place) => place === typing.late && !leads(place)),
+  );
   const isAwayLed = $derived(away !== null && typing.isUnsaid(away.says));
 
   /** Else it is never cut. */
@@ -93,11 +99,11 @@
 >
   {#if isAlone}
     <!-- It says more than that there is none here. -->
-  {:else if words && isNone && apart.length === 0}
+  {:else if words && isStillNone}
     {const visibility = $derived(typing.saysNone ? null : 'hidden')}
     {#if within}
       <div class="within" style:visibility>
-        <None {words} within={typing.isNowhere ? null : within} isAtHead />
+        <None {words} within={typing.drawn.wasNowhere ? null : within} isAtHead />
       </div>
     {:else}
       <span data-whole style:visibility>No topic is called <b>{words}</b></span>
