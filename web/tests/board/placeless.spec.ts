@@ -656,6 +656,79 @@ test.describe('a post that was begun without a swarm, and that support does not 
     expect(await texts(page)).toEqual([['It is out.', null]]);
   });
 
+  /** She is out of support and in again in `tab`, as the door does it. */
+  async function outAndIn(tab: Page): Promise<void> {
+    await signOut(tab, 'support');
+    await tab.evaluate(() => {
+      localStorage.setItem('of/support/dana/in', '');
+      localStorage.setItem('name/support', 'dana');
+      window.together.letIn('support');
+    });
+    await expect(tab.getByText('dana in support')).toBeVisible();
+  }
+  const statesIn = (tab: Page) =>
+    tab.evaluate(() => {
+      const sents = window.together.session('support').board?.unsettled ?? [];
+      return sents.map(({ state }) => state.type);
+    });
+  const OVER = { code: 'over_limit', limit: 'items', seconds: 60 } as const;
+
+  for (const [what, refusal, state] of [
+    ['waits', OVER, 'queued'],
+    ['was refused', NEAR, 'refused'],
+  ] as const)
+    test(`out of support and in again before this tab hears of it: what ${what} there since stays there`, async ({
+      page,
+      swarms,
+    }) => {
+      const { support } = swarms;
+      const other = await another(page, swarms);
+      await stopped(page, async () => {
+        await outAndIn(other);
+        support.takesNothing = refusal;
+        await write(other, RELEASE_WORDS);
+        await choose(other, 'support', 'release');
+        await post(other);
+        await expect.poll(() => statesIn(other)).toEqual([state]);
+      });
+      await hasHeard(other, page);
+      await hasHeard(page, other);
+      expect(await left(page, 'It is out.')).toEqual([
+        expect.stringMatching(/^of\/support\/dana\/sent\//),
+      ]);
+      expect(await statesIn(other)).toEqual([state]);
+      expect(await statesIn(page)).toEqual(['refused']);
+      if (refusal !== OVER) return;
+      support.takesNothing = null;
+      const posts = () => support.calls.filter(({ type }) => type === 'post').length;
+      const before = posts();
+      await expect(async () => {
+        await page.clock.runFor(5_000);
+        expect(await statesIn(other)).toEqual([]);
+      }).toPass({ intervals: [20] });
+      await expect.poll(() => statesIn(page)).toEqual([]);
+      expect(posts()).toBe(before + 1);
+    });
+
+  test('no room, out of support and in again before this tab hears of it: what stands only here stays', async ({
+    page,
+    swarms,
+  }) => {
+    const other = await another(page, swarms);
+    await page.evaluate(() => {
+      const { setItem } = Storage.prototype;
+      Storage.prototype.setItem = function (key: string, value: string) {
+        if (key.includes('/sent/')) throw new DOMException('full', 'QuotaExceededError');
+        setItem.call(this, key, value);
+      };
+    });
+    await send(page, swarms.support);
+    await stopped(page, () => outAndIn(other));
+    await hasHeard(other, page);
+    expect(await statesIn(page)).toEqual(['refused']);
+    expect(await texts(page)).toEqual([]);
+  });
+
   /** Of the words that one tab empties step by step the other still sees `seen` when she signs out of
    * support there, and it goes on only once they are gone. */
   for (const [seen, isTaken] of [

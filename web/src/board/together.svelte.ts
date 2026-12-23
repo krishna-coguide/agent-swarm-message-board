@@ -15,6 +15,7 @@ import {
 } from '../remembered';
 import { Anywhere, LivePlaceless } from './anywhere.svelte';
 import { apart } from './apart.svelte';
+import { isIn } from './begun';
 import { LiveBest } from './best.svelte';
 import type { MergedBest, MergedList, PlacedRow, Together, Unkept, Words } from './board';
 import type { LiveBoard } from './board.svelte';
@@ -84,18 +85,25 @@ export class LiveTogether implements Together {
     this.uploads.follow();
     this.stopFollowing = this.followSwarms();
     // Before `look`, which hears of the same.
-    this.stopListening = onRemembered((swarm, isIn, name) => {
-      if (swarm !== null && isIn) {
+    this.stopListening = onRemembered((swarm, hasCome, name) => {
+      if (swarm !== null && hasCome) {
         // One that is open stays hers under her hands, whoever has signed in.
         if (swarm !== this.door && !this.sessions.get(swarm)?.board) this.session(swarm);
       } else
         for (const gone of swarm === null ? [...this.sessions.keys()] : [swarm]) {
+          const session = this.sessions.get(gone);
+          const me = session?.mine?.me;
+          if (session && me !== undefined && isIn({ swarm: gone, name: me })) {
+            // This tab hears of it late, and she is in again: all of hers stays. Only the cookie is
+            // another one.
+            if (gone !== this.door) void session.connect();
+            continue;
+          }
           // The other tab has seen to what is kept, but some may stand only on this page.
-          const me = this.sessions.get(gone)?.mine?.me;
           if (me !== undefined) this.giveBack({ swarm: gone, name: me });
           this.end(gone);
         }
-      if (swarm === null || isIn || name === null) return;
+      if (swarm === null || hasCome || name === null) return;
       const left = { swarm, name };
       if (hasLeft(left)) this.anywhere.leave(left);
       clearLeft(left);
