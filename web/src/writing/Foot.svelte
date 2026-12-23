@@ -102,6 +102,22 @@
   );
 </script>
 
+<!-- What is said of a draft from before, with and without a connection. Both have the same place, or the
+  button behind them would slide under her hand. -->
+{#snippet unseen(isOffline: boolean, isFirst: boolean)}
+  <span class="either">
+    <span style:visibility={isOffline ? 'hidden' : null}>
+      {#if note}{note}.{/if}
+      {#if isFirst}<b>Nobody has seen this.</b>{:else}Nobody has seen this.{/if}
+      {#if !hasFiles}Only this browser has it.{/if}
+    </span>
+    <span style:visibility={isOffline ? null : 'hidden'}>
+      {#if note}{note}.{/if}
+      <b>No connection.</b> Nobody has seen this.
+    </span>
+  </span>
+{/snippet}
+
 <footer data-part="leaves">
   <div class={{ says: true, one: foot.says === 'left' && !foot.missing }}>
     <p class="first" role="status">
@@ -134,9 +150,7 @@
       {:else if foot.says === 'refused'}
         <b>Not posted.</b> {reason}
       {:else if foot.says === 'left' && !foot.missing}
-        {#if note}{note}.{/if}
-        <b>Nobody has seen this.</b>
-        {#if !hasFiles}Only this browser has it.{/if}
+        {@render unseen(foot.isOffline, true)}
       {:else if foot.says === 'thrown away'}
         <b>Thrown away.</b>
       {:else if foot.says === 'offline'}
@@ -194,10 +208,7 @@
             ? `Come back after ${clockOf(foot.wait.until)} to post it.`
             : `Keep ${swarm} open and it posts by itself.`}
         {:else if foot.says === 'left'}
-          {#if foot.missing}
-            {#if note}{note}.{/if}
-            Nobody has seen this. {#if !hasFiles}Only this browser has it.{/if}
-          {/if}
+          {#if foot.missing}{@render unseen(foot.isOffline, false)}{/if}
         {:else if !isGone}
           {const isRefused = $derived(foot.says === 'thrown away' && foot.isFileRefused)}
           <!-- Before "Thrown away." it would say that of her file. -->
@@ -328,6 +339,15 @@
   b {
     color: var(--text-1);
     font-weight: 600;
+  }
+
+  .either {
+    display: grid;
+    align-items: center;
+
+    > * {
+      grid-area: 1 / 1;
+    }
   }
 
   .why {
