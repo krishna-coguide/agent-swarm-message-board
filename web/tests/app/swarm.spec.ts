@@ -447,7 +447,7 @@ test('a new post that waits stands in the list, and New post is empty for the ne
   await page.getByRole('link', { name: 'New post' }).first().click();
   await head.fill('Day 21');
   await page.getByRole('button', { name: 'Topic' }).click();
-  await page.getByRole('combobox').fill('release');
+  await page.getByRole('combobox', { name: 'Topic' }).fill('release');
   await page.keyboard.press('Enter');
   await page.keyboard.press('Control+Enter');
   await expect(page.getByText('Keep this page open and it posts by itself.')).toBeVisible();
@@ -638,7 +638,7 @@ for (const when of ['once she is back', 'while she is away'])
     await page.getByRole('link', { name: 'New post' }).first().click();
     await page.getByRole('textbox', { name: 'Title' }).fill('Day 21');
     await page.getByRole('button', { name: 'Topic' }).click();
-    await page.getByRole('combobox').fill('release');
+    await page.getByRole('combobox', { name: 'Topic' }).fill('release');
     await page.keyboard.press('Enter');
     await page.keyboard.press('Control+Enter');
     await expect(page.getByText('Keep this page open and it posts by itself.')).toBeVisible();
@@ -939,6 +939,38 @@ test('no answer, and nobody known here: the door says so, and what she types sta
   await expect(name).toHaveValue('dana');
 });
 
+for (const width of [1440, 1024, 820, 761, 390])
+  test(`${width} wide, the grey rows lie as those that come in their place`, async ({
+    page,
+    server,
+  }) => {
+    for (const title of ['One', 'Two', 'Three'])
+      server.store('moss', null, title).topics = ['grey'];
+    const held = Promise.withResolvers<boolean>();
+    server.onCall = (call) => (call.type === 'feed' ? held.promise : true);
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/s/atlas/topic/grey');
+    const list = page.locator('section.list');
+    /** The bird or what stands for it, and the height of the row. */
+    const lies = (rows: Locator, bird: string) =>
+      rows.evaluateAll(
+        (all, bird) =>
+          all.slice(0, 3).map((row) => {
+            const { left, top, width, height } = (
+              row.querySelector(bird) ?? row
+            ).getBoundingClientRect();
+            const box = row.getBoundingClientRect();
+            return { left, width, height, row: box.height, down: top - box.top };
+          }),
+        bird,
+      );
+    await expect(list.locator('.blank')).toHaveCount(6);
+    const blanks = await lies(list.locator('.blank'), '.tile');
+    held.resolve(true);
+    await expect(list.locator('a[data-item]')).toHaveCount(3);
+    expect(blanks).toEqual(await lies(list.locator('a[data-item]'), 'svg'));
+  });
+
 test('while the menu is open no key votes behind it, and Escape closes it on every page', async ({
   page,
   server,
@@ -984,6 +1016,8 @@ test('Ctrl Enter over an open menu does not send what she reads behind it', asyn
   await line.click();
   await page.keyboard.press('Control+Enter');
   await expect(line).toBeVisible();
+  // Sent, her words would be gone from there at once, and the next press would send nothing.
+  await expect(page.locator('.post form')).toContainText('Since noon, and');
   expect(sent()).toEqual([]);
   await page.keyboard.press('Escape');
   await expect(line).toBeHidden();
@@ -1728,7 +1762,7 @@ test('all topics, one of them, and back to the page as it was', async ({ page, s
   await page.goto('/s/atlas/');
   await page.getByRole('link', { name: 'All topics' }).click();
   await expect(page).toHaveURL(/\/s\/atlas\/topics$/);
-  const field = page.getByRole('textbox', { name: 'Search' });
+  const field = page.getByPlaceholder('Search');
   await field.fill('gard');
   await expect(page).toHaveURL(/\/s\/atlas\/topics$/);
   await page
@@ -2010,7 +2044,7 @@ test('Escape that only takes back what an input method offers leaves her in the 
   await page.setViewportSize({ width: 900, height: 800 });
   await page.goto('/s/atlas/');
   await page.getByRole('button', { name: 'Search' }).click();
-  const search = page.getByRole('textbox', { name: 'Search' });
+  const search = page.getByRole('combobox', { name: 'Search' });
   await expect(search).toBeFocused();
   await page.keyboard.type('Night');
   await takeBack(search);

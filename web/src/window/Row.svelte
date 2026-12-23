@@ -13,6 +13,7 @@
   import Rated from '../parts/Rated.svelte';
   import { isDisputed } from '../parts/Votes.svelte';
   import WholeNames from '../parts/WholeNames.svelte';
+  import type { Jump } from '../jump/search.svelte';
   import type { Brought } from '../feeds/brought';
   import type { Row } from '../wire';
   import Begun from './Begun.svelte';
@@ -30,6 +31,9 @@
     /** What the reader began to write on this post. */
     draft: string;
     isOpen: boolean;
+    /** While the field leads through the rows: which one this is, and whether it is lit. That it is open is
+     * not to be seen then. */
+    option?: ReturnType<Jump['optionOf']>;
     isUnread: boolean;
     /** Another one each time the list is made anew. */
     round: number;
@@ -61,6 +65,7 @@
     words,
     draft,
     isOpen,
+    option = {},
     isUnread,
     round,
     isLead,
@@ -167,11 +172,12 @@
   /** Why it stands there, in words: a vote makes all of `row` anew, and is not to measure the line. */
   const why = $derived(JSON.stringify([lift, brought]));
   /** Made anew with the list, it is measured anew. And a record that comes meanwhile has its line at once, as
-   * does another reason. */
+   * does another reason, or the name of its swarm, which goes where that one alone is searched. */
   const facts: Attachment = (line) => {
     void round;
     void isRecordShown;
     void why;
+    void swarm;
     return whole(line);
   };
 
@@ -220,6 +226,7 @@
 <a
   class={{
     row: true,
+    open: isOpen && !option.role,
     unread: isUnread,
     lead: isLead,
     said: kind.type === 'comment',
@@ -230,6 +237,7 @@
   }}
   {href}
   aria-current={isOpen ? 'true' : undefined}
+  {...option}
   data-item={waits ? undefined : listed.item}
   {@attach needsText}
 >
@@ -355,22 +363,57 @@
 </a>
 
 <style>
+  /* How a row lies in its list, and the grey one that stands there until it comes, in `Shelf`. */
+  :global(:root) {
+    --row-above: 12px;
+    --row-right: 20px;
+    --row-left: 14px;
+    --row-bird: 36px;
+    --row-gap: 14px;
+    --row-title: 20px;
+  }
+
+  :global([data-width='middle']),
+  :global([data-width='narrow']) {
+    --row-right: 14px;
+    --row-left: 12px;
+    --row-bird: 32px;
+    --row-gap: 12px;
+  }
+
+  :global([data-width='narrow']) {
+    --row-right: 12px;
+    --row-left: 10px;
+  }
+
+  :global([data-width='phone']) {
+    --row-above: 13px;
+    --row-right: 18px;
+    --row-left: 18px;
+    --row-title: 21px;
+  }
+
   .row {
     display: grid;
-    grid-template-columns: 36px 1fr;
-    gap: 0 14px;
-    padding: 12px 20px 12px 14px;
+    grid-template-columns: var(--row-bird) 1fr;
+    gap: 0 var(--row-gap);
+    padding: var(--row-above) var(--row-right) var(--row-above) var(--row-left);
     border-radius: 11px 0 0 11px;
     color: var(--text-2);
     text-decoration: none;
     scroll-margin: 12px;
   }
 
+  .bird :global(svg) {
+    width: var(--row-bird);
+    height: var(--row-bird);
+  }
+
   .row:hover {
     background: var(--hover);
   }
 
-  .row[aria-current] {
+  .row.open {
     background: var(--sheet);
     box-shadow:
       inset 1px 0 var(--edge),
@@ -391,7 +434,7 @@
     display: block;
     margin-bottom: 3px;
     font-size: 14.5px;
-    line-height: 20px;
+    line-height: var(--row-title);
     text-align: left;
     text-wrap: pretty;
     overflow-wrap: anywhere;
@@ -429,7 +472,8 @@
   }
 
   .found.said .title,
-  .row[aria-current] .title {
+  .row.open .title,
+  .row[aria-selected='true'] .title {
     color: var(--text-1);
   }
 
@@ -980,7 +1024,7 @@
   }
 
   .unread .most,
-  .row[aria-current] .most {
+  .row.open .most {
     color: var(--text-1);
   }
 
@@ -1008,24 +1052,7 @@
     fill: currentColor;
   }
 
-  :global([data-width='middle']) .row,
-  :global([data-width='narrow']) .row {
-    grid-template-columns: 32px 1fr;
-    gap: 0 12px;
-    padding: 12px 14px 12px 12px;
-  }
-
-  :global([data-width='middle']) .bird :global(svg),
-  :global([data-width='narrow']) .bird :global(svg) {
-    width: 32px;
-    height: 32px;
-  }
-
   :global([data-width='narrow']) {
-    .row {
-      padding: 12px 12px 12px 10px;
-    }
-
     .facts {
       --gap: 6px;
     }
@@ -1038,24 +1065,36 @@
 
   :global([data-width='phone']) {
     .row {
-      padding: 13px 18px;
       border-radius: 0;
     }
 
-    .row[aria-current] {
+    .row.open {
       background: none;
       box-shadow: none;
     }
 
-    .row[aria-current]:not(.unread) .title,
-    .row[aria-current]:not(.unread) .most {
+    .row.open:not(.unread) .title,
+    .row.open:not(.unread) .most {
       color: var(--text-2);
     }
 
     .title {
       font-size: 15.5px;
-      line-height: 21px;
     }
+  }
+
+  /* Free on all sides, and its words stand where they did. */
+  .row[aria-selected='true'] {
+    margin-right: 8px;
+    padding-right: calc(var(--row-right) - 8px);
+    border-radius: 11px;
+    background: var(--on);
+  }
+
+  :global([data-width='phone']) .row[aria-selected='true'] {
+    margin-left: 8px;
+    padding-left: calc(var(--row-left) - 8px);
+    border-radius: 12px;
   }
 
   @media (prefers-reduced-motion: reduce) {

@@ -4,6 +4,8 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
+  import { onlyWhatLayThere } from '../jump/pressed';
+  import type { Jump } from '../jump/search.svelte';
 
   type Props = {
     name: string;
@@ -35,6 +37,12 @@
     place: string;
     /** What is open beside it. */
     open?: unknown;
+    /** The field leads through the rows. */
+    jump?: Jump | null;
+    /** What stands there is still that of the letters before, or not all of it. */
+    isComing?: boolean;
+    /** The most of it is still on its way, below what stands there. */
+    isAwaited?: boolean;
   };
   let {
     name,
@@ -53,6 +61,9 @@
     places,
     place,
     open = null,
+    jump = null,
+    isComing = false,
+    isAwaited = false,
   }: Props = $props();
 
   let box = $state<HTMLElement>();
@@ -84,6 +95,12 @@
     before = place;
     if (!isSameList || window.navigation?.transition?.navigationType !== 'traverse') return;
     box?.querySelector('a[aria-current]')?.scrollIntoView({ block: 'nearest' });
+  });
+
+  // An arrow has led there, or Back. A light that came by itself moves nothing.
+  $effect(() => {
+    const id = jump?.reachedId;
+    if (id) document.getElementById(id)?.scrollIntoView({ block: 'nearest' });
   });
 
   /** Only with the rows: the blanks before them are not high enough. */
@@ -133,18 +150,27 @@
     </header>
   {/if}
   {@render note?.()}
-  {#key place}
-    <div class="rows" bind:this={box} {@attach children && atItsPlace(place)}>
+  <!-- While she types it is one list: made anew with each letter, its birds and texts would be too. -->
+  {#key isSearch || place}
+    <div
+      class="rows"
+      bind:this={box}
+      id={jump?.list?.id}
+      role={jump?.isInField ? 'listbox' : undefined}
+      aria-label={jump?.isInField ? 'Found' : undefined}
+      {@attach children && !isComing && atItsPlace(place)}
+      {@attach isSearch && onlyWhatLayThere}
+    >
       {#if corner}<div class="line">{@render corner()}</div>{/if}
-      {#if children}
-        {@render children()}
+      {@render children?.()}
+      {#if children && !isAwaited}
         {#if end !== null}
           {#key end}
             <div {@attach goesOn}>{@render blank()}</div>
           {/key}
         {/if}
       {:else}
-        <div class="blanks" role="status" aria-label="Loading">
+        <div class="blanks" role="status" aria-label="Loading" data-blank>
           {#each { length: 6 }, index (index)}{@render blank()}{/each}
         </div>
       {/if}
@@ -217,6 +243,25 @@
     scrollbar-width: none;
   }
 
+  /* Where an arrow leads stays so far from the head. */
+  .finding .rows {
+    scroll-padding-top: 8px;
+  }
+
+  /* So high is the line that stays in sight above the rows. */
+  .finding .rows:has(> :global(.measure)) {
+    --line: 25px;
+  }
+
+  /* With what is new in it. A row brings 12 of its own: together that is a sentence of two lines. */
+  .finding .rows:has(> .line) {
+    --line: 33px;
+  }
+
+  .finding .rows:is(:has(> .line), :has(> :global(.measure))) {
+    scroll-padding-top: var(--line);
+  }
+
   /* What is new is higher than its line there, and would be cut above. */
   .rows:has(> :global(.order > .fresh)),
   .rows:has(> :global(.corner)) {
@@ -249,7 +294,7 @@
     overflow-wrap: anywhere;
   }
 
-  .rows > :global(p + a) {
+  .rows > :global(:is(p, .measure) + a) {
     margin-top: 8px;
   }
 
@@ -265,15 +310,10 @@
     z-index: 1;
     display: flex;
     justify-content: flex-end;
-    height: 33px;
+    height: var(--line);
     padding-right: 14px;
     background: var(--list);
     box-shadow: inset -1px 0 var(--edge);
-  }
-
-  /* A row brings 12 of its own. Together that is a sentence of two lines. */
-  .rows:has(> .line) {
-    scroll-padding-top: 33px;
   }
 
   .rows > .line + :global(h2) {
@@ -285,16 +325,17 @@
     position: sticky;
     top: 0;
     z-index: 1;
-    min-height: 33px;
+    min-height: var(--line);
     /* The edge of the list goes on beside it. */
-    margin: -33px 1px 0 0;
+    margin: calc(-1 * var(--line)) 1px 0 0;
+    box-shadow: none;
     /* As wide as "200+ new", and 12 between. */
     padding: 4px 117px 5px 14px;
-    background: linear-gradient(#0000 33px, var(--list) 33px);
+    background: linear-gradient(#0000 var(--line), var(--list) var(--line));
     pointer-events: none;
   }
 
-  .rows > .line + :global(p + a) {
+  .rows > .line + :global(p + .measure + a) {
     margin-top: 0;
   }
 
@@ -309,12 +350,14 @@
     }
   }
 
+  /* It lies as the row that comes in its place (`Row`), with a title and what is below that on one line
+   * each. */
   .blank {
     display: grid;
-    grid-template-columns: 36px 1fr;
-    gap: 0 14px;
-    height: 65px;
-    padding: 12px 20px 12px 14px;
+    grid-template-columns: var(--row-bird) 1fr;
+    gap: 0 var(--row-gap);
+    height: calc(2 * var(--row-above) + var(--row-title) + 21px);
+    padding: var(--row-above) var(--row-right) var(--row-above) var(--row-left);
 
     i {
       display: block;
@@ -323,7 +366,7 @@
     }
 
     .tile {
-      height: 36px;
+      height: var(--row-bird);
       border-radius: 9px;
     }
 

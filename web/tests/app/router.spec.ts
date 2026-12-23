@@ -10,6 +10,7 @@ import {
   newPostIn,
   pageAt,
   type Page,
+  searchIn,
   sentPostAmong,
   topicsOf,
   type View,
@@ -158,6 +159,29 @@ test('the Inbox of all swarms has an address beside none of them, and beside eac
   expect(into('/s/atlas/inbox?in=office')).toBe('/s/atlas/inbox');
   expect(into('/inbox?in=office')).toBe('/inbox');
   expect(into('/inbox', ['atlas'])).toBe('/s/atlas/inbox');
+});
+
+test('a search through all swarms has an address in the one she is in', () => {
+  const into = (address: string, mine = ['atlas', 'support']) =>
+    wayInto(new URL(address, 'http://localhost'), 'atlas', mine);
+  const view = { source: { type: 'swarm' }, words: '50% off', item: null };
+  const search = { type: 'window', swarm: 'atlas', view, isInAll: true };
+  const open = { swarm: 'support', item: 52 };
+  const other = searchIn('atlas', '50% off', 'support', 52);
+  expect(at(searchIn('atlas', '50% off'))).toEqual(search);
+  expect(at(other)).toEqual({ ...search, elsewhere: open });
+  expect(at(searchIn('atlas', '50% off', 'atlas', 7))).toEqual({
+    ...search,
+    view: { ...view, item: 7 },
+  });
+  expect(into(other)).toBe(null);
+  // In only one swarm, without words, or with something open in one that is not hers.
+  const file = '&item=52&file=2#yours';
+  expect(into(`/s/atlas/search?words=late${file}`, ['atlas'])).toBe(`/s/atlas/?words=late${file}`);
+  expect(into('/s/atlas/search')).toBe('/s/atlas/');
+  expect(into(`/s/atlas/search?words=late&in=office${file}`)).toBe(`/s/office/?words=late${file}`);
+  // Before, it was a search in this one alone.
+  expect(at('/s/atlas/?words=late')).not.toHaveProperty('isInAll');
 });
 
 test('a new post has a page without a swarm only as long as there are several', () => {

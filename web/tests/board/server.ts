@@ -38,6 +38,16 @@ export async function changePassword(page: Page, swarm: string) {
   return { end: () => change.evaluate(({ end }) => end()) };
 }
 
+/** All that these have said is in the page, and it has asked for nothing since: one answer can lead to
+ * the next question. Whatever a test does then, with the clock too, comes after it. */
+export async function settled(page: Page, ...servers: Server[]): Promise<void> {
+  const exchanged = () => servers.reduce((sum, server) => sum + server.exchanged, 0);
+  for (let quiet = 0, before = exchanged(); quiet < 2; before = exchanged()) {
+    await page.evaluate(() => {});
+    quiet = exchanged() === before ? quiet + 1 : 0;
+  }
+}
+
 /** A server in small behind the socket of the page: what it stores, it keeps. */
 export class Server {
   readonly items: Item[] = [];
@@ -53,6 +63,8 @@ export class Server {
   following: number[] = [];
   /** The topics in it. */
   followedTopics: string[] = [];
+  /** Topics so old that the list of all only counts them. */
+  oldTopics: string[] = [];
   /** The people in it. */
   followedAuthors: string[] = [];
   /** In a subscription that she has made in a terminal. */
@@ -87,6 +99,8 @@ export class Server {
   /** This page alone finds no way to it. */
   away: Page | null = null;
   private lines: Line[] = [];
+  /** How much it has heard and said. */
+  exchanged = 0;
 
   constructor(private readonly swarm = 'atlas') {}
 
@@ -128,6 +142,7 @@ export class Server {
       // A server works on one call of a line after the other.
       let last = Promise.resolve();
       route.onMessage((text) => {
+        this.exchanged += 1;
         last = last.then(() => this.hear(line, JSON.parse(String(text))));
       });
     });
@@ -177,6 +192,11 @@ export class Server {
     }
   }
 
+  /** It says that it is there, and nothing else. */
+  beat(): void {
+    for (const line of this.lines) this.say(line, { type: 'beat' });
+  }
+
   /** The line breaks. The page finds the way back by itself. */
   async cut(): Promise<void> {
     const { lines } = this;
@@ -223,6 +243,7 @@ export class Server {
   }
 
   private say({ route }: Line, message: unknown): void {
+    this.exchanged += 1;
     route.send(JSON.stringify(message));
   }
 
@@ -355,11 +376,17 @@ export class Server {
         return { type: 'unsubscribed', holds: this.following.length ? this.follows() : null };
       }
       case 'topics': {
-        const topics = this.topics();
-        return { type: 'topics', topics, total: topics.length };
+        const all = this.topics();
+        const topics = all.filter(({ name }) => !this.oldTopics.includes(name));
+        return { type: 'topics', topics, total: all.length };
       }
       case 'names':
-        return { type: 'names', names: this.members.filter((name) => name.startsWith(call.start)) };
+        return {
+          type: 'names',
+          names: this.members
+            .filter((name) => name.startsWith(call.start))
+            .slice(0, examples.limits.names_max),
+        };
       case 'swap':
         return { type: 'swapped' };
       case 'swarm':

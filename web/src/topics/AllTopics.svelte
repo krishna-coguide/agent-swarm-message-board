@@ -21,6 +21,7 @@
   import { isCovered } from '../parts/over';
   import { addressOf, newPostIn, pageAt, topicsOf } from '../router';
   import OfflineFoot from '../window/OfflineFoot.svelte';
+  import { whole } from '../window/whole';
   import Beside from './Beside.svelte';
   import { Going } from './going.svelte';
   import type { Said, Topics } from './made.svelte';
@@ -56,17 +57,20 @@
   const isTyped = $derived(typing.words.trim() !== '');
   /** Whose topics these are has to be said then. */
   const isSeveral = $derived(swarms.length > 1);
-  /** All her other swarms stand in the head. Folded again when the page is made anew. */
-  let isUnfolded = $derived.by(() => {
+  /** All her other swarms stand in the head, and behind the field once she asks for them there: it leaves them
+   * less room. Folded again when the page is made anew. */
+  let unfolded = $derived.by(() => {
     void page;
-    return false;
+    return { isAtRest: false, isAtField: false };
   });
-  /** In the strip the field stands in their place. */
-  const hasOthers = $derived(isSeveral && !isPhone && !room.search.isAtHead);
-  /** Their lines stay free meanwhile, and the page does not move. */
-  const heldHeight = $derived(
-    isUnfolded && room.search.isAtHead ? untrack(() => headHeight) : null,
-  );
+  const isUnfolded = $derived(unfolded.isAtRest);
+  /** With words in the field at the head there is no room for them. */
+  const hasOthers = $derived(isSeveral && !isPhone && !(room.search.isAtHead && isTyped));
+  /** Their lines stay free while she searches, and the page does not move. */
+  const heldHeight = $derived.by(() => {
+    void [isTyped, unfolded];
+    return isUnfolded && room.search.isAtHead ? untrack(() => headHeight) : null;
+  });
   /** The pill with the gap before it, and her bird with that before it. */
   const FRESH_PX = 104;
   const birdWidth = $derived(isQuiet ? 0 : 52);
@@ -90,8 +94,8 @@
     () =>
       new Going(
         typing,
-        () => isPhone,
         () => room.search.isAtHead,
+        () => !room.search.isAtHead && !isPhone,
         () => isCut(board),
       ),
   );
@@ -147,19 +151,48 @@
     const birds = (page?.talking ?? []).map(({ topic }) => birdSize(voicesOf(topic), isPhone));
     return Math.max(isPhone ? 36 : 40, ...birds);
   });
-  $effect(() => {
-    if (!typing.canSearch) typing.wish = null;
-  });
   const REST_MS = 500;
   /** For a screen reader, once typing rests. */
   let found = $state('');
+  /** Where the field has no list that says it. */
+  const opens = $derived.by(() => {
+    const goal = isPhone || room.search.isAtHead ? room.search.jump?.lit : null;
+    if (!goal) return null;
+    if (!('name' in goal)) return { name: 'Search posts', says: 'Enter searches the posts' };
+    const isElsewhere = goal.swarm !== board.swarm && goal.kind !== 'swarm';
+    const name = isElsewhere ? `${goal.name} in ${goal.swarm}` : goal.name;
+    const isMember = goal.kind === 'member';
+    return { name, says: `Enter opens ${name}${isMember ? ', a member' : ''}` };
+  });
+  /** All that has been said, or an answer that changes nothing would say it again. */
+  let said = { words: '', topics: '', name: '' };
   $effect(() => {
     const { length } = typing.hits;
-    const isSaid = isTyped && !typing.isUnsure;
-    const says = `${length || 'No'} ${length === 1 ? 'topic' : 'topics'}`;
-    const timer = setTimeout(() => (found = isSaid ? says : ''), REST_MS);
+    const { words } = typing;
+    const topics = `${length || 'No'} ${length === 1 ? 'topic' : 'topics'}`;
+    const now = { words, topics, name: opens?.name ?? '' };
+    if (!isTyped || typing.isUnsure) {
+      found = '';
+      said = { words: '', topics: '', name: '' };
+      return;
+    }
+    const isSaid = said.words === words && said.topics === topics;
+    if (isSaid && (said.name || !now.name)) {
+      // An arrow has moved the light.
+      if (now.name && said.name !== now.name) found = now.name;
+      said = { ...now, name: now.name || said.name };
+      return;
+    }
+    const timer = setTimeout(() => {
+      found = opens ? `${topics}. ${opens.says}.` : topics;
+      said = now;
+    }, REST_MS);
     return () => clearTimeout(timer);
   });
+  /** Said of the topics on this page. */
+  const count = $derived(
+    isTyped && !typing.isUnsure ? `${typing.hits.length} of ${total}` : String(total ?? 99),
+  );
   const hrefOf = (name: string) =>
     addressOf(board.swarm, { source: { type: 'topic', name }, words: '', item: null });
   const ageAt = ({ topic }: Said) => ageOf(topic.last, now());
@@ -171,10 +204,7 @@
     // Made anew it begins at the top.
     void topics.page;
     box.scrollTop = untrack(() => topics.left.place);
-    // What is typed moves the page, and Back should not find that.
-    const keep = () => {
-      if (!isTyped) topics.left.place = box.scrollTop;
-    };
+    const keep = () => (topics.left.place = box.scrollTop);
     box.addEventListener('scroll', keep, { passive: true });
     return () => box.removeEventListener('scroll', keep);
   };
@@ -246,6 +276,23 @@
   </Piece>
 {/snippet}
 
+{#snippet away()}
+  {#if typing.away && !isPhone}
+    <!-- The field keeps the focus. -->
+    <button
+      class="away"
+      onpointerdown={(event) => event.preventDefault()}
+      onclick={typing.away.show}
+    >
+      {typing.away.says} <i>{typing.away.arrow}</i>
+    </button>
+  {/if}
+{/snippet}
+
+{#snippet instead()}
+  <div style:margin-left="{count.length - String(total ?? 99).length}ch">{@render away()}</div>
+{/snippet}
+
 {#snippet news()}
   {#if topics.spoken && board.offlineSince === null && !room.search.isAtHead}
     <button class={['fresh', freshAt]} style:--bird="{birdWidth}px" onclick={again}>
@@ -284,7 +331,7 @@
           style:width={hasOthers ? `${String(total ?? 99).length}ch` : null}
           style:visibility={page ? null : 'hidden'}
         >
-          {isTyped && !typing.isUnsure ? `${typing.hits.length} of ${total}` : (total ?? 99)}
+          {count}
         </span>
       {/if}
       {#if isSeveral && isPhone}
@@ -305,23 +352,41 @@
         isAsked={room.search.isAsked}
         onfocus={room.search.onfocus}
         onblur={() => typing.words || room.search.leave()}
+        jump={room.search.jump}
+        hasRows={false}
       />
-      <Beside {typing} total={total ?? 0} within={isSeveral ? board.swarm : null} />
     {/if}
     <p role="status">{found}</p>
-    {#if hasOthers}
-      <Others
-        others={swarms.filter(({ name }) => name !== board.swarm)}
-        made={page}
-        isAway={isTyped}
-        {isUnfolded}
-        onunfold={() => (isUnfolded = true)}
-        isOffline={board.offlineSince !== null && !onlyOut(board, among)}
-        {news}
-      />
-    {:else}
-      {@render news()}
-    {/if}
+    <!-- Her other swarms take the room of what `whole` hides. This one is as wide as before then, and the
+         observers have nothing to look at twice. -->
+    <div
+      class={{ behind: true, line: room.search.isAtHead }}
+      {@attach hasOthers && room.search.isAtHead && whole}
+    >
+      {#if room.search.isAtHead && room.search.jump}
+        <Beside
+          {typing}
+          jump={room.search.jump}
+          total={total ?? 0}
+          within={isSeveral ? board.swarm : null}
+        />
+      {/if}
+      {#if hasOthers}
+        <Others
+          others={swarms.filter(({ name }) => name !== board.swarm)}
+          made={page}
+          isAway={isTyped}
+          isUnfolded={room.search.isAtHead ? unfolded.isAtField : isUnfolded}
+          onunfold={() => (unfolded = { isAtRest: true, isAtField: room.search.isAtHead })}
+          isOffline={board.offlineSince !== null && !onlyOut(board, among)}
+          news={room.search.isAtHead ? undefined : news}
+          {instead}
+        />
+      {:else}
+        {#if !room.search.isAtHead}{@render away()}{/if}
+        {@render news()}
+      {/if}
+    </div>
     <NewPostLink href={newPostIn(board.swarm, null)} isPale={!page} isSign={room.search.isAtHead} />
     {#if !isQuiet}<Herself />{/if}
   </header>
@@ -486,6 +551,18 @@
     }
   }
 
+  .behind {
+    display: contents;
+  }
+
+  .line {
+    display: flex;
+    flex: 1;
+    align-items: inherit;
+    gap: 8px;
+    min-width: 0;
+  }
+
   .tall {
     align-items: flex-start;
     height: auto;
@@ -511,6 +588,28 @@
     font-variant-numeric: tabular-nums;
     font-weight: 500;
     white-space: nowrap;
+  }
+
+  .away {
+    height: 30px;
+    padding: 0 9px;
+    border-radius: 8px;
+    color: var(--text-2);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 500;
+    white-space: nowrap;
+
+    &:hover {
+      background: var(--hover);
+      color: var(--text-1);
+    }
+
+    i {
+      margin-left: 4px;
+      color: var(--text-3);
+      font-style: normal;
+    }
   }
 
   p {

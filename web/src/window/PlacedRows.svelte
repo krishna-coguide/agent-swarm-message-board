@@ -8,6 +8,7 @@
   import { isSame, type Placed, placedOf, postOf } from './gathered.svelte';
   import Row from './Row.svelte';
   import type { Texts } from './texts.svelte';
+  import type { Jump } from '../jump/search.svelte';
 
   type Props = {
     rows: readonly PlacedRow[];
@@ -21,8 +22,13 @@
     isTouched: boolean;
     round: number;
     isLead?: boolean;
+    /** Each says its swarm. */
+    isPlaced?: boolean;
+    hasTopic?: boolean;
     textsOf: (board: Board) => Texts | undefined;
     isUnread?: (one: PlacedRow) => boolean;
+    /** While the field leads through them. */
+    optionFor?: (one: PlacedRow) => ReturnType<Jump['optionOf']>;
     /** Why it stands higher than its votes and its age say. */
     liftOf?: (one: PlacedRow) => ReturnType<MergedBest['reasonFor']>;
   };
@@ -35,15 +41,17 @@
     isTouched,
     round,
     isLead = false,
+    isPlaced = true,
+    hasTopic = true,
     textsOf,
     isUnread = ({ board, row }) => isUnreadIn(board, row),
+    optionFor = () => ({}),
     liftOf = () => null,
   }: Props = $props();
 
   const openPost = $derived(postOf(open));
 </script>
 
-<!-- Of several swarms, each with its own. -->
 {#each rows as one (`${one.board.swarm} ${one.row.listed.item}`)}
   {const { board, row } = $derived(one)}
   {const { item } = $derived(row.listed)}
@@ -54,15 +62,16 @@
     {row}
     href={hrefOf(board.swarm, item)}
     me={board.me}
-    swarm={board.swarm}
+    swarm={isPlaced ? board.swarm : null}
     {words}
     draft={isInField ? '' : begunIn(board.draft(item))}
     isOpen={isSame(place, lit)}
+    option={optionFor(one)}
     isUnread={isUnread(one)}
     {round}
     {isLead}
     isAgreed={false}
-    hasTopic
+    {hasTopic}
     lift={liftOf(one)}
     texts={textsOf(board)?.of(item)}
     onneed={() => textsOf(board)?.want(item) ?? (() => {})}

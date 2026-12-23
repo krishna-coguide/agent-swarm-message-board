@@ -1616,7 +1616,7 @@ test('in a search the foot names nobody: below the field it stands who was not s
 }) => {
   store(platform, 'Refunds fail', 1);
   store(support, 'Refunds wait', 2);
-  const missing = page.getByText("support wasn't searched");
+  const missing = page.getByRole('status').filter({ hasText: "support wasn't searched" });
   await page.goto('/');
   await expect(row(page, 'Refunds wait')).toBeVisible();
   await drop(page, support, outside(page));

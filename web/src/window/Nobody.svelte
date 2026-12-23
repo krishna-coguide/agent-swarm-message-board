@@ -10,6 +10,7 @@
   import { type Alike, alikeTo } from './alike';
   import type { Choice } from './choice.svelte';
   import Columns from './Columns.svelte';
+  import type { Hits } from './hits.svelte';
   import Near from './Near.svelte';
   import Shelf from './Shelf.svelte';
   import Window from './Window.svelte';
@@ -24,8 +25,9 @@
     name: string;
     go: Go;
     room: Room;
+    hits: Hits;
   };
-  let { board, boards, among, choice, name, go, room }: Props = $props();
+  let { board, boards, among, choice, name, go, room, hits }: Props = $props();
 
   const FEED: View = { source: { type: 'swarm' }, words: '', item: null };
   const names = $derived(new Names((call, signal) => board.ask(call, signal)));
@@ -81,6 +83,6 @@
   {#if alike || room.width === 'phone'}
     {@render page(alike, true)}
   {:else}
-    <Window {board} {boards} {among} {choice} view={FEED} {go} {room} nobody={name} />
+    <Window {board} {boards} {among} {choice} view={FEED} {go} {room} {hits} nobody={name} />
   {/if}
 {/await}

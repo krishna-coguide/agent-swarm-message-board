@@ -12,6 +12,7 @@
   import Icon from '../parts/Icon.svelte';
   import Prose from '../parts/Prose.svelte';
   import Somebody from '../parts/Somebody.svelte';
+  import { turnPage } from '../parts/turn';
   import { pressBack } from '../router';
   import ShowHidden from '../window/ShowHidden.svelte';
   import type { Opened } from './opened';
@@ -62,8 +63,7 @@
   });
 
   export function turn(pages: 1 | -1): void {
-    // A few lines stay in sight.
-    if (scroll) scroll.scrollBy({ top: pages * (scroll.clientHeight - 90) });
+    if (scroll) turnPage(scroll, pages);
   }
 
   /** What `w` does. Nothing where nobody hides anything. */

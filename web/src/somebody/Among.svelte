@@ -9,6 +9,7 @@
   import { addressAmong, addressOf, goTo, type Page, type View } from '../router';
   import { silentBoard } from '../silent';
   import { Choice } from '../window/choice.svelte';
+  import type { Hits } from '../window/hits.svelte';
   import Window from '../window/Window.svelte';
   import Somebody from './Somebody.svelte';
 
@@ -17,8 +18,9 @@
     page: Extract<Page, { type: 'person' }>;
     together: LiveTogether;
     room: Room;
+    hits: Hits;
   };
-  let { page, together, room }: Props = $props();
+  let { page, together, room, hits }: Props = $props();
   const { swarm, name } = untrack(() => page);
 
   const board = $derived(together.boards.find((board) => board.swarm === swarm));
@@ -30,7 +32,14 @@
   const silence = $derived(together.silent.find((one) => one.swarm === swarm)?.silence ?? null);
   const choice = $derived.by(() => {
     const [of, stood] = [shown, board?.stood];
-    return untrack(() => new Choice(of, stood));
+    return untrack(() => {
+      const made = new Choice(of, stood);
+      if (stood) {
+        made.pressed = stood.pressed;
+        stood.pressed = null;
+      }
+      return made;
+    });
   });
   const view = $derived<View>({ source: { type: 'author', name }, words: '', item: page.item });
 
@@ -52,6 +61,7 @@
     go={(next, history) => goTo(addressAmong(swarm, next), history)}
     {room}
     file={page.file}
+    {hits}
   />
 {:else}
   <Somebody board={shown} among={together.boards} {choice} {name} {room} {silence} />

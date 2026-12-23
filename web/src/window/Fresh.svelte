@@ -21,12 +21,22 @@
   const all = $derived(waiting || (waitingRead > 200 ? 'many' : waitingRead));
   const count = $derived(all === 'many' ? '200+' : all);
   const word = $derived(waiting ? 'new' : 'more');
+
+  /** The next letter still belongs to the search. Else it would be a key, and could vote. On a phone the
+   * keyboard goes: it lies over what has come, and an iPhone may leave the caret where it is. */
+  function keepCaret(event: MouseEvent & { currentTarget: Element }): void {
+    const field = document.activeElement;
+    if (!(field instanceof HTMLElement && field.matches('search input'))) return;
+    if (event.currentTarget.closest('[data-width=phone]')) field.blur();
+    else event.preventDefault();
+  }
 </script>
 
 <button
   class={{ fresh: true, more: !waiting, wide: isShort && isRoomy }}
   data-key="n"
   aria-label="{count} {word}"
+  onmousedown={keepCaret}
   onclick={letIn}
 >
   <!-- From where she stands the way to what is not new can lead up or down. -->

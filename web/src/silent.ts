@@ -17,6 +17,7 @@ const LIST: List = {
   letInUnopened: () => {},
   more: () => {},
   news: 0,
+  newsHere: 0,
   newRows: [],
   isNew: () => false,
   isOnlyFollowed: () => false,

@@ -145,7 +145,7 @@ test('beside the strip the glass opens the field at the head of a list, and "Sto
   await expect(rows(page)).toHaveText([/New release/]);
   await page.getByRole('button', { name: 'Search' }).click();
   const list = page.locator('section.list');
-  const field = list.getByRole('textbox', { name: 'Search' });
+  const field = list.getByRole('combobox', { name: 'Search' });
   await expect(field).toBeFocused();
   await expect(page).toHaveURL('/s/atlas/');
   await page.keyboard.type('new');

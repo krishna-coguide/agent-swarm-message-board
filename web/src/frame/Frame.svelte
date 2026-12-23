@@ -13,6 +13,10 @@
     /** The cursor is to go into the field, until it is there. */
     isAsked: boolean;
     onfocus: () => void;
+    /** The cursor goes back into the field, whose words stay. */
+    goOn: () => void;
+    /** Where the letters lead. */
+    jump?: Jump;
   };
 
   export type Room = {
@@ -37,8 +41,9 @@
   import { followClock, setNow } from '../parts/clock.svelte';
   import { isFieldAwaited, isForInput, isTyping } from '../parts/keys';
   import { followOver, layOver, liesOver } from '../parts/over';
-  import { type Go, goTo, returnTo, topicsBefore, type View } from '../router';
+  import { type Go, goTo, type View } from '../router';
   import type { Renewing } from '../door/renewal';
+  import type { Jump } from '../jump/search.svelte';
   import type { SigningOut } from '../signOut';
   import Find, { type Finding } from './Find.svelte';
   import { followKeyboard } from './keyboard';
@@ -81,6 +86,8 @@
     invite?: Snippet;
     /** The field "Search" belongs to the page. On the phone it then stands above the bar. */
     finding?: Finding;
+    /** Where the letters in the field lead. */
+    jump?: Jump;
     /** Without the ground and the edge of a sheet, for a page that brings its own. */
     isBare?: boolean;
     /** The page grows out of the door, which is still seen under it. The side comes a little later. */
@@ -104,6 +111,7 @@
     onnewpost,
     invite,
     finding,
+    jump,
     isBare = false,
     isComing = false,
     children,
@@ -168,6 +176,10 @@
   /** Where she was when she began to search. */
   let cameFrom: string | null = null;
   const here = () => location.pathname + location.search;
+  // The page with a field of its own hears her letters itself, and "Search posts" can lead out of it.
+  $effect(() => {
+    if (finding?.words) cameFrom = here();
+  });
 
   /** On the middle widths one searches at the head of what stands there. The side would lie over it. */
   function ask(): void {
@@ -191,9 +203,7 @@
     isEmpty = false;
     // She has been on the same page all the time.
     if (finding) return;
-    const topics = cameFrom === null && isCommon ? topicsBefore() : null;
-    if (topics) returnTo(topics);
-    else if (cameFrom === null) go({ ...FEED, item: view?.item ?? null }, 'push');
+    if (cameFrom === null) go({ ...FEED, item: view?.item ?? null }, 'push');
     else if (cameFrom !== here()) goTo(cameFrom, 'push');
   }
 
@@ -222,9 +232,13 @@
   // She came on typing, out of the field of the page before.
   onMount(() => {
     if (!isFinding || !isFieldAwaited()) return;
+    goOn();
+  });
+
+  function goOn(): void {
     if (isStrip) isAsked = true;
     else side?.find();
-  });
+  }
 
   let side = $state<Side>();
   let keys = $state<Keys>();
@@ -236,7 +250,7 @@
   });
 
   function hearClick(event: MouseEvent) {
-    const { target, ctrlKey, metaKey, shiftKey } = event;
+    const { target } = event;
     if (!(target instanceof Element)) return;
     // Beside the lists that lie over the page.
     if (width !== 'phone' && !target.closest('nav')) isUnfolded = false;
@@ -248,7 +262,17 @@
       finding?.hear('');
       history.back();
     }
-    const row = target.closest<HTMLAnchorElement>('.frame > :not(main) a');
+    enter(event, '.frame > :not(main) a:not([data-place])');
+  }
+
+  /** What was found lets in what waits there, as with Enter. Every row and pill that the search adds for a place
+   * or a member carries `data-place`: without it nothing is let in, and nobody would notice. Not on the way down:
+   * a press that is not for the row under it is stopped there (`onlyWhatLayThere`). And not at the window: there
+   * the router hears it first, and with the page it leads away from this frame is gone. */
+  const hearPlace = (event: MouseEvent) => enter(event, 'a[data-place]');
+
+  function enter({ target, ctrlKey, metaKey, shiftKey }: MouseEvent, rows: string) {
+    const row = target instanceof Element && target.closest<HTMLAnchorElement>(rows);
     // With one of these keys it opens elsewhere.
     if (row && !ctrlKey && !metaKey && !shiftKey) onenter?.(new URL(row.href));
   }
@@ -288,7 +312,7 @@
   onclickcapture={hearClick}
   onpopstate={() => (isEmpty = false)}
 />
-<svelte:document onvisibilitychange={comeBack} />
+<svelte:document onvisibilitychange={comeBack} onclick={hearPlace} />
 
 <div
   class={{
@@ -324,6 +348,7 @@
       {onnewpost}
       {invite}
       {finding}
+      {jump}
       bind:isUnfolded
     />
   {/if}
@@ -340,6 +365,8 @@
         leave,
         isAsked,
         onfocus: () => (isAsked = false),
+        goOn,
+        jump,
         isAtHead: isStrip && (isEmpty || isFinding || Boolean(finding?.words)),
       },
     })}
@@ -353,6 +380,9 @@
           hear={finding.hear}
           press={finding.press}
           below={finding.below}
+          {jump}
+          isPhone
+          hasRows={false}
         />
       </div>
     {/if}

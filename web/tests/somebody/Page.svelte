@@ -10,6 +10,7 @@
   import { Choice } from '../../src/window/choice.svelte';
   import Nobody from '../../src/window/Nobody.svelte';
   import Window from '../../src/window/Window.svelte';
+  import { findIn } from '../window/finding';
   import type { ScriptedBoard } from '../window/scripted.svelte';
 
   let { board, isCommon }: { board: ScriptedBoard; isCommon: boolean } = $props();
@@ -23,6 +24,7 @@
     return board.list(view.source, '').rows === 'gone' ? view.source.name : null;
   });
   const choice = untrack(() => new Choice(board));
+  const hits = untrack(() => findIn(board, () => view));
   $effect(() => followLinks((next) => (url = next)));
 
   const go: Go = (view, history) => {
@@ -61,13 +63,14 @@
             name={nobody}
             {go}
             {room}
+            {hits}
           />{/key}
       {:else if view.source.type === 'author' && !view.words && view.item === null}
         {#key view.source.name}
           <Somebody {board} among={[board]} {choice} name={view.source.name} {room} />
         {/key}
       {:else}
-        <Window {board} boards={[board]} among={[board]} {choice} {view} {go} {room} />
+        <Window {board} boards={[board]} among={[board]} {choice} {view} {go} {room} {hits} />
       {/if}
     {/snippet}
   </Frame>

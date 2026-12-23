@@ -4,91 +4,127 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import type { PlacedRow } from '../board/board';
-  import type { FoundInAll } from './foundInAll.svelte';
-  import { leading, ratingOf } from './members';
+  import type { Place } from '../jump/places';
+  import Places from '../jump/Places.svelte';
+  import type { Hits } from './hits.svelte';
+  import { ratingOf } from './members';
   import Near from './Near.svelte';
+  import SearchLine from './SearchLine.svelte';
 
   type Props = {
-    found: FoundInAll;
-    words: string;
-    /** The field stands in the place of the head, so the head stands here. */
-    isAtHead: boolean;
-    rows: Snippet<[some: readonly PlacedRow[], searched: string]>;
+    hits: Hits;
+    /** The open swarm. Null where all of hers are. */
+    swarm: string | null;
+    /** No head above the rows says her word, or the one that is nowhere. */
+    isHeadless: boolean;
+    /** `isOld`: for the letters before, and the field does not lead there. */
+    rows: Snippet<[some: readonly PlacedRow[], searched: string, isOld: boolean]>;
   };
-  let { found, words, isAtHead, rows }: Props = $props();
+  let { hits, swarm, isHeadless, rows }: Props = $props();
 
-  const NUMBERS = ['three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
-
-  const { apart, groups, lone } = $derived(found);
-  const { word } = $derived(found.searching);
-  const members = $derived.by(() => {
-    if (apart && !lone) return [];
-    return lone ? (found.members ?? []) : leading(found.members ?? [], word);
-  });
-  /** Never why: that stands at the side. */
-  const missing = $derived.by(() => {
-    const { missing } = found;
-    if (missing.length === 0) return null;
-    if (missing.length === 1) return `${missing[0]} wasn't searched`;
-    if (missing.length === 2) return `${missing.join(' and ')} weren't searched`;
-    return `${NUMBERS[missing.length - 3] ?? missing.length} swarms weren't searched`;
-  });
+  const { stands, words, jump, about, searched } = $derived(hits);
+  const list = $derived(jump.list);
+  const apart = $derived(stands?.isSaid ? stands.apart : null);
+  const places = $derived(list?.places ?? []);
+  const members = $derived(stands?.members ?? []);
+  /** While the posts of the same letter come nothing is old. */
+  const typedBefore = $derived(stands?.isOld && stands.typed !== words ? stands.typed : null);
+  const hasRows = $derived(places.length + members.length > 0);
+  /** With several swarms one of them can always be late. Inside one it is said beside the way out of that
+   * search (`OneOrAll`). */
+  const hasLine = $derived(swarm === null && searched.names.length > 1 && hits.keepsLine);
+  const near = $derived(apart ? [...(stands?.others ?? []), ...(stands?.near ?? [])] : []);
+  /** In the order in which they came, for so the arrows go through them. */
+  const runsOf = (late: readonly Place[]) =>
+    late.reduce<Place[][]>((runs, place) => {
+      const last = runs.at(-1);
+      const isNext = last && (last[0]?.kind === 'member') === (place.kind === 'member');
+      return isNext ? [...runs.slice(0, -1), [...last, place]] : [...runs, [place]];
+    }, []);
+  const above = $derived(list?.above ?? 0);
+  const runsAbove = $derived(runsOf((list?.late ?? []).slice(0, above)));
+  const runsBelow = $derived(runsOf((list?.late ?? []).slice(above)));
+  /** Below the last of those who stand above it. */
+  const showPosts = $derived(
+    list?.below === 'unasked' && list.above !== null ? () => jump.showPosts() : undefined,
+  );
+  const boardOf = (swarm: string) => searched.boards.find((board) => board.swarm === swarm);
+  const ratingIn = ({ name, swarm }: Place) => {
+    const board = boardOf(swarm);
+    return board && ratingOf(board, name);
+  };
 </script>
 
-{#snippet nowhere()}
-  <p role="status">
-    {#if missing}
-      <span>{apart?.line},</span> <span>but {missing}</span>
-    {:else}
-      {apart?.line}
-    {/if}
-  </p>
+{#snippet found(places: readonly Place[], members: readonly Place[], onposts?: () => void)}
+  <Places
+    typed={words}
+    {typedBefore}
+    {places}
+    {members}
+    {swarm}
+    {about}
+    hrefOf={(place) => jump.hrefOf(place)}
+    optionOf={(goal) => jump.optionOf(goal)}
+    {onposts}
+  />
 {/snippet}
 
-{#snippet near(some: FoundInAll['topics'])}
-  {#each some as { board, topic } (`${board.swarm} ${topic.name}`)}
-    <Near swarm={board.swarm} source={{ type: 'topic', name: topic.name }} isPlaced />
+{#snippet runs(all: readonly Place[][], onposts?: () => void)}
+  {#each all as run, at (at)}
+    {const isMembers = $derived(run[0]?.kind === 'member')}
+    {@render found(
+      isMembers ? [] : run,
+      isMembers ? run : [],
+      at === all.length - 1 ? onposts : undefined,
+    )}
   {/each}
 {/snippet}
 
-{#if found.isOffline}
-  {#if !found.isTooOld}
-    <p>{found.isDropped ? 'The search starts when the connection is back' : missing}</p>
+{#if hits.isOffline}
+  {#if !hits.isTooOld}
+    <p>{hits.isDropped ? 'The search starts when the connection is back' : hits.saysMissing[0]}</p>
   {/if}
-{:else if groups}
-  {#if isAtHead && apart && apart.head !== words}<h2>{apart.head}</h2>{/if}
-  {#if apart && !lone}{@render nowhere()}{/if}
-  {#if found.hasLine}
-    <!-- It keeps its place while somebody may still answer. -->
-    <p role="status">{missing ?? '\u00a0'}</p>
+  {@render found(places, [])}
+{:else}
+  {#if hasLine}
+    <!-- It keeps its place, whoever answers when. -->
+    <SearchLine texts={hits.lines} />
   {/if}
-  {#if members.length && (!lone || found.isRested)}
-    <div class={lone ? 'lone' : 'members'}>
-      {#each members as { board, name } (`${board.swarm} ${name}`)}
-        <Near
-          swarm={board.swarm}
-          source={{ type: 'author', name }}
-          rating={ratingOf(board, name)}
-          letters={lone ? 0 : word.length}
-          isPlaced
-        />
-      {/each}
-    </div>
+  {@render found(places, members, runsAbove.length ? undefined : showPosts)}
+  {@render runs(runsAbove, showPosts)}
+  {#if apart}
+    <!-- Below a row the sentence alone would be about the row. -->
+    {#if isHeadless && (hasRows || apart.head !== words)}<h2 class="word">{apart.head}</h2>{/if}
+    <p role="status">
+      {#if hits.saysMissing.length && !hasRows}
+        <span>{apart.line},</span> <span>but {hits.saysMissing[0]}</span>
+      {:else}
+        {apart.line}
+      {/if}
+    </p>
   {/if}
-  {#if lone && found.isRested}
-    {@render near(found.topics)}
-    {@render nowhere()}
-    {@render near(found.topicsNear)}
-  {/if}
-  {#each groups as { name, rows: some } (name)}
+  {#each stands?.groups ?? [] as { name, rows: some } (name)}
     {#if name}<h2>{name}</h2>{/if}
-    {@render rows(some, name || words)}
+    {@render rows(some, name || (stands?.typed ?? words), typedBefore !== null)}
   {/each}
+  {#each near as place (`${place.kind} ${place.swarm} ${place.name}`)}
+    <Near
+      swarm={place.swarm}
+      source={{ type: place.kind === 'member' ? 'author' : 'topic', name: place.name }}
+      rating={place.kind === 'member' ? ratingIn(place) : null}
+      isPlaced={searched.isInAll}
+      href={jump.hrefOf(place)}
+      option={typedBefore === null ? jump.optionOf(place) : {}}
+    />
+  {/each}
+  {@render runs(runsBelow)}
 {/if}
 
 <style>
-  .members {
-    margin-bottom: 20px;
+  .word {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   /* The second half stands whole on the next line if it has no room. */

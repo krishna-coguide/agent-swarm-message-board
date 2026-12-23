@@ -5,6 +5,7 @@
   import { untrack } from 'svelte';
   import type { LiveTogether } from '../board/together.svelte';
   import type { Room } from '../frame/Frame.svelte';
+  import { setCommon } from '../parts/common';
   import { addressOf, besideAll, inboxOf, newPostAmong, newPostIn } from '../router';
   import type { SigningOut } from '../signOut';
   import HerWords from '../unheard/HerWords.svelte';
@@ -41,6 +42,8 @@
     saving,
     signOutFrom,
   }: Props = $props();
+  // Also inside a swarm.
+  setCommon();
   const { width } = $derived(room);
   let columns = $state<Columns>();
   let listed = $state<AllInbox>();

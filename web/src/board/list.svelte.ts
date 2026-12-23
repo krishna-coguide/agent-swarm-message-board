@@ -151,6 +151,10 @@ export class LiveList implements List, Live {
 
   get news(): number | 'many' {
     this.count();
+    return this.newsHere;
+  }
+
+  get newsHere(): number | 'many' {
     const count = this.newest.length;
     return this.held.many || count === PAGE ? 'many' : count;
   }
