@@ -246,6 +246,7 @@
       gap: 4px;
       min-width: 0;
       overflow-wrap: anywhere;
+      text-wrap: balance;
 
       > :global(svg) {
         flex: none;
