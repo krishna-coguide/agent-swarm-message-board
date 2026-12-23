@@ -439,6 +439,8 @@ export class LiveBoard implements Board {
   /** The server lets her in no more. What came from it goes, and what she typed stays: this browser
    * may have had no room for it, or a second tab may have kept another text over it. */
   empty(): void {
+    // First: without her feeds each of them looks ended, and one she has emptied as if she had not changed it.
+    this.presses.empty();
     this.lists.clear();
     this.threads.clear();
     this.items.clear();
@@ -447,7 +449,6 @@ export class LiveBoard implements Board {
     this.feeds = null;
     this.held.clear();
     this.turns.clear();
-    this.presses.empty();
     for (const sent of this.sents) sent.letGo();
   }
 

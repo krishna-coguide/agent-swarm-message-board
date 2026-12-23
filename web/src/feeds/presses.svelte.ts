@@ -79,7 +79,7 @@ export class Presses {
 
   /** The server lets her in no more, for now or for good. What came from it goes, her words stay. */
   empty(): void {
-    for (const [, sentence] of this.all.entries()) sentence.askAnew();
+    for (const [, sentence] of this.all.entries()) sentence.sentAway();
   }
 
   /** Somebody else is here now, and nothing of hers goes out any more. */
@@ -107,6 +107,10 @@ export class OpenSentence {
   private where: () => unknown = () => null;
   private pressedAt: unknown = null;
   private wasLeft = false;
+  /** Her page goes because the server lets her in no more. A moment later she may be here again, and what
+   * she has changed has to be too. Not state: while a component goes, Svelte gives the value from before
+   * what made it go. */
+  private keepsHers = false;
   private hasNames = false;
   private questions = new AbortController();
   private pressing: Promise<undefined> = Promise.resolve(undefined);
@@ -136,7 +140,7 @@ export class OpenSentence {
   attend(onkept: OnKept, where: () => unknown = () => null): () => void {
     // Hours can lie between, if a press waited for the line.
     if (this.wasLeft) this.askAnew();
-    this.wasLeft = false;
+    this.wasLeft = this.keepsHers = false;
     this.onkept = onkept;
     this.where = where;
     const stop = this.name === null ? this.begun.listen() : () => {};
@@ -145,12 +149,16 @@ export class OpenSentence {
       this.onkept = null;
       this.shaping.isClosing = false;
       this.wasLeft = true;
-      // The page goes too when the server lets her in no more, and a moment later she may be here again.
-      if (!this.running && this.board.feeds) this.drop(this);
+      if (!this.running && !this.keepsHers) this.drop(this);
     };
   }
 
-  askAnew(): void {
+  sentAway(): void {
+    this.keepsHers = this.shaping.isChanged;
+    this.askAnew();
+  }
+
+  private askAnew(): void {
     this.hasNames = false;
     this.shaping.askAnew();
     this.offered.askAnew();

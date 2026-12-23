@@ -563,6 +563,21 @@ test('changed and not kept, the page asks before it is closed, and no longer onc
   expect(await asks(page)).toBe(false);
 });
 
+test('sent away and let in again, as after a new password in another tab: what she has changed is there', async ({
+  page,
+  server,
+}) => {
+  await open(page, server);
+  await place(page).locator('[data-word]', { hasText: 'kestrel' }).hover();
+  await button(page, 'Take kestrel out').click();
+  server.turnOut({ code: 'bad_credential' });
+  server.refusal = null;
+  await expect(sentence(page)).toHaveAccessibleName(/releases.*kestrel/);
+  await sentence(page).click();
+  await expect(line(page)).toContainText('No longer kestrel.');
+  await expect(button(page, 'Keep')).toBeVisible();
+});
+
 /** Pointing asks, pressing answers. */
 async function end(page: Page): Promise<void> {
   await button(page, 'End this feed').hover();
