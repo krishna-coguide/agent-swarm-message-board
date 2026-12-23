@@ -160,9 +160,7 @@
     const isMoved =
       caret.index === spot.index && !caret.isWords && !spot.isWords && caret.offset >= spot.offset;
     const [next] = replaced(pieces, spot, spot, words, files);
-    followText();
     put(next, isMoved ? { ...caret, offset: caret.offset + words.length } : caret);
-    followText();
   }
 
   /** So that this one is told. Where the name stands in the text already, only the `@` is missing. */
@@ -178,9 +176,8 @@
   /** Where she was when she chose the last ones. */
   let left: Moment | null = null;
 
-  /** One change after the other: before one that is made elsewhere than the last. Two at once look like
-   * one large one, and the file would come in behind it. Not with each letter: whoever corrects a word
-   * would leave the place in the middle of it. */
+  /** One change after the other, or what she has typed below a file would seem to stand above it. Not with
+   * each letter: whoever corrects a word would leave the place in the middle of it. */
   function followText(): void {
     for (const place of waiting) {
       place.at = placeAfter(place.text, text, place.at);
@@ -343,7 +340,6 @@
 
   function takeOut(index: number): void {
     const name = pieces.files[index]?.name;
-    followText();
     put(...without(pieces, index));
     if (name !== undefined) uploads.takeOut?.(name);
   }
@@ -399,10 +395,7 @@
     hearOfText();
     const now = moment();
     const { start, end } = steps.now;
-    if (now.start !== start || now.end !== end) {
-      followText();
-      steps.moved(now);
-    }
+    if (now.start !== start || now.end !== end) steps.moved(now);
     kind = 'other';
     isNewLine = false;
   }
