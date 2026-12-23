@@ -14,7 +14,13 @@ import { isOtherPhoto, type Remark, withoutPlace } from './place';
 import type { File as Kept } from '../wire';
 
 /** The part of a draft that is needed here. The bytes are never kept in the browser. */
-type Holder = { body: string; files: readonly DraftFile[]; catchUp(): boolean };
+type Holder = {
+  body: string;
+  files: readonly DraftFile[];
+  /** Null while nothing stands in it. */
+  readonly changedAt: number | null;
+  catchUp(): boolean;
+};
 
 export type UploadState =
   | 'waiting'
@@ -31,6 +37,9 @@ export type UploadState =
 
 /** What the files of a text need that has no place yet, or can get another one. */
 export type Moving = {
+  /** For a file that is chosen now. Asked once it is read: whether anybody is still in of those who are
+   * now. If nothing else was begun by then, the text begins with it and is theirs alone. */
+  begin(): () => boolean;
   /** Until no other tab has bytes that are still to go up. */
   othersDone(): Promise<void>;
   /** Whether this page has such bytes. */
@@ -338,7 +347,8 @@ export class Uploads {
   private wanted = $state.raw<readonly string[]>([]);
   /** The names of those that were taken out. */
   private free: readonly string[] = [];
-  /** Chosen, and still being read. They have no place in the text yet, and the text waits for them. */
+  /** Chosen, and still being read. They have no place in the text yet, and the text waits for them.
+   * If it is sent, thrown away or left for good meanwhile they go with it: see `drop`. */
   adding = $state.raw<readonly { upload: { name: string }; state: 'waiting' }[]>([]);
 
   constructor(
@@ -368,6 +378,11 @@ export class Uploads {
   /** Nothing is on its way or in the way: it can be posted. */
   readonly isReady = $derived.by(() => this.list.every(({ state }) => state === 'there'));
 
+  /** She has begun this text, though nothing stands in it yet, and what she has chosen for it stays. */
+  get isAdding(): boolean {
+    return this.adding.length > 0;
+  }
+
   /** They wait until another window or agent of hers is closed. */
   get isCrowdedOut(): boolean {
     return this.uplink?.isCrowdedOut ?? false;
@@ -386,14 +401,18 @@ export class Uploads {
     });
   }
 
-  /** Gives the files back under the names they have in this text. They go up once it has their lines. */
+  /** Gives the files back under the names they have in this text. They go up once it has their lines.
+   * None if the text they were chosen for is gone by then. */
   async add(files: readonly File[]): Promise<Upload[]> {
     const read = files.map(({ name }) => ({ upload: { name }, state: 'waiting' as const }));
+    const isHers = this.moving?.begin();
     this.adding = [...this.adding, ...read];
     const chosen = await Promise.all(files.map(asSent));
-    this.adding = this.adding.filter((file) => !read.includes(file));
     // Meanwhile she can have gone on in another tab, and the lines go into the text of now.
     this.draft.catchUp();
+    const isDropped = !read.every((file) => this.adding.includes(file));
+    this.adding = this.adding.filter((file) => !read.includes(file));
+    if (isDropped || isHers?.() === false) return [];
     return chosen.map((file) => {
       const isTaken = (name: string) => this.names.includes(name) && !this.free.includes(name);
       const name = fileNameFor(file.source.name, isTaken, LIMITS.title_max_chars);
@@ -402,6 +421,22 @@ export class Uploads {
       this.had = [...this.had.filter((other) => other.name !== name), upload];
       return upload;
     });
+  }
+
+  /** Where no field does it: below all that stands in the text now. */
+  append(added: readonly Upload[]): void {
+    if (added.length === 0) return;
+    const { draft } = this;
+    const { texts, files } = splitPieces(draft.body, this.names);
+    const lines = added.map(({ name, isPicture }) => ({ name, words: isPicture ? '' : null }));
+    const all = [...files, ...lines];
+    draft.body = joinPieces({ texts: [...texts, ...lines.map(() => '')], files: all });
+    this.keep(all.map(({ name }) => name));
+  }
+
+  /** The text is gone, and nothing that is still being read comes into the next one. */
+  drop(): void {
+    this.adding = [];
   }
 
   /** Its line is out of the text, and a new file may have its name. Until then undo finds it. One
@@ -442,10 +477,12 @@ export class Uploads {
     this.had = this.had.filter(isSame);
     this.hold(splitPieces(body, this.names).files.map(({ name }) => name));
     if (body === '') this.had = [];
+    if (this.draft.changedAt === null) this.drop();
   }
 
   /** The text is on its way, and the next one begins without its files. */
   startAnew(): void {
+    this.drop();
     this.had = [];
     this.wanted = [];
     this.draft.files = [];
@@ -495,9 +532,10 @@ export class Uploads {
     this.hearBytes();
   }
 
-  /** Reactive. Those that only this page has, and that are not even going up. */
+  /** Reactive. Those that only this page has, and that are not even going up, or are still being read. */
   get unkept(): 'file' | 'files' | null {
-    const { length } = this.uplink ? [] : this.list.filter(({ upload }) => upload.source !== null);
+    const here = this.uplink ? [] : this.list.filter(({ upload }) => upload.source !== null);
+    const length = here.length + this.adding.length;
     return length > 1 ? 'files' : length ? 'file' : null;
   }
 

@@ -212,3 +212,163 @@ for (const last of ['the hash of a file', 'her words'] as const) {
     await expect(send(one)).toBeEnabled();
   });
 }
+
+// One pixel.
+const PHOTO = {
+  name: 'photo.png',
+  mimeType: 'image/png',
+  buffer: Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    'base64',
+  ),
+};
+
+/** She chooses a photo in her reply, and the page is not done with it before `read`. */
+async function choosePhoto(
+  page: Page,
+  choose = () => page.locator('input[type=file]').setInputFiles(PHOTO),
+) {
+  const gate = await page.evaluateHandle(() => {
+    const look = window.createImageBitmap;
+    const [asked, done] = [Promise.withResolvers<null>(), Promise.withResolvers<null>()];
+    window.createImageBitmap = async (file: ImageBitmapSource) => {
+      await asked.promise;
+      return look(file).finally(() => setTimeout(() => done.resolve(null)));
+    };
+    const read = () => {
+      asked.resolve(null);
+      return done.promise;
+    };
+    return { read };
+  });
+  await choose();
+  await expect(page.getByText('photo.png is on its way.')).toBeVisible();
+  return { read: () => gate.evaluate(({ read }) => read()) };
+}
+
+const photo = (page: Page) => page.getByRole('figure', { name: 'photo.png' });
+
+test('a photo that is still being read when she goes on stands below her words of now', async ({
+  tabs,
+}) => {
+  const { server, one, other } = tabs;
+  await reply(one).fill('Since noon');
+  const { read } = await choosePhoto(one);
+  await one.getByRole('link', { name: 'New post' }).first().click();
+  await expect(reply(one)).toHaveCount(0);
+  await reply(other).fill('Since noon, and again at two');
+  await read();
+  await one.goBack();
+  await expect(photo(one)).toBeVisible();
+  await expect(reply(one).first()).toHaveValue('Since noon, and again at two');
+  await expect(photo(other)).toBeVisible();
+  await reply(one).first().press('End');
+  await one.keyboard.type('.');
+  await send(one).click();
+  await expect
+    .poll(() => server.items.at(-1)?.body)
+    .toBe('Since noon, and again at two.\n\n![](<photo.png>)');
+});
+
+for (const end of ['sent in the other tab', 'thrown away'] as const)
+  test(`a photo that is still being read does not come into the next reply: ${end}`, async ({
+    tabs,
+  }) => {
+    const { server, one, other } = tabs;
+    await reply(one).fill('Since noon');
+    const { read } = await choosePhoto(one);
+    await one.getByRole('link', { name: 'New post' }).first().click();
+    if (end === 'thrown away') {
+      await one.goBack();
+      await one.getByRole('button', { name: 'Throw it away' }).click();
+      await read();
+      await expect(one.getByText('Thrown away.')).toBeVisible();
+    } else {
+      await send(other).click();
+      await expect.poll(() => server.items.at(-1)?.body).toBe('Since noon');
+      await read();
+      await one.goBack();
+    }
+    await expect(reply(one)).toHaveValue('');
+    await expect(photo(one)).toHaveCount(0);
+    expect(await one.evaluate(() => Object.keys(localStorage).join())).not.toContain('/draft/');
+  });
+
+test('a photo without a word stays with the comment it answers when she goes on while it is read', async ({
+  tabs,
+}) => {
+  const { server, one } = tabs;
+  const comment = server.store('pip', 1, 'Which build is it?');
+  await one.getByRole('button', { name: 'Reply to pip' }).click();
+  const { read } = await choosePhoto(one);
+  await one.getByRole('link', { name: 'New post' }).first().click();
+  await expect(reply(one)).toHaveCount(0);
+  await one.goBack();
+  await read();
+  await expect(photo(one)).toBeVisible();
+  await send(one).click();
+  await expect
+    .poll(() => server.calls.findLast((call) => call.type === 'comment'))
+    .toMatchObject({ to: comment.item, body: '![](<photo.png>)' });
+});
+
+test('a post that begins with a photo stays in its topic when she goes on while it is read', async ({
+  tabs,
+}) => {
+  const { server, one } = tabs;
+  const goTo = (topic: string) =>
+    one.evaluate((topic) => void navigation.navigate(`/s/atlas/new?topic=${topic}`), topic);
+  await goTo('release');
+  const { read } = await choosePhoto(one);
+  await goTo('exports');
+  await read();
+  await expect(photo(one)).toBeVisible();
+  await one.getByRole('textbox', { name: 'Title' }).fill('What customers see');
+  await one.getByRole('button', { name: /^Post/ }).click();
+  await expect
+    .poll(() => server.calls.findLast((call) => call.type === 'post'))
+    .toMatchObject({ topics: ['release'], new_topics: [], body: '![](<photo.png>)' });
+});
+
+/** The first room has no button for it. */
+const paste = (page: Page) =>
+  page.locator('textarea:focus').evaluate(
+    (field, { name, mimeType, base64 }) => {
+      const bytes = Uint8Array.from(atob(base64), (letter) => letter.charCodeAt(0));
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(new File([bytes], name, { type: mimeType }));
+      field.dispatchEvent(
+        new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
+      );
+    },
+    { ...PHOTO, buffer: null, base64: PHOTO.buffer.toString('base64') },
+  );
+
+test('in the first room too it stays with the comment, also if somebody speaks before she is back', async ({
+  page,
+}) => {
+  const server = new Server();
+  server.store('heron', null, 'Good morning').body = '';
+  const comment = server.store('pip', 1, 'Which build is it?');
+  await server.open(page);
+  await page.clock.install();
+  await page.goto('/s/atlas/');
+  const room = page.getByRole('region', { name: 'First morning' });
+  await expect(room.getByRole('textbox', { name: 'Reply to pip' })).toBeVisible();
+  await room.getByRole('textbox').first().focus();
+  const { read } = await choosePhoto(page, () => paste(page));
+  await page.evaluate(() => void navigation.navigate('/s/atlas/new'));
+  await expect(room).toHaveCount(0);
+  server.store('moss', 1, 'Good morning, all');
+  await page.goBack();
+  // Each sentence stands for some seconds before the next one comes.
+  await expect(room).toBeVisible();
+  await page.clock.fastForward(10_000);
+  await room.getByRole('textbox', { name: 'Reply to moss' }).pressSequentially('This');
+  await read();
+  await expect(photo(page)).toBeVisible();
+  await room.getByRole('button', { name: 'Reply', exact: true }).click();
+  await expect
+    .poll(() => server.calls.findLast((call) => call.type === 'comment'))
+    .toMatchObject({ to: comment.item, body: 'This\n\n![](<photo.png>)' });
+});

@@ -118,7 +118,8 @@
     if (topic === null || chosen.includes(topic) || chosen.length >= LIMITS.post_max_topics)
       return null;
     if (draft.awaitsPlace) return null;
-    return draft.title || draft.body ? here : topic;
+    // A file that is still being read is hers too, though nothing says so in the text yet.
+    return isBegun(draft) || desk.uploads.isAdding ? here : topic;
   }
 
   const isLocked = $derived(sent !== undefined && sent.state.type !== 'refused');
@@ -521,6 +522,7 @@
     const place = desk.placeless?.place;
     const { topics } = text;
     const after = desk.placeless && nextIn;
+    desk.uploads.drop();
     change(NOTHING);
     isBehind = false;
     comesNext(after);

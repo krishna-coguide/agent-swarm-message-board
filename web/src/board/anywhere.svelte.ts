@@ -185,6 +185,15 @@ export class Anywhere implements Shelf, Moving {
 
   // Of its files.
 
+  begin(): () => boolean {
+    const names = swarms();
+    return () => {
+      const left = names.filter(isIn);
+      if (this.names.length === 0) this.names = left;
+      return left.length > 0;
+    };
+  }
+
   async othersDone(): Promise<void> {
     // It would wait for itself.
     if (!this.letGo) await navigator.locks.request(this.lock, () => {});
