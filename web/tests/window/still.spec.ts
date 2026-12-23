@@ -1070,6 +1070,34 @@ test('under a post without a text its votes and comments are seen', async ({ dan
 
 test.describe('by finger and by mouse', () => {
   test.use({ hasTouch: true });
+
+  test('on the phone the field folds with the reply that is sent by finger, not after it', async ({
+    dana,
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await dana.open(`?item=${CHECKOUT}`);
+    await dana.post.getByRole('textbox').tap();
+    await page.keyboard.type('I look at it now.');
+    const form = dana.post.locator('form');
+    const opened = (await form.boundingBox())?.height;
+    // The arrow is off once it has sent, and the browser takes the focus from it. If the field folded
+    // only then, the reply would have been painted above it and would slide.
+    const before = form.evaluate(
+      (form) =>
+        new Promise((see) => {
+          const look = ({ target }: Event) => {
+            if (target instanceof HTMLButtonElement) see(form.getBoundingClientRect().height);
+          };
+          form.addEventListener('focusout', look, { capture: true });
+        }),
+    );
+    await dana.post.getByRole('button', { name: 'Reply', exact: true }).tap();
+    await expect(dana.post.getByRole('article').getByText('I look at it now.')).toBeVisible();
+    await expect.poll(async () => (await form.boundingBox())?.height).toBeLessThan(opened ?? 0);
+    expect(await before).toBe((await form.boundingBox())?.height);
+  });
+
   for (const hand of ['finger', 'mouse'])
     for (const [name, texts] of [
       ['Throw it away', ['The first one.', 'The last one.']],
