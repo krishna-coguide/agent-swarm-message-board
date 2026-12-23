@@ -8,6 +8,7 @@
   import type { Room } from '../frame/Frame.svelte';
   import { FOLLOWING } from '../frame/leads';
   import { getNow } from '../parts/clock.svelte';
+  import { sleeps } from '../parts/sleeps';
   import { addressOf, goTo, newPostIn, type View } from '../router';
   import { wayToHers } from '../somebody/wayToHers';
   import { wayBack } from '../somebody/way';
@@ -161,7 +162,7 @@
     isOpened = false;
   }
 
-  async function openSentence(at: 'sentence' | 'plus' | 'more', isPressed = true): Promise<void> {
+  async function openSentence(at: 'sentence' | 'plus' | 'more', takesKeys = true): Promise<void> {
     if (isFollowing) {
       // It begins with what she follows now, and so does the list.
       reading.catchUp();
@@ -172,7 +173,7 @@
     isOpened = true;
     await tick();
     // A finger would get a keyboard.
-    if (isPressed && !isTouched) listed?.toSentence();
+    if (takesKeys && !isTouched) listed?.toSentence();
   }
   let isTouched = false;
 
@@ -206,8 +207,11 @@
   );
   const coming = new AbortController();
   onDestroy(() => coming.abort());
-  // There is no list to read then: the sentence stands open with the names to choose from.
-  void once(() => followsNothing || null, coming.signal).then(() => openSentence('more', false));
+  // There is no list to read then: the sentence stands open with the names to choose from. Where no keyboard
+  // comes over them she can type at once, unless she does so elsewhere by now.
+  void once(() => followsNothing || null, coming.signal).then(() =>
+    openSentence('more', !sleeps.current && !document.activeElement?.matches('input, textarea')),
+  );
 
   /** Where she was when it came back. The line says so until she goes on. */
   let backAt = $state.raw<View | null>(null);

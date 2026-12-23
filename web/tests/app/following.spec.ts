@@ -415,13 +415,63 @@ test('she follows nothing singly: the sentence stands open with the names, and l
   await page.evaluate((address) => navigation.navigate(address), FOLLOWING);
   await expect(place(page).getByRole('listbox')).toBeVisible();
   await expect(page.getByText('Nothing at this address')).toHaveCount(0);
-  await expect(field(page)).not.toBeFocused();
   // Its heading leads to where she is.
   await page.getByRole('link', { name: 'Following', exact: true }).click();
   await expect(place(page).getByRole('listbox')).toBeVisible();
   await button(page, 'releases').click();
   await expect(page).toHaveURL(/topic\/releases$/);
 });
+
+for (const way of ['by the address', 'by the side', 'by the side with Enter'])
+  test(`she follows nothing and comes ${way}: she can type at once`, async ({ page, server }) => {
+    server.speaking = ['heron'];
+    if (way === 'by the address') await page.goto(FOLLOWING);
+    else {
+      await page.goto('/s/atlas/topic/releases');
+      const lead = page.getByRole('link', { name: 'Following', exact: true });
+      if (way === 'by the side') await lead.click();
+      else await lead.press('Enter');
+    }
+    await expect(field(page)).toBeFocused();
+    await page.keyboard.type('cus');
+    await expect(field(page)).toHaveValue('cus');
+    await expect(page).toHaveURL(FOLLOWING);
+  });
+
+test('she follows nothing, and types elsewhere before that is known: the caret stays there', async ({
+  page,
+  server,
+}) => {
+  server.speaking = ['heron'];
+  const held = Promise.withResolvers<boolean>();
+  server.onCall = ({ type }) => (type === 'subscriptions' ? held.promise : true);
+  await page.goto(FOLLOWING);
+  const search = page.getByRole('textbox', { name: 'Search' });
+  await search.click();
+  held.resolve(true);
+  await expect(place(page).getByRole('listbox')).toBeVisible();
+  await expect(search).toBeFocused();
+});
+
+for (const [what, width] of [
+  ['phone', 390],
+  ['tablet', 1180],
+] as const)
+  test.describe(`on a ${what}`, () => {
+    test.use({ viewport: { width, height: 820 }, hasTouch: true, isMobile: true });
+
+    test('she follows nothing: no keyboard comes until she asks for it', async ({
+      page,
+      server,
+    }) => {
+      server.speaking = ['heron'];
+      await page.goto(FOLLOWING);
+      await expect(place(page).getByRole('listbox')).toBeVisible();
+      await expect(field(page)).not.toBeFocused();
+      await place(page).locator('.sentence').tap();
+      await expect(field(page)).toBeFocused();
+    });
+  });
 
 test('the last thing she follows is taken back while she is there: all of it stays', async ({
   page,
