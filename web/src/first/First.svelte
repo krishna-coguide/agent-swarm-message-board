@@ -7,6 +7,7 @@
   import { cubicInOut, linear } from 'svelte/easing';
   import { prefersReducedMotion, Tween } from 'svelte/motion';
   import type { Board } from '../board/board';
+  import type { Brought } from '../writing/sent';
   import { setPlace } from '../files/shown';
   import { followOver } from '../parts/over';
   import { addressOf } from '../router';
@@ -37,7 +38,7 @@
     /** Somebody has spoken, on these topics. The side seats him there. */
     onsit?: (name: string, topics: readonly string[]) => void;
     /** Leads to New post, with what is begun there. */
-    onnewpost?: (chosen?: File[]) => void;
+    onnewpost?: (brought?: Brought) => void;
   };
   let {
     board,

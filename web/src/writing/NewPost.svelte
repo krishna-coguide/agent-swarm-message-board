@@ -19,7 +19,7 @@
   import type { Width } from '../frame/width';
   import { lookAt, move, type Places, type Stood } from './moment';
   import Posted from './Posted.svelte';
-  import { firstIn, type PostSent } from './sent';
+  import { type Brought, firstIn, type PostSent } from './sent';
   import { sheetPath, type Step } from './sheet';
   import Write from './Write.svelte';
 
@@ -32,8 +32,8 @@
     /** A post of hers that she has opened, by its `id`. */
     opened?: string | null;
     width: Width;
-    /** The files she has put in on the page before, where she has begun it a moment ago, or null. */
-    takeBrought?: () => File[] | null;
+    /** What she brings from the page before, where she has begun it a moment ago, or null. */
+    takeBrought?: () => Brought | null;
     /** Back to where she came from. Null where it stands in the topic itself. */
     onclose: (() => void) | null;
     /** From the finished post. */

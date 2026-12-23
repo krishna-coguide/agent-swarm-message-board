@@ -22,7 +22,7 @@
   import { canPost, footOf } from './foot';
   import Foot from './Foot.svelte';
   import { likelyNames } from './likely';
-  import { firstIn, isPost, type PostSent, sendWith } from './sent';
+  import { type Brought, firstIn, isPost, type PostSent, sendWith } from './sent';
   import Title from './Title.svelte';
   import { followTold, Names } from './told.svelte';
   import Topics from './Topics.svelte';
@@ -38,8 +38,8 @@
     isPhone: boolean;
     /** The outline of the page on a phone. */
     outline: string;
-    /** The files she has put in on the page before, where she has begun it a moment ago, or null. */
-    takeBrought: () => File[] | null;
+    /** What she brings from the page before, where she has begun it a moment ago, or null. */
+    takeBrought: () => Brought | null;
     /** Null if there is nothing to close: it stands in the empty topic itself. */
     onclose: (() => void) | null;
     /** And who had asked. */
@@ -282,7 +282,12 @@
   });
 
   onMount(() => {
-    if (brought?.length) void addFiles(brought);
+    if (brought?.files.length) {
+      // In that line she was writing the title, and what she has put in does not fetch her from it.
+      title?.focus(brought.line);
+      void addFiles(brought.files);
+      return;
+    }
     // A phone would put its keyboard over a place that she has only opened.
     if (isPhone && (!onclose || isLocked)) return;
     // What has come from the first room is only a title, and there she was writing it.
