@@ -159,6 +159,8 @@ test('the cookie of another program answers at the window: the door asks nobody 
   await page.evaluate(() => localStorage.setItem('name/atlas', 'dana'));
   server.cookie = welcome('moss');
   await page.goto('/s/atlas/');
+  // Before it the window can stand there, still, with a status of its own.
+  await expect(page.getByRole('heading', { name: /What is your name\?$/ })).toBeVisible();
   await expect(qualm(page)).toHaveText('I cannot keep you signed in here.');
   await expect(nameField(page)).toHaveValue('dana');
 

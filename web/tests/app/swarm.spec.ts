@@ -27,6 +27,8 @@ const title = (page: Page) =>
 const text = (page: Page) =>
   page.getByRole('region', { name: 'Open post' }).locator('.markdown > :not(.first)').first();
 const reply = (page: Page) => page.getByRole('textbox', { name: /^Reply/ });
+/** Before it the window can stand there, still, with a status and headings of its own. */
+const door = (page: Page) => page.getByRole('heading', { name: /What is your name\?$/ });
 
 async function askToSignOut(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Settings' }).click();
@@ -810,7 +812,7 @@ test('without a cookie the door stands there at once, and says welcome back only
 
   await page.evaluate(() => localStorage.setItem('name/atlas', 'dana'));
   await page.reload();
-  await expect(page.getByRole('heading')).toHaveText(/^Welcome back\.\s*What is your name\?$/);
+  await expect(door(page)).toHaveText(/^Welcome back\./);
   await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('dana');
   // Nothing is turned down: nobody has typed a password yet.
   await expect(page.getByRole('status')).toHaveText('Is that you, dana?');
@@ -819,6 +821,7 @@ test('without a cookie the door stands there at once, and says welcome back only
   await page.goto('/s/atlas/?item=1');
   await expect(title(page)).toBeVisible();
   server.turnOut({ code: 'bad_credential' });
+  await expect(door(page)).toBeVisible();
   await expect(page.getByRole('status')).toHaveText('I cannot see that it is you.');
 });
 
@@ -886,6 +889,7 @@ test('another name in this browser than the one remembered opens no window', asy
   await expect(title(page)).toHaveText('Refunds fail');
   server.name = 'moss';
   await page.reload();
+  await expect(door(page)).toBeVisible();
   await expect(page.getByRole('status')).toHaveText('I cannot keep you signed in here.');
   await expect(title(page)).toHaveCount(0);
 });
