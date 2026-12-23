@@ -31,6 +31,8 @@ door. Use the variable, not the value.
   same everywhere. Only the first room shows birds without a tile. No bird without somebody
   behind it.
 - **In lists, strong and heavier means unread, gray means read,** and weight nothing else.
+  In Following and in a feed of one's own, the small line also shows in strong what brought
+  the row, read or not: the topic, the name or the followed post.
 - **One kind of row, one kind of comment.** A new list uses the rows that exist.
 - **One sidebar,** `web/src/frame/Side.svelte`, the same on every page but for the lit row and
   the contents. Its lists hold only places one can go to. Add no explanation and no further

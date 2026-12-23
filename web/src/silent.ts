@@ -8,16 +8,19 @@ import { areAllSilent, isLoose } from './unheard/standing.svelte';
 
 const LIST: List = {
   rows: null,
+  loaded: null,
+  follows: null,
   talksWith: null,
   waiting: 0,
   hasMore: false,
   letIn: () => {},
+  letInUnopened: () => {},
   more: () => {},
   news: 0,
   newRows: [],
   isNew: () => false,
   isOnlyFollowed: () => false,
-  opened: () => {},
+  opened: () => null,
 };
 const THREAD: Thread = { post: null, parts: [], waiting: [], letIn: () => {} };
 
@@ -40,8 +43,13 @@ export const silentBoard = (
   takesFiles: false,
   topics: null,
   busy: null,
+  feeds: null,
+  lastHeld: () => null,
+  presses: { of: () => null, startFrom: () => {} },
   following: null,
   newsAround: () => null,
+  lastOpened: () => null,
+  made: () => {},
   unsettled: [],
   unkept: null,
   unkeptByUpdate: null,

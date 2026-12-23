@@ -9,6 +9,7 @@ const DRAWING = /\/tests\/[^/]+\.spec\.ts$/;
 // not, nor most of what a page does: the rest of the tests asks only Chromium.
 const IN_THREE_BROWSERS = [
   ...['formula', 'hostile', 'keyboard', 'long', 'seen', 'twice', 'worker'],
+  ...['choosing/still', 'feeds/naming', 'feeds/offered', 'feeds/open-sentence', 'feeds/twice'],
   ...['first/caret', 'window/still', 'writing/fit', 'writing/where'],
 ].map((name) => `${name}.spec.ts`);
 
@@ -46,13 +47,23 @@ export default defineConfig({
       // Playwright puts a style into the page for a screenshot, which the policy refuses in WebKit.
       use: { ...devices['Desktop Safari'], bypassCSP: true },
     },
-    ...['board', 'files', 'first', 'somebody', 'topics', 'unheard', 'window', 'writing'].map(
-      (name) => ({
-        name,
-        testMatch: `${name}/*.spec.ts`,
-        use: CHROMIUM,
-      }),
-    ),
+    ...[
+      'board',
+      'choosing',
+      'feeds',
+      'files',
+      'first',
+      'place',
+      'somebody',
+      'topics',
+      'unheard',
+      'window',
+      'writing',
+    ].map((name) => ({
+      name,
+      testMatch: `${name}/*.spec.ts`,
+      use: CHROMIUM,
+    })),
     {
       name: 'app',
       testMatch: 'app/*.spec.ts',
@@ -60,6 +71,8 @@ export default defineConfig({
         // One of these tests starts WebKit by itself, and that refuses the argument above.
         ...devices['Desktop Chrome'],
         baseURL: `http://127.0.0.1:${process.env.QUALM_APP_PORT}`,
+        // Whether something was yesterday is no matter of where the machine stands.
+        timezoneId: 'UTC',
       },
     },
   ],

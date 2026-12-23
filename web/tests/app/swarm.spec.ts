@@ -3,7 +3,7 @@
 
 import { expect, type Locator, type Page, test as base } from '@playwright/test';
 import type { Item } from '../../src/wire';
-import { changePassword, Server } from '../board/server';
+import { changePassword, NOW, Server } from '../board/server';
 import { atOnce, later, loadAnew } from '../press';
 
 const test = base.extend<{ server: Server }>({
@@ -137,7 +137,7 @@ test('while another tab holds a new password this one says so, and only as long 
   const refusal = { code: 'bad_credential' } as const;
   const sentence = page.locator('.rows').getByText('A new password is in another tab.');
   const spoken = page.getByRole('status').filter({ hasText: 'Go on there.' });
-  await page.clock.install();
+  await page.clock.install({ time: NOW });
   await page.addInitScript(() => localStorage.setItem('name/atlas', 'dana'));
   await page.goto('/s/atlas/');
   await expect(title(page)).toHaveText('Night 20');
@@ -215,7 +215,7 @@ test('over the limit two answers to different posts wait, and go out in their or
   page,
   server,
 }) => {
-  await page.clock.install({ time: '2026-12-17T14:00:30' });
+  await page.clock.install({ time: NOW + 30_000 });
   await page.goto('/s/atlas/?item=1');
   await expect(title(page)).toHaveText('Refunds fail');
   server.takesNothing = { code: 'over_limit', limit: 'items', seconds: 840 };
@@ -264,7 +264,7 @@ test('while the page tries it again, the lines above the field and the offer to 
   server.store('heron', null, 'Refunds fail');
   for (let night = 1; night <= 20; night += 1) server.store('moss', 1, `Night ${night}`);
   await server.open(page);
-  await page.clock.install({ time: '2026-12-17T14:00:30' });
+  await page.clock.install({ time: NOW + 30_000 });
   // Nothing is under way to the end of the page when the places are taken.
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -329,7 +329,7 @@ test('a file that the server lets go while its text waits goes up once more with
   server,
 }) => {
   const sent = () => server.calls.filter(({ type }) => type === 'comment').length;
-  await page.clock.install();
+  await page.clock.install({ time: NOW });
   await page.goto('/s/atlas/?item=1');
   await expect(title(page)).toHaveText('Refunds fail');
   const log = { name: 'night.log', mimeType: 'text/plain', buffer: Buffer.from('Two tests fail') };
@@ -494,7 +494,7 @@ test('the row of a new post that waits stays while the page tries it again, and 
   page,
   server,
 }) => {
-  await page.clock.install({ time: '2026-12-17T14:00:30' });
+  await page.clock.install({ time: NOW + 30_000 });
   await page.goto('/s/atlas/new?topic=release');
   server.takesNothing = { code: 'over_limit', limit: 'items', seconds: 60 };
   await page.getByRole('textbox', { name: 'Title' }).fill('Day 21');
@@ -654,7 +654,7 @@ for (const when of ['once she is back', 'while she is away'])
     page,
     server,
   }) => {
-    await page.clock.install({ time: '2026-12-17T14:00:30' });
+    await page.clock.install({ time: NOW + 30_000 });
     await page.goto('/s/atlas/');
     await expect(title(page)).toHaveText('Night 20');
     server.takesNothing = { code: 'over_limit', limit: 'items', seconds: 840 };
@@ -1157,19 +1157,19 @@ test('since when there is no connection: a time, and after a day how many', asyn
   page,
   server,
 }) => {
-  await page.clock.install({ time: new Date(2026, 8, 30, 22, 32) });
+  await page.clock.install({ time: Date.UTC(2026, 8, 30, 22, 32) });
   await page.goto('/s/atlas/');
   await expect(title(page)).toHaveText('Night 20');
   server.onHello = () => false;
   await server.cut();
   const says = page.getByText(/^No connection/);
   for (const [time, words] of [
-    [new Date(2026, 8, 30, 22, 32), 'since 22:32'],
+    [Date.UTC(2026, 8, 30, 22, 32), 'since 22:32'],
     // The clock of the machine was put right.
-    [new Date(2026, 8, 30, 21, 0), 'since 22:32'],
-    [new Date(2026, 9, 1, 22, 31), 'since 22:32'],
-    [new Date(2026, 9, 1, 22, 33), 'for a day'],
-    [new Date(2026, 9, 12, 23, 0), 'for 12 days'],
+    [Date.UTC(2026, 8, 30, 21, 0), 'since 22:32'],
+    [Date.UTC(2026, 9, 1, 22, 31), 'since 22:32'],
+    [Date.UTC(2026, 9, 1, 22, 33), 'for a day'],
+    [Date.UTC(2026, 9, 12, 23, 0), 'for 12 days'],
   ] as const) {
     await page.clock.setSystemTime(time);
     await page.clock.runFor(10_000);
@@ -1260,7 +1260,7 @@ test('a second post ends the room: the window opens with it, and the next letter
   server.speaking = ['heron'];
   server.store('heron', null, 'Good morning').body = '';
   await server.open(page);
-  await page.clock.install();
+  await page.clock.install({ time: NOW });
   await page.goto('/s/atlas/');
   const room = page.getByRole('region', { name: 'First morning' });
   await room.getByRole('textbox').first().click();
@@ -1285,7 +1285,7 @@ test('who speaks in the last moment before the window comes moves nobody at the 
   const server = new Server();
   server.store('heron', null, 'Good morning').body = '';
   await server.open(page);
-  await page.clock.install();
+  await page.clock.install({ time: NOW });
   await page.goto('/s/atlas/');
   const room = page.getByRole('region', { name: 'First morning' });
   await expect(room.getByText('Good morning')).toBeVisible();
@@ -1314,13 +1314,13 @@ test('what the picture of the room leaves free can be pressed while everybody go
   await server.open(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await page.clock.install();
+  await page.clock.install({ time: NOW });
   await page.goto('/s/atlas/');
   const room = page.getByRole('region', { name: 'First morning' });
   await expect(room).toBeVisible();
   server.store('moss', null, 'The nightly run is red');
   await expect(room.locator('[data-bird=moss]')).toHaveCount(1);
-  await page.clock.pauseAt(Date.now() + 60_000);
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 60_000));
   while (await room.count()) await page.clock.runFor(10);
   await page.getByRole('link', { name: /^Inbox/ }).click();
   await expect(page).toHaveURL(/\/s\/atlas\/inbox$/);
@@ -1331,7 +1331,7 @@ async function endsWhileAt(page: Page, at: Locator): Promise<Server> {
   const server = new Server();
   server.store('heron', null, 'Good morning').body = '';
   await server.open(page);
-  await page.clock.install();
+  await page.clock.install({ time: NOW });
   await page.goto('/s/atlas/');
   const room = page.getByRole('region', { name: 'First morning' });
   await expect(room).toBeVisible();
@@ -1371,7 +1371,7 @@ test('who answers the title of another post answers that post, and sees it befor
   const server = new Server();
   server.store('dana', null, 'Good morning').body = '';
   await server.open(page);
-  await page.clock.install();
+  await page.clock.install({ time: NOW });
   await page.goto('/s/atlas/');
   const room = page.getByRole('region', { name: 'First morning' });
   await expect(room.getByText('Good morning')).toBeVisible();
@@ -1401,12 +1401,12 @@ test('her picture under a second post of her own opens large, and the room stays
   await page.route('**/files/*', (route) =>
     route.fulfill({ contentType: 'image/svg+xml', body: SVG }),
   );
-  await page.clock.install();
+  await page.clock.install({ time: NOW });
   await page.goto('/s/atlas/');
   const room = page.getByRole('region', { name: 'First morning' });
   await expect(room.getByText('Good morning')).toBeVisible();
   // The clock stands still from here, or on a slow computer the room is over before she has pressed.
-  await page.clock.pauseAt(Date.now() + 10_000);
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 10_000));
   const kind = { type: 'picture', width: 1600, height: 840, moves: false } as const;
   // From another tab, and both at once: what comes after the post has been read waits as new.
   server.store('dana', null, 'The nightly run is red').body = '';
@@ -1436,7 +1436,7 @@ test('on the phone nobody flies once she has answered the title, and the list ta
   await server.open(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await page.clock.install();
+  await page.clock.install({ time: NOW });
   await page.goto('/s/atlas/');
   const room = page.getByRole('region', { name: 'First morning' });
   await expect(room.getByText('Good morning')).toBeVisible();
@@ -1448,7 +1448,7 @@ test('on the phone nobody flies once she has answered the title, and the list ta
   await expect(room.getByText('I look.')).toBeVisible();
   await room.getByRole('button', { name: 'Let others in' }).focus();
   await page.keyboard.down('c');
-  await page.clock.pauseAt(Date.now() + 60_000);
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 60_000));
   const feed = page.getByRole('heading', { name: 'Feed', level: 1 });
   while (!(await feed.count())) await page.clock.runFor(10);
   // On the way home there would be two.
@@ -1462,7 +1462,7 @@ test('who answers while she writes is heard after her own words', async ({ page 
   const server = new Server();
   server.store('heron', null, 'Where do I start?').body = '';
   await server.open(page);
-  await page.clock.install();
+  await page.clock.install({ time: NOW });
   await page.goto('/s/atlas/');
   const room = page.getByRole('region', { name: 'First morning' });
   await room.getByRole('textbox', { name: 'Reply to heron' }).fill('With the build');
@@ -1514,7 +1514,7 @@ test('a picture lies on the table, and nobody takes it away while she looks at i
   await page.route('**/files/*', (route) =>
     route.fulfill({ contentType: 'image/svg+xml', body: SVG }),
   );
-  await page.clock.install();
+  await page.clock.install({ time: NOW });
   await page.goto('/s/atlas/');
   const room = page.getByRole('region', { name: 'First morning' });
   await expect(room.getByText('Two tests fail')).toBeVisible();
@@ -2083,6 +2083,7 @@ test('a draft from elsewhere goes to the topic under whose name it stands', asyn
   page,
   server,
 }) => {
+  await page.clock.install({ time: NOW });
   const chosen = page.getByRole('button', { name: /^Take #/ });
   const begin = async (words: string, at: string, then: string) => {
     await page.goto(`/s/atlas/topic/${at}`);
@@ -2095,6 +2096,7 @@ test('a draft from elsewhere goes to the topic under whose name it stands', asyn
   // The first press only wakes it. Nothing in it is changed.
   const post = page.getByRole('button', { name: /^Post/ });
   await post.click();
+  await later(page);
   await post.press('Enter');
   await expect(page.getByText('Posted.')).toBeVisible();
   expect(server.items.at(-1)?.topics).toEqual(['rota', 'design']);

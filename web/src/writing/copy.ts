@@ -19,11 +19,14 @@ export function pointIn(copy: HTMLElement, text: string, at: number): [Node, num
   return [line, 0];
 }
 
+/** One for all letters, as in window/whole.ts: this is asked at each that she types, and for a whole line
+ * at each move of the mouse. */
+const range = new Range();
+
 /** Behind the letter before `at`, in the middle of its height. */
 export function endOf(copy: HTMLElement, text: string, at: number): Point {
   const [node, offset] = pointIn(copy, text, at);
   if (offset > 0) {
-    const range = new Range();
     range.setStart(node, offset - 1);
     range.setEnd(node, offset);
     const last = [...range.getClientRects()].at(-1);

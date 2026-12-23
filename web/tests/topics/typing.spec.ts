@@ -3,6 +3,7 @@
 
 import { expect, type Page, test } from '@playwright/test';
 import type { Call } from '../../src/wire';
+import data from '../window/data.json' with { type: 'json' };
 
 const page = (page: Page) => page.getByRole('region', { name: 'Topics' });
 const field = (page: Page) => page.getByRole('textbox', { name: 'Search' });
@@ -144,6 +145,8 @@ test('that there is no such topic is said only once somebody has answered', asyn
 test('Back finds the page as it was left, also after a post on it was read', async ({
   page: at,
 }) => {
+  // What was said more than 30 days ago does not stand there.
+  await at.clock.setFixedTime(data.now * 1000);
   await open(at, '?case=free');
   await expect(page(at).locator('article')).not.toHaveCount(0);
   const before = await names(at);

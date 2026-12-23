@@ -8,7 +8,7 @@ import {
   type Page,
   test as base,
 } from '@playwright/test';
-import { Server } from '../board/server';
+import { NOW, Server } from '../board/server';
 import { loadAnew } from '../press';
 
 // One draft, open in two tabs of the same browser.
@@ -710,7 +710,7 @@ test('in the first room too it stays with the comment, also if somebody speaks b
   server.store('heron', null, 'Good morning').body = '';
   const comment = server.store('pip', 1, 'Which build is it?');
   await server.open(page);
-  await page.clock.install();
+  await page.clock.install({ time: NOW });
   await page.goto('/s/atlas/');
   const room = page.getByRole('region', { name: 'First morning' });
   await expect(room.getByRole('textbox', { name: 'Reply to pip' })).toBeVisible();

@@ -3,6 +3,7 @@
 
 <script lang="ts">
   import type { Unkept } from '../board/board';
+  import { again } from './again';
   import Icon from './Icon.svelte';
 
   type Props = {
@@ -16,7 +17,7 @@
   const says = $derived.by(() => {
     if (unkept === null) return kept;
     if (unkept === 'words') return 'Copy what you wrote before you reload.';
-    return `Add your ${unkept} again after you reload.`;
+    return again(unkept);
   });
 </script>
 

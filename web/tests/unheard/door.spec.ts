@@ -37,6 +37,8 @@ test('the last swarm is closed: all she began stands at its door, and one press 
     for (const [id, text] of Object.entries(texts)) window.lay({ id, owner, text });
     const reply = { ...EMPTY, body: 'I can call them', changedAt: 1 };
     localStorage.setItem('of/support/dana/draft/1/5', JSON.stringify(reply));
+    // A feed that she had begun could never be kept there.
+    localStorage.setItem('of/support/dana/sentence', '{}');
   });
   await open(page);
   await expect(says(page)).toHaveText('This is yours.');
@@ -75,10 +77,45 @@ test('one was on its way when support closed: only its sheet says so, and the co
     'Who comes?',
   ]);
   await expect(page.getByText('What you wrote is still in this browser.')).toBeVisible();
-  await expect(page.getByText('Signing out clears words that may not have arrived.')).toBeVisible();
+  await expect(
+    page.getByText(
+      'Signing out clears what you have not posted, and words that may not have arrived.',
+    ),
+  ).toBeVisible();
   await press(page, 'Copy your words');
   await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
   await expectCopied(page, 'I can call them\n\nWho comes?');
+});
+
+test('she begins another in a second tab while the question stands: it is said above, and one press signs out', async ({
+  page,
+  context,
+}) => {
+  await page.addInitScript(() => {
+    if (localStorage.getItem('begun')) return;
+    localStorage.setItem('begun', '');
+    const call = { type: 'comment', to: 1, body: 'I can call them', files: [] };
+    const letter = { id: 'one', call, by: 'dana', at: 2 };
+    localStorage.setItem('of/support/dana/sent/one', JSON.stringify(letter));
+  });
+  await open(page);
+  await expect(page.getByText('Signing out clears words that may not have arrived.')).toBeVisible();
+  await press(page, 'Sign out of support');
+  await expect(page.getByRole('button', { name: 'Stay' })).toBeFocused();
+  const other = await context.newPage();
+  await other.route('**/other', (route) => route.fulfill({ contentType: 'text/html', body: '' }));
+  await other.goto('/other');
+  await other.evaluate(() => {
+    const text = { title: '', body: 'Who comes?', topics: [], new_topics: [], changedAt: 1 };
+    localStorage.setItem('of/support/dana/draft/2/5', JSON.stringify(text));
+  });
+  await expect(page.getByText(/^Signing out clears/)).toHaveText([
+    'Signing out clears what you have not posted, and words that may not have arrived.',
+  ]);
+  await later(page);
+  await press(page, 'Sign out');
+  await expect(page.getByRole('heading')).toHaveCount(0);
+  expect(await kept(page)).toEqual([]);
 });
 
 test('nothing of whoever is remembered there is left: a goodbye, and not a word of what another one began', async ({

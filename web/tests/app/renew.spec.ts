@@ -24,9 +24,12 @@ const heading = (page: Page) => page.getByRole('heading', { level: 1 });
 const newPassword = (page: Page) => page.getByLabel('Your new password');
 const press = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click();
 /** By key: it stands where the question was asked, and the second of two presses this fast at one place
- * would be none. */
-const answer = (page: Page, name: string) =>
-  page.getByRole('button', { name, exact: true }).press('Enter');
+ * would be none. In its first half second it takes no key either. */
+async function answer(page: Page, name: string): Promise<void> {
+  const button = page.getByRole('button', { name, exact: true });
+  await expect(button).toHaveCSS('pointer-events', 'auto');
+  await button.press('Enter');
+}
 const window = (page: Page) => page.getByRole('button', { name: 'Settings' });
 /** Another tab holds a new password. */
 const waits = (page: Page) => page.locator('.rows').getByText('A new password is in another tab.');

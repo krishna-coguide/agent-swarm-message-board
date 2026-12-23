@@ -598,6 +598,30 @@ test('in a low strip the topics give way, and the way to Following stays in sigh
   await expect(dana.link(/^customers/)).toBeVisible();
 });
 
+test('the same answer once more takes nothing out of the side and brings nothing back', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 640 });
+  await dana.open();
+  const topics = page.locator('.moving a');
+  await expect(topics).toHaveCount(3);
+  const moved = await page.evaluate(async () => {
+    const { board } = window;
+    const side = document.querySelector('nav');
+    if (!side || !board.following) throw new Error('nothing is there');
+    let count = 0;
+    const watcher = new MutationObserver((changes) => (count += changes.length));
+    watcher.observe(side, { childList: true, subtree: true });
+    board.following = { ...board.following, topics: [...board.following.topics] };
+    await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+    watcher.disconnect();
+    return count;
+  });
+  expect(moved).toBe(0);
+  await expect(topics).toHaveCount(3);
+});
+
 test('on the phone the list and the post take turns', async ({ dana, page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await dana.open();
@@ -972,6 +996,38 @@ test('on the phone a longer name takes two lines, and nothing moves because some
   await expect(head.getByRole('button', { name: '1 new' })).toHaveCount(0);
 });
 
+test('below the head the rows keep 8 free wherever what is new has its place there, also before it is', async ({
+  dana,
+  page,
+}) => {
+  await dana.open();
+  const topic = 'eu-internationalisation';
+  const first = dana.list.locator('a.row').first();
+  const fresh = dana.list.getByRole('button', { name: '1 new' });
+  const topOf = async (isNew: boolean) => {
+    await page.evaluate(
+      async ([topic, isNew]) => {
+        const { items, data } = window.board;
+        const posts = items.filter(({ kind }) => kind.type === 'post');
+        const waiting = posts.filter(({ item }) => data.waiting.includes(item));
+        for (const post of posts) post.topics = waiting.includes(post) ? ['other'] : [topic];
+        if (isNew && waiting[0]) waiting[0].topics = [topic];
+        await navigation.navigate(`/s/platform/topic/${topic}`).finished;
+      },
+      [topic, isNew] as const,
+    );
+    await expect(fresh).toHaveCount(isNew ? 1 : 0);
+    return (await first.boundingBox())?.y ?? 0;
+  };
+  for (const width of [1440, 1024, 820]) {
+    await page.setViewportSize({ width, height: 900 });
+    const before = await topOf(false);
+    expect(await topOf(true)).toBe(before);
+    const { y, height } = (await fresh.boundingBox()) ?? { y: 0, height: 0 };
+    expect(before - y - height).toBe(8);
+  }
+});
+
 test('how many are new moves nothing in the head of a topic, and its word goes once', async ({
   dana,
   page,
@@ -1058,6 +1114,82 @@ test('in the small line of a row the topic goes as a whole before the author is 
   expect(await cutIn(row.locator('b'))).toEqual([]);
 });
 
+test('a vote takes no room from a name: the comments go, and are back in a line once the list is made anew', async ({
+  dana,
+  page,
+}) => {
+  const change = (known: { votes?: object; author?: string; rating?: object }) =>
+    page.evaluate(
+      ([item, known]) => {
+        const post = window.board.items.find((one) => one.item === item);
+        if (post) Object.assign(post, known);
+      },
+      [CHECKOUT, known] as const,
+    );
+  await dana.open();
+  await change({
+    author: 'payments-reconciler-weekends',
+    rating: { good: 1, bad: 4, badly: true },
+    votes: { up: 0, down: 0, mine: 'none' },
+  });
+  await dana.link(/^Inbox/).click();
+  await dana.link(/^platform/).click();
+  const row = dana.list.locator(`[data-item="${CHECKOUT}"] .facts`);
+  const height = () => row.evaluate((line) => line.clientHeight);
+  await expect.poll(height).toBe(18);
+  await expect.poll(() => cutIn(row.locator('b'))).toEqual([]);
+
+  await change({ votes: { up: 1176, down: 0, mine: 'none' } });
+  const [votes, comments] = [row.locator('.count').first(), row.locator('.count').last()];
+  await expect(votes).toHaveText(/1176/);
+  await expect(comments).toBeHidden();
+  expect(await cutIn(row.locator('b'))).toEqual([]);
+  expect(await height()).toBe(18);
+  // Taken back, they leave the comments their room.
+  await change({ votes: { up: 0, down: 0, mine: 'none' } });
+  await expect(comments).toBeVisible();
+  await change({ votes: { up: 1176, down: 0, mine: 'none' } });
+  await expect(comments).toBeHidden();
+
+  await page.evaluate((likeness) => {
+    const { board } = window;
+    const known = board.items.find(({ item }) => item === likeness);
+    if (known) board.arrive({ ...known, item: board.newest + 1, author: 'pip' });
+  }, CHECKOUT);
+  await page.keyboard.press('n');
+  await expect.poll(height).toBe(36);
+  await expect.poll(() => cutIn(row.locator('b'))).toEqual([]);
+  await expect(votes).toBeVisible();
+  await expect(comments).toBeVisible();
+});
+
+test('badly rated only now, an author has the record at once, in a line of its own if it needs one', async ({
+  dana,
+  page,
+}) => {
+  await dana.open();
+  const change = (known: object) =>
+    page.evaluate(
+      ([item, known]) => {
+        const post = window.board.items.find((one) => one.item === item);
+        if (post) Object.assign(post, known);
+      },
+      [CHECKOUT, known] as const,
+    );
+  const votes = { up: 12_800, down: 0, mine: 'none' };
+  await change({ author: 'payments-reconciler-night-shift', votes });
+  await dana.link(/^Inbox/).click();
+  await dana.link(/^platform/).click();
+  await page.setViewportSize({ width: 820, height: 900 });
+  const line = dana.list.locator(`[data-item="${CHECKOUT}"] .facts`);
+  const height = () => line.evaluate((one) => one.clientHeight);
+  await expect.poll(height).toBe(36);
+  // It leaves no room for the numbers beside it.
+  await change({ rating: { good: 0, bad: 0, badly: true } });
+  await expect(line.locator('.badly')).toBeVisible();
+  await expect.poll(height).toBe(56);
+});
+
 test('at a topic the fifty-first is refused below the name, and it stays while she scrolls', async ({
   dana,
   page,
@@ -1083,7 +1215,8 @@ test('at a topic the fifty-first is refused below the name, and it stays while s
         const line = name.getBoundingClientRect().bottom;
         const under = parseFloat(getComputedStyle(name).paddingBottom);
         const rows = document.querySelector('.rows')?.getBoundingClientRect().top ?? 0;
-        const { top, bottom } = note.getBoundingClientRect();
+        // With the link below it.
+        const { top, bottom } = (note.parentElement ?? note).getBoundingClientRect();
         return [top - line + under, rows - bottom].map(Math.round);
       });
     await expect.poll(air).toEqual([below, 14]);
@@ -1091,8 +1224,49 @@ test('at a topic the fifty-first is refused below the name, and it stays while s
   await page.setViewportSize({ width: 1440, height: 420 });
   await dana.list.locator('.rows').evaluate((rows) => rows.scrollTo(0, 200));
   await expect(fifty).toBeInViewport();
-  await dana.link(/^platform/).click();
-  await expect(fifty).toHaveCount(0);
+  // One is taken back elsewhere.
+  await page.evaluate(() => {
+    const { following } = window.board;
+    if (following) window.board.following = { ...following, topics: following.topics.slice(1) };
+  });
+  await expect(dana.list.getByRole('link', { name: 'See them all' })).toHaveCount(0);
+});
+
+test('where the sentence has room and the link beside it has not, the line breaks between them', async ({
+  dana,
+  page,
+}) => {
+  await dana.open();
+  await page.evaluate(async () => {
+    const topics = Array.from({ length: 50 }, (_, index) => `topic-${index}`);
+    window.board.following = { topics, authors: [], posts: [], everything: false };
+    await navigation.navigate('/s/platform/topic/customers').finished;
+  });
+  await page.setViewportSize({ width: 360, height: 780 });
+  await dana.list.getByRole('button', { name: 'Follow customers' }).click();
+  const link = dana.list.getByRole('link', { name: 'See them all' });
+  /** Where each line begins, those of the sentence and that of the link. */
+  const lines = () =>
+    link.evaluate((link) => {
+      const texts = document.createTreeWalker(link.parentElement ?? link, NodeFilter.SHOW_TEXT);
+      const words = new Range();
+      if (texts.nextNode()) words.selectNodeContents(texts.currentNode);
+      const all = [...words.getClientRects(), ...link.getClientRects()];
+      return all.map(({ y }) => Math.round(y - (all[0]?.y ?? 0)));
+    });
+  await expect.poll(lines).toEqual([0, 18]);
+});
+
+test('from there a press leads to all she follows', async ({ dana, page }) => {
+  await dana.open();
+  await page.evaluate(async () => {
+    const topics = Array.from({ length: 50 }, (_, index) => `topic-${index}`);
+    window.board.following = { topics, authors: [], posts: [], everything: false };
+    await navigation.navigate('/s/platform/topic/customers').finished;
+  });
+  await dana.list.getByRole('button', { name: 'Follow customers' }).click();
+  await dana.list.getByRole('link', { name: 'See them all' }).click();
+  await expect(page).toHaveURL(/\/s\/platform\/following$/);
 });
 
 test('a row says that most disagree once the list is made, and never under "Most agreed"', async ({

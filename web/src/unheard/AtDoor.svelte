@@ -77,10 +77,11 @@
   });
 
   /** Asked anew whenever her words change. */
-  const cleared = $derived.by(() => {
+  const lost = $derived.by(() => {
     void all;
-    return clearedBy(signOut.stake().stake);
+    return signOut.stake();
   });
+  const cleared = $derived(clearedBy(lost));
   const typed = $derived(allTypedIn(all));
   let copied = $state<string | null>(null);
   let sheets = $state<HTMLElement>();
@@ -131,7 +132,7 @@
       {/if}
       <div class="out">
         {#if cleared}<p>{cleared}</p>{/if}
-        <SignOut me={name} {signOut} sign={null} said={cleared} />
+        <SignOut me={name} {signOut} sign={null} said={lost} />
       </div>
       <div class="made"><div><Credit /></div></div>
     </div>

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { untrack } from 'svelte';
-import { SvelteSet } from 'svelte/reactivity';
+import { SvelteSet, SvelteMap } from 'svelte/reactivity';
 import { apart } from '../../src/board/apart.svelte';
 import type { Board, Draft, Gap, List, Refused, Sent, Thread } from '../../src/board/board';
 import { Post } from '../../src/markdown/post';
@@ -85,6 +85,19 @@ export class ScriptedBoard implements Board {
   topics = $state<Answers['topics'] | null>(null);
   busy = $state<Answers['swarm'] | null>(null);
   following = $state<Follows | null>(null);
+  /** With a name she has twenty here, or none. */
+  get feeds(): ReadonlyMap<string, Follows> | null {
+    const { following } = this;
+    if (!following || !this.hasTwentyFeeds)
+      return following && new SvelteMap([['following', following]]);
+    return new SvelteMap(Array.from({ length: 20 }, (_, at) => [`feed-${at}`, following]));
+  }
+
+  readonly presses = { of: () => null, startFrom: () => {} };
+
+  lastHeld(feed: string): Follows | null {
+    return this.feeds?.get(feed) ?? null;
+  }
 
   items = $state<Item[]>([]);
   #waiting: SvelteSet<number>;
@@ -207,6 +220,7 @@ export class ScriptedBoard implements Board {
         : !this.#read.has(item) && item > openedAt());
     const opened = () => {
       this.#opened[keyOf(source)] = this.newest;
+      return null;
     };
     const isGone = () =>
       source.type === 'author' &&
@@ -215,6 +229,8 @@ export class ScriptedBoard implements Board {
     const talksWith = () => this.talksWith;
     const { me } = this;
     const list: List = {
+      loaded: null,
+      follows: null,
       get rows() {
         if (!isAnswered()) return null;
         if (isGone()) return 'gone';
@@ -237,6 +253,7 @@ export class ScriptedBoard implements Board {
         letIn();
         opened();
       },
+      letInUnopened: letIn,
       more() {},
       get news() {
         return all().filter(isNews).length;
@@ -280,7 +297,7 @@ export class ScriptedBoard implements Board {
   }
 
   /** Set by a test: then none can be begun. */
-  hasTwentyFeeds = false;
+  hasTwentyFeeds = $state(false);
   /** By the comment that the Inbox shows of a followed post, all that are new there. */
   news = $state.raw<Record<number, number[]>>({});
   /** Three speak on a post that she has followed and read. Gives back their numbers. */
@@ -313,6 +330,12 @@ export class ScriptedBoard implements Board {
     this.news = { [first + 2]: numbers };
     return numbers;
   }
+  lastOpened(): null {
+    return null;
+  }
+
+  made(): void {}
+
   newsAround(comment: number): number[] | null {
     return this.news[comment] ?? null;
   }

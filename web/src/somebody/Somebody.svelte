@@ -26,6 +26,7 @@
   import Said from './Said.svelte';
   import Way from './Way.svelte';
   import { wayBack } from './way';
+  import { wayToHers } from './wayToHers';
 
   type Props = {
     board: Board;
@@ -61,7 +62,12 @@
   /** Beside an open post the same list stands in another form, with a place of its own. */
   const place = $derived(`page of ${name}`);
 
-  const way = untrack(() => wayBack(isPlaced ? null : board.swarm, { swarm: board.swarm, name }));
+  const way = untrack(() => {
+    // Nothing behind her bird leads to a page among all swarms. And above her own name it would read as if
+    // she were there already.
+    const hers = isPlaced || name === board.me ? null : wayToHers(board.me);
+    return hers ?? wayBack(isPlaced ? null : board.swarm, { swarm: board.swarm, name });
+  });
 
   let round = $state(0);
   // Taken when both are there and when new ones are let in. Until then nobody comes or goes.
@@ -127,7 +133,7 @@
     return () => scrolling.removeEventListener('scroll', keep);
   };
 
-  const opened: Attachment = () => untrack(() => list.opened());
+  const opened: Attachment = () => void untrack(() => list.opened());
 
   const goesOn: Attachment = (end) => {
     const watcher = new IntersectionObserver(
@@ -283,6 +289,7 @@
   }
 
   .somebody {
+    container-type: inline-size;
     position: relative;
     flex: 1;
     min-height: 0;
@@ -302,9 +309,10 @@
     background: var(--list);
     box-shadow: inset -1px 0 var(--edge);
 
-    /* Room for three lines about why she can't follow. */
+    /* Kept for why she can't follow, with its link: five lines at most, and three from a wall of 360 px on.
+     * It is as wide where the page has 1060, for its width is 100% - 700px. */
     &:has(:global(.follow)) {
-      --below: 82px;
+      --below: clamp(82px, (1060px - 100cqw) * 999, 106px);
     }
   }
 

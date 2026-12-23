@@ -164,8 +164,9 @@
   let wasLeft = false;
   const notAsItWakes: Attachment<HTMLElement> = (post) => {
     const isLeft = foot.says === 'left';
-    if (wasLeft && !isLeft) notAtOnce(post);
+    const isAwake = wasLeft && !isLeft;
     wasLeft = isLeft;
+    return isAwake ? notAtOnce(post) : undefined;
   };
   const canRetry = $derived(
     foot.says === 'refused'

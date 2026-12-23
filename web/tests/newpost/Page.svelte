@@ -40,7 +40,7 @@
   signOut={{
     swarms: ['platform'],
     isSeveral: true,
-    stake: () => ({ stake: 'nothing', files: [] }),
+    stake: () => ({ stakes: [], hasFeed: false, changed: [], files: [] }),
     out: async () => true,
   }}
   isBare={page.type === 'new'}

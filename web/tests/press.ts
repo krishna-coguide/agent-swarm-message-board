@@ -13,6 +13,19 @@ export async function atOnce(page: Page): Promise<void> {
  * be there before the page, or its time begins anew. */
 export const later = (page: Page): Promise<void> => page.clock.fastForward(600);
 
+/** `later` for a button that is closed for that long under her hand: the browser ends that by its own time,
+ * which no test moves. */
+export async function laterOpen(page: Page): Promise<void> {
+  await later(page);
+  await page.evaluate(() => {
+    // A caret that blinks has no end.
+    const all = document
+      .getAnimations()
+      .filter(({ effect }) => effect?.getComputedTiming().endTime !== Infinity);
+    for (const closing of all) closing.finish();
+  });
+}
+
 /** Loads the page anew, by its address. After `reload()` it holds for half a second what it has only just
  * drawn, against a second press on "Reload", and a test presses sooner than that. */
 export async function loadAnew(page: Page): Promise<void> {

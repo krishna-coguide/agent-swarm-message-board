@@ -1,7 +1,9 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { createSubscriber } from 'svelte/reactivity';
+import { createSubscriber, SvelteMap } from 'svelte/reactivity';
+import { isSame } from '../feeds/parts';
+import { Presses } from '../feeds/presses.svelte';
 import type { Answers, Call, Follows, Item, Refusal, Row, Source } from '../wire';
 import { apart } from './apart.svelte';
 import type { Board, Draft, DraftFile, Refused, Sent, Thread, Unkept } from './board';
@@ -9,7 +11,7 @@ import type { Anywhere } from './anywhere.svelte';
 import { Calls } from './calls';
 import type { Connection, Heard } from './connection';
 import { Items } from './held.svelte';
-import { Kept } from './kept';
+import { Kept, type Opened } from './kept';
 import { LiveList } from './list.svelte';
 import type { Mark } from './named';
 import { Queue, type Waits } from './queue';
@@ -38,7 +40,7 @@ export class LiveBoard implements Board {
   takesFiles = $state.raw(false);
   private lastTopics = $state.raw<Answers['topics'] | null>(null);
   private lastBusy = $state.raw<Answers['swarm'] | null>(null);
-  following = $state.raw<Follows | null>(null);
+  feeds = $state.raw<ReadonlyMap<string, Follows> | null>(null);
   private sents = $state.raw<LiveSent[]>([]);
   private waits = $state.raw<Waits<LiveSent> | null>(null);
 
@@ -49,11 +51,16 @@ export class LiveBoard implements Board {
   private readonly post: Post;
   private readonly queue: Queue<LiveSent>;
   private readonly lists = new Registry<LiveList>();
+  /** How often what a feed brings has become something else. Then its list is another one. */
+  private readonly turns = new SvelteMap<string, number>();
+  /** What each held last, also those that have ended. */
+  private readonly held = new SvelteMap<string, Follows>();
   private readonly threads = new Registry<LiveThread>();
   private readonly drafts = new Registry<LiveDraft>();
   private readonly files = new Registry<Uploads>();
   readonly uplink: Uplink;
   readonly takings: Takings;
+  readonly presses: Presses;
   stood = nowhere();
 
   private askedAt = 0;
@@ -94,6 +101,8 @@ export class LiveBoard implements Board {
         return kept.isRead(item);
       },
       () => this.following?.posts ?? null,
+      (feed) => this.feeds && (this.feeds.get(feed) ?? 'gone'),
+      () => this.offlineSince ?? Date.now(),
     );
     const queue = new Queue<LiveSent>(
       () => this.offlineSince === null,
@@ -127,6 +136,7 @@ export class LiveBoard implements Board {
     };
     this.takings = new Takings(kept, this.ask.bind(this));
     this.sents = kept.letters().map((letter) => new LiveSent(letter, this.post));
+    this.presses = new Presses(this);
     const { signal } = this.closed;
     const hear = (event: StorageEvent) => {
       this.look();
@@ -135,10 +145,20 @@ export class LiveBoard implements Board {
     window.addEventListener('storage', hear, { signal });
     // One that slept may not have heard of it.
     window.addEventListener('focus', () => this.look(), { signal });
-    document.addEventListener('visibilitychange', () => this.look(), { signal });
+    const seen = () => {
+      this.look();
+      // A terminal may have made or ended one, and nothing tells of it.
+      const isSeen = document.visibilityState === 'visible' && this.offlineSince === null;
+      if (isSeen) void this.ask({ type: 'subscriptions' });
+    };
+    document.addEventListener('visibilitychange', seen, { signal });
   }
 
   // What the window asks.
+
+  get following(): Follows | null {
+    return this.feeds && (this.feeds.get(FOLLOWING) ?? NOBODY);
+  }
 
   get topics(): Answers['topics'] | null {
     this.attend();
@@ -152,9 +172,21 @@ export class LiveBoard implements Board {
 
   list(source: Source, words: string): LiveList {
     const name = 'name' in source ? source.name : '';
-    return this.lists.get(JSON.stringify([source.type, name, words]), () =>
+    const turn = source.type === 'subscription' ? (this.turns.get(name) ?? 0) : 0;
+    return this.lists.get(JSON.stringify([source.type, name, words, turn]), () =>
       apart(() => new LiveList(source, words, this.shared)),
     );
+  }
+
+  lastOpened(feed: string): Opened | null {
+    return this.kept.lastOpened({ type: 'subscription', name: feed });
+  }
+
+  made(feed: string): void {
+    const source: Source = { type: 'subscription', name: feed };
+    const newest = this.items.last ?? { item: 0, posted_at: 0 };
+    this.kept.keepOpened(source, newest, 'made');
+    this.list(source, '').readOpened();
   }
 
   newsAround(item: number): readonly number[] | null {
@@ -222,13 +254,24 @@ export class LiveBoard implements Board {
     const asked: Call = call;
     const count = asked.type === 'vote' ? this.items.get(asked.item)?.votes(asked.vote) : undefined;
     const answer = await this.calls.ask(call, { signal, again: true });
-    if (answer === 'lost') throw new Error('these are sent until there is an answer');
+    if (answer === 'lost') {
+      // Taken back while it was under way, and then the line broke.
+      signal?.throwIfAborted();
+      throw new Error('these are sent until there is an answer');
+    }
     count?.(answer.type === 'voted' ? answer : null);
     this.hear(answer);
-    if ('name' in asked && asked.name === FOLLOWING && 'holds' in answer) {
-      this.follow(answer.holds ?? NOBODY);
+    if ('name' in asked && 'holds' in answer && this.feeds) {
+      const feeds = new SvelteMap(this.feeds);
+      if (answer.holds) feeds.set(asked.name, answer.holds);
+      else feeds.delete(asked.name);
+      this.hold(feeds);
     }
     return answer;
+  }
+
+  lastHeld(feed: string): Follows | null {
+    return this.held.get(feed) ?? null;
   }
 
   draft(on: number | null): Draft {
@@ -325,7 +368,8 @@ export class LiveBoard implements Board {
   }
 
   get unkept(): Unkept {
-    return this.unkeptBut([]);
+    const { changed, hasUnkept } = this.presses;
+    return this.unkeptBut([]) ?? (changed.length || (hasUnkept ? 'new feed' : null));
   }
 
   get unkeptByUpdate(): Unkept {
@@ -376,6 +420,8 @@ export class LiveBoard implements Board {
 
   lost(): void {
     this.offlineSince ??= Date.now();
+    // Whoever writes meanwhile is not heard.
+    this.items.knowsLast = false;
     this.calls.disconnected();
   }
 
@@ -394,23 +440,29 @@ export class LiveBoard implements Board {
   /** The server lets her in no more. What came from it goes, and what she typed stays: this browser
    * may have had no room for it, or a second tab may have kept another text over it. */
   empty(): void {
+    // First: without her feeds each of them looks ended, and one she has emptied as if she had not changed it.
+    this.presses.empty();
     this.lists.clear();
     this.threads.clear();
     this.items.clear();
     this.lastTopics = null;
     this.lastBusy = null;
-    this.following = null;
+    this.feeds = null;
+    this.held.clear();
+    this.turns.clear();
     for (const sent of this.sents) sent.letGo();
   }
 
   /** Somebody else has signed in, and nothing of hers goes out by itself any more. */
   giveWay(): void {
     this.queue.end();
+    this.presses.end();
   }
 
   close(): void {
     this.stood = nowhere();
     this.queue.end();
+    this.presses.end();
     this.closed.abort();
     clearInterval(this.clock);
     this.clock = undefined;
@@ -435,22 +487,36 @@ export class LiveBoard implements Board {
         break;
       case 'topics':
         this.lastTopics = answer;
+        this.items.hearTopics(answer.topics);
+        for (const [, list] of this.lists.entries()) list.complete();
         break;
       case 'swarm':
         this.lastBusy = answer;
         break;
       case 'subscriptions':
-        this.follow(answer.subscriptions.find(({ name }) => name === FOLLOWING)?.follows ?? NOBODY);
+        this.hold(new SvelteMap(answer.subscriptions.map(({ name, follows }) => [name, follows])));
         break;
     }
   }
 
-  private follow(follows: Follows): void {
+  private hold(feeds: ReadonlyMap<string, Follows>): void {
     const before = this.following?.posts;
-    this.following = follows;
-    const inbox = this.list(INBOX, '');
-    // Nobody may look at it now, and then it is asked for later.
-    if (String(before) !== String(follows.posts) && this.shared.lists.has(inbox)) inbox.connected();
+    const known = this.feeds;
+    this.feeds = feeds;
+    if (!known) for (const [, list] of this.lists.entries()) list.keepParts();
+    for (const [name, holds] of feeds) {
+      const last = this.held.get(name);
+      this.held.set(name, holds);
+      if (last && !isSame(last, holds)) this.turns.set(name, (this.turns.get(name) ?? 0) + 1);
+      else if (known && !known.has(name)) this.wake({ type: 'subscription', name });
+    }
+    if (String(before) !== String(this.following?.posts)) this.wake(INBOX);
+  }
+
+  /** Asks again for what it brings. Nobody may look at it now, and then it is asked for later. */
+  private wake(source: Source): void {
+    const list = this.list(source, '');
+    if (this.shared.lists.has(list)) list.connected();
   }
 
   private askAnew(): void {
