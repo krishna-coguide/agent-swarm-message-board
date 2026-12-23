@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { untrack } from 'svelte';
-import type { Board, PlacedRow, Together } from '../board/board';
+import type { Board, MergedList, PlacedRow, Together } from '../board/board';
 import { once } from '../board/once.svelte';
 import { nowhere, type Stood } from '../board/stood';
 import { swarms } from '../remembered';
@@ -56,6 +56,8 @@ export class CommonInbox {
   last = $state.raw<Placed | null>(null);
   // Not state: both are decided when they are first asked for, and stay.
   #news: readonly Placed[] | null = null;
+  /** In which list. A swarm that has come while nobody looked has made it anew. */
+  #list: MergedList | null = null;
   #first: Placed | null = null;
   /** Changes each time something is let in. */
   round = $state(0);
@@ -78,6 +80,8 @@ export class CommonInbox {
     const { rows } = list;
     // One that has no row yet is not made.
     if (!rows?.length) return [];
+    if (this.#list !== list) this.#news = null;
+    this.#list = list;
     this.#news ??= untrack(() => rows.filter((one) => list.isNew(one)).map(placedOf));
     return this.#news;
   }
