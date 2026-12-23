@@ -654,6 +654,23 @@ test('by finger, a press on a member opens nobody who comes into his place meanw
   await expect(page).toHaveURL('/s/platform/by/refactor-bot');
 });
 
+test('as long as nothing has changed, a tap near the border of two rows opens the one that the browser takes for the click', async ({
+  page,
+  swarms: { platform },
+}) => {
+  platform.members = ['reed-9'];
+  await page.goto('/s/platform/topics');
+  await field(page).fill('re');
+  const rows = page.locator('.below a');
+  await expect(rows).toHaveText(['reed-9', 'Search posts']);
+  // Playwright takes the same row for both.
+  await rows.evaluateAll(([pressed, clicked]) => {
+    pressed?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    clicked?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+  });
+  await expect(page).toHaveURL('/?words=re');
+});
+
 for (const width of [1440, 390])
   test(`${width} wide, what comes late from support moves nothing, nor does what is said of platform`, async ({
     page,
