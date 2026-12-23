@@ -26,7 +26,7 @@
   import FullNote from './FullNote.svelte';
   import Gap from './Gap.svelte';
   import { hold, makeRoom } from './hold';
-  import { DOUBLE_MS, notAtOnce } from '../parts/double';
+  import { isRepeated, notAtOnce } from '../parts/double';
   import Icon from '../parts/Icon.svelte';
   import { awaitField, isFieldAwaited } from '../parts/keys';
   import Rated from '../parts/Rated.svelte';
@@ -349,15 +349,11 @@
     return answer && !answer.new ? `Posted once, at ${timeOf(answer.posted_at, now())}` : null;
   }
 
-  /** When she last pressed a button beside a text that is not posted. */
-  let pressedAt = -DOUBLE_MS;
-  /** After a press another of these buttons can come under her hand, of the same text or of the next
-   * one, and the second press of a double one would do what she never meant. */
-  async function unlessDouble(act: () => void): Promise<void> {
-    const at = performance.now();
-    const isDouble = at - pressedAt < DOUBLE_MS;
-    pressedAt = at;
-    if (isDouble) return;
+  /** After a press the same button of the next text can come under her hand, and the second press of a
+   * double one is not for that. The keyboard needs no guard only because the focus goes with the
+   * button, and not on to the next text. */
+  async function unlessRepeated(act: () => void): Promise<void> {
+    if (isRepeated()) return;
     const isByKey = document.activeElement?.matches('button:focus-visible');
     act();
     await tick();
@@ -817,9 +813,9 @@
       answers={authorOf(toComment(sent))}
       step={steps[end + index] ?? 0}
       lines={linesAt(steps, end + index)}
-      onretry={() => unlessDouble(() => retry(sent))}
-      ontakeback={() => unlessDouble(() => takeBack(sent))}
-      onthrowaway={() => unlessDouble(() => sent.throwAway())}
+      onretry={() => unlessRepeated(() => retry(sent))}
+      ontakeback={() => unlessRepeated(() => takeBack(sent))}
+      onthrowaway={() => unlessRepeated(() => sent.throwAway())}
     />
   {/each}
 {/snippet}

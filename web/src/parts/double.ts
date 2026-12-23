@@ -4,7 +4,7 @@
 import type { Attachment } from 'svelte/attachments';
 
 /** Two presses closer together are one. */
-export const DOUBLE_MS = 500;
+const DOUBLE_MS = 500;
 
 const closedUntil = new WeakMap<Element, number>();
 /** For what cannot be undone and comes where she may just have pressed: the second press of a double
