@@ -8,6 +8,59 @@ const BACKUP = numberOf('The nightly backup');
 const MARCH = numberOf('Can we promise the export');
 const HALF = 'Half a line, and th';
 
+// Without `dana`, who fails on every error: this one is made on purpose.
+test('after an error in the side, a reply and a vote go to the post in sight', async ({ page }) => {
+  await page.goto(`/window/?item=${BACKUP}`);
+  const post = page.getByRole('region', { name: 'Open post' });
+  const field = post.getByRole('textbox');
+  await field.fill(HALF);
+  const goTo = (item: number) =>
+    page.evaluate((item) => void navigation.navigate(`?item=${item}`), item);
+  await goTo(CHECKOUT);
+  await expect(post.getByRole('heading', { level: 1 })).toHaveText(/^Checkout failed/);
+  await field.fill('It was the token');
+
+  await page.evaluate((item) => {
+    const { board } = window;
+    const known = board.items.find((other) => other.item === item);
+    if (!known) throw new Error('It is not there.');
+    const [topic] = board.data.topics;
+    if (!topic) throw new Error('There is none.');
+    const get = () => {
+      throw new Error('The side cannot be drawn.');
+    };
+    board.data.topics = [Object.defineProperty({ ...topic }, 'recent_authors', { get })];
+    board.arrive({ ...known, item: board.newest + 1, author: 'pip' });
+  }, CHECKOUT);
+  const error = page.waitForEvent('pageerror');
+  await page.getByRole('button', { name: / new$/ }).click();
+  expect((await error).message).toBe('The side cannot be drawn.');
+
+  await goTo(BACKUP);
+  await expect(page).toHaveURL(new RegExp(`item=${BACKUP}$`));
+  // The error keeps the page from following. Otherwise this would show nothing.
+  await expect(post.getByRole('heading', { level: 1 })).toHaveText(/^Checkout failed/);
+  await field.click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(', twice.');
+  await page.keyboard.press('Control+Enter');
+  await field.blur();
+  await page.keyboard.press('u');
+  const found = await page.evaluate(
+    ([sight, address]) => {
+      const { board } = window;
+      const mine = board.items.findLast(({ body }) => body === 'It was the token, twice.');
+      const voteOn = (item?: number) =>
+        board.items.find((other) => other.item === item)?.votes.mine ?? null;
+      const on = mine?.kind.type === 'comment' ? mine.kind.on : null;
+      return { on, votes: [voteOn(sight), voteOn(address)], begun: board.draft(address ?? 0).body };
+    },
+    [CHECKOUT, BACKUP],
+  );
+  // With the other one she had agreed before, and a second "u" would take that back.
+  expect(found).toEqual({ on: CHECKOUT, votes: ['up', 'up'], begun: HALF });
+});
+
 test('a half written reply stays through all that happens around it', async ({ dana, page }) => {
   await dana.open(`?item=${CHECKOUT}`);
   const field = dana.post.getByRole('textbox');
