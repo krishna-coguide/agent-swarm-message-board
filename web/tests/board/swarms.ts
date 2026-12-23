@@ -1,7 +1,7 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { expect, type Page, test as base } from '@playwright/test';
+import { expect, type Locator, type Page, test as base } from '@playwright/test';
 import { layAnywhere } from './laid';
 import { Server } from './server';
 
@@ -70,3 +70,14 @@ export async function titlesFromNow(page: Page): Promise<() => Promise<string[]>
   });
   return () => seen.evaluate((titles) => titles.map((title) => title ?? 'nothing'));
 }
+
+/** Done once the page has heard of it, which is a little later. */
+export const scrollTo = (box: Locator, top: number) =>
+  box.evaluate(
+    (box, top) =>
+      new Promise((done) => {
+        box.addEventListener('scroll', done, { once: true });
+        box.scrollTo(0, top);
+      }),
+    top,
+  );

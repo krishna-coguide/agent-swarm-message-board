@@ -95,7 +95,7 @@
       return made;
     });
   });
-  const topics = $derived(shown && untrack(() => new Topics(shown)));
+  const topics = $derived(shown && untrack(() => new Topics(shown, board?.stood)));
   /** A name in the address that nobody has. */
   const nobody = $derived.by(() => {
     if (view?.source.type !== 'author' || view.words) return null;
