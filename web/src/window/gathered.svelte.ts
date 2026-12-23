@@ -167,12 +167,6 @@ export class Gathered {
     this.#choose();
   }
 
-  /** The page is left. */
-  close(): void {
-    clearTimeout(this.#patience);
-    this.#offers.close();
-  }
-
   #chooseCalls(): Placed[] {
     const isOnlyFollowed = ({ board, row }: PlacedRow) =>
       Number(board.list(INBOX, '').isOnlyFollowed(row));
