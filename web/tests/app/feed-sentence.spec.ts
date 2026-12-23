@@ -285,6 +285,40 @@ for (const width of WIDTHS)
     expect(await below()).toBe(before);
   });
 
+const LONG_ONES = ['customers-of-the-northern-region', 'customer-support-escalations'];
+
+for (const width of [1024, 320])
+  test(`a click takes the name it was aimed at, wherever in its row, at ${width}`, async ({
+    page,
+    server,
+  }) => {
+    for (const topic of [...LONG_ONES, 'checkout']) server.store('heron', null, 'News', [topic]);
+    server.feeds.set('morning', about(['releases', 'other'], ['kestrel']));
+    await page.setViewportSize({ width, height: 900 });
+    for (const topic of LONG_ONES)
+      for (const part of [0.1, 0.5, 0.9]) {
+        await page.goto(MORNING);
+        await sentence(page).click();
+        await place(page).locator('[data-word]', { hasText: 'other' }).hover();
+        await button(page, 'Take other out').click();
+        await button(page, 'Add a topic or a member').click();
+        await field(page).fill('c');
+        const option = place(page).getByRole('option', { name: topic });
+        await expect(option).toBeVisible();
+        const { x = 0, y = 0, height = 0 } = (await option.boundingBox()) ?? {};
+        const at = [x + 60, y + height * part] as const;
+        // The first move on a page counts as none.
+        await page.mouse.move(at[0] + 3, at[1]);
+        await page.mouse.move(...at);
+        await expect(option).toHaveAttribute('aria-selected', 'true');
+        await expect(place(page).locator('.small').first()).toContainText(topic);
+        expect((await option.boundingBox())?.y, `${topic}, ${part}`).toBe(y);
+        await page.mouse.down();
+        await page.mouse.up();
+        await expect(place(page).locator('[data-word]')).toContainText(['releases', topic]);
+      }
+  });
+
 test('kept: the place stands there again, with the new words and what they bring', async ({
   page,
   server,

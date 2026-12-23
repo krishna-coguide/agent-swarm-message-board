@@ -159,7 +159,7 @@ const seen = (page: Page) =>
   page.locator('.sentence').evaluate((sentence) => {
     const copy = sentence.cloneNode(true) as HTMLElement;
     copy.querySelectorAll('.caret').forEach((caret) => caret.replaceWith('|'));
-    copy.querySelectorAll('button, [hidden], svg').forEach((other) => other.remove());
+    copy.querySelectorAll('button, [hidden], svg, .spoken').forEach((other) => other.remove());
     return (copy.textContent ?? '').replace(/\s+/g, ' ').trim();
   });
 
@@ -177,6 +177,46 @@ test('her letters stand where they are in the marked name, and it keeps its own'
     await expect.poll(async () => `${await seen(page)}.`).toBe(sentence);
     await page.keyboard.press('Escape');
   }
+});
+
+const LONG = 'everything-the-customers-ask-for';
+
+for (const width of [1024, 320])
+  test(`a long name she points at stays under the pointer, and is whole once she takes it, at ${width}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page);
+    await page.getByRole('button', { name: 'Add a topic or a member' }).click();
+    const option = page.getByRole('option', { name: LONG });
+    const { x: left = 0, y: top = 0 } = (await option.boundingBox()) ?? {};
+    const [x, y] = [left + 60, top + 10];
+    // The first move on a page counts as none.
+    await page.mouse.move(x, y - 3);
+    await page.mouse.move(x, y);
+    await expect(marked(page)).toHaveText(LONG);
+    await expect.poll(() => seen(page)).toMatch(/ and \|?everything-[a-z-]*-…$/);
+    await expect(page.locator('.sentence .spoken')).toHaveText(LONG);
+    // What it brings comes a little later.
+    await expect(line(page)).toContainText(`with ${LONG}`);
+    expect((await option.boundingBox())?.y).toBe(top);
+
+    await page.mouse.down();
+    await page.mouse.up();
+    expect(await wants(page)).toBe(`releases ${LONG}`);
+    await expect.poll(() => seen(page)).toMatch(new RegExp(`^Tell me about releases and ${LONG}`));
+  });
+
+test('of a marked name without room her own letters stay in sight', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await open(page);
+  await page.getByRole('button', { name: 'Add a topic or a member' }).click();
+  await page.keyboard.type('everything-the');
+  await expect
+    .poll(() => seen(page))
+    .toBe('Tell me about releases and everything-the|-customers-…');
+  await page.keyboard.type('-customers-ask');
+  await expect.poll(() => seen(page)).toContain('everything-the-customers-ask|');
 });
 
 for (const keys of [['ArrowLeft', 'Home'], ['Control+ArrowLeft'], ['Control+a', 'ArrowLeft']])

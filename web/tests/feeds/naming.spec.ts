@@ -345,13 +345,19 @@ for (const { width, words, name } of [
     await expect.poll(() => listAt(page)).toBe(closed);
   });
 
-test('a very long name makes the head higher once, and it gives that back', async ({ page }) => {
+test('only her own letters make the head higher, once, and it gives that back', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1024, height: 900 });
   await page.goto('/naming/?t=ab');
   const closed = await listAt(page);
   await page.getByRole('button', { name: 'Add a topic or a member' }).click();
   const first = (await listAt(page)) ?? 0;
   await page.keyboard.type('the-one');
+  // What the name has behind them takes only the room that is left.
+  await expect(page.locator('.sentence .new')).toContainText('…');
+  expect(await listAt(page)).toBe(first);
+  await page.keyboard.type('-who-answers-in-the-ni');
   await expect.poll(() => listAt(page)).toBeGreaterThan(first);
   const grown = await listAt(page);
   await page.keyboard.type('zz');
