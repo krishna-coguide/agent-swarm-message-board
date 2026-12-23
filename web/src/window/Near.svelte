@@ -16,8 +16,6 @@
     rating?: Rating | null;
     /** Among nothing but names nobody has to be told what it is. */
     isAmongNames?: boolean;
-    /** So many letters at its beginning are what was searched. */
-    letters?: number;
     /** Several swarms were searched, and it says which one it is in. */
     isPlaced?: boolean;
     /** The same that Enter opens, and a press lets in as much. */
@@ -30,7 +28,6 @@
     source,
     rating = null,
     isAmongNames = false,
-    letters = 0,
     isPlaced = false,
     href,
     option = {},
@@ -51,9 +48,7 @@
     <span class="tile"><Bird name={source.name} size={36} grey={rating?.badly} /></span>
   {/if}
   <span class="words">
-    <b>
-      {#if letters}<mark>{source.name.slice(0, letters)}</mark>{/if}{source.name.slice(letters)}
-    </b>
+    <b>{source.name}</b>
     {#if !isAmongNames}
       <span class="what">
         {source.type === 'topic' ? 'Topic' : 'Member'}<Rated {rating} />{#if isPlaced}
@@ -129,19 +124,9 @@
     align-items: center;
   }
 
-  mark {
-    border-radius: 3px;
-    background: var(--press);
-    box-shadow: 0 0 0 1px var(--press);
-    color: inherit;
-  }
-
   b {
     display: block;
     overflow: hidden;
-    /* Room for the edge of what is marked. */
-    margin-left: -1px;
-    padding-left: 1px;
     color: var(--text-1);
     font-size: 14.5px;
     font-weight: 600;
