@@ -307,7 +307,10 @@ acceptable and lag handled. A channel send is not durable delivery.
 - By mouse and finger, the page holds back the second of two presses that are near each
   other and less than half a second apart when what it meets was not there at the first
   (`web/src/parts/double.ts`). Otherwise a double press does what nobody meant, such as
-  posting. So write no timer of your own, and ask four things of a new button:
+  posting. A form field or its label takes the second press all the same, so that a double
+  tap leaves somebody in it; only `notAtOnce` stops that. A checkbox that can come under a
+  button therefore needs it, around its label as well. Write no timer of your own, and ask
+  four things of a new button:
   - Does it only lead somewhere? Mark it with `data-leads`, so that "Back" twice goes two
     steps. A link needs no mark. Ground that closes something when it is pressed gets
     `data-acts`.
@@ -317,10 +320,13 @@ acceptable and lag handled. A channel send is not durable delivery.
   - Does it stay but change what it does after a press beside it? The page does not see
     that. Call `notAtOnce(button)` when it changes
     (`web/src/writing/Foot.svelte::notAsItWakes`).
-  - Must it not take both presses, or can the next one with the same words move up into its
-    place? Ask `isRepeated()` first in its `onclick` (`web/src/writing/Foot.svelte`). A
-    button that sends its form has `onlyFirst` on `mousedown` and `click`
-    (`web/src/window/Reply.svelte`).
+  - Would the second press take back what the first one sent or stored, as on a switch, or
+    send or store it again, or can the next one with the same words move up into its place?
+    Ask `isRepeated()` first in the button's own `onclick` (`web/src/writing/Foot.svelte`),
+    never in a function that a key calls too, such as `web/src/parts/Votes.svelte::press`:
+    its answer stays from the last press by hand, and after a double click the key would do
+    nothing. A button that sends its form has `onlyFirst` on `click`, and on `mousedown`
+    too if the caret should stay in the field (`web/src/window/Reply.svelte`).
 
   Check: read each hit of `DOUBLE_MS` and `detail` outside `double.ts`; one that only
   tells the keyboard from a hand is fine. At a phone's width, by finger, in WebKit and
@@ -328,7 +334,9 @@ acceptable and lag handled. A channel send is not durable delivery.
   180 ms apart. Tests: `web/tests/twice.spec.ts`. In a test, two presses at one place are a
   double one too: press Enter for one, or put `later(page)` from `web/tests/press.ts`
   between them. Still to be mended: `web/src/window/Post.svelte`, which has a timer of its
-  own. Whoever mends it takes this sentence out in the same commit.
+  own, and the switches in `web/src/window/Follow.svelte`, `web/src/parts/Votes.svelte`
+  and `web/src/window/Comment.svelte`. Whoever mends one takes it off this list in the
+  same commit.
 - What the browser keeps for a name stands under `web/src/remembered.ts::keyOf`, because
   signing out clears by that beginning. Only that file keeps anything about a name
   elsewhere, and clears it itself. Before you write words that somebody has begun,
