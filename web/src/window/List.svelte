@@ -63,6 +63,7 @@
   import Late from './Late.svelte';
   import Fresh from './Fresh.svelte';
   import Near from './Near.svelte';
+  import Orders from './Orders.svelte';
   import Queued, { queuedIn } from './Queued.svelte';
   import { leading, ratingOf } from './members';
   import Row from './Row.svelte';
@@ -403,15 +404,11 @@
 
 {#snippet orders()}
   {#if !hasOrders && isFreshBelow && groups?.length}
-    <div class="order alone">{@render fresh()}</div>
+    <Orders chosen={null}>{@render fresh()}</Orders>
   {:else if best && hasOrders}
-    <div class="order" role="group" aria-label="Order">
-      <button aria-pressed={!isBest} onclick={() => choose(false)}>Newest</button>
-      <button aria-pressed={isBest} disabled={!best.items} onclick={() => choose(true)}>
-        Best
-      </button>
+    <Orders chosen={isBest ? 'best' : 'newest'} canBest={best.items !== null} onchoose={choose}>
       {#if isFreshBelow && !isFeed}{@render fresh()}{/if}
-    </div>
+    </Orders>
   {/if}
 {/snippet}
 
@@ -461,7 +458,7 @@
         {:else if groups.length > 1}
           <h2>Newest</h2>
         {:else if isFreshBelow}
-          <div class="order alone"></div>
+          <Orders chosen={null} />
         {/if}
       {:else if name}
         <h2>{name}</h2>
@@ -623,69 +620,6 @@
     b {
       font-size: 24px;
       letter-spacing: -0.02em;
-    }
-  }
-
-  /* Its right edge stands under that of New post. The line keeps its height. */
-  .order > :global(.fresh) {
-    margin-block: -5px;
-    margin-left: auto;
-  }
-
-  .order {
-    display: flex;
-    gap: 16px;
-    padding: 2px 18px 5px 14px;
-    color: var(--text-3);
-    font-size: 12.5px;
-    font-weight: 500;
-    line-height: 16px;
-
-    /* As the heading whose place it takes. */
-    &:not(:first-child, .corner + *) {
-      padding-top: 16px;
-    }
-
-    /* What is new stands alone, 8 above the first row, and the line is there before it is. */
-    &.alone {
-      min-height: 31px;
-      padding-bottom: 13px;
-
-      > :global(.fresh) {
-        margin-left: 0;
-      }
-    }
-
-    button {
-      position: relative;
-
-      &:enabled:hover,
-      &[aria-pressed='true'] {
-        color: var(--text-1);
-      }
-
-      /* Larger to the finger than the word. */
-      &::after {
-        position: absolute;
-        inset: -9px -8px;
-        content: '';
-      }
-    }
-  }
-
-  :global([data-width='middle']) .order {
-    padding-inline: 12px 14px;
-  }
-
-  :global([data-width='narrow']) .order {
-    padding-inline: 10px 14px;
-  }
-
-  :global([data-width='phone']) .order {
-    padding-inline: 18px;
-
-    > :global(.fresh) {
-      margin-block: -9px;
     }
   }
 </style>
