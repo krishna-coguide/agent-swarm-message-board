@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Attachment } from 'svelte/attachments';
+import { on } from 'svelte/events';
 
 /** Two presses closer together are one. */
 const DOUBLE_MS = 500;
 
 const closedUntil = new WeakMap<Node, number>();
-/** For what cannot be undone and comes where she may just have pressed: the second press of a double
- * one goes through it. The keyboard's does not, so its focus belongs on what changes nothing. */
-export const notAtOnce: Attachment<HTMLElement> = (element) => {
+/** For what comes where she may just have pressed: the pointer goes through it at first. */
+export function letThrough(element: HTMLElement): void {
   const now = performance.now();
   // By itself it would begin with the last frame, long ago on a busy page, and be over too early.
   const closing = element.animate(
@@ -18,6 +18,16 @@ export const notAtOnce: Attachment<HTMLElement> = (element) => {
   );
   closing.startTime = now;
   closedUntil.set(element, now + DOUBLE_MS);
+}
+/** For what cannot be undone and comes under her hand: the second press of a double one does nothing,
+ * by pointer or by key, and a key that is held down never does. */
+export const notAtOnce: Attachment<HTMLElement> = (element) => {
+  letThrough(element);
+  return on(element, 'keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    const isEarly = event.target instanceof Element && wasClosed(event.target, event.timeStamp);
+    if (isEarly || event.repeat) event.preventDefault();
+  });
 };
 /** By finger it is asked only when that is let go, and may be open by then. */
 function wasClosed(element: Element | null, at: number, until = closedUntil): boolean {
@@ -88,12 +98,18 @@ addEventListener(
   true,
 );
 
+const comesSecond = ({ at, x, y }: Press): boolean =>
+  at - last.at < DOUBLE_MS && Math.hypot(x - last.x, y - last.y) < ELSEWHERE_PX;
+
+/** The press under way is the second of a double one, whatever lies there by now. For whoever listens to
+ * `pointerdown`: nothing holds that, and on empty ground an iPhone sends no click. */
+export const isSecondPress = (): boolean => down !== null && comesSecond(down);
+
 /** A second press within half a second near the first does nothing on something that was not there at the
  * first. On nothing it changed nothing, and from a way to the next one it goes on. */
 function isStray(press: Press, target: Element | null): boolean {
   const on = pressable(target);
-  const isSecond =
-    press.at - last.at < DOUBLE_MS && Math.hypot(press.x - last.x, press.y - last.y) < ELSEWHERE_PX;
+  const isSecond = comesSecond(press);
   isAgain = isSecond && isSame(last.on, on);
   if (wasClosed(target, press.at)) return true;
   if (target?.closest('input, textarea, select, label')) return false;

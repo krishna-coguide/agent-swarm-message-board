@@ -870,3 +870,37 @@ test('the page behind the question for her password hears no keys', async ({ pag
     await expect(page).toHaveURL('/inbox');
   }
 });
+
+for (const [where, address] of [
+  ['of all', '/inbox'],
+  ['beside platform', '/s/platform/inbox'],
+] as const)
+  test(`on the phone Following leads back behind her bird, and that to the Inbox as it stood, ${where}`, async ({
+    page,
+    swarms,
+  }) => {
+    const { platform, support } = swarms;
+    support.name = 'dana-2';
+    await page.addInitScript(() => localStorage.setItem('name/support', 'dana-2'));
+    const about = { topics: ['talk'], authors: [], posts: [], everything: false };
+    platform.feeds.set('following', about);
+    await begin(page, swarms);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(address);
+    await expect(rows(page)).toHaveCount(2);
+    const hers = page.getByRole('region', { name: 'Yours' });
+    await page.getByRole('button', { name: /^dana, yours/ }).click();
+    await hers.getByRole('link', { name: 'Following' }).click();
+    await expect(page).toHaveURL('/s/platform/following');
+    // It waits: only a press in the side or behind her bird lets it in.
+    call(platform, 'heron', 'meanwhile', 5);
+    await expect(rows(page).first()).toBeVisible();
+    await page.getByRole('button', { name: 'dana', exact: true }).click();
+    await expect(hers).toBeVisible();
+    await expect(page).toHaveURL(address);
+    await page.goBack();
+    await expect(hers).toHaveCount(0);
+    await expect(page).toHaveURL(address);
+    await expect(list(page).getByRole('button', { name: /^1 new/ })).toBeVisible();
+    await expect(rows(page)).toHaveCount(2);
+  });

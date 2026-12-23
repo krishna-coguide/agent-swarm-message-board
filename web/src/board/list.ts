@@ -5,7 +5,7 @@ import { isIn, isOf, type Mark, type Named } from './named';
 import { Wants } from './wants';
 
 /** With more new pages than this the list starts anew instead. */
-const MAX_NEW_PAGES = 4;
+export const MAX_NEW_PAGES = 4;
 
 /** Newest first. */
 export type Rows<T> = {

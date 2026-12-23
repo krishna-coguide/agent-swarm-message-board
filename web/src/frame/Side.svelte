@@ -16,6 +16,7 @@
 
 <script lang="ts">
   import { type Snippet, tick, untrack } from 'svelte';
+  import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
   import type { View } from '../router';
@@ -26,12 +27,13 @@
   import Word from '../parts/Word.svelte';
   import Find, { type Finding } from './Find.svelte';
   import Both from './Both.svelte';
-  import { type Followed, followedIn, isTwice } from './followed';
-  import { leadsFromAll, leadsIn, leadTo } from './leads';
+  import { type Followed, followedIn, hasEnded, isTwice, keyOf, signOf } from './followed';
+  import { FOLLOWING, leadsFromAll, leadsIn, leadTo } from './leads';
   import Menu from './Menu.svelte';
   import type { Moving } from './moving.svelte';
   import Topic from './Topic.svelte';
   import type { Swarm } from './swarm';
+  import { Seen } from './seen';
   import SwarmName from './SwarmName.svelte';
   import { type PlacedTopic, voicesOf } from './voices';
   import type { Width } from './width';
@@ -94,9 +96,15 @@
   /** What she is looking at has no number, but what is addressed to her has one until it is read. */
   const newsIn = (board: Board, source: Wire.Source) =>
     isHere(board, source) ? 0 : board.list(source, '').news;
-  const followed = $derived(followedIn(boards));
+  const openFeed = $derived.by((): Followed | null => {
+    if (view?.source.type !== 'subscription' || view.words) return null;
+    return { board: at, source: { type: 'subscription', name: view.source.name } };
+  });
+  const followed = $derived(followedIn(boards, openFeed));
   /** Among these a name can stand twice. */
   const named = $derived(person ? [...followed, person] : followed);
+  const seen = new Seen();
+  const newsOf = (one: Followed) => (seen.mayAsk(one) ? newsIn(one.board, one.source) : 0);
   const isSeveral = $derived(swarms.length > 1);
   const leads = $derived(isCommon ? leadsFromAll(at.swarm) : leadsIn(at.swarm, isSeveral));
   /** Then the feed is that of all, and the one of the swarm she is in stands in the row of that. */
@@ -106,11 +114,13 @@
   let height = $state(0);
   /** By itself, or each new number and word would count as a change below. */
   const swarmCount = $derived(swarms.length);
+  /** The same way: each answer brings new ones, mostly with the same names. */
+  const rows = $derived(named.map(keyOf).join(' '));
   // Begins anew with each change of what must fit, as a new object even if it was at 0 already. The
   // browser paints only the step that fits. What has given way for a word comes back only then too, or
   // a line that breaks for seconds would take topics away and bring them back.
   let fit = $derived.by(() => {
-    void [height, moving.topics, named, swarmCount, onnewpost];
+    void [height, moving.topics, rows, swarmCount, onnewpost];
     return { step: 0 };
   });
   $effect(() => {
@@ -157,6 +167,7 @@
   const isLit = (board: Board, source: Wire.Source) =>
     !(isLitInMoving && source.type === 'topic') &&
     !(isInOne && source.type === 'swarm') &&
+    !(source.type === 'subscription' && hasEnded({ board, source })) &&
     isHere(board, source);
   const isNewPost = $derived(view === null && !finding);
   /** The swarm she is in is white, and lit while she looks at its feed. Beside a new post no row is. */
@@ -283,14 +294,17 @@
   href: string,
   isQuiet = false,
   swarm: string | null = null,
+  watch: Attachment | false = false,
+  isEnded = false,
 )}
   {const full = $derived(swarm ? `${name} in ${swarm}` : name)}
   <a
-    class={{ link: true, quiet: isQuiet, tall: swarm }}
+    class={{ link: true, quiet: isQuiet, tall: swarm, ended: isEnded }}
     {href}
     aria-current={isLit(board, source) ? 'page' : undefined}
     onclick={fold}
-    aria-label={count ? `${full}, ${amount(count)} new` : full}
+    aria-label={isEnded ? `${full}, ended` : count ? `${full}, ${amount(count)} new` : full}
+    {@attach watch}
   >
     {#if icon}<Icon name={icon} size={18} />{:else}<Bird {name} size={18} isMuted={isQuiet} />{/if}
     {#if swarm}<Both {name} {swarm} />{:else}<span class="name">{name}</span>{/if}
@@ -377,21 +391,30 @@
       </button>
     {:else}
       {#if followed.length}
-        <h2>Following</h2>
-        {#each followed as one (`${one.board.swarm} ${one.source.type} ${one.source.name}`)}
+        <h2>
+          <a
+            href={leads.following}
+            aria-current={isHere(at, FOLLOWING) ? 'page' : undefined}
+            onclick={fold}
+          >
+            Following<Icon name="next" size={12} />
+          </a>
+        </h2>
+        {#each followed as one (keyOf(one))}
           {const { board, source } = $derived(one)}
-          {const icon = $derived(source.type === 'topic' ? 'hash' : null)}
           {const href = $derived(leadTo(board.swarm, source))}
           {const isQuiet = $derived(isUnheard(board.swarm))}
           {@render link(
             board,
             source,
             source.name,
-            icon,
-            newsIn(board, source),
+            signOf(one),
+            newsOf(one),
             href,
             isQuiet,
             swarmOf(one),
+            seen.watch(one),
+            hasEnded(one),
           )}
         {/each}
       {/if}
@@ -481,7 +504,15 @@
     line-height: 16px;
   }
 
-  .head a {
+  h2 a {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    color: inherit;
+  }
+
+  .head a,
+  h2 a {
     border-radius: 4px;
     text-decoration: none;
 
@@ -525,6 +556,7 @@
     gap: 11px;
     height: 32px;
     padding: 0 20px 0 10px;
+    transition: opacity 0.2s;
 
     > :global(svg:not([viewBox='0 0 40 40'])) {
       color: var(--text-3);
@@ -541,6 +573,18 @@
     --haze: var(--ground);
 
     color: var(--text-3);
+  }
+
+  /* It can still be brought back, and she can read which one it was. */
+  .link.ended {
+    background: none;
+    opacity: 0.4;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .link {
+      transition: none;
+    }
   }
 
   .link .name,

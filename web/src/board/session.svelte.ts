@@ -19,11 +19,14 @@ export const isTooOld = (refusal: Session['refusal']): boolean =>
 
 type LineOf = { board: LiveBoard } | { refusal: NonNullable<Session['refusal']> };
 
-/** Of several places taken together. */
+/** Of several places taken together. Only one thing is said: words before files, and those before
+ * feeds. */
 export function unkeptIn(parts: readonly Unkept[]): Unkept {
-  const [one, ...others] = parts.filter((part) => part !== null);
-  if (one === 'words' || others.includes('words')) return 'words';
-  return others.length > 0 ? 'files' : (one ?? null);
+  if (parts.includes('words')) return 'words';
+  const [file, ...others] = parts.filter((part) => part === 'file' || part === 'files');
+  if (file) return others.length > 0 ? 'files' : file;
+  const feeds = parts.filter((part) => typeof part === 'number').reduce((sum, one) => sum + one, 0);
+  return feeds || (parts.includes('new feed') ? 'new feed' : null);
 }
 
 /** One swarm in this page, whoever is signed in to it. */

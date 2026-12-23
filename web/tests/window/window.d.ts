@@ -16,7 +16,10 @@ declare global {
     isMeasuredLate?: boolean;
     measure: () => void;
     /** What signing out would lose. */
-    stake?: Stake;
+    stakes?: Stake[];
+    /** She has begun a feed. */
+    hasFeed?: boolean;
+    changedFeeds?: string[];
     /** Without which a text would stay. */
     lostFiles?: string[];
     /** She looks at all of her swarms. */

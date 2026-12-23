@@ -25,6 +25,8 @@ declare global {
     openBoard(): Board;
     /** Of the page with several swarms. */
     together: LiveTogether;
+    /** She goes away from the sentence of a feed. */
+    leave?: () => void;
     /** The topics that move in all of them. */
     moving: Moving;
     Moving: typeof Moving;

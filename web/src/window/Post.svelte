@@ -23,11 +23,11 @@
   import Follow from './Follow.svelte';
   import { onceDrawn } from './drawn';
   import { setLetIn } from '../markdown/around';
-  import type { Full } from './full';
+  import { fullOf } from './full';
   import FullNote from './FullNote.svelte';
   import Gap from './Gap.svelte';
   import { hold, makeRoom } from './hold';
-  import { isRepeated, notAtOnce } from '../parts/double';
+  import { isRepeated, letThrough } from '../parts/double';
   import Icon from '../parts/Icon.svelte';
   import { awaitField, isFieldAwaited } from '../parts/keys';
   import Rated from '../parts/Rated.svelte';
@@ -472,7 +472,7 @@
     followed = sent;
     // The field is lower now, and the second press of a double one would fall on a comment.
     const comments = scroll?.querySelector<HTMLElement>('.comments');
-    if (comments) notAtOnce(comments);
+    if (comments) letThrough(comments);
   }
 
   /** What she has just sent stays in sight until it is stored, also if a refusal makes it longer.
@@ -711,7 +711,8 @@
       (!isOnItsWay && comments.every(({ author }) => author !== board.me))
     );
   });
-  let full = $state.raw<Full | null>(null);
+  let isRefused = $state(false);
+  const full = $derived(isRefused ? fullOf(board) : null);
 
   /** All that stands before hers, as one gap. */
   function joined(before: readonly (Item | Unshown)[]): Unshown {
@@ -934,7 +935,12 @@
             </b>
             {#if isFollowBehind && canFollow}
               <span class="behind">
-                <Follow {board} source={author} look="word" onfull={(why) => (full = why)} />
+                <Follow
+                  {board}
+                  source={author}
+                  look="word"
+                  onrefused={(isSo) => (isRefused = isSo)}
+                />
               </span>
             {/if}
             {#if !isCovering}
@@ -968,7 +974,7 @@
         </div>
         {#if canFollow && !isCovering}
           <span class={{ follow: true, out: isFollowBehind }} bind:offsetWidth={followWidth}>
-            <Follow {board} source={author} look="named" onfull={(why) => (full = why)} />
+            <Follow {board} source={author} look="named" onrefused={(isSo) => (isRefused = isSo)} />
           </span>
         {/if}
       </div>

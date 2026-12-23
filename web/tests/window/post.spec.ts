@@ -237,6 +237,8 @@ for (const name of ['Throw it away', 'Retry'])
     await page.keyboard.type(HALF);
     await page.evaluate(() => (window.board.fate = 'stored'));
     const button = dana.post.getByRole('button', { name });
+    // A button that has just come takes no press yet.
+    await button.click({ trial: true });
     await button.press('Enter');
     await expect(button).toHaveCount(0);
     await page.keyboard.type('u');
@@ -1378,8 +1380,11 @@ test('the fifty-first and the first beside twenty feeds are refused with a word'
   await press();
   const fifty = dana.post.getByText('You already follow 50, the most there can be.');
   await expect(fifty).toHaveCount(1);
+  const all = dana.post.getByRole('link', { name: 'See them all' });
+  await expect(all).toHaveAttribute('href', '/s/platform/following');
   await dana.post.getByRole('button', { name: 'Follow wren-2' }).click();
   await expect(fifty).toHaveCount(2);
+  await expect(all).toHaveCount(2);
   await dana.list.getByRole('link', { name: /^Checkout failed/ }).click();
   await expect(fifty).toHaveCount(0);
 
@@ -1389,9 +1394,12 @@ test('the fifty-first and the first beside twenty feeds are refused with a word'
   });
   await dana.list.getByRole('link', { name: /^The nightly backup/ }).click();
   await press();
-  await expect(
-    dana.post.getByText('dana has 20 feeds, and there is no room for one more.'),
-  ).toBeVisible();
+  const twenty = dana.post.getByText('dana has 20 feeds, and there is no room for one more.');
+  await expect(twenty).toBeVisible();
+  await expect(all).toHaveAttribute('href', '/s/platform/following');
+  // She ends one, and the post stays open meanwhile.
+  await page.evaluate(() => void (window.board.hasTwentyFeeds = false));
+  await expect(all).toHaveCount(0);
 });
 
 test('what has come on a followed post lies in one light, and it opens at the first of it', async ({

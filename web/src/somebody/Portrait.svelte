@@ -8,7 +8,7 @@
   import { isTypefaceThere, typefaceOrOther, widthOf } from '../parts/typeface';
   import { rowsOf } from '../window/choice.svelte';
   import Follow from '../window/Follow.svelte';
-  import type { Full } from '../window/full';
+  import { fullOf } from '../window/full';
   import FullNote from '../window/FullNote.svelte';
   import { type Around, companyOf, NOBODY } from './company';
   import Faces from './Faces.svelte';
@@ -42,7 +42,8 @@
 
   const isOwn = $derived(name === board.me);
   const source = $derived({ type: 'author', name } as const);
-  let full = $state.raw<Full | null>(null);
+  let isRefused = $state(false);
+  const full = $derived(isRefused ? fullOf(board) : null);
   const isBadly = $derived(!awaited && rowsOf(board.list(source, ''))[0]?.listed.rating?.badly);
   /** Pale it would say that she does not follow him, and that is known only once his swarm has answered. */
   const canFollow = $derived(
@@ -121,7 +122,7 @@
   {/if}
   {#if canFollow}
     <div class="follow">
-      <Follow {board} {source} onfull={(why) => (full = why)} />
+      <Follow {board} {source} onrefused={(isSo) => (isRefused = isSo)} />
       {#if full}<div class="full" role="status"><FullNote {full} /></div>{/if}
     </div>
   {/if}

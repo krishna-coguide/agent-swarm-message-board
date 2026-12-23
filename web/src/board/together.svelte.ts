@@ -227,18 +227,33 @@ export class LiveTogether implements Together {
     this.look();
   }
 
-  stake(leaving: readonly string[]): { stake: Stake; files: readonly string[] } {
+  stake(leaving: readonly string[]): ReturnType<Together['stake']> {
     const who = leaving.flatMap((swarm) => this.whoIn(swarm) ?? []);
     const staying = leaving
       .flatMap((swarm) => this.returningFrom(swarm))
       .filter((letter) => this.anywhere.keeps(letter, who));
-    const stakes = leaving.map((swarm) => this.stakeOf(swarm, staying));
+    const stakes = leaving.flatMap((swarm) => this.stakeOf(swarm, staying));
     const isLast = swarms().every((one) => who.some((other) => isSame(one, other)));
     if (this.anywhere.loses(who) || (isLast && this.uploads.isAdding)) stakes.push('begun');
-    const stake = (['unconfirmed', 'begun'] as const).find((one) => stakes.includes(one));
     const has = (id: string, name: string) => this.uploads.bytesOf(id, name) !== null;
     const files = this.anywhere.onlyIn(leaving, has, staying);
-    return { stake: stake ?? 'nothing', files };
+    const all = ['begun', 'unconfirmed'] as const;
+    // A closed swarm takes none any more.
+    const open = leaving.filter((swarm) => !this.isClosed(swarm));
+    const hasFeed = open.some((swarm) => this.hasFeedIn(swarm));
+    const changed = open.flatMap((swarm) => this.sessions.get(swarm)?.mine?.presses.changed ?? []);
+    return {
+      stakes: all.filter((one) => stakes.includes(one)),
+      hasFeed,
+      changed: changed.filter((name, at) => changed.indexOf(name) === at),
+      files,
+    };
+  }
+
+  private hasFeedIn(swarm: string): boolean {
+    const who = this.whoIn(swarm);
+    const isUnkept = this.sessions.get(swarm)?.mine?.presses.hasUnkept ?? false;
+    return isUnkept || (who !== undefined && new Kept(who.swarm, who.name).hasSentence());
   }
 
   wordsIn(swarm: string): readonly Words[] {
@@ -284,13 +299,11 @@ export class LiveTogether implements Together {
     return name === undefined ? swarms().find((who) => who.swarm === swarm) : { swarm, name };
   }
 
-  private stakeOf(swarm: string, staying: readonly Letter[]): Stake {
+  private stakeOf(swarm: string, staying: readonly Letter[]): Stake[] {
     const who = this.whoIn(swarm);
-    if (!who) return 'nothing';
+    if (!who) return [];
     const ids = staying.map(({ id }) => id);
-    const mine = this.sessions.get(swarm)?.mine;
-    const writing = mine ? { unsettled: mine.unsettled, unkept: mine.unkeptBut(ids) } : null;
-    return stakeIn(who, writing, ids);
+    return stakeIn(who, this.sessions.get(swarm)?.mine ?? null, ids);
   }
 
   /** The posts that were begun while no swarm was open, and that this one did not take. */
@@ -357,7 +370,8 @@ export class LiveTogether implements Together {
    * going up there says nothing: it never ends. */
   private unkeptOf({ swarm, unkept }: LiveSession): Unkept {
     if (unkept === 'words' || !this.isClosed(swarm)) return unkept;
-    return inFiles(this.wordsIn(swarm).flatMap(({ files }) => files));
+    const isFile = unkept === 'file' || unkept === 'files';
+    return inFiles(this.wordsIn(swarm).flatMap(({ files }) => files)) ?? (isFile ? null : unkept);
   }
 
   private isClosed(swarm: string | null): boolean {
@@ -365,9 +379,12 @@ export class LiveTogether implements Together {
     return typeof refusal === 'object' && refusal?.code === 'swarm_closed';
   }
 
-  get isOnItsWay(): boolean {
+  get isUnsettled(): boolean {
     const all = this.known.flatMap(({ writing }) => writing?.unsettled ?? []);
-    return all.some(({ state }) => state.type !== 'refused');
+    return (
+      all.some(({ state }) => state.type !== 'refused') ||
+      this.known.some(({ mine }) => mine?.presses.isOnItsWay)
+    );
   }
 
   get draftBoard(): LiveBoard | null {

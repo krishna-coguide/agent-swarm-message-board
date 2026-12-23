@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, type Page, test as base } from '@playwright/test';
-import { changePassword, Server } from '../board/server';
+import { changePassword, NOW, Server } from '../board/server';
 import { waitOnce } from '../board/swarms';
 
 type Swarms = { platform: Server; support: Server };
@@ -50,14 +50,16 @@ const comments = ({ calls }: Server) => calls.filter(({ type }) => type === 'com
 
 /** Sent before the page was closed, and no answer came. */
 const leaveLetter = (page: Page, minutes: number) =>
-  page.addInitScript((minutes) => {
-    if (localStorage.getItem('left')) return;
-    localStorage.setItem('left', 'yes');
-    const at = Date.now() - minutes * 60_000;
-    const call = { type: 'comment', to: 1, body: 'I can call them', files: [] };
-    const letter = { id: 'one', call, on: { item: 1, posted_at: 1 }, by: 'dana', at, after: 1 };
-    localStorage.setItem('of/support/dana/sent/one', JSON.stringify(letter));
-  }, minutes);
+  page.addInitScript(
+    (at) => {
+      if (localStorage.getItem('left')) return;
+      localStorage.setItem('left', 'yes');
+      const call = { type: 'comment', to: 1, body: 'I can call them', files: [] };
+      const letter = { id: 'one', call, on: { item: 1, posted_at: 1 }, by: 'dana', at, after: 1 };
+      localStorage.setItem('of/support/dana/sent/one', JSON.stringify(letter));
+    },
+    NOW - minutes * 60_000,
+  );
 const isLeft = (page: Page) =>
   page.evaluate(() => localStorage.getItem('of/support/dana/sent/one') !== null);
 
@@ -296,7 +298,7 @@ test('the browser keeps nothing, and she is sent away while she is elsewhere: he
   page,
   swarms: { support },
 }) => {
-  await page.clock.install();
+  await page.clock.install({ time: NOW });
   await keepNothing(page);
   await page.goto('/s/support/?item=1');
   await reply(page).fill('Only here');
@@ -388,6 +390,7 @@ async function holdFirst(page: Page) {
   return { outs, answer: resolve };
 }
 const answer = (page: Page) => page.getByRole('button', { name: 'Sign out', exact: true });
+const BOTH = 'Signing out clears what you have not posted, and words that may not have arrived.';
 const keeps = (page: Page) =>
   page.evaluate(() => Object.values(localStorage).join().includes('I can call them'));
 
@@ -557,7 +560,7 @@ test('the first swarm does not answer, and she had pressed again: it is said onc
   await expect.poll(() => first.outs).toEqual([platform, platform, '/s/support/sign-out']);
 });
 
-test('in one a post may not have arrived, in the other one is begun: both are said before they go', async ({
+test('in one a post may not have arrived, in the other one is begun: one sentence says both, and one press signs out', async ({
   page,
   swarms: { platform },
 }) => {
@@ -576,13 +579,92 @@ test('in one a post may not have arrived, in the other one is begun: both are sa
   await goTo(page, '/');
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByRole('button', { name: 'Sign out of both' }).click();
-  const answer = page.getByRole('button', { name: 'Sign out', exact: true });
-  await expect(page.getByText('Signing out clears words that may not have arrived.')).toBeVisible();
-  await answer.click();
-  await expect(page.getByText('Signing out clears what you have not posted.')).toBeVisible();
-  expect(outs).toEqual(['/s/platform/sign-out']);
-  await answer.click();
+  await expect(page.getByText(BOTH)).toBeVisible();
+  await expect(answer(page)).toHaveCSS('pointer-events', 'auto');
+  await answer(page).click();
   await expect.poll(() => outs).toEqual(['/s/platform/sign-out', '/s/support/sign-out']);
+});
+
+const follows = { topics: ['talk'], authors: ['heron'], posts: [], everything: false };
+/** A sentence of her own, which has no name yet. */
+async function beginFeed(page: Page): Promise<void> {
+  await page.getByRole('button', { name: /^Tell me about/ }).click();
+  await page.locator('[data-word]').filter({ hasText: 'heron' }).hover();
+  await page.getByRole('button', { name: 'Take heron out' }).click();
+  await expect.poll(() => hasFeed(page)).toBe(true);
+}
+const hasFeed = (page: Page) =>
+  page.evaluate(() => localStorage.getItem('of/support/dana/sentence') !== null);
+
+test('another tab begins a feed in the second swarm while the first answers: the second stays, and says so', async ({
+  page,
+  swarms: { platform, support },
+  context,
+}) => {
+  support.feeds.set('following', follows);
+  const first = await holdFirst(page);
+  await page.goto('/');
+  await expect(title(page)).toBeVisible();
+  const other = await context.newPage();
+  for (const server of [platform, support]) await server.open(other);
+  await other.goto('/s/support/following');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Sign out of both' }).click();
+  await answer(page).click();
+  await expect.poll(() => first.outs).toEqual(['/s/platform/sign-out']);
+  await beginFeed(other);
+  first.answer(true);
+  await expect(page.getByText('Signing out clears the feed you have begun.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Stay' })).toBeFocused();
+  expect(first.outs).toHaveLength(1);
+  expect(await hasFeed(page)).toBe(true);
+  await answer(page).click();
+  await expect.poll(() => hasFeed(page)).toBe(false);
+});
+
+test('words in one and a feed in the other are named together: one press signs out of both', async ({
+  page,
+  swarms: { support },
+}) => {
+  support.feeds.set('following', follows);
+  const first = await holdFirst(page);
+  first.answer(true);
+  await page.goto('/s/support/following');
+  await beginFeed(page);
+  await goTo(page, '/s/platform/?item=1');
+  await reply(page).fill('Begun');
+  await goTo(page, '/');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Sign out of both' }).click();
+  await expect(
+    page.getByText('Signing out clears what you have not posted, and the feed you have begun.'),
+  ).toBeVisible();
+  await answer(page).click();
+  await expect.poll(() => first.outs).toEqual(['/s/platform/sign-out', '/s/support/sign-out']);
+});
+
+test('one was sent and may not have arrived, and she begins another beside it: both are said', async ({
+  page,
+  swarms: { support },
+}) => {
+  await page.route('**/sign-out', (route) => route.fulfill({ status: 204 }));
+  support.onCall = ({ type }) => type !== 'comment' || new Promise(() => {});
+  await page.goto('/s/support/?item=1');
+  await reply(page).fill('Sent');
+  await page.keyboard.press('Control+Enter');
+  await expect.poll(() => reply(page).inputValue()).toBe('');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Sign out of support' }).click();
+  await expect(page.getByText('Signing out clears words that may not have arrived.')).toBeVisible();
+  await page.getByRole('button', { name: 'Stay' }).click();
+  await page.keyboard.press('Escape');
+  await reply(page).fill('I can call them');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Sign out of support' }).click();
+  await expect(page.getByText(BOTH)).toBeVisible();
+  await expect(answer(page)).toHaveCSS('pointer-events', 'auto');
+  await answer(page).click();
+  await expect.poll(() => keeps(page)).toBe(false);
 });
 
 test('another tab signs in as moss in the swarm that is not open here: opened here, it is his', async ({
@@ -652,7 +734,7 @@ test('a post that waits goes out while she is in another swarm, and the page can
   page,
   swarms: { support },
 }) => {
-  await page.clock.install();
+  await page.clock.install({ time: NOW });
   await page.goto('/s/support/new?topic=release');
   await page.getByRole('textbox', { name: 'Title' }).fill('It waits');
   support.takesNothing = { code: 'over_limit', limit: 'items', seconds: 60 };
@@ -668,7 +750,7 @@ test('an answer that waits goes out while she is in another swarm, and the page 
   page,
   swarms: { support },
 }) => {
-  await page.clock.install();
+  await page.clock.install({ time: NOW });
   await page.goto('/s/support/?item=1');
   support.takesNothing = { code: 'over_limit', limit: 'items', seconds: 60 };
   await reply(page).fill('It waits');
@@ -681,3 +763,27 @@ test('an answer that waits goes out while she is in another swarm, and the page 
   await expect(page.getByRole('article', { name: 'Comment by dana' })).toHaveText(/It waits/);
   expect(comments(support)).toBe(2);
 });
+
+// One more letter in the name, or one less, and it would be the same before and after.
+for (const [width, swarm] of [
+  [820, 'documentation'],
+  [1024, 'performance'],
+] as const)
+  test(`at ${width} no row in the feed of ${swarm} moves because more are new than can be counted`, async ({
+    page,
+  }) => {
+    const server = new Server(swarm);
+    server.mostRows = 2;
+    for (const title of ['One', 'Two']) server.store('heron', null, title);
+    await server.open(page);
+    await page.addInitScript((swarm) => localStorage.setItem(`name/${swarm}`, 'dana'), swarm);
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`/s/${swarm}/`);
+    const first = page.locator('section.list .rows a').first();
+    await expect(first).toBeVisible();
+    const before = await first.boundingBox();
+    await server.cut();
+    for (let nth = 0; nth < 10; nth += 1) server.store('heron', null, `Later ${nth}`);
+    await expect(page.getByRole('button', { name: '200+ new' })).toBeVisible();
+    expect(await first.boundingBox()).toEqual(before);
+  });

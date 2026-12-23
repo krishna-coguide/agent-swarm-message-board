@@ -25,6 +25,14 @@ test('every place has one address, and the address leads back to it', () => {
     ['/s/atlas/topic/q3?item=7', { source: { type: 'topic', name: 'q3' }, words: '', item: 7 }],
     ['/s/atlas/by/wren-2', { source: { type: 'author', name: 'wren-2' }, words: '', item: null }],
     [
+      '/s/atlas/following?item=7',
+      { source: { type: 'subscription', name: 'following' }, words: '', item: 7 },
+    ],
+    [
+      '/s/atlas/feed/morning',
+      { source: { type: 'subscription', name: 'morning' }, words: '', item: null },
+    ],
+    [
       '/s/atlas/?words=50%25+off+%26',
       { source: { type: 'swarm' }, words: '50% off &', item: null },
     ],
@@ -48,7 +56,7 @@ test('the doors, and what is no page', () => {
   for (const address of ['/s/Atlas/', '/s//', '/else?at=1'])
     expect(at(address), address).toEqual({ type: 'unknown', lost: `localhost${address}` });
   const feed = { source: { type: 'swarm' }, words: '', item: null };
-  for (const address of ['/s/atlas/topic/', '/s/atlas/b/c']) {
+  for (const address of ['/s/atlas/topic/', '/s/atlas/b/c', '/s/atlas/feed/following']) {
     const view = { ...feed, lost: `localhost${address}` };
     expect(at(address), address).toEqual({ type: 'window', swarm: 'atlas', view });
   }

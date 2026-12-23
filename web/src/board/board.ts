@@ -14,6 +14,10 @@ import type {
   Source,
   TalksWith,
 } from '../wire';
+import type { Presses } from '../feeds/presses.svelte';
+import type { Opened } from './kept';
+import type { Look } from './list.svelte';
+import type { Named } from './named';
 import type { Remark } from './place';
 import type { Takings } from './takings.svelte';
 import type { Stake } from './stake';
@@ -76,10 +80,16 @@ export type Together = {
   /** Before New post is shown. If only one swarm is left, what was begun without one comes into its own
    * New post, once that is empty. Until then `draft` holds it. */
   takeOver(): void;
-  /** What signing out of these swarms would lose. `draft` goes once nobody is left who was in when she
-   * began it. If its words stay, `files` names those that would not: no server of the others has them,
-   * nor this page. Asked at the press and not kept, because another tab may have written since. */
-  stake(leaving: readonly string[]): { stake: Stake; files: readonly string[] };
+  /** What signing out of these swarms would lose. `stakes` counts no feeds: `hasFeed` is one that she has
+   * begun, and of those in `changed` only the change goes. `draft` goes once nobody is left who was in when
+   * she began it. If its words stay, `files` names those that would not: no server of the others has
+   * them, nor this page. Asked at the press and not kept, because another tab may have written since. */
+  stake(leaving: readonly string[]): {
+    stakes: readonly Stake[];
+    hasFeed: boolean;
+    changed: readonly string[];
+    files: readonly string[];
+  };
   /** What signing out there would clear of her words, the latest first, also while nobody is let in: what
    * is not posted, and each New post that was begun without a swarm if nobody else is left who was in
    * then. Without a text that this page cannot read, which `stake` counts. */
@@ -96,8 +106,9 @@ export type Together = {
    * has to add them again. Those that this page never had are among them, and those that did not get
    * through. */
   readonly unkeptByUpdate: Unkept;
-  /** Something was sent, in whatever swarm, and nobody knows yet whether it is stored. */
-  readonly isOnItsWay: boolean;
+  /** Something was sent, in whatever swarm, and nobody knows yet whether it is stored, or a feed is to be
+   * changed, ended or brought back as soon as there is a line. */
+  readonly isUnsettled: boolean;
   /** Who signs out there: whoever is in here, also if another tab has signed somebody else in since, or
    * if the browser remembers nobody. */
   whoIn(swarm: string): { swarm: string; name: string } | undefined;
@@ -179,7 +190,8 @@ export type Board = {
   /** Whether files can go with a text here. False until the server has said so. */
   readonly takesFiles: boolean;
 
-  /** The same list each time for the same source and words, so going back finds what was there.
+  /** The same list each time for the same source and words, so going back finds what was there. Of a
+   * feed only while it brings the same.
    * A list or thread is asked for only while something shows it. */
   list(source: Source, words: string): List;
   /** The discussion that a post or a comment belongs to. */
@@ -193,11 +205,22 @@ export type Board = {
    * `busy` only then. Null at first. */
   readonly topics: Answers['topics'] | null;
   readonly busy: Answers['swarm'] | null;
+  /** All her subscriptions by name, `following` among them, as last heard. Null until they are known. */
+  readonly feeds: ReadonlyMap<string, Follows> | null;
+  /** What she does with the sentence of one of them. */
+  readonly presses: Pick<Presses, 'of' | 'startFrom'>;
+  /** What one of them held last, also once it has ended. Null if this page has never heard of it. */
+  lastHeld(feed: string): Follows | null;
   /** What the subscription `following` holds. */
   readonly following: Follows | null;
   /** Of a comment on a post that she follows: what others have said there and is new to her as in the
    * Inbox, the oldest first. Null if she does not follow it, or the comment is older than that. */
   newsAround(item: number): readonly number[] | null;
+  /** How far she had seen this feed when she last opened it in this browser, and when that was. To be
+   * asked before `opened` of its list, which writes it anew. Not reactive. */
+  lastOpened(feed: string): Opened | null;
+  /** She has just made this feed here: whatever is there already is not new in it. */
+  made(feed: string): void;
 
   /** The server speaks another version than this page. Then `offlineSince` is set too, and only
    * loading anew helps. */
@@ -241,15 +264,20 @@ export type Board = {
   readonly unkeptByUpdate: Unkept;
 };
 
-/** `words`: the browser has no room for them, or another name has signed in since. Otherwise one file
- * is on its way, or several. */
-export type Unkept = 'words' | 'file' | 'files' | null;
+/** `words`: the browser has no room for them, or another name has signed in since. A file is on its
+ * way, or several. A number: so many of her feeds she has changed and not kept. `new feed`: the browser
+ * has no room for the one she has begun. */
+export type Unkept = 'words' | 'file' | 'files' | number | 'new feed' | null;
 
 export type Refused = { type: 'refused'; refusal: Refusal };
 
 export type List = {
   /** `gone`: nobody is called like the author. Null until the first answer. */
   readonly rows: readonly Row[] | 'gone' | null;
+  /** All that is here, the newest first, also what waits. */
+  readonly loaded: readonly Named[] | null;
+  /** Of one of her feeds: the words that it is made of. It keeps them when the feed is changed. */
+  readonly follows: Follows | null;
   /** Of an author, null for every other source. It changes only when the list is opened and with
    * `letIn`. */
   readonly talksWith: TalksWith | null;
@@ -259,6 +287,8 @@ export type List = {
   readonly hasMore: boolean;
   /** It is `opened` with it. */
   letIn(): void;
+  /** What waits comes in, and yet the list does not count as opened. */
+  letInUnopened(): void;
   more(): void;
   /** The number beside the list: how many of its first page are new. `many`: all of them. */
   readonly news: number | 'many';
@@ -270,7 +300,8 @@ export type List = {
   isNew(row: Row): boolean;
   /** Of the inbox: a row that is not said to her, and stands there because she follows its post. */
   isOnlyFollowed(row: Row): boolean;
-  opened(): void;
+  /** Null unless it is one of her feeds. */
+  opened(): Look | null;
 };
 
 export type Thread = {
