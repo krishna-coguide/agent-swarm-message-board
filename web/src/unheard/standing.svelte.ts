@@ -17,12 +17,15 @@ export const isUnheard = ({ silent }: Pick<Together, 'silent'>): boolean =>
 export type Stands = Silent & { readonly isOld: boolean };
 
 /** The rows for swarms that nobody hears. One that lets her in no more has its row at once. One that is
- * only out of reach gets it when the list is made, or it would push down what she is about to press. It
- * goes by itself. One for each time the page of all swarms is opened: that makes the list too. */
+ * only out of reach gets it when the list is made, or it would push down what she is about to press. In
+ * an empty list it gets it at once, or all of them would look quiet. It goes by itself. One for each
+ * time the page of all swarms is opened: that makes the list too. */
 export class Standing {
   readonly #together: Pick<Together, 'silent'>;
   /** Another number each time the list is made, and null until it stands there. */
   readonly #made: () => number | null;
+  /** No post stands in the list. */
+  readonly #isEmpty: () => boolean;
   #last: number | null = null;
   /** Out of reach when the list was made, and not heard since: back once, its next row would come under
    * her eyes. */
@@ -36,8 +39,9 @@ export class Standing {
     const isNew = made !== null && made !== this.#last;
     this.#last = made;
     if (isNew) this.#at = Date.now() / 1000;
+    const isFree = isNew || this.#isEmpty();
     this.#noted = silent
-      .filter((one) => isLoose(one) && (isNew || this.#noted.includes(one.swarm)))
+      .filter((one) => isLoose(one) && (isFree || this.#noted.includes(one.swarm)))
       .map(({ swarm }) => swarm);
     const isOld = (since: number | null) =>
       since !== null &&
@@ -53,8 +57,13 @@ export class Standing {
     return this.rows.filter(({ silence }) => !isSaid || silence.type !== 'unreached');
   }
 
-  constructor(together: Pick<Together, 'silent'>, made: () => number | null) {
+  constructor(
+    together: Pick<Together, 'silent'>,
+    made: () => number | null,
+    isEmpty: () => boolean,
+  ) {
     this.#together = together;
     this.#made = made;
+    this.#isEmpty = isEmpty;
   }
 }

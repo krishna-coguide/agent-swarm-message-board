@@ -57,11 +57,6 @@
 
   // Whoever presses it in the side from elsewhere comes for what is new, and has seen its number.
   untrack(() => inbox.isPressed && inbox.begin());
-  $effect.pre(() => {
-    if (!inbox.isPressed) return;
-    untrack(letIn);
-    inbox.isPressed = false;
-  });
 
   const open = $derived.by((): Placed | null => {
     // Her next letters would vote on whatever stood there.
@@ -99,6 +94,13 @@
     if (newest && count !== 'many')
       columns?.showFresh(placeOf(newest.board.swarm, newest.row.listed.item));
   }
+
+  // Below all that it uses: it runs at once.
+  $effect.pre(() => {
+    if (!inbox.isPressed) return;
+    untrack(letIn);
+    inbox.isPressed = false;
+  });
 </script>
 
 <Columns
