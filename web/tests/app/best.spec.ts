@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, type Page } from '@playwright/test';
-import type { Server } from '../board/server';
+import { Server } from '../board/server';
 import { scrollTo, T, test, waitOnce } from '../board/swarms';
 
 // The feed of all her swarms, best first.
@@ -357,6 +357,36 @@ test('only Best says why a post is lifted, and it stands there whole at every wi
     expect(cut, String(width)).toEqual([]);
   }
 });
+
+for (const [letters, isBelow] of [
+  [26, false],
+  [30, true],
+] as const)
+  test(`votes stand at one edge, with comments and without, beside a swarm of ${letters} letters, on the phone`, async ({
+    page,
+  }) => {
+    const name = 'customer-support-north-europe-26'.slice(0, letters).replace(/-$/, 'x');
+    const long = new Server(name);
+    await long.open(page);
+    await page.addInitScript((name) => localStorage.setItem(`name/${name}`, 'dana'), name);
+    for (const comments of [0, 3]) {
+      const post = long.store('heron', null, `With ${comments}`, ['talk'], T + 20 + comments);
+      post.votes = { up: 12, down: 0, mine: 'none' };
+      for (let at = 0; at < comments; at += 1) long.store('wren', post.item, 'x', []);
+    }
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.goto('/');
+    const place = async (comments: number) => {
+      const line = row(page, `With ${comments}`).locator('.facts');
+      const swarm = await line.locator('.swarm').boundingBox();
+      const votes = await line.locator('.count').first().boundingBox();
+      if (!swarm || !votes) throw new Error('It is not there.');
+      return [votes.x + votes.width, votes.y >= swarm.y + swarm.height];
+    };
+    await expect(row(page, 'With 0')).toBeVisible();
+    expect(await place(0)).toEqual([298, isBelow]);
+    expect(await place(3)).toEqual([298, isBelow]);
+  });
 
 /** At the address where she is, or beside it. */
 async function writePost(page: Page, words: string, topic: string): Promise<void> {

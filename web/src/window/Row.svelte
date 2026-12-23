@@ -259,7 +259,7 @@
             {@render most()}
             <span
               class={{ count: true, mine: listed.votes.mine === side }}
-              data-stays={wasMost ? undefined : ''}
+              data-stays={wasMost || !balance ? undefined : ''}
             >
               {#if balance}
                 <Icon name={side} size={15} /><span class="spoken">{side}</span>{Math.abs(balance)}

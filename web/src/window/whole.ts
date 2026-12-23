@@ -58,7 +58,7 @@ function isLow(line: Element): boolean {
   const above = line.querySelector('[data-above]')?.getBoundingClientRect();
   if (!above || !line.hasAttribute('data-broken')) return false;
   return [...line.querySelectorAll('[data-stays]')].some(
-    (part) => part.textContent?.trim() && part.getBoundingClientRect().top >= above.bottom,
+    (part) => part.getBoundingClientRect().top >= above.bottom,
   );
 }
 
