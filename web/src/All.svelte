@@ -7,6 +7,7 @@
   import type { LiveTogether } from './board/together.svelte';
   import Entry from './Entry.svelte';
   import Frame from './frame/Frame.svelte';
+  import type { Followed } from './frame/followed';
   import { swarmsOf } from './frame/swarm';
   import Leaving from './Leaving.svelte';
   import { setCommon } from './parts/common';
@@ -120,6 +121,14 @@
     signingOut(together, leaving, remembered.length > 1);
   const signOut = $derived(signOutFrom(remembered.map(({ swarm }) => swarm)));
 
+  /** Also while his swarm does not answer: whoever has his name in another one is not him. */
+  const person = $derived.by((): Followed | null => {
+    if (page.type !== 'person') return null;
+    const { swarm, name } = page;
+    const nobody = { swarm, offlineSince: null, waitsForTab: false };
+    return { board: boardOf(swarm) ?? silentBoard(nobody, ''), source: { type: 'author', name } };
+  });
+
   /** Whoever a swarm lets in no more, or has signed out of it in another tab, sees nothing of it. */
   const isShutOut = $derived.by(() => {
     if (page.type !== 'person') return false;
@@ -201,6 +210,7 @@
     {at}
     isCommon
     {view}
+    {person}
     calls={calls.news}
     isBare={isWriting || isBeginning}
     {go}

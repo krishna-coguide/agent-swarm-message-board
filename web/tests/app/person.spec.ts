@@ -54,6 +54,32 @@ test('Follow follows the heron of this swarm, and no other of that name', async 
   await expect(lists(page).getByRole('link', { name: /^heron in/ })).toHaveCount(2);
 });
 
+test('the side says of the heron she follows in another swarm that it is that one, and does not light it', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  platform.followedAuthors = ['heron'];
+  await page.goto('/?in=support&item=1');
+  const rows = lists(page).getByRole('link', { name: /^heron/ });
+  await expect(rows).toHaveText(['heron']);
+  await open(page).getByRole('link', { name: 'heron' }).first().click();
+  await expect(rows).toHaveText(['heronplatform']);
+  await expect(lists(page).locator('[aria-current]')).toHaveCount(0);
+  await expect(lists(page).getByRole('link', { name: 'dana', exact: true })).toBeVisible();
+  await page.evaluate(() => void navigation.navigate('/by/heron?in=platform'));
+  await expect(lists(page).locator('[aria-current]')).toHaveText(['heron']);
+  // Also when his own swarm is lost, and while it has not answered at all.
+  support.onHello = () => false;
+  await page.goBack();
+  await expect(rows).toHaveText(['heronplatform']);
+  await support.cut();
+  await expect(facts(page)).toContainText('No connection');
+  await expect(rows).toHaveText(['heronplatform']);
+  await page.reload();
+  await expect(facts(page)).toContainText("can't be reached");
+  await expect(rows).toHaveText(['heronplatform']);
+});
+
 for (const from of ['/?in=platform&item=1', '/?words=promises'])
   test(`his swarm lets her in no more: all of him goes, no post opens in his place, and Back leads to ${from}`, async ({
     page,
