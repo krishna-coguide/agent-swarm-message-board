@@ -13,6 +13,7 @@
   import { openedAt } from '../files/opened';
   import Opened from '../files/Opened.svelte';
   import { setPlace } from '../files/shown';
+  import { setCommon } from '../parts/common';
   import Icon from '../parts/Icon.svelte';
   import { keepWriting } from '../parts/double';
   import { isForInput, isInSearch, isTyping } from '../parts/keys';
@@ -86,6 +87,7 @@
     kept,
   }: Props = $props();
   const { width, isUnfolded, isBehind, covered } = $derived(room);
+  if (untrack(() => isSeveral)) setCommon();
 
   /** The way back with its arrow, three dots and the gaps, in pixels. */
   const BACK_PX = 80;

@@ -28,7 +28,7 @@
   }
 
   let url = $state.raw(leadOn(new URL(location.href)));
-  const page = $derived.by((): Place | Extract<Page, { type: 'all' | 'newAmong' }> => {
+  const page = $derived.by((): Place | Among => {
     const page = pageAt(url);
     if (page.type !== 'unknown') return page;
     const swarm = openedLast();
@@ -45,8 +45,8 @@
   }
 
   $effect(() =>
-    followLinks((next) => {
-      url = leadOn(withNext(next));
+    followLinks((next, isPut) => {
+      url = isPut ? next : leadOn(withNext(next));
     }),
   );
 
@@ -58,7 +58,8 @@
   let made: Common | undefined;
   const common = () => (made ??= untrack(() => apart(() => new Common(together))));
 
-  type Place = Extract<Page, { swarm: string | null }>;
+  type Among = Extract<Page, { type: 'all' | 'newAmong' | 'person' }>;
+  type Place = Exclude<Extract<Page, { swarm: string | null }>, Among>;
   // Not state: only the next address looks at it.
   let last: Place | null = null;
   /** The swarm that the key opened at `/enter`. */
@@ -72,8 +73,8 @@
   }
 
   /** She looks at all swarms together, or writes there. */
-  const isAmong = (page: Page): page is Extract<Page, { type: 'all' | 'newAmong' }> =>
-    page.type === 'all' || page.type === 'newAmong';
+  const isAmong = (page: Page): page is Among =>
+    page.type === 'all' || page.type === 'newAmong' || page.type === 'person';
 
   const visit = $derived.by(() => {
     if (isAmong(page)) {

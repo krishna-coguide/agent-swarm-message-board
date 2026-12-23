@@ -108,6 +108,22 @@ test('with several swarms the feed is a page of all of them, and says of what is
   expect(into('/?in=office', [])).toBe('/s/office/');
 });
 
+test('somebody has an address among all swarms, and it names his', () => {
+  const into = (address: string, mine = ['atlas', 'support']) =>
+    wayInto(new URL(address, 'http://localhost'), 'atlas', mine);
+  expect(into('/by/heron?in=support&item=3')).toBe(null);
+  expect(at('/by/heron?in=support&item=3')).toEqual({
+    ...{ type: 'person', swarm: 'support', name: 'heron', item: 3 },
+  });
+  // Who is meant only she can say.
+  expect(into('/by/heron')).toBe('/?words=heron');
+  expect(into('/by/heron', ['atlas'])).toBe('/s/atlas/by/heron');
+  expect(into('/by/heron', [])).toBe('/enter');
+  // With one swarm there is nothing to read together, and one that is not hers has a door.
+  expect(into('/by/heron?in=atlas&item=3', ['atlas'])).toBe('/s/atlas/by/heron?item=3');
+  expect(into('/by/heron?in=office')).toBe('/s/office/by/heron');
+});
+
 test('the Inbox of all swarms has an address beside none of them, and beside each', () => {
   const into = (address: string, mine = ['atlas', 'support']) =>
     wayInto(new URL(address, 'http://localhost'), 'atlas', mine);

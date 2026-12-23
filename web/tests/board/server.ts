@@ -53,6 +53,8 @@ export class Server {
   following: number[] = [];
   /** The topics in it. */
   followedTopics: string[] = [];
+  /** The people in it. */
+  followedAuthors: string[] = [];
   /** In a subscription that she has made in a terminal. */
   elsewhere: Partial<Follows> | null = null;
   /** Those with a name. */
@@ -315,11 +317,12 @@ export class Server {
       case 'subscribe':
         if (call.name !== 'following') return this.held('subscribed', call);
         if (
-          this.followedTopics.length + this.following.length >=
+          this.followedTopics.length + this.followedAuthors.length + this.following.length >=
           examples.limits.subscription_max_parts
         )
           return { code: 'invalid', field: 'subscription', problem: 'too_many' };
         this.following.push(...call.add.posts);
+        this.followedAuthors.push(...call.add.authors);
         return {
           type: 'subscribed',
           holds: this.follows(),
@@ -360,7 +363,9 @@ export class Server {
   private subscriptions(): Record<string, Follows> {
     const following = this.follows();
     return {
-      ...(this.following.length + this.followedTopics.length && { following }),
+      ...(following.posts.length + following.topics.length + following.authors.length && {
+        following,
+      }),
       ...Object.fromEntries(this.feeds),
       ...(this.elsewhere && { terminal: { ...following, posts: [], ...this.elsewhere } }),
     };
@@ -368,7 +373,12 @@ export class Server {
 
   private follows(): Follows {
     const topics = [...this.followedTopics];
-    return { topics, authors: [], posts: [...this.following], everything: false };
+    return {
+      topics,
+      authors: [...this.followedAuthors],
+      posts: [...this.following],
+      everything: false,
+    };
   }
 
   private rowsOf(source: Source | Choices): Item[] {

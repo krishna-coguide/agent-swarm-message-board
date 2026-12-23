@@ -63,6 +63,7 @@
   });
 
   const first = $derived.by((): Placed | null => {
+    if (common.last === null) return null;
     const { groups } = common.gathered;
     const row = groups && [...groups.calls, ...groups.each, ...groups.rest][0];
     return row ? { board: row.board, item: row.row.listed.item } : null;
@@ -84,7 +85,7 @@
     const inFeed = first;
     // What is open stays until it is known, and also while she answers: her next letters would vote on
     // another post.
-    if (!isKnown || (last && document.activeElement?.closest('.post form'))) return last;
+    if (!isKnown || (last && document.activeElement?.closest('.post form'))) return last ?? null;
     return untrack(() => {
       if (last) {
         const rows = rowsOf(last.board.list(FEED, words));

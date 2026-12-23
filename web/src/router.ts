@@ -42,6 +42,8 @@ export type Page =
   /** A new post while no swarm is open: its topic says which one it is for. `open` is what she was
    * reading, and `sent` a post of hers that is not stored yet, by its `id`. */
   | { type: 'newAmong'; open: { swarm: string; item: number } | null; sent: string | null }
+  /** Somebody's page while she reads all swarms together. `item` is a sentence of his that is open. */
+  | { type: 'person'; swarm: string; name: string; item: number | null; file?: number }
   /** Not even a swarm. */
   | { type: 'unknown'; lost: string };
 
@@ -53,6 +55,8 @@ const NAME = '[a-z0-9-]+';
 const BARE = /^\/(?<inbox>inbox)?$/;
 /** Of a post for which no swarm is chosen yet. */
 const NEW = '/new';
+/** Of somebody. The swarm in which he has that name stands beside it: `/by/heron?in=atlas`. */
+const PERSON = new RegExp(`^/by/(?<name>${NAME})$`);
 const IS_NAME = new RegExp(`^${NAME}$`);
 const IN_SWARM = new RegExp(`^/s/(?<swarm>${NAME})/`);
 const DOOR = new RegExp(`^/(?:s/(?<swarm>${NAME})/)?enter$`);
@@ -90,6 +94,8 @@ export function wayInto(url: URL, last: string | null, mine: readonly string[]):
       ? sentPostIn(swarm, sent)
       : newPostIn(swarm, open?.swarm === swarm ? open.item : null);
   }
+  const name = PERSON.exec(url.pathname)?.groups?.name;
+  if (name) return intoPerson(name, url, mine);
   const open = openIn(url);
   const kept = keptIn(url);
   const at = open?.swarm ?? kept;
@@ -120,6 +126,17 @@ export function wayInto(url: URL, last: string | null, mine: readonly string[]):
   return item === null ? list : withFile(list, url);
 }
 
+function intoPerson(name: string, url: URL, mine: readonly string[]): string | null {
+  const swarm = swarmIn(url) ?? (mine.length > 1 ? null : mine[0]);
+  if (swarm === undefined) return '/enter';
+  // Nobody can say who is meant. The search shows everybody of that name, each with his swarm.
+  if (swarm === null) return besideAll(name);
+  if (mine.length > 1 && mine.includes(swarm)) return null;
+  const item = numberIn(url, 'item');
+  const his = addressOf(swarm, { source: { type: 'author', name }, words: '', item });
+  return item === null ? his : withFile(his, url);
+}
+
 function withFile(list: string, url: URL): string {
   const file = numberIn(url, 'file');
   return `${list}${file ? `&file=${file}` : ''}${url.hash}`;
@@ -131,6 +148,11 @@ export const signInAt = (swarm: string) => `/s/${swarm}/enter?back`;
 /** The feed or the Inbox of all swarms or a search through them, also with something open beside it. */
 const isAll = (url: URL) =>
   BARE.test(url.pathname) && (openIn(url) || keptIn(url) || !url.searchParams.has('in'));
+
+function swarmIn({ searchParams }: URL): string | null {
+  const swarm = searchParams.get('in');
+  return swarm !== null && IS_NAME.test(swarm) ? swarm : null;
+}
 
 /** Whether that swarm is closed, only the page knows. */
 function keptIn({ searchParams }: URL): string | null {
@@ -182,6 +204,12 @@ export function pageAt(address: URL): Page {
   }
   if (url.pathname === NEW)
     return { type: 'newAmong', open: openIn(url), sent: url.searchParams.get('sent') };
+  const name = PERSON.exec(url.pathname)?.groups?.name;
+  const his = swarmIn(url);
+  if (name && his) {
+    const file = (item && numberIn(url, 'file')) ?? undefined;
+    return { type: 'person', swarm: his, name, item, file };
+  }
   const beside = BESIDE.exec(url.pathname)?.groups;
   if (beside?.swarm) {
     const { swarm, topics } = beside;
@@ -240,6 +268,15 @@ export function addressOf(swarm: string, { source, words, item }: View): string 
   return `/s/${swarm}/${pathOf(source)}${query.size ? `?${query}` : ''}`;
 }
 
+/** The same where all swarms are read together: whoever goes to somebody stays among them. */
+export function addressAmong(swarm: string, view: View): string {
+  const { source, words, item } = view;
+  if (source.type !== 'author' || words) return addressOf(swarm, view);
+  const query = new URLSearchParams({ in: swarm });
+  if (item) query.set('item', String(item));
+  return `/${pathOf(source)}?${query}`;
+}
+
 export const topicsOf = (swarm: string) => `/s/${swarm}/topics`;
 
 /** The open topic. A new post begins with it. */
@@ -283,9 +320,13 @@ function pathOf(source: Source): string {
   }
 }
 
+/** What a step of `putInPlace` says of itself. She only passes the one, and stays at the other. */
+const [PASSED, PUT] = ['passed', 'put'];
+
 /** Shows links and Back without loading the page anew. Without the Navigation API the browser loads
- * it, which shows the same. Gives back what ends it. */
-export function followLinks(show: (url: URL) => void): () => void {
+ * it, which shows the same. `isPut`: she stays at this address, wherever it would lead whoever opens it.
+ * Gives back what ends it. */
+export function followLinks(show: (url: URL, isPut: boolean) => void): () => void {
   if (!('navigation' in window)) return () => {};
   const follow = (event: NavigateEvent) => {
     if (!event.canIntercept || event.downloadRequest !== null || event.formData) return;
@@ -298,7 +339,9 @@ export function followLinks(show: (url: URL) => void): () => void {
     event.intercept({
       focusReset: 'manual',
       scroll: 'manual',
-      handler: async () => show(new URL(event.destination.url)),
+      handler: async () => {
+        if (event.info !== PASSED) show(new URL(event.destination.url), event.info === PUT);
+      },
     });
   };
   // WebKit asks whether she wants to leave before it tells of a pressed link, also of one that stays on
@@ -332,23 +375,30 @@ export function pressBack(event: MouseEvent, address: string): void {
 export function pressOut(event: MouseEvent, address: string, swarm: string): void {
   if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
-  void leaveFor(address, swarm);
+  void putInPlace(address, swarm);
 }
 
-/** Back does not lead to that door again: what she had open in the swarm shows nothing else now. So it
- * goes back to `address` if that lies behind her, or takes the place of all she had open there last. */
-async function leaveFor(address: string, swarm: string): Promise<void> {
+/** In place of all she had open in that swarm last, which shows nothing else now, so that Back leads to
+ * where she was before it. If that is `address` itself she goes back there: it would stand there twice.
+ * On the way nothing is shown: of a swarm she has just left, that address would lead to the door. And with
+ * one swarm left she is not led on into it, or its first post would open under her next letters. */
+export async function putInPlace(address: string, swarm: string): Promise<void> {
   if (!('navigation' in window)) return goTo(address, 'replace');
   const { href } = new URL(address, location.href);
   const behind = navigation.entries().slice(0, navigation.currentEntry?.index);
-  const there = behind.findLast(({ url, sameDocument }) => sameDocument && url === href);
-  if (there) return void navigation.traverseTo(underneath(there).key);
-  const isInside = ({ url, sameDocument }: NavigationHistoryEntry) =>
-    sameDocument && url !== null && new URL(url).pathname.startsWith(`/s/${swarm}/`);
-  const first = behind[behind.findLastIndex((entry) => !isInside(entry)) + 1];
-  // If that comes to nothing, she still gets out.
-  if (first) await navigation.traverseTo(first.key).finished?.catch(() => {});
-  goTo(address, 'replace');
+  const isInside = ({ url, sameDocument }: NavigationHistoryEntry) => {
+    const page = sameDocument && url !== null && pageAt(new URL(url));
+    return page && 'swarm' in page && page.swarm === swarm;
+  };
+  const at = behind.findLastIndex((entry) => !isInside(entry));
+  const [before, first] = [behind[at], behind[at + 1]];
+  if (before?.sameDocument && before.url === href) {
+    const { finished } = navigation.traverseTo(underneath(before).key, { info: PUT });
+    if (await finished?.then(() => true).catch(() => false)) return;
+  } else if (first)
+    await navigation.traverseTo(first.key, { info: PASSED }).finished?.catch(() => {});
+  // If that has come to nothing, she still gets out.
+  navigation.navigate(address, { history: 'replace', info: PUT });
 }
 
 /** Out of something, to what lies behind it. If she came from there it is the browser's Back, and

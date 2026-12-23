@@ -3,11 +3,12 @@
 
 <script lang="ts">
   import Bird from '../bird/Bird.svelte';
-  import { addressOf } from '../router';
+  import { getAddressOf } from '../parts/common';
   import type { Face } from './places';
 
   let { swarm, faces }: { swarm: string; faces: Face[] } = $props();
 
+  const addressOf = getAddressOf();
   let group = $state<HTMLElement>();
   /** All of them are one stop for the keyboard, and the arrows go from face to face. */
   let current = $state(0);

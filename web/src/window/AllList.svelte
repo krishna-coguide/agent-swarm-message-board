@@ -113,6 +113,10 @@
     return groups !== null;
   });
   const head = $derived(words ? found.head : 'Feed');
+  /** Into an empty list what is new comes by itself, and what is said there has the whole width. */
+  const hasCorner = $derived(
+    words !== '' && search.isAtHead && !found.isOffline && found.groups?.length !== 0,
+  );
 
   let isPressed = false;
   function choose(isChosen: boolean): void {
@@ -144,10 +148,14 @@
   }
 </script>
 
-{#snippet beside()}
+{#snippet fresh()}
   {#if isShown && list.waiting && offlineSince === null}
     <Fresh waiting={list.waiting} {letIn} />
   {/if}
+{/snippet}
+
+{#snippet beside()}
+  {@render fresh()}
   <NewPostLink href={newPost} isPale={!isShown && !words} />
   {#if !words}<Herself />{/if}
 {/snippet}
@@ -157,6 +165,7 @@
   name={head}
   head={search.isAtHead ? field : undefined}
   {beside}
+  corner={hasCorner ? fresh : undefined}
   isSearch={words !== ''}
   isAlone={words !== '' && (found.apart !== null || found.isOffline)}
   places={common.places}

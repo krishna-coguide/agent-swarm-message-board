@@ -183,11 +183,10 @@ export class LiveList implements List, Live {
   /** Of a post that waits in a list of several swarms: whether the number there counts it. */
   isTold(row: Held): boolean {
     if (row.author === this.shared.me) return false;
+    // A call counts only until she has read it, and one of a swarm that was late may be read already.
+    if (this.source.type === 'inbox') return this.isNewer(row);
     const { shown, waiting } = this.held;
-    // What others say on a post she follows counts only until she has read it.
-    return (
-      waiting.includes(row) || (Array.isArray(shown) && shown.includes(row)) || this.isNewer(row)
-    );
+    return waiting.includes(row) || (Array.isArray(shown) && shown.includes(row));
   }
 
   isOurs(row: Mark): boolean {
