@@ -15,7 +15,7 @@ import { isName, Names } from '../writing/told.svelte';
 import { actOf } from './keys';
 import {
   type Act,
-  asksPosts,
+  type Below,
   follow,
   type Goal,
   type Heard,
@@ -33,7 +33,7 @@ type Found = {
   readonly places: readonly Place[];
   /** Null until they have come for these letters, and so is what stands below. */
   readonly members: readonly Place[] | null;
-  readonly below: readonly Below[] | null;
+  readonly below: Light['below'];
   /** All of them. */
   readonly rows: readonly Goal[];
 };
@@ -41,7 +41,6 @@ type Found = {
 /** So long nobody has pressed a key: a name is whole then, and only that is asked for. */
 const REST_MS = 300;
 
-type Below = Exclude<Goal, Place>;
 /** What was lit when an Enter led out of a search, by its step in the history of the browser: she may
  * have searched for something else before she comes Back. */
 export type Lit = Record<
@@ -204,8 +203,7 @@ export class Jump {
   readonly #goes = $derived.by(() => this.#light.goes);
   readonly #found = $derived.by(() => {
     const light = this.#light;
-    const { shown: places, called: members } = light;
-    const below = asksPosts(light) ? this.#around.below() : [];
+    const { shown: places, called: members, below } = light;
     return { places, members, below, rows: [...places, ...(members ?? []), ...(below ?? [])] };
   });
 

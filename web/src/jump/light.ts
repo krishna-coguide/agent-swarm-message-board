@@ -21,6 +21,9 @@ export type Goal =
   | { readonly kind: 'post'; readonly item: number; readonly swarm: string }
   | { readonly kind: 'search' };
 
+/** What stands below places and members. */
+export type Below = Exclude<Goal, Place>;
+
 /** An answer, with the letters it was asked for. */
 type For<T> = { readonly typed: string; readonly found: T };
 
@@ -57,8 +60,8 @@ export type Now = {
   readonly pages: Known['pages'];
   /** In the order of the side. */
   readonly swarms: readonly Heard[];
-  /** What stands below places and members. Only looked at if the letters ask for posts. */
-  readonly below: () => For<readonly Goal[]> | null;
+  /** Only looked at if the letters ask for posts. */
+  readonly below: () => For<readonly Below[]> | null;
   /** What was lit when she left the search for these letters. */
   readonly stood: For<Goal> | null;
   readonly cut: Cut;
@@ -76,6 +79,8 @@ export type Light = {
   readonly shown: readonly Place[];
   /** The members below them, all at once. Null until every open swarm has said whom it has. */
   readonly called: readonly Place[] | null;
+  /** Null until it has come, and as long as it is not decided whether the letters ask for posts. */
+  readonly below: readonly Below[] | null;
   /** The place or member that the letters lead to. Null until it is decided. */
   readonly place: Place | 'none' | null;
   /** What is lit without an arrow. */
@@ -107,8 +112,11 @@ export function follow(before: Light | null, now: Now): Light {
   const below = belowIn(place, now);
   const row = whereSheStood(found ?? [], below ?? [], now);
   const leads = { found, place, row: row ?? null };
-  const shown = shownIn(stands?.found ? stands.shown : null, leads, now);
-  const called = calledIn(stands?.called ?? null, shown, leads, now);
+  // Posts are drawn in one go with the members, and once they stand no free row above them is filled.
+  const isFull = stands?.called && stands.below?.some(({ kind }) => kind === 'post');
+  const cut = isFull ? { ...now.cut, places: 0, members: 0 } : now.cut;
+  const shown = shownIn(stands?.found ? stands.shown : null, leads, { ...now, cut });
+  const called = calledIn(stands?.called ?? null, shown, leads, { ...now, cut });
   const isOwed =
     now.swarms.some((swarm) => owes(swarm, now)) ||
     (below === undefined && now.swarms.some(({ isOpen, hasLine }) => isOpen && hasLine));
@@ -119,7 +127,10 @@ export function follow(before: Light | null, now: Now): Light {
   if (isNewAct && act?.type === 'reach') reached = act.goal;
   else if (!stands?.first && first) reached ??= row ?? null;
 
-  const light = { typed, address, act, lines, found, shown, called, place, first, reached };
+  const light = {
+    ...{ typed, address, act, lines, found, shown, called, place, first, reached },
+    below: below ?? null,
+  };
   const isPressed = isNewAct && act?.type === 'enter';
   const waits = !isNewAct && stands?.isWaiting && now.isInField && !hasLost;
   if (!isPressed && !waits) {
@@ -132,11 +143,12 @@ export function follow(before: Light | null, now: Now): Light {
 export const litIn = ({ reached, first }: Pick<Light, 'reached' | 'first'>): Goal | null =>
   reached ?? (first === 'none' ? null : first);
 
-/** One letter is only the way to the second, unless it leads nowhere. A single character of another
- * script can be a whole word. */
-export const asksPosts = ({ typed, place }: Pick<Light, 'typed' | 'place'>): boolean => {
+/** One letter is only the way to the second, unless it leads nowhere. Null until that is known. A single
+ * character of another script can be a whole word. */
+export const asksPosts = ({ typed, place }: Pick<Light, 'typed' | 'place'>): boolean | null => {
   const letters = lettersOf(typed);
-  return /^[a-z]$/.test(letters) ? place === 'none' : letters !== '';
+  if (!/^[a-z]$/.test(letters)) return letters !== '';
+  return place === null ? null : place === 'none';
 };
 
 function foundIn({ typed, hers, pages, swarms }: Now): Place[] | null {
@@ -219,8 +231,11 @@ const hasAnswered = ({ isOpen, topics, hasAllTopics, older, names }: Heard, now:
 const owes = (swarm: Heard, now: Now) => swarm.hasLine && !hasAnswered(swarm, now);
 
 /** Undefined until they have come. */
-const belowIn = (place: Light['place'], now: Now): readonly Goal[] | undefined =>
-  asksPosts({ typed: now.typed, place }) ? answerIn(now.below(), now) : [];
+function belowIn(place: Light['place'], now: Now): readonly Below[] | undefined {
+  const asks = asksPosts({ typed: now.typed, place });
+  if (asks === null) return;
+  return asks ? answerIn(now.below(), now) : [];
+}
 
 /** What the swarms were asked for and have answered. */
 function answersIn(now: Pick<Now, 'typed' | 'swarms'>) {

@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { expect, test } from '@playwright/test';
 import {
   asksPosts,
+  type Below,
   follow,
   type Goal,
   type Heard,
@@ -63,7 +64,7 @@ type Case = {
   /** Topics of support. */
   others?: string[];
   strangers?: string[];
-  below?: Goal[];
+  below?: Below[];
   /** She comes Back, and this was lit. */
   stood?: Goal;
   /** What is lit, and where Enter leads. */
@@ -416,8 +417,8 @@ test('one letter searches no posts as long as it leads anywhere', () => {
     run(typed, Object.values(answersTo({ typed, names }))).map(asksPosts);
   expect(asks('r')).not.toContain(true);
   expect(asks('k', ['kestrel-care'])).not.toContain(true);
-  // Known with the fourth answer.
-  expect(asks('x')).toEqual([false, false, false, false, true, true]);
+  // Known with the fourth answer. Nobody may say before that there is nothing.
+  expect(asks('x')).toEqual([null, null, null, null, true, true]);
   for (const typed of ['re', '4', '\u4e2d']) expect(asks(typed), typed).not.toContain(false);
   expect(asks(' ')).not.toContain(true);
 });
@@ -484,6 +485,10 @@ test('the members of the open swarm come at once, and keep their rows', () => {
   const late = called('support', 'ro', 'rolf');
   expect(names(ends('ro', [late]))).toBe(undefined);
   expect(names(ends('ro', [late, called('platform', 'rosa')]))).toBe('ro rosa rolf');
+  // Its topics are there, and whom it has is not.
+  const topics: Step = { platform: { topics: [], hasAllTopics: true } };
+  expect(names(ends('ro', [topics, late]))).toBe(undefined);
+  expect(names(ends('ro', [topics, late, called('platform', 'rosa')]))).toBe('ro rosa rolf');
   expect(names(ends('ro', [called('platform', 'rosa'), late]))).toBe('rosa ro rolf');
   const three = called('platform', 'robin', 'roger', 'rosa');
   expect(names(ends('ro', [three, called('support', 'rolf')]))).toBe('robin roger rosa');
@@ -505,4 +510,38 @@ test('an older topic that comes late leaves the light where an arrow has led', (
     expect(lights.at(-2)).toMatchObject({ reached: goal });
     expect(ledTo(lights)).toEqual([goal]);
   }
+});
+
+test('once posts stand below nothing comes in above them, but for what the letters lead to', () => {
+  const names = (rows: readonly Place[] | null | undefined) => rows?.map(({ name }) => name);
+  const { known, older, names: called, below } = answersTo({ typed: 're', names: ['reed-9'] });
+  const late = answersTo({ typed: 're', others: ['replies'], strangers: ['rex'] }).support;
+  const drawn = [known, called, below];
+  const [before, after] = [
+    [...drawn, older],
+    [...drawn, older, late],
+  ].map((all) => ends('re', all));
+  expect(names(before?.shown)).toEqual(['releases', 'refunds']);
+  expect(names(after?.shown)).toEqual(['releases', 'refunds']);
+  expect(names(after?.called)).toEqual(['reed-9']);
+  // Typed whole.
+  const whole = answersTo({ typed: 're', older: 're' }).older;
+  expect(names(ends('re', [...drawn, whole])?.shown)).toEqual(['releases', 'refunds', 're']);
+  // Nothing is drawn before the members are there, and "Search posts" stands from the start.
+  const search: Step = { below: () => ({ typed: 're', found: [{ kind: 'search' }] }) };
+  for (const steps of [
+    [known, below, late, called],
+    [known, called, search, late],
+  ]) {
+    const light = ends('re', steps);
+    expect(names(light?.shown)).toEqual(['releases', 'refunds', 'replies']);
+    expect(names(light?.called)).toEqual(['reed-9', 'rex']);
+  }
+  // They can stand before it is known whether anything fits.
+  const kes = answersTo({ typed: 'kes' });
+  const best = answersTo({ typed: 'kes', others: ['kestrels'], strangers: ['kestrel'] }).support;
+  const light = ends('kes', [kes.known, kes.names, kes.older, kes.below, best]);
+  expect(light && litIn(light)).toEqual(place('topic', 'kestrels', 'support'));
+  expect(names(light?.shown)).toEqual(['kestrels']);
+  expect(names(light?.called)).toEqual([]);
 });
