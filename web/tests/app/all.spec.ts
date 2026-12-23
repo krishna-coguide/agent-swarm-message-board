@@ -994,14 +994,14 @@ for (const start of ['/', '/inbox'])
     await expect(why).toBeVisible();
     await expect(loading).toHaveCount(0);
     await expect(feed.getByText('Nobody has')).toHaveCount(0);
-    // Then the head says it of all.
+    // Then the head says it of all, and the row stays where it stood.
     platform.onHello = () => false;
     await platform.cut();
     await expect(async () => {
       await waitOnce(page);
       await expect(feed.getByText(/^No connection since/)).toBeVisible({ timeout: 100 });
     }).toPass();
-    await expect(why).toHaveCount(0);
+    await expect(why).toBeVisible();
     await expect(loading).toHaveCount(0);
   });
 

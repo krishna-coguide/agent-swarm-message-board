@@ -86,7 +86,7 @@ test.beforeEach(async ({ page, swarms: { platform, support } }) => {
   post(support, 'mail-desk', 'Promises', T + 10);
 });
 
-test('the line drops while she reads: its row comes with the next list, and goes by itself', async ({
+test('the line drops while she reads: its row comes with the next list, and goes with the one after that', async ({
   page,
   swarms: { platform, support },
 }) => {
@@ -103,10 +103,14 @@ test('the line drops while she reads: its row comes with the next list, and goes
   await expect(feed(page)).toContainText(/since \d\d:00, trying again/);
   await waitOnce(page);
   await expect(lost).toHaveCount(0);
-  // Not under her eyes the next time either.
+  await expect(feed(page)).toContainText(/support is back\s*since \d\d:00/);
   await support.cut();
-  await expect.poll(() => page.evaluate(() => window.together.silent.length)).toBe(1);
-  await expect(lost).toHaveCount(0);
+  await expect(lost).toBeVisible();
+  await waitOnce(page);
+  post(platform, 'heron', 'Day shift', T + 30);
+  await press(page, '1 new');
+  await expect(feed(page).getByRole('link', { name: 'Day shift' })).toBeVisible();
+  await expect(feed(page)).not.toContainText('support is');
 });
 
 test('out of reach when the page is opened: its row is there with the first list', async ({
