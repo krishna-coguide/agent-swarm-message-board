@@ -68,7 +68,7 @@
 {#if stage === 'row'}
   <button bind:this={row} onclick={ask}>
     {#if sign !== null}<Icon name="out" size={sign} />{/if}
-    Sign out{isNamed ? ` of ${which}` : ''}
+    Sign out{isNamed || sign === null ? ` of ${which}` : ''}
   </button>
 {:else}
   <Question name="Sign out">

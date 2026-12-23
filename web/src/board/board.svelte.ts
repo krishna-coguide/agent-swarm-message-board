@@ -419,6 +419,9 @@ export class LiveBoard implements Board {
       this.queue.end();
     }
     if (refusal === 'unexpected') return;
+    // She hears that it is not posted, and may write it elsewhere. If that swarm opens again it must
+    // not go out behind her back.
+    if (refusal.code === 'swarm_closed') this.queue.end();
     for (const sent of this.sents) sent.shutOut(refusal);
   }
 

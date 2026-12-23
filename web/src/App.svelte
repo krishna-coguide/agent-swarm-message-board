@@ -101,11 +101,6 @@
   <All {page} {together} common={common()} {saving} last={lastOf()} />
 {:else}
   {#key visit}
-    <Entry
-      {page}
-      {together}
-      onfound={(swarm) => (found = swarm)}
-      onall={() => made && (made.isPressed = true)}
-    />
+    <Entry {page} {together} onfound={(swarm) => (found = swarm)} {common} {saving} />
   {/key}
 {/if}

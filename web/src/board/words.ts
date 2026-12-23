@@ -6,11 +6,12 @@ import type { DraftFile, Sent, Words } from './board';
 import type { Kept, Text } from './kept';
 import type { Mark } from './named';
 import { keyOf } from './shared';
+import { isUnconfirmed } from './stake';
 
 const NEW = 'new';
 export const draftKey = (on: Mark | null): string => (on ? keyOf(on) : NEW);
 
-type Letter = Pick<Sent, 'id' | 'call'> & { readonly written: number };
+type Letter = Pick<Sent, 'id' | 'call' | 'state'> & { readonly written: number };
 
 /** What this page has open of a swarm. It counts before what the browser has kept. */
 type Open = {
@@ -38,7 +39,7 @@ export function wordsOf(kept: Kept, open: Open = NOTHING_OPEN): Timed[] {
     if (written) drafts.set(key, written);
     else drafts.delete(key);
   }
-  const isOpen = ({ id }: Letter) => open.sents.some((sent) => sent.id === id);
+  const isOpen = ({ id }: { id: string }) => open.sents.some((sent) => sent.id === id);
   const letters = [...open.sents, ...kept.letters().filter((letter) => !isOpen(letter))];
   const filesOf = (files: readonly DraftFile[], draft: string | null) =>
     files.map((file) => {
@@ -46,13 +47,18 @@ export function wordsOf(kept: Kept, open: Open = NOTHING_OPEN): Timed[] {
     });
   const begun = [...drafts].map(([id, { title, body, files, changedAt }]) => {
     const isReply = id !== NEW;
-    return { at: changedAt, words: { id, isReply, title, body, files: filesOf(files, id) } };
+    return {
+      at: changedAt,
+      words: { id, isReply, title, body, files: filesOf(files, id), isUnconfirmed: false },
+    };
   });
-  const sent = letters.map(({ id, call, written }) => {
+  const sent = letters.map((letter) => {
+    const { id, call, written } = letter;
     const isReply = call.type === 'comment';
     const title = isReply ? '' : call.title;
     const files = filesOf(call.files, null);
-    return { at: written, words: { id, isReply, title, body: call.body, files } };
+    const words = { id, isReply, title, body: call.body, files };
+    return { at: written, words: { ...words, isUnconfirmed: isUnconfirmed(letter) } };
   });
   return [...begun, ...sent];
 }
@@ -66,5 +72,5 @@ export function wordsAnywhere(
   const files = text.files.map((file) => {
     return { name: file.name, size: file.size, source: sourceOf(file) };
   });
-  return { at: changedAt, words: { id, isReply: false, title, body, files } };
+  return { at: changedAt, words: { id, isReply: false, title, body, files, isUnconfirmed: false } };
 }

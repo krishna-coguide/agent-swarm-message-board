@@ -3,7 +3,7 @@
 
 import { expect, type Page } from '@playwright/test';
 import { Server } from '../board/server';
-import { T, test, waitOnce } from '../board/swarms';
+import { T, test, titlesFromNow, waitOnce } from '../board/swarms';
 
 const store = (server: Server, title: string, at: number, author = 'heron') =>
   server.store(author, null, title, ['talk'], T + at).item;
@@ -83,21 +83,6 @@ test('what she opens in a search does not outlast it', async ({
   await expect(page).toHaveURL('/');
   await expect(title(page)).toHaveText('Night shift');
 });
-
-/** Every title that stood in the open post, also for a moment. */
-async function titlesFromNow(page: Page): Promise<() => Promise<string[]>> {
-  const seen = await page.evaluateHandle(() => {
-    const seen: (string | undefined)[] = [];
-    const look = () => {
-      const now = document.querySelector('section.post h1')?.textContent?.trim();
-      if (seen.at(-1) !== now) seen.push(now);
-    };
-    look();
-    new MutationObserver(look).observe(document.body, { childList: true, subtree: true });
-    return seen;
-  });
-  return () => seen.evaluate((titles) => titles.map((title) => title ?? 'nothing'));
-}
 
 test('she types on, and what she opened stays as long as it is found', async ({
   page,

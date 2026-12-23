@@ -164,13 +164,49 @@ test('the key changes while a post of it is open: only the row is left, and it l
 
 test('the first swarm of the side refuses her from the start: its row stands first, and the first post is open', async ({
   page,
-  swarms: { platform },
+  swarms: { platform, support },
 }) => {
+  support.followedTopics = ['release'];
+  await page.goto('/');
+  await expect(row(page, /^Promises/)).toBeVisible();
+  // Only what has come since stands in the group of the row.
+  post(support, 'mail-desk', 'Hours', T + 20);
+  platform.refusal = NEW_KEY;
+  await page.reload();
+  await expect(title(page)).toHaveText('Hours');
+  await expect(row(page, /^Hours/)).toHaveAttribute('aria-current', 'true');
+  await expect(list(page)).toContainText(/each swarm.*platform has a new key.*Hours.*Newest/s);
+});
+
+test('it refuses her since yesterday: its row stands last, and another day begins once she was let in', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  const since = () => page.evaluate(() => localStorage.getItem('of/platform/dana/refused'));
+  support.followedTopics = ['release'];
   platform.refusal = NEW_KEY;
   await page.goto('/');
-  await expect(title(page)).toHaveText('Promises');
-  await expect(row(page, /^Promises/)).toHaveAttribute('aria-current', 'true');
-  await expect(list(page)).toContainText(/platform has a new key.*Promises/s);
+  await expect(list(page)).toContainText('platform has a new key');
+  const first = await since();
+  expect(first).not.toBeNull();
+
+  // A post that she has read stands under "Newest" the next time.
+  post(support, 'mail-desk', 'Hours', T + 20);
+  await page.clock.setSystemTime('2026-12-23T08:00:00Z');
+  await page.reload();
+  await expect(list(page)).toContainText(/each swarm.*Hours.*platform has a new key.*Newest/s);
+  expect(await since()).toBe(first);
+
+  post(support, 'mail-desk', 'Shifts', T + 30);
+  platform.refusal = null;
+  await page.reload();
+  await expect(row(page, /^Refunds fail/)).toBeVisible();
+  expect(await since()).toBeNull();
+
+  // Refused after midnight, with a list made before it.
+  await page.clock.setSystemTime('2026-12-24T08:00:00Z');
+  platform.turnOut(NEW_KEY);
+  await expect(list(page)).toContainText(/each swarm.*platform has a new key.*Shifts.*Newest/s);
 });
 
 test('all refuse her: the rows stand there, each with its way', async ({

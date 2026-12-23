@@ -6,12 +6,11 @@
   import type { Board } from '../board/board';
   import type { LiveTogether } from '../board/together.svelte';
   import type { Room } from '../frame/Frame.svelte';
-  import { leadTo } from '../frame/leads';
-  import { besideAll, goTo, newPostAmong } from '../router';
+  import { besideAll, newPostAmong } from '../router';
   import type { SigningOut } from '../signOut';
   import HerWords from '../unheard/HerWords.svelte';
+  import { KeptWords } from '../unheard/kept.svelte';
   import type { Saving } from '../unheard/saving.svelte';
-  import { isClosed } from '../unheard/says';
   import AllList from './AllList.svelte';
   import { rowsOf } from './choice.svelte';
   import Columns from './Columns.svelte';
@@ -96,23 +95,11 @@
       return found ? { board: found.board, item: found.row.listed.item } : inFeed;
     });
   });
-  const closed = $derived(
-    together.silent.find((one) => one.swarm === kept && one.hasWords && isClosed(one)),
+  const keptWords = new KeptWords(
+    untrack(() => together),
+    () => kept,
   );
-  // Not state. The address of her words that have stood there.
-  let stood: string | null = null;
-  $effect(() => {
-    if (closed || !kept) stood = kept;
-    // Once they are gone nothing takes their place.
-    if (closed || !kept || stood === kept || !isAnswered(kept)) return;
-    goTo(leadTo(kept, FEED), 'replace');
-  });
-  /** Whether it is known by now that it is not closed, or that nothing of hers is left there. */
-  function isAnswered(swarm: string): boolean {
-    const silence = together.silent.find((one) => one.swarm === swarm)?.silence;
-    if (silence) return silence.type !== 'unreached';
-    return together.boards.some((board) => board.swarm === swarm);
-  }
+  const { closed } = $derived(keptWords);
 
   const open = $derived.by((): Placed | null => {
     // Her next letters would vote on whatever stood there.

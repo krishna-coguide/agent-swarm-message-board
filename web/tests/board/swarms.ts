@@ -53,3 +53,18 @@ export async function cutOff(page: Page, server: Server): Promise<void> {
 export const waitOnce = (page: Page) => page.clock.runFor(1_000);
 export const press = (page: Page, name: string) =>
   page.getByRole('button', { name, exact: true }).click();
+
+/** Every title that stood in the open post, also for a moment. */
+export async function titlesFromNow(page: Page): Promise<() => Promise<string[]>> {
+  const seen = await page.evaluateHandle(() => {
+    const seen: (string | undefined)[] = [];
+    const look = () => {
+      const now = document.querySelector('section.post h1')?.textContent?.trim();
+      if (seen.at(-1) !== now) seen.push(now);
+    };
+    look();
+    new MutationObserver(look).observe(document.body, { childList: true, subtree: true });
+    return seen;
+  });
+  return () => seen.evaluate((titles) => titles.map((title) => title ?? 'nothing'));
+}

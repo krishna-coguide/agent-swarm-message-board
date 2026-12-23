@@ -254,6 +254,30 @@ test('the sentence runs on behind a long name, and short ones stay whole', async
   expect(x).toBeGreaterThan((end?.x ?? 0) + (end?.width ?? 0));
 });
 
+test('at the end `and` stays beside a short name, and a long one never leaves the sentence', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 600 });
+  const ending = () =>
+    page.locator('.sentence').evaluate((sentence) => {
+      const name = [...sentence.querySelectorAll('[data-word] .piece')].at(-1);
+      const rows = [...(name?.getClientRects() ?? [])];
+      const plus = sentence.querySelector('.plus')?.getBoundingClientRect();
+      const row = rows.at(-1);
+      if (!row || !plus) throw new Error('something is missing');
+      return {
+        isBeside: plus.top < row.bottom && plus.bottom > row.top,
+        isInside:
+          Math.max(...rows.map(({ right }) => right)) <= sentence.getBoundingClientRect().right,
+      };
+    });
+  await open(page, 't=releases&a=kestrel-care');
+  expect(await ending()).toEqual({ isBeside: true, isInside: true });
+  // Nothing in it says where to break.
+  await open(page, 't=releases&a=everybodywhoworksonthepaymentsat');
+  expect((await ending()).isInside).toBe(true);
+});
+
 test.describe('with a finger', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 600 } });
 

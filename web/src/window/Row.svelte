@@ -162,6 +162,12 @@
   {/each}
 {/snippet}
 
+{#snippet when()}
+  <span class={{ when: true, until: waits }} data-stays>
+    {#if waits}Waits until {waits}{:else}<Age at={listed.posted_at} />{/if}
+  </span>
+{/snippet}
+
 {#snippet place()}
   {#if swarm}
     <span class="swarm" data-above>
@@ -223,7 +229,7 @@
       {#if kind.type === 'comment' && swarm}
         <b class={{ strong: brought?.isByAuthor }} data-breaks>{listed.author}</b>
         {@render place()}
-        <Age at={listed.posted_at} />
+        {@render when()}
         {@render most()}
       {:else if kind.type === 'comment'}
         <b class={{ strong: brought?.isByAuthor }} data-breaks>
@@ -268,11 +274,7 @@
             {/if}
           </span>
           {@render place()}
-          {#if waits}
-            <span class="until">Waits until {waits}</span>
-          {:else}
-            <Age at={listed.posted_at} />
-          {/if}
+          {@render when()}
         {/if}
         {#if hasCounts}
           <span class="counts">
@@ -419,6 +421,7 @@
   .until {
     color: var(--text-1);
     font-weight: 500;
+    white-space: nowrap;
   }
 
   .you {
@@ -570,7 +573,7 @@
       order: 3;
     }
 
-    > :global(:is(time, .count, .most, .counts)) {
+    > :is(.when, .count, .most, .counts) {
       order: 5;
     }
 
@@ -674,11 +677,11 @@
 
   /* In the narrowest list the longest name stands alone. */
   .placed:global([data-broken~='name']) {
-    > :global(time) {
+    > .when {
       order: 3;
     }
 
-    &.rated > :global(time) {
+    &.rated > .when {
       order: 1;
     }
   }

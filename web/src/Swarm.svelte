@@ -27,19 +27,23 @@
     type Go,
     goTo,
     newPostIn,
+    type OpenIn,
     type Page,
     pageAt,
     signInAt,
     topicIn,
     type View,
   } from './router';
-  import { signOutOf, type SigningOut } from './signOut';
-  import { silentBoard } from './silent';
+  import { signingOut, signOutOf, type SigningOut } from './signOut';
+  import { offlineSinceIn, silentBoard } from './silent';
   import AllTopics from './topics/AllTopics.svelte';
   import Below from './topics/Below.svelte';
   import { Topics } from './topics/made.svelte';
+  import type { Saving } from './unheard/saving.svelte';
   import { Choice, keyOf } from './window/choice.svelte';
+  import { type Common, isNeverCalled } from './window/common.svelte';
   import EmptyTopic from './window/EmptyTopic.svelte';
+  import InboxWindow from './window/InboxWindow.svelte';
   import NeverCalled from './window/NeverCalled.svelte';
   import Nobody from './window/Nobody.svelte';
   import Window from './window/Window.svelte';
@@ -56,12 +60,14 @@
     renewing: Renewing;
     /** Where she sat at the door, while the room grows out of that seat. */
     seat: Seat | null;
-    /** The feed of all swarms was pressed. */
-    onall: () => void;
+    /** What she sees of all her swarms together. */
+    common: () => Common;
+    saving: Saving;
     /** The room has grown, and the door under it can go. */
     uncover: () => void;
   };
-  let { page, together, session, morning, renewing, seat, onall, uncover }: Props = $props();
+  let { page, together, session, morning, renewing, seat, common, saving, uncover }: Props =
+    $props();
 
   // One swarm for as long as this stands. Another address makes another one.
   const { swarm } = untrack(() => session);
@@ -103,12 +109,15 @@
   // An address that names something shows it, also on the first morning.
   const isFeed = $derived(view?.source.type === 'swarm' && !view.words && view.item === null);
   const isRoom = $derived(isFeed && morning?.stands === true);
-  /** Nobody has ever called her by name or answered her. */
-  const isNeverCalled = $derived(
-    view?.source.type === 'inbox' &&
-      !view.words &&
-      view.item === null &&
-      shown?.list(view.source, '').rows?.length === 0,
+  const calls = $derived(together.list({ type: 'inbox' }, ''));
+  const isInbox = $derived(view?.source.type === 'inbox' && !view.words);
+  const openInInbox = $derived.by((): OpenIn | null => {
+    if (page.type !== 'window') return null;
+    const { item } = page.view;
+    return page.elsewhere ?? (item === null ? null : { swarm, item });
+  });
+  const isUncalled = $derived(
+    isInbox && !openInInbox && !(page.type === 'window' && page.kept) && isNeverCalled(together),
   );
   /** Not state: only the next address looks at it. */
   let entered: string | null = null;
@@ -144,7 +153,7 @@
     return before === undefined ? { source, words: '', item: null } : before;
   });
   /** In place of the window, without its list and its sheet. */
-  const isBeginning = $derived(isNeverCalled || emptyTopic !== null);
+  const isBeginning = $derived(isUncalled || emptyTopic !== null);
   /** Whether it will be the room or the window. A slow server is waited for in the window. */
   const isUndecided = $derived(isFeed && morning?.stands === null && !isSlow);
 
@@ -168,18 +177,31 @@
     void together.boards;
     return swarms();
   });
+  const isSeveral = $derived(remembered.length > 1);
   const others = $derived(together.boards.filter((other) => other.swarm !== swarm));
   const newsIn = (name: string) =>
     others.find((other) => other.swarm === name)?.list({ type: 'swarm' }, '').news ?? 0;
   const known = $derived(swarmsOf(remembered, together, newsIn));
 
   const go: Go = (next, history) => goTo(addressOf(swarm, next), history);
+  // What she reads beside the Inbox stays beside the feed, in which she searches from there. One of
+  // another swarm cannot.
+  const goFromFrame: Go = (next, history) => {
+    const inbox = isInbox && isSeveral && !next.words ? common().inbox : null;
+    if (inbox?.last?.board !== shown) return go(next, history);
+    if (choice) Object.assign(choice.kept, inbox?.kept);
+    go({ ...next, item: inbox?.last?.item ?? null }, history);
+  };
   /** Whoever presses a row in the side sees what its number counted. Back and Escape leave a list as
    * it was. */
   function enter(address: URL): void {
     const next = pageAt(address);
-    if (next.type === 'all') onall();
+    if (next.type === 'all') common().isPressed = true;
     if (next.type !== 'window') return;
+    if (next.view.source.type === 'inbox' && isSeveral) {
+      common().inbox.isPressed = true;
+      return;
+    }
     const pressed = keyOf(next.view);
     if (choice && next.swarm === swarm) choice.pressed = pressed;
     const other = others.find((other) => other.swarm === next.swarm);
@@ -259,7 +281,7 @@
 
   const signOut = $derived<SigningOut>({
     swarms: [swarm],
-    isSeveral: remembered.length > 1,
+    isSeveral,
     stake: () => together.stake([swarm]),
     out,
   });
@@ -312,8 +334,9 @@
       <Frame
         boards={[shown]}
         at={shown}
+        calls={calls.news}
         {view}
-        {go}
+        go={goFromFrame}
         onenter={enter}
         swarms={known}
         {signOut}
@@ -381,8 +404,26 @@
                 file={page.type === 'window' ? page.file : undefined}
               />
             {/key}
-          {:else if isNeverCalled}
-            <NeverCalled board={shown} />
+          {:else if isUncalled}
+            <NeverCalled
+              me={shown.me}
+              list={calls}
+              line={{ offlineSince: offlineSinceIn(together), isOutdated: together.isTooOld }}
+              newPost={newPostIn(swarm, null)}
+            />
+          {:else if isInbox && isSeveral && page.type === 'window'}
+            <!-- That of all of them, also while she is in this one. -->
+            <InboxWindow
+              {together}
+              inbox={common().inbox}
+              within={swarm}
+              {room}
+              open={openInInbox}
+              file={page.file}
+              kept={page.kept ?? null}
+              {saving}
+              signOutFrom={(swarm) => signingOut(together, [swarm], isSeveral)}
+            />
           {:else if emptyTopic}
             {#key emptyTopic}
               <EmptyTopic

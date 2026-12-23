@@ -61,6 +61,8 @@ export type Together = {
     /** As `whoIn` says it. */
     readonly name: string;
     readonly silence: Silence;
+    /** Since when nobody is let in, in ms. Null if it is only out of reach, or not known. */
+    readonly refusedSince: number | null;
     /** `wordsIn` has something. */
     readonly hasWords: boolean;
   }[];
@@ -114,6 +116,8 @@ export type Words = {
   /** `source` is null once this page has the bytes no longer. A file that was changed on the disk since
    * cannot be read. */
   readonly files: readonly { name: string; size: number; source: Blob | null }[];
+  /** It was sent, and nobody knows whether it is stored. */
+  readonly isUnconfirmed: boolean;
 };
 
 /** A row and the board of its swarm, without which its number says nothing. */
