@@ -295,9 +295,7 @@ acceptable and lag handled. A channel send is not durable delivery.
   selector about elements everywhere; one such line held Firefox for 42 seconds on a very
   long post. Give the element a class instead. A sibling outside the brackets is fine.
   Example: `.beside` in `web/src/markdown/Inlines.svelte`. Check: the grep in §13, and
-  selectors that span several lines by eye. Still to be mended: `frame/Find.svelte`,
-  `frame/Frame.svelte`, `writing/Enclosure.svelte`, `window/Row.svelte` and
-  `window/Post.svelte`. Whoever mends one takes it off this list in the same commit.
+  selectors that span several lines by eye.
 - A key that the whole window listens for first asks `web/src/parts/keys.ts` whether
   somebody is typing or an input method is at work, and does nothing while something
   lies over the page (`isBehind`, from `web/src/frame/Frame.svelte`). Otherwise a letter

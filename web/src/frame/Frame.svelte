@@ -189,6 +189,9 @@
     return followOver(follow);
   });
 
+  /** The keyboard needs the room while somebody types. */
+  const hasTabs = $derived(width === 'phone' && !keyboard && (isUnfolded || !finding?.words));
+
   let side = $state<Side>();
   let keys = $state<Keys>();
   let field = $state<Find>();
@@ -302,7 +305,7 @@
   </main>
   {#if width === 'phone'}
     {#if finding && !isUnfolded}
-      <div class="field">
+      <div class={{ field: true, last: !hasTabs }}>
         <Find
           bind:this={field}
           words={finding.words}
@@ -312,8 +315,7 @@
         />
       </div>
     {/if}
-    <!-- The keyboard needs the room while somebody types. -->
-    {#if !keyboard && (isUnfolded || !finding?.words)}
+    {#if hasTabs}
       <Tabs {board} {view} isTopics={finding !== undefined} {isUnfolded} />
     {/if}
   {/if}
@@ -370,7 +372,7 @@
     padding: 9px 14px 3px;
     border-top: 1px solid var(--edge);
 
-    &:not(:has(+ nav)) {
+    &.last {
       padding-bottom: 8px;
     }
 
