@@ -403,6 +403,7 @@ export class LiveBoard implements Board {
   }
 
   close(): void {
+    this.stood = nowhere();
     this.queue.end();
     this.closed.abort();
     clearInterval(this.clock);
