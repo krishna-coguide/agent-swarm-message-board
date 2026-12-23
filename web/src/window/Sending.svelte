@@ -135,6 +135,7 @@
       swarm={board.swarm}
       files={sent.uploads.shown}
       opening={sent.call.body}
+      isUnsettled
     />
   </div>
 </article>

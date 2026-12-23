@@ -8,11 +8,11 @@
   import Attached from './Attached.svelte';
   import Blocks from './Blocks.svelte';
   import { countIn, countInTree } from './hidden';
-  import { onPage } from './onPage';
   import { read } from './reader';
   import Safe from './Safe.svelte';
   import Text from './Text.svelte';
   import type { Block } from './tree';
+  import { unsettled } from './unsettled';
 
   type Props = {
     body: string;
@@ -23,6 +23,8 @@
     files?: readonly File[];
     /** What nobody sees is said where it stands, and each link shows its whole address. */
     isOpened?: boolean;
+    /** Hers, and not stored yet. What is made in its place stands as it does until it is read. */
+    isUnsettled?: boolean;
     /** How many characters nobody sees, as soon as it is read. */
     onhidden?: (count: number) => void;
     /** Stands there while the post is read. */
@@ -34,6 +36,7 @@
     swarm = null,
     files = [],
     isOpened = false,
+    isUnsettled = false,
     onhidden,
     waiting,
   }: Props = $props();
@@ -49,9 +52,8 @@
   const reading = $derived.by(() => {
     const left = getAbortSignal();
     const source = text;
-    const keyWith = (names: string) => [place, names, fileNames, source].join('\0');
-    const key = keyWith(names);
-    left.addEventListener('abort', () => onPage.delete(key));
+    const key = [place, fileNames, source].join('\0');
+    if (isUnsettled) left.addEventListener('abort', () => unsettled.delete(key));
     const question = {
       body: source,
       mentions: names.split(' '),
@@ -61,12 +63,11 @@
       // If it has gone meanwhile nobody sees it.
       if (left.aborted) return;
       onhidden?.(blocks ? countInTree(blocks) : countIn(source, true));
-      if (blocks) onPage.set(key, blocks);
+      if (blocks && isUnsettled) unsettled.set(key, blocks);
       return blocks;
     });
-    // Asked now: whoever has drawn it may go before the waiting begins. What is on its way out has no
-    // names yet, and with others one could lead to nobody.
-    return { blocks, before: onPage.get(key) ?? onPage.get(keyWith('')) };
+    // Asked now: it goes before the waiting begins.
+    return { blocks, before: unsettled.get(key) };
   });
   setAround({
     get swarm() {
