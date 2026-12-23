@@ -13,6 +13,7 @@ test('what is read aloud, what is lit and what Enter opens is one row', async ({
     ['pricing', 1, '#topic/office/pricing', 'pricing in office'],
     // It stops at the last one.
     ['pricing', 3, '#member/platform/pricing', 'pricing Member'],
+    ['kes', 2, '#member/support/kestrel-desk', 'kestrel-desk Member in support'],
     ['support', 0, '#swarm/support/support', 'support'],
     ['all t', 0, '#topics/platform/All topics', 'All topics'],
     ['in', 0, '#inbox/platform/Inbox', 'Inbox, 2 new'],

@@ -41,19 +41,19 @@
     places: readonly Place[];
     members: readonly Place[];
     lit: Goal | null;
-    /** The open swarm. */
-    swarm: string;
+    /** The open swarm. Null where all of hers are. */
+    swarm: string | null;
     about: (place: Place) => About;
     /** The same that Enter opens. */
     hrefOf: (place: Place) => string;
   };
   let { list, typed, places, members, lit, swarm, about, hrefOf }: Props = $props();
 
-  /** A topic says its swarm if that is another one, or if both have one of that name. */
+  /** What a swarm has says which one that is, if it is another one or both have one of that name. */
   const saysSwarm = (place: Place) =>
-    place.kind !== 'swarm' &&
+    ['topic', 'member', 'feed'].includes(place.kind) &&
     (place.swarm !== swarm ||
-      places.some(
+      [...places, ...members].some(
         (other) => other.kind === place.kind && other.name === place.name && other !== place,
       ));
   const amount = (news: number | 'many') => (news === 'many' ? '50+' : news);
@@ -105,7 +105,14 @@
             <span class="tile"><Bird name={member.name} size={36} grey={rating?.badly} /></span>
             <span class="words">
               {@render marked(member.name)}
-              <span class="what">Member<Rated {rating} /></span>
+              <span class="what">
+                Member<Rated {rating} />{#if saysSwarm(member)}
+                  <span class="swarm">
+                    <Icon name="swarm" size={12} /><span class="spoken">in </span>
+                    <span>{member.swarm}</span>
+                  </span>
+                {/if}
+              </span>
             </span>
           </a>
         {/each}
@@ -176,12 +183,6 @@
     > .swarm {
       flex: 0 1000 auto;
       min-width: 0;
-
-      > span {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
     }
 
     > .news {
@@ -227,6 +228,19 @@
   .what {
     display: flex;
     gap: 9px;
+
+    > .swarm {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      min-width: 0;
+    }
+  }
+
+  .swarm > :last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   b {
