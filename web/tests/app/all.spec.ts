@@ -181,6 +181,32 @@ test('on the phone too the feed of one swarm has its name, and so has the way ba
   await expect(page).toHaveURL('/s/support/');
 });
 
+test('a late swarm brings one that belongs between those shown: after `n` the next `j` leads to that one, and not to the top of the list', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  store(platform, 'Old', 1);
+  store(platform, 'Newest', 9);
+  store(support, 'Between', 5);
+  let answer = () => {};
+  const isLet = new Promise<boolean>((resolve) => (answer = () => resolve(true)));
+  support.onCall = () => isLet;
+  await page.goto('/');
+  await expect(async () => {
+    await page.clock.runFor(1000);
+    await expect(title(page)).toHaveText('Newest', { timeout: 100 });
+  }).toPass();
+  support.onCall = () => true;
+  answer();
+  await expect(page.getByRole('button', { name: '1 new' })).toBeVisible();
+  await expect(title(page)).toHaveText('Newest');
+  await page.keyboard.press('n');
+  await expect(title(page)).toHaveText('Newest');
+  await expect(row(page, 'Between')).toBeVisible();
+  await page.keyboard.press('j');
+  await expect(title(page)).toHaveText('Between');
+});
+
 test('the open post stays while the list grows, and `j` leads to the new one of that swarm', async ({
   page,
   swarms: { platform, support },

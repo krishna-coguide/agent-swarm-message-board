@@ -95,8 +95,8 @@
 </script>
 
 {#snippet beside()}
-  {#if groups && list.waiting && offlineSince === null}
-    <Fresh waiting={list.waiting} {letIn} />
+  {#if groups && inbox.waiting && offlineSince === null}
+    <Fresh waiting={inbox.waiting} {letIn} />
   {/if}
   <Offline board={{ offlineSince, isOutdated: together.isTooOld }} />
   <NewPostLink href={newPost} isPale={!isShown} />

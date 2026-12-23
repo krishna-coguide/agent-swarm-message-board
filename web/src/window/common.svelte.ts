@@ -40,13 +40,13 @@ export function isNeverCalled(together: Pick<Together, 'boards' | 'list'>): bool
   return hasAnswered && together.list(INBOX, '').rows?.length === 0;
 }
 
-/** How many of others are there now that were not there before. */
-const othersSince = (before: readonly PlacedRow[], now: readonly PlacedRow[]): number =>
+/** Those of others that are there now and were not there before. */
+export const othersSince = (before: readonly PlacedRow[], now: readonly PlacedRow[]) =>
   now.filter(
     (one) =>
       one.row.listed.author !== one.board.me &&
       !before.some((other) => isSame(placedOf(other), placedOf(one))),
-  ).length;
+  );
 
 /** The Inbox of all swarms as she left it. It is the same one beside each of them. Whoever only looked for
  * something, or comes back, finds it as it stood, though she has read some of it meanwhile. */
@@ -58,6 +58,8 @@ export class CommonInbox {
   #news: readonly Placed[] | null = null;
   /** In which list. A swarm that has come while nobody looked has made it anew. */
   #list: MergedList | null = null;
+  /** What the swarms had brought by then. */
+  #brought: readonly Placed[] = [];
   #first: Placed | null = null;
   /** Changes each time something is let in. */
   round = $state(0);
@@ -82,8 +84,22 @@ export class CommonInbox {
     if (!rows?.length) return [];
     if (this.#list !== list) this.#news = null;
     this.#list = list;
-    this.#news ??= untrack(() => list.brought.filter((one) => list.isNew(one)).map(placedOf));
+    this.#news ??= untrack(() => {
+      this.#brought = list.brought.map(placedOf);
+      return list.brought.filter((one) => list.isNew(one)).map(placedOf);
+    });
     return this.#news;
+  }
+
+  /** Also what is new of a swarm that was late or away, and stands below others: there nobody would
+   * look for it. */
+  get waiting(): number | 'many' {
+    void this.news;
+    const list = this.#together.list(INBOX, '');
+    if (list.waiting === 'many') return 'many';
+    const isLate = ({ board, row }: PlacedRow) =>
+      !this.#brought.some((one) => one.board === board && one.item >= row.listed.item);
+    return list.waiting + list.brought.filter((one) => list.isNew(one) && isLate(one)).length;
   }
 
   /** What it opens with: the newest of what is new in any case, for that she came. Beside anything else
@@ -110,12 +126,18 @@ export class CommonInbox {
     this.#first = null;
   }
 
-  /** Says how much that was. */
-  letIn(): number | 'many' {
+  /** Null if nothing waited, or else the newest that was not there before: after too many none, because
+   * the list only begins to load. */
+  letIn(): { newest: Placed | null } | null {
     const list = this.#together.list(INBOX, '');
-    const { waiting } = list;
+    const chosen = this.#list === list ? this.#news : null;
+    const { waiting, news: before } = this;
     list.letIn();
-    if (waiting === 0) return 0;
+    if (waiting === 0) {
+      // Not chosen yet, it is chosen from what is there now.
+      this.#news = chosen;
+      return null;
+    }
     const makeAnew = () => {
       this.#news = null;
       this.round += 1;
@@ -126,8 +148,10 @@ export class CommonInbox {
     if (waiting === 'many') {
       const isThere = () => (list.waiting === 'many' ? null : true);
       void once(isThere, new AbortController().signal).then(makeAnew);
+      return { newest: null };
     }
-    return waiting;
+    const isNew = (one: Placed) => !before.some((other) => isSame(one, other));
+    return { newest: this.news.find(isNew) ?? null };
   }
 }
 
@@ -184,7 +208,7 @@ export class Common {
       return waiting;
     }
     // While nobody looked at it nothing was counted, and has come in all the same.
-    const count = waiting || (rows ? othersSince(rows, feed.rows ?? []) : 0);
+    const count = waiting || (rows ? othersSince(rows, feed.rows ?? []).length : 0);
     // Only something of her own, or nothing.
     if (count === 0) return 0;
     this.round += 1;
