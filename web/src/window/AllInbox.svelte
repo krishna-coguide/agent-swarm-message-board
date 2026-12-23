@@ -128,7 +128,7 @@
 {#snippet foot()}
   <OfflineFoot
     board={{ offlineSince, isOutdated: together.isTooOld }}
-    out={outIn(together, unheard)}
+    out={isShown ? outIn(together, unheard) : []}
   />
   <Late boards={together.boards} {open} {isCommon} />
 {/snippet}

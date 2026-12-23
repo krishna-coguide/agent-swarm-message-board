@@ -1145,7 +1145,7 @@ for (const width of [1440, 390])
   });
 
 const outside = (page: Page) =>
-  page.getByRole('status').filter({ hasText: /can't be reached|No connection/ });
+  page.getByRole('status').filter({ hasText: /can't be reached|No connection|open ten times/ });
 /** In three swarms, each with a post that calls her. */
 async function inThree(page: Page, { platform, support }: Record<string, Server>) {
   const office = new Server('office');
@@ -1217,6 +1217,31 @@ for (const start of ['/', '/inbox'])
     await expect(says).not.toContainText('platform');
   });
 
+for (const start of ['/', '/inbox'])
+  test(`${start} is opened while support is out: its row says so, and the foot never did`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    platform.store('heron', null, '@dana Refunds fail', ['talk'], T);
+    support.onHello = () => false;
+    let letIn = () => {};
+    platform.onHello = () => new Promise((resolve) => (letIn = () => resolve(true)));
+    await page.addInitScript(() => {
+      const look = () => {
+        for (const strip of document.querySelectorAll('[role="status"]'))
+          if (strip.textContent?.includes('support')) document.title = 'The foot said it';
+      };
+      new MutationObserver(look).observe(document, { childList: true, subtree: true });
+    });
+    await page.goto(start);
+    await expect(page.getByRole('status', { name: 'Loading' }).first()).toBeVisible();
+    await waitOnce(page);
+    letIn();
+    await expect(row(page, 'Refunds fail').first()).toBeVisible();
+    await expect(page.locator('section.list .rows')).toContainText("support can't be reached");
+    await expect(page).not.toHaveTitle('The foot said it');
+  });
+
 test('in a search the foot names nobody: below the field it stands who was not searched', async ({
   page,
   swarms: { platform, support },
@@ -1283,6 +1308,77 @@ test('names are said whole at the foot, or their swarms are counted', async ({
   await expect(two).toBeVisible();
   await expect(both).toHaveCount(0);
 });
+
+test('open ten times: the foot says so, and of several only how many there are', async ({
+  page,
+  swarms,
+}) => {
+  const office = await inThree(page, swarms);
+  const { platform, support } = swarms;
+  const says = outside(page);
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.goto('/');
+  await expect(row(page, 'Night shift')).not.toHaveCount(0);
+  /** All seats of hers are taken. */
+  const crowd = async (server: Server, now: string) => {
+    server.refusal = { code: 'over_limit', limit: 'connections', seconds: 45 };
+    await server.cut();
+    await expect(async () => {
+      await waitOnce(page);
+      await expect(says.getByText(now).filter({ visible: true })).toBeVisible({ timeout: 100 });
+    }).toPass();
+  };
+  await crowd(support, 'support is open ten times as dana. Close one and I let you in.');
+  await drop(page, office, says.getByText('No connection to two swarms'));
+  // That is true of all she has, and since when is not.
+  await crowd(platform, 'No connection to three swarms');
+  office.onHello = () => true;
+  await expect(async () => {
+    await waitOnce(page);
+    await expect(says).toHaveText('No connection to two swarms', { timeout: 100 });
+  }).toPass();
+  platform.refusal = null;
+  await expect(async () => {
+    await waitOnce(page);
+    await expect(says).toContainText('support is open ten times as dana.', { timeout: 100 });
+  }).toPass();
+  expect((await says.boundingBox())?.height).toBe(44);
+  platform.store('heron', null, '@dana Day shift', ['talk'], T + 9);
+  await press(page, '1 new');
+  await expect(page.locator('section.list .rows')).toContainText('support is open ten times');
+  await expect(says).toHaveCount(0);
+});
+
+const WIDE = 'commerce-warehouse-management-mm';
+
+for (const [name, sentence] of [
+  ['dana', `${WIDE} is open ten times as dana`],
+  ['commerce-warehouse-management-ww', `${WIDE} is open ten times`],
+] as const)
+  test(`820 wide, open ten times as ${name}: what has no room in two lines goes`, async ({
+    page,
+    swarms: { support },
+  }) => {
+    const server = new Server(WIDE);
+    server.name = name;
+    await server.open(page);
+    await page.addInitScript(([swarm, name]) => localStorage.setItem(`name/${swarm}`, name), [
+      WIDE,
+      name,
+    ] as const);
+    store(support, 'Promises', 1);
+    await page.setViewportSize({ width: 820, height: 700 });
+    await page.goto('/');
+    await expect(row(page, 'Promises')).toBeVisible();
+    server.refusal = { code: 'over_limit', limit: 'connections', seconds: 45 };
+    await server.cut();
+    const words = outside(page).locator('p > span:not([aria-hidden])');
+    await expect(async () => {
+      await waitOnce(page);
+      await expect(words).toHaveText(sentence, { timeout: 100 });
+    }).toPass();
+    expect((await words.boundingBox())?.height).toBeLessThanOrEqual(36);
+  });
 
 test('a new post in support, which has never answered: that one is named, and not the whole window', async ({
   page,

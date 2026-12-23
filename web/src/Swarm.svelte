@@ -400,8 +400,10 @@
             <NeverCalled
               me={shown.me}
               list={calls}
-              line={{ offlineSince: offlineSinceIn(together), isOutdated: together.isTooOld }}
-              out={outIn(together)}
+              line={isSeveral
+                ? { offlineSince: offlineSinceIn(together), isOutdated: together.isTooOld }
+                : shown}
+              out={isSeveral ? outIn(together) : []}
               newPost={newPostIn(swarm, null)}
             />
           {:else if isInbox && isSeveral && page.type === 'window'}

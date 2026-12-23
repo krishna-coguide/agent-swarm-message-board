@@ -169,10 +169,11 @@
 />
 
 {#snippet foot()}
-  <!-- In a search it stands below the field who was not searched. -->
+  <!-- In a search it stands below the field who was not searched, and with the list comes a row for each
+    that is out by then. -->
   <OfflineFoot
     board={{ offlineSince, isOutdated: together.isTooOld }}
-    out={words ? [] : outIn(together, standing.rows)}
+    out={words || !isShown ? [] : outIn(together, standing.rows)}
   />
   <Late boards={together.boards} {open} isCommon />
 {/snippet}

@@ -6,7 +6,7 @@
   import type { Board } from '../board/board';
   import Offline, { type Connection, isCut, onlyOut } from '../parts/Offline.svelte';
   import { UNREACHED } from '../parts/silence';
-  import type { Out } from '../silent';
+  import { openTen, type Silent } from '../unheard/says';
   import { NUMBERS } from './Late.svelte';
 
   type Props = {
@@ -15,14 +15,30 @@
      * reached. */
     among?: readonly Connection[];
     /** Where the page is that of all her swarms (`outIn`). */
-    out?: readonly Out[];
+    out?: readonly Silent[];
   };
   let { board, among = [], out = [] }: Props = $props();
 
-  const names = $derived(out.map(({ swarm }) => swarm).join(' and '));
-  let height = $state(0);
-  /** Two lines have room, and a name is said whole or not at all. */
-  const isNamed = $derived(out.length === 2 && height <= 36);
+  type Sentence = { start: string; /** Never broken. */ end?: string };
+  /** The first that has room in two lines is said, so a name stands there whole or not at all. */
+  const sentences = $derived.by((): readonly Sentence[] => {
+    const [one, other] = out;
+    if (!one) return [];
+    if (!other) {
+      const { short, first, second } = openTen(one.swarm, one.name);
+      return [{ start: `${first}.`, end: `${second}.` }, { start: first }, { start: short }];
+    }
+    const many = `${NUMBERS[out.length - 2] ?? out.length} swarms`;
+    if (out.some(({ silence }) => silence.type === 'crowded'))
+      return [{ start: `No connection to ${many.toLowerCase()}` }];
+    const counted = { start: many, end: UNREACHED };
+    const names = `${one.swarm} and ${other.swarm}`;
+    return out.length === 2 ? [{ start: names, end: UNREACHED }, counted] : [counted];
+  });
+  const heights = $state<number[]>([]);
+  const said = $derived(
+    sentences.find((_, at) => (heights[at] ?? 0) <= 36 || at === sentences.length - 1),
+  );
 
   /** What gets the focus by key comes out from behind it. Firefox alone minds the `scroll-padding` only
    * for what was wholly out of sight. A press by hand must not move what it meets. */
@@ -37,26 +53,31 @@
   };
 </script>
 
+{#snippet words({ start, end }: Sentence)}
+  {start}
+  {#if end}<span class="whole">{end}</span>{/if}
+{/snippet}
+
 <!-- At the foot of a list or a page. Not in the head, where a name can have any length, and not among the
   rows, or it would scroll away with them. -->
 {#if isCut(board) || (out.length && !board.isOutdated)}
   <div role="status" {@attach staysClear}>
-    {#if isCut(board)}
+    {#if isCut(board) && !out.length}
       <Offline {board} isPlain swarm={onlyOut(board, among)} />
-    {:else if out.length === 1 && out[0]}
-      {const { swarm, since } = $derived(out[0])}
-      <Offline board={{ offlineSince: since, isOutdated: false }} isPlain {swarm} />
-    {:else}
+    {:else if out.length === 1 && out[0]?.silence.type === 'unreached'}
+      <Offline
+        board={{ offlineSince: out[0].silence.since, isOutdated: false }}
+        isPlain
+        swarm={out[0].swarm}
+      />
+    {:else if said}
       <p>
-        {#if out.length === 2}
-          <span class="ruler" aria-hidden="true" bind:offsetHeight={height}>
-            {names} <span class="whole">{UNREACHED}</span>
+        {#each sentences.slice(0, -1) as sentence, at (at)}
+          <span class="ruler" aria-hidden="true" bind:offsetHeight={heights[at]}>
+            {@render words(sentence)}
           </span>
-        {/if}
-        <span>
-          {isNamed ? names : `${NUMBERS[out.length - 2] ?? out.length} swarms`}
-          <span class="whole">{UNREACHED}</span>
-        </span>
+        {/each}
+        <span>{@render words(said)}</span>
       </p>
     {/if}
   </div>

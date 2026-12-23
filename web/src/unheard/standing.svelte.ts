@@ -7,7 +7,8 @@ import { swarms } from '../remembered';
 import type { Silent } from './says';
 
 /** One that is only out of reach. It is often back within seconds. */
-const isLoose = ({ silence }: Silent) => silence.type === 'unreached' || silence.type === 'crowded';
+export const isLoose = ({ silence }: Silent) =>
+  silence.type === 'unreached' || silence.type === 'crowded';
 
 /** Of all her swarms not one is heard, and more is to be said than that there is no connection. */
 export const isUnheard = ({ silent }: Pick<Together, 'silent'>): boolean =>

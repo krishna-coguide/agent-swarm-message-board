@@ -3,6 +3,8 @@
 
 import type { Board, List, Thread, Together } from './board/board';
 import type { LiveSession } from './board/session.svelte';
+import type { Silent } from './unheard/says';
+import { isLoose } from './unheard/standing.svelte';
 
 const LIST: List = {
   rows: null,
@@ -62,20 +64,17 @@ export const silentBoard = (
   },
 });
 
-export type Out = { readonly swarm: string; readonly since: number };
-
-/** Those of her swarms that can't be reached while another one can. `said`: a row in the list says it
- * of them already. */
+/** Those of her swarms that are out, but may be back any moment, and that no row in the list names yet
+ * (`said`). None if there is only to be said that there is no connection at all. */
 export function outIn(
   together: Pick<Together, 'boards' | 'silent'>,
   said: readonly { readonly swarm: string }[] = [],
-): Out[] {
-  if (offlineSinceIn(together) !== null) return [];
-  return together.silent.flatMap(({ swarm, silence }) =>
-    silence.type === 'unreached' && !said.some((row) => row.swarm === swarm)
-      ? [{ swarm, since: silence.since }]
-      : [],
+): Silent[] {
+  const out = together.silent.filter(
+    (one) => isLoose(one) && !said.some(({ swarm }) => swarm === one.swarm),
   );
+  const isCrowded = out.some(({ silence }) => silence.type === 'crowded');
+  return isCrowded || offlineSinceIn(together) === null ? out : [];
 }
 
 /** Since when none of her swarms can be reached, in ms. */
