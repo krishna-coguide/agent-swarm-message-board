@@ -72,6 +72,7 @@
   let areaWidth = $state(0);
   let areaHeight = $state(0);
 
+  const brought = untrack(() => takeBrought());
   /** What this page has shown on its way, also from before a crash. */
   let last = $state.raw(
     untrack(() => {
@@ -82,8 +83,9 @@
         return ownAmong(where.together.boards, opened);
       }
       const own = ownIn(where.board, opened);
-      // Written on, a refused one takes in what lies in its draft: that would be both in one post.
-      if (!own) where.together.takeOver();
+      // Written on, a refused one takes in what lies in its draft: that would be both in one post. So
+      // would the files that she brings, which are not in the draft yet.
+      if (!own && !brought?.files.length) where.together.takeOver();
       return own;
     }),
   );
@@ -197,7 +199,7 @@
     />
   {:else}
     <Write
-      {takeBrought}
+      {brought}
       {desk}
       first={last}
       {about}

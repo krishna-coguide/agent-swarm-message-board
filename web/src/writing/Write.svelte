@@ -48,7 +48,7 @@
     /** The outline of the page on a phone. */
     outline: string;
     /** What she brings from the page before, where she has begun it a moment ago, or null. */
-    takeBrought: () => Brought | null;
+    brought: Brought | null;
     /** Null if there is nothing to close: it stands in the empty topic itself. */
     onclose: (() => void) | null;
     /** And who had asked. */
@@ -64,7 +64,7 @@
     topic,
     isPhone,
     outline,
-    takeBrought,
+    brought,
     onclose,
     onsent,
     ondoor,
@@ -129,7 +129,6 @@
   const isLocked = $derived((sent !== undefined && sent.state.type !== 'refused') || isHeld);
   const chosen = $derived([...text.topics, ...text.new_topics]);
 
-  const brought = untrack(() => takeBrought());
   // As in Reply.svelte: it lies there pale, and the first press only wakes it.
   let stopped = $state.raw(
     untrack(() =>
