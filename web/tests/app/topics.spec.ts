@@ -975,3 +975,122 @@ test('in the narrowest strip a long swarm keeps its ending, beside six letters o
     expect(await way.locator('.name').evaluate((name) => name.clientWidth)).toBeGreaterThan(50);
   }
 });
+
+/** In the strip, 1200 wide: '#returns' is too old for the page of platform, and support has one too. The last
+ * of all names on the page is `last`. */
+async function searchReturns(
+  page: Page,
+  swarms: { platform: Server; support: Server },
+  last: string,
+) {
+  fill(swarms);
+  const { platform, support } = swarms;
+  platform.store('heron', null, 'All', ['all-the-returns-of-everybody'], T - 2);
+  platform.store('heron', null, 'Zinc', [last], T - 1);
+  platform.store('heron', null, 'Old', ['returns'], T - 9);
+  platform.oldTopics = ['returns'];
+  support.store('moss', null, 'Back', ['returns'], T);
+  await page.setViewportSize({ width: 1200, height: 600 });
+  await page.goto('/s/platform/topics');
+  await expect(total(page)).toHaveText('93');
+  await page.keyboard.press('/');
+  await field(page).fill('returns');
+  await waitOnce(page);
+  const line = page.locator('.beside');
+  await expect(line.getByRole('link', { name: '#returns', exact: true })).toBeVisible();
+  return { line, theirs: line.getByRole('link', { name: 'returns in support' }) };
+}
+
+test('in the strip, by finger, a pill opens nothing if its neighbour has moved under her', async ({
+  page,
+  swarms,
+}) => {
+  const { line, theirs } = await searchReturns(page, swarms, 'zinc-returns');
+  await scrollTo(box(page), 700);
+  await expect(line.locator('.away')).toHaveText(/^all-the-returns-of-everybody/);
+  const pressed = line.locator('.pill').first();
+  await expect(theirs).toBeVisible();
+  const { x = 0, y = 0, width = 0 } = (await pressed.boundingBox()) ?? {};
+  const cdp = await page.context().newCDPSession(page);
+  const at = { x: x + width - 40, y: y + 16 };
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+  await scrollTo(box(page), 200);
+  await expect(line.locator('.away')).toHaveText(/^zinc-returns/);
+  const moved = (await line.locator('.pill').nth(1).boundingBox()) ?? { x: 0, width: 0 };
+  expect(moved.x).toBeLessThan(at.x);
+  expect(moved.x + moved.width).toBeGreaterThan(at.x);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await waitOnce(page);
+  await expect(page).toHaveURL('/s/platform/topics');
+});
+
+test('in the strip what comes late stands behind the others, and a press on what stands there holds', async ({
+  page,
+  swarms,
+}) => {
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  swarms.support.onCall = ({ type }) => type !== 'topics' || promise;
+  const { line, theirs } = await searchReturns(page, swarms, 'zinc');
+  const old = line.getByRole('link', { name: '#returns', exact: true });
+  const search = line.getByRole('link', { name: 'Search posts' });
+  const [stood, at] = [await old.boundingBox(), await search.boundingBox()];
+  await page.mouse.move((at?.x ?? 0) + 20, (at?.y ?? 0) + 16);
+  await page.mouse.down();
+  resolve(true);
+  await waitOnce(page);
+  await expect(theirs).toBeVisible();
+  expect(await old.boundingBox()).toEqual(stood);
+  await page.mouse.up();
+  await expect(page).toHaveURL('/?words=returns');
+});
+
+test('in the strip a press on a name holds while the page rolls or an answer comes', async ({
+  page,
+  swarms,
+}) => {
+  fill(swarms);
+  const { platform, support } = swarms;
+  platform.store('heron', null, 'Old', ['returns'], T - 9);
+  platform.store('heron', null, 'Far', ['zinc', 'a-zinc'], T - 8);
+  platform.oldTopics = ['returns'];
+  support.store('moss', null, 'Back', ['returns'], T);
+  const held = Promise.withResolvers<boolean>();
+  await page.setViewportSize({ width: 1200, height: 600 });
+  await page.goto('/s/platform/topics');
+  await expect(total(page)).toHaveText('93');
+  platform.onCall = (call) => call.type !== 'feed' || held.promise;
+  await page.keyboard.press('/');
+  const line = page.locator('.beside');
+
+  const goDown = async (way: Locator) => {
+    const { x = 0, y = 0 } = (await way.locator('.name').boundingBox()) ?? {};
+    await page.mouse.move(x + 12, y + 8);
+    await page.mouse.down();
+  };
+
+  // The way out of sight says where Enter leads, and then something else.
+  await field(page).fill('inc');
+  const away = line.locator('.away');
+  await expect(away).toHaveClass(/leads/);
+  const led = await away.locator('.name').innerText();
+  await goDown(away);
+  await box(page)
+    .locator(`[data-topic=${led}]`)
+    .evaluate((link) => link.scrollIntoView({ block: 'center' }));
+  await expect(away).not.toHaveClass(/leads/);
+  const stands = await place(page);
+  await page.mouse.up();
+  await expect.poll(() => place(page)).not.toBe(stands);
+
+  // Support's stands alone, and then an older one of platform comes.
+  await field(page).fill('returns');
+  await waitOnce(page);
+  const theirs = line.getByRole('link', { name: 'returns in support' });
+  const stood = await theirs.boundingBox();
+  await goDown(theirs);
+  held.resolve(true);
+  await expect(line.getByRole('link', { name: '#returns', exact: true })).toBeVisible();
+  expect(await theirs.boundingBox()).toEqual(stood);
+  await page.mouse.up();
+  await expect(page).toHaveURL('/s/support/topic/returns');
+});

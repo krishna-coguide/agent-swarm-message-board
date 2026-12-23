@@ -29,16 +29,12 @@
   const words = $derived(typing.words.trim());
   const places = $derived(jump.list?.places ?? []);
   const first = $derived(places.find(({ kind }) => kind !== 'topic'));
-  /** What came late stands at the end, or it would push away what is under her thumb. */
   const pills = $derived.by((): Place[] => {
     const isBeside = (place: Place) => typing.beside !== null && isSame(place, typing.beside);
-    const others = places.filter(
-      (place) => place.kind === 'topic' && (place.swarm !== typing.swarm || isBeside(place)),
-    );
-    const late = drawn.late.filter(
-      (place) => place.kind !== 'topic' || place.swarm !== typing.swarm || isBeside(place),
-    );
-    return [...(first ? [first] : []), ...others, ...drawn.members.slice(0, 1), ...late];
+    return typing.rows.filter((place) => {
+      if (place.kind === 'topic') return place.swarm !== typing.swarm || isBeside(place);
+      return place === first || place === drawn.members[0] || drawn.late.includes(place);
+    });
   });
   const ways = $derived.by((): Way[] => {
     const all: Way[] = [

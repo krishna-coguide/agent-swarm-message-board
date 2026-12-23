@@ -7,6 +7,7 @@
   import { isSame, type Place } from '../jump/places';
   import type { Jump } from '../jump/search.svelte';
   import Icon from '../parts/Icon.svelte';
+  import { onlyWhatLayThere } from '../jump/pressed';
   import { whole } from '../window/whole';
   import None from './None.svelte';
   import type { Typing } from './typing.svelte';
@@ -25,20 +26,23 @@
   const count = $derived(words ? `${typing.hits.length} of ${total}` : `${total} topics`);
 
   const { lit } = $derived(jump);
-  const { away, beside, elsewhere, led, unsaid } = $derived(typing);
+  const { apart, away, beside, elsewhere, led } = $derived(typing);
   const SEARCH = { kind: 'search' } as const;
   const { canSearch, isNone } = $derived(typing.drawn);
   onDestroy(() => typing.forget());
-  /** What Enter leads to, if neither the field nor the page nor another pill says so. */
-  const more = $derived.by(() => {
-    if (!unsaid || typing.isUnsaid(unsaid.name)) return null;
-    const hasPill = [elsewhere, beside].some((place) => place && isSame(place, unsaid));
-    return hasPill ? null : unsaid;
-  });
+  const isBeside = (place: Place) => beside !== null && isSame(place, beside);
   const isLit = (goal: Goal) => lit !== null && isSameGoal(goal, lit);
-  /** Alone it is all there is to say. */
-  const isAlone = $derived(elsewhere !== null && typing.hits.length === 0);
-  const leads = (goal: Goal) => isAlone || (led !== null && isSameGoal(goal, led));
+  /** Not state: the letters for which it stood alone. */
+  let alone: string | null = null;
+  /** Alone it is all there is to say. An older topic of this swarm can come behind it, and no number then: it
+   * would push it away. */
+  const isAlone = $derived.by(() => {
+    if (!elsewhere) alone = null;
+    else if (typing.hits.length === 0) alone = words;
+    return elsewhere !== null && alone === words;
+  });
+  const leads = (goal: Goal) =>
+    [led, isAlone ? elsewhere : null].some((one) => one !== null && isSameGoal(goal, one));
   const isAwayLed = $derived(away !== null && typing.isUnsaid(away.says));
 
   /** Else it is never cut. */
@@ -46,20 +50,18 @@
   /** So many letters of a long swarm stay in any case: such names mostly differ at the end. */
   const ENDING = 8;
 
+  /** `whole` measures again only if a word has changed, and this one takes no room. The name itself may not be
+   * made anew: she may be pressing it. */
+  const again = (isLed: boolean) => (isLed ? ' ' : '');
+
   /** The field keeps the focus. */
   const stay = (event: Event) => event.preventDefault();
-  const madeOf = $derived(
-    JSON.stringify([
-      ...[words, count, away?.says, canSearch, isNone, typing.saysNone, typing.isNowhere],
-      ...[beside, elsewhere, led],
-    ]),
-  );
 </script>
 
 {#snippet pill(place: Place)}
   {const isOther = $derived(place.kind !== 'swarm' && place.swarm !== typing.swarm)}
   <a
-    class={{ pill: true, leads: leads(place), lit: isLit(place), old: place === beside }}
+    class={{ pill: true, leads: leads(place), lit: isLit(place), old: isBeside(place) }}
     data-whole={leads(place) ? undefined : ''}
     href={jump.hrefOf(place)}
     aria-label={isOther ? `${place.name} in ${place.swarm}` : undefined}
@@ -67,6 +69,7 @@
     <span class={{ name: true, long: isLong(place.name) }}>
       {place.kind === 'topic' ? '#' : ''}{place.name}
     </span>
+    {again(leads(place))}
     {#if isOther}
       <i>
         <Icon name="swarm" size={12} />
@@ -78,43 +81,40 @@
   </a>
 {/snippet}
 
-<!-- Measured anew with each change. -->
-{#key madeOf}
-  <div class={{ beside: true, several: within }} {@attach whole}>
-    {#if isAlone}
-      <!-- It says more than that there is none here. -->
-    {:else if words && isNone}
-      {const visibility = $derived(typing.saysNone ? null : 'hidden')}
-      {#if within}
-        <div class="within" style:visibility>
-          <None {words} within={typing.isNowhere ? null : within} isAtHead />
-        </div>
-      {:else}
-        <span data-whole style:visibility>No topic is called <b>{words}</b></span>
-        <span class="that" style:visibility>No topic is called that</span>
-      {/if}
+<!-- What stands there stays, or a press on it would be lost. -->
+<div class={{ beside: true, several: within }} {@attach whole} {@attach onlyWhatLayThere}>
+  {#if isAlone}
+    <!-- It says more than that there is none here. -->
+  {:else if words && isNone}
+    {const visibility = $derived(typing.saysNone ? null : 'hidden')}
+    {#if within}
+      <div class="within" style:visibility>
+        <None {words} within={typing.isNowhere ? null : within} isAtHead />
+      </div>
     {:else}
-      <span class="count" data-whole="last">{count}</span>
+      <span data-whole style:visibility>No topic is called <b>{words}</b></span>
+      <span class="that" style:visibility>No topic is called that</span>
     {/if}
-    {#if away}
-      <button
-        class={{ away: true, leads: isAwayLed }}
-        data-whole={isAwayLed ? undefined : 'last'}
-        onpointerdown={stay}
-        onclick={away.show}
-      >
-        <span class={{ name: true, long: isLong(away.says) }}>{away.says}</span>
-        <i>{away.arrow}</i>
-      </button>
-    {/if}
-    {#if more}{@render pill(more)}{/if}
-    {#if elsewhere}{@render pill(elsewhere)}{/if}
-    {#if beside}{@render pill(beside)}{/if}
-    {#if words && canSearch}
-      <a class={{ posts: true, lit: isLit(SEARCH) }} href={jump.hrefOf(SEARCH)}>Search posts</a>
-    {/if}
-  </div>
-{/key}
+  {:else}
+    <span class="count" data-whole="last">{count}</span>
+  {/if}
+  {#if away}
+    <button
+      class={{ away: true, leads: isAwayLed }}
+      data-whole={isAwayLed ? undefined : 'last'}
+      onpointerdown={stay}
+      onclick={away.show}
+    >
+      <span class={{ name: true, long: isLong(away.says) }}>{away.says}</span>
+      {again(isAwayLed)}
+      <i>{away.arrow}</i>
+    </button>
+  {/if}
+  {#each apart as place (jump.hrefOf(place))}{@render pill(place)}{/each}
+  {#if words && canSearch}
+    <a class={{ posts: true, lit: isLit(SEARCH) }} href={jump.hrefOf(SEARCH)}>Search posts</a>
+  {/if}
+</div>
 
 <style>
   .beside {
@@ -188,7 +188,8 @@
   .away {
     padding: 0 8px;
 
-    &:not([hidden]) {
+    /* `whole` may have hidden it before Enter led there. */
+    &:is(:not([hidden]), .leads) {
       display: flex;
     }
   }

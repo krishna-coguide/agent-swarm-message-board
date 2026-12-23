@@ -83,8 +83,7 @@ export class Typing {
     const { swarm } = this.board;
     const ways: Goal[] = [
       ...this.onPage.map((name): Place => ({ kind: 'topic', name, swarm })),
-      ...(this.elsewhere ? [this.elsewhere] : []),
-      ...(this.beside ? [this.beside] : []),
+      ...this.rows.filter(this.#isApart),
     ];
     // Nobody gets less for it that no list stands there.
     const rest = (this.#found?.rows ?? []).filter(
@@ -114,6 +113,26 @@ export class Typing {
       isNone: places.length + members.length === 0,
       wasNowhere: words === this.#drawn.words ? this.#drawn.wasNowhere : this.isNowhere,
     });
+  });
+  /** All that is found, in the order in which it stands where there is no list. What came late stands at the
+   * end, or it would push away what is under her hand. */
+  readonly rows = $derived.by((): readonly Place[] => {
+    const places = this.#found?.places ?? [];
+    const isTopic = ({ kind }: Place) => kind === 'topic';
+    const [others, topics] = [places.filter((one) => !isTopic(one)), places.filter(isTopic)];
+    return [...others, ...topics, ...this.drawn.members, ...this.drawn.late];
+  });
+  /** One of the topics that stand beside the field. */
+  readonly #isApart = (place: Place): boolean =>
+    [this.elsewhere, this.beside].some((one) => one !== null && isSame(one, place));
+  /** Those, and where Enter leads if nothing else says it. */
+  readonly apart = $derived.by((): readonly Place[] => {
+    const { unsaid } = this;
+    const isLed = (place: Place) => unsaid !== null && isSame(unsaid, place);
+    const isOnPage = unsaid !== null && this.isUnsaid(unsaid.name) && !this.#isApart(unsaid);
+    if (!unsaid || isOnPage) return this.rows.filter(this.#isApart);
+    const stands = this.rows.filter((place) => this.#isApart(place) || isLed(place));
+    return stands.some(isLed) ? stands : [...stands, unsaid];
   });
   /** That is what the letters now in the field have found. */
   readonly isDrawn = $derived.by(() => this.drawn.words === this.words.trim());
