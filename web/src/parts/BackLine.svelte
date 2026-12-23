@@ -9,7 +9,7 @@
 </script>
 
 <!-- Above the head of a list, on the phone only: elsewhere the side stands beside it. -->
-<button type="button" onclick={go}><Icon name="back" size={18} />{label}</button>
+<button type="button" data-leads onclick={go}><Icon name="back" size={18} />{label}</button>
 
 <style>
   button {

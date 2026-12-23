@@ -1104,8 +1104,12 @@ test('at a topic the fifty-first is refused below the name, and it stays while s
   await page.setViewportSize({ width: 1440, height: 420 });
   await dana.list.locator('.rows').evaluate((rows) => rows.scrollTo(0, 200));
   await expect(fifty).toBeInViewport();
-  await dana.link(/^platform/).click();
-  await expect(fifty).toHaveCount(0);
+  // One is taken back elsewhere.
+  await page.evaluate(() => {
+    const { following } = window.board;
+    if (following) window.board.following = { ...following, topics: following.topics.slice(1) };
+  });
+  await expect(dana.list.getByRole('link', { name: 'See them all' })).toHaveCount(0);
 });
 
 test('from there a press leads to all she follows', async ({ dana, page }) => {

@@ -34,8 +34,10 @@ class Sentence {
     await this.page.evaluate(`(${String(act)})(window.shaped, ${JSON.stringify(given)}), null`);
   }
 
+  seen = () => this.page.evaluate(() => window.shaped.seen());
+
   async shows(seen: Partial<ReturnType<Shaped['seen']>>): Promise<void> {
-    await expect.poll(() => this.page.evaluate(() => window.shaped.seen())).toMatchObject(seen);
+    await expect.poll(this.seen).toMatchObject(seen);
   }
 }
 
@@ -199,7 +201,7 @@ test('it ends and comes back on the same spot', async ({ sentence }) => {
   await sentence.shows({ line: 'morning is back, from now on.', button: 'ends', topics: 'ab x' });
   expect(await sentence.page.evaluate(() => window.shaped.pressed)).toEqual([
     { type: 'end', name: 'morning', saw: about('ab') },
-    { type: 'make', name: 'morning', wants: about('ab x') },
+    { type: 'make', name: 'morning', wants: about('ab x'), isBack: true },
   ]);
 });
 
@@ -223,6 +225,7 @@ test('it ends while Keep waits: a word she has added since comes back too', asyn
     type: 'make',
     name: 'morning',
     wants: all,
+    isBack: true,
   });
   await sentence.does(
     ({ answer }, follows) => answer({ type: 'done', follows, isBack: false }),
@@ -267,6 +270,7 @@ test('it ends while Keep waits and she takes every word out: all of it comes bac
     type: 'make',
     name: 'morning',
     wants: about('ab cde x'),
+    isBack: true,
   });
   await sentence.does(
     ({ answer }, follows) => answer({ type: 'done', follows, isBack: false }),
@@ -289,6 +293,7 @@ test('all words taken out, and ended: all of it comes back', async ({ sentence }
     type: 'make',
     name: 'morning',
     wants: about('ab'),
+    isBack: true,
   });
 });
 
@@ -307,8 +312,97 @@ for (const { since, change, wants } of [
     await sentence.shows({ line: 'morning has ended. The posts stay.', button: 'bringsBack' });
     await sentence.does(({ shaping }) => void shaping.bringBack('morning'));
     expect(await sentence.page.evaluate(() => window.shaped.pressed)).toEqual([
-      { type: 'make', name: 'morning', wants: about(wants) },
+      { type: 'make', name: 'morning', wants: about(wants), isBack: true },
     ]);
+  });
+
+for (const { what, before, answer, line } of [
+  {
+    what: 'there is no room',
+    before: 19,
+    answer: { type: 'full', named: 19 },
+    line: /^You have 19 feeds with a name, and there is no room for more\./,
+  },
+  {
+    what: 'its name is taken',
+    before: 1,
+    answer: { type: 'taken', follows: about('x') },
+    line: /^There is a feed-1 already\./,
+  },
+] as const)
+  test(`refused because ${what}: the line says so only as long as it is true`, async ({
+    sentence,
+  }) => {
+    await sentence.open('ab', null);
+    await sentence.does(({ shaping }) => {
+      shaping.type('feed-1', false);
+      shaping.call(false);
+      void shaping.keep();
+    });
+    const names = Array.from({ length: before }, (_, at) => `feed-${at + 1}`);
+    await sentence.does(
+      (shaped, { names, answer, x }) => {
+        shaped.feeds = new Map(names.map((name) => [name, x]));
+        shaped.answer(answer);
+      },
+      { names, answer, x: about('x') },
+    );
+    await expect.poll(async () => (await sentence.seen()).line).toMatch(line);
+    // One ends in a terminal.
+    await sentence.does((shaped) => {
+      shaped.feeds = new Map([...shaped.feeds].slice(1));
+    });
+    await sentence.shows({
+      line: '2 in the last 7 days, both today. These would have come.',
+      button: 'keeps',
+      isResting: false,
+    });
+  });
+
+test('twenty from the terminal: two have to end before she can keep hers', async ({ sentence }) => {
+  await sentence.open('ab', null);
+  await sentence.does((shaped, x) => {
+    shaped.feeds = new Map(Array.from({ length: 20 }, (_, at) => [`feed-${at + 1}`, x]));
+  }, about('x'));
+  const no = 'You have 20 feeds with a name, and there is no room for more.';
+  await sentence.shows({ line: `${no} End two, and this one has its place.`, button: null });
+  const end = (name: string) =>
+    sentence.does((shaped, name) => {
+      void shaped.shaping.end(name);
+      const brings = shaped.feeds.get(name);
+      shaped.feeds = new Map([...shaped.feeds].filter(([other]) => other !== name));
+      if (brings) shaped.answer({ type: 'ended', brings });
+    }, name);
+  await end('feed-1');
+  await sentence.shows({
+    line: 'feed-1 has ended. The posts stay. End one more, and this one has its place.',
+    button: null,
+  });
+  await end('feed-2');
+  await sentence.shows({ line: 'feed-2 has ended. The posts stay.', button: 'keeps' });
+});
+
+for (const named of [19, 20])
+  test(`it does not come back beside ${named}: the line says so until one has ended`, async ({
+    sentence,
+  }) => {
+    await sentence.open('ab', 'morning');
+    await sentence.does((shaped) => (shaped.feeds = new Map()));
+    await sentence.does(({ shaping }) => void shaping.bringBack('morning'));
+    await sentence.does(
+      (shaped, { named, x }) => {
+        shaped.feeds = new Map(Array.from({ length: named }, (_, at) => [`feed-${at}`, x]));
+        shaped.answer({ type: 'full', named });
+      },
+      { named, x: about('x') },
+    );
+    await expect
+      .poll(async () => (await sentence.seen()).line)
+      .toContain(`You have ${named} feeds`);
+    await sentence.does((shaped) => {
+      shaped.feeds = new Map([...shaped.feeds].slice(1));
+    });
+    await sentence.shows({ line: 'morning has ended. The posts stay.', button: 'bringsBack' });
   });
 
 test('what was said of a press goes when she does the next thing, not when she points', async ({
@@ -319,7 +413,10 @@ test('what was said of a press goes when she does the next thing, not when she p
     shaping.type('morning', false);
     void shaping.keep();
   });
-  await sentence.does(({ answer }, follows) => answer({ type: 'taken', follows }), about('y'));
+  await sentence.does((shaped, follows) => {
+    shaped.feeds = new Map([['morning', follows]]);
+    shaped.answer({ type: 'taken', follows });
+  }, about('y'));
   const taken = 'There is a morning already. It tells you about y.';
   await sentence.shows({ line: taken });
   await sentence.does(
@@ -394,5 +491,6 @@ test('nineteen have a name: no Keep, until she ends one', async ({ sentence }) =
     type: 'make',
     name: 'feed-3',
     wants: about('x'),
+    isBack: true,
   });
 });

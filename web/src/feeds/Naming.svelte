@@ -3,6 +3,7 @@
 
 <script lang="ts">
   import { LIMITS } from '../board/contract';
+  import { isForInput } from '../parts/keys';
   import { namesOnly } from '../parts/name';
   import type { Follows } from '../wire';
   import type { Shaping } from './shaping.svelte';
@@ -54,7 +55,7 @@
   }
 
   function onkeydown(event: KeyboardEvent): void {
-    if (event.key !== 'Enter' || event.isComposing) return;
+    if (event.key !== 'Enter' || isForInput(event)) return;
     event.preventDefault();
     if (!event.repeat) void shaping.keep();
   }

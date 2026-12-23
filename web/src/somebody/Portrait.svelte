@@ -8,7 +8,7 @@
   import { isTypefaceThere, typefaceOrOther } from '../parts/typeface';
   import { rowsOf } from '../window/choice.svelte';
   import Follow from '../window/Follow.svelte';
-  import type { Full } from '../window/full';
+  import { fullOf } from '../window/full';
   import FullNote from '../window/FullNote.svelte';
   import { type Around, companyOf, NOBODY } from './company';
   import Faces from './Faces.svelte';
@@ -40,7 +40,8 @@
 
   const isOwn = $derived(name === board.me);
   const source = $derived({ type: 'author', name } as const);
-  let full = $state.raw<Full | null>(null);
+  let isRefused = $state(false);
+  const full = $derived(isRefused ? fullOf(board) : null);
   const isBadly = $derived(rowsOf(board.list(source, ''))[0]?.listed.rating?.badly);
   const talksWith = $derived(around?.talksWith ?? NOBODY);
 
@@ -123,7 +124,7 @@
   {/if}
   {#if !isOwn}
     <div class="follow">
-      <Follow {board} {source} onfull={(why) => (full = why)} />
+      <Follow {board} {source} onrefused={(isSo) => (isRefused = isSo)} />
       {#if full}<p class="full" role="status"><span><FullNote {full} /></span></p>{/if}
     </div>
   {/if}

@@ -113,11 +113,12 @@ export class Shaping {
     return !isSame(this.saw, this.wants);
   });
   private readonly isOver = $derived.by(() => countOf(this.wants) > LIMITS.subscription_max_parts);
-  private readonly full = $derived.by(() => {
+  /** How many she has, if there is no room for one more with a name. */
+  readonly noRoom = $derived.by(() => {
     const named = [...this.around.feeds.keys()].filter((name) => !UNNAMED.includes(name)).length;
-    const isFull = this.name === null && named >= LIMITS.agent_max_subscriptions - 1;
-    return isFull ? named : null;
+    return named >= LIMITS.agent_max_subscriptions - 1 ? named : null;
   });
+  private readonly full = $derived.by(() => (this.name === null ? this.noRoom : null));
 
   /** A new one has no room. Her others stand below it, and stay when one of them has ended. */
   readonly needsRoom = $derived.by(
@@ -136,6 +137,14 @@ export class Shaping {
   rowsOf(part: Follows): Tries {
     return this.tried.rowsOf(part);
   }
+
+  /** What her last press has led to. Somebody can have made room meanwhile, or left the name free. */
+  private readonly led = $derived.by(() => {
+    const { last, noRoom, around } = this;
+    if (last?.outcome.type === 'full' && (noRoom ?? 0) < last.outcome.named) return null;
+    if (last?.outcome.type === 'taken' && !around.feeds.has(last.pressed.name)) return null;
+    return last;
+  });
 
   /** With the word under her hand and without it, once both answers are there. */
   private readonly compared = $derived.by(() => {
@@ -182,7 +191,7 @@ export class Shaping {
   );
 
   momentAt(now: number): Moment {
-    const { name, hand, takenOut, isChanged, last, full, compared, rows, wants } = this;
+    const { name, hand, takenOut, isChanged, led, full, compared, rows, wants } = this;
     const { isOffline, running } = this.around;
     // The first word has nothing to be compared with.
     const isFirst = isNothing(wants) && compared;
@@ -208,11 +217,12 @@ export class Shaping {
       running,
       isOffline,
       last:
-        last ??
+        led ??
         (this.isEnded && name !== null
           ? { pressed: { type: 'ends', name }, outcome: { type: 'ended', brings: wants } }
           : null),
       full,
+      places: LIMITS.agent_max_subscriptions,
     };
   }
 
@@ -289,7 +299,7 @@ export class Shaping {
   async bringBack(name: string): Promise<void> {
     const wants = this.ended.get(name) ?? (name === this.name ? this.left : null);
     if (!wants || !this.takesPresses) return;
-    await this.press({ type: 'bringsBack', name }, { type: 'make', name, wants });
+    await this.press({ type: 'bringsBack', name }, { type: 'make', name, wants, isBack: true });
   }
 
   /** Of one that has ended elsewhere: her sentence, or what the feed held if she has emptied that. */

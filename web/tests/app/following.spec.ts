@@ -3,6 +3,7 @@
 
 import { expect, type Page } from '@playwright/test';
 import type { Server } from '../board/server';
+import { laterOpen } from '../press';
 import { about, hearFeeds, test } from './morning';
 
 const FOLLOWING = '/s/atlas/following';
@@ -330,6 +331,33 @@ test('of many things those heard last stand there, and "more" begins an empty se
   await expect(place(page).getByRole('option')).toHaveCount(6);
 });
 
+test('pressed, the words stay in the order in which they stood, and new ones come behind them', async ({
+  page,
+  server,
+}) => {
+  server.store('pip', null, 'New price', ['pricing']);
+  await open(page, server, MANY);
+  await expect(sentence(page)).toHaveAccessibleName(/pricing and other, everything by kestrel/);
+  // Not on "3 more", which lies in it.
+  await sentence(page).click({ position: { x: 4, y: 4 } });
+  const topics = [/pricing/, /other/, /releases/, /quiet/];
+  const authors = [/kestrel/, /heron/];
+  await expect(words(page)).toHaveText([...topics, ...authors]);
+  server.feeds.set('following', { ...MANY, topics: ['alpha', ...MANY.topics] });
+  await hearFeeds(page, server);
+  await expect(words(page)).toHaveText([...topics, /alpha/, ...authors]);
+});
+
+test('four things are all named, and those heard last stand first', async ({ page, server }) => {
+  server.store('pip', null, 'New price', ['pricing']);
+  await open(page, server, { ...MANY, authors: [] });
+  await expect(sentence(page)).toHaveAccessibleName(
+    'Tell me about pricing, other, releases and quiet.',
+  );
+  await sentence(page).click();
+  await expect(words(page)).toHaveText([/pricing/, /other/, /releases/, /quiet/]);
+});
+
 test('Keep is refused while she is at a post: words and reason are there when she comes back', async ({
   page,
   server,
@@ -405,6 +433,100 @@ test('at nineteen her feeds stand below it, and behind them nothing comes in uns
   await expect(rows(page)).toHaveText([/New one of hers/, /New release/]);
 });
 
+test('twenty from the terminal and nothing followed: there are only her feeds, and she can end one', async ({
+  page,
+  server,
+}) => {
+  await page.clock.install();
+  server.speaking = ['heron'];
+  for (let at = 2; at <= 20; at += 1) server.feeds.set(`feed-${at}`, about(['quiet']));
+  await page.goto('/s/atlas/topic/releases');
+  await page.getByRole('link', { name: 'Following', exact: true }).click();
+  const feeds = place(page).getByRole('list', { name: 'Your feeds' });
+  await expect(feeds.getByRole('listitem')).toHaveCount(20);
+  await expect(place(page).getByRole('heading', { name: 'Following' })).toBeVisible();
+  await expect(place(page).locator('.small')).toHaveText(
+    /^\s*You have 20 feeds with a name, and there is no room for more\.\s*End one, and there is room to follow\.\s*$/,
+  );
+  await expect(field(page)).toHaveCount(0);
+  const row = feeds.getByRole('listitem').filter({ hasText: 'feed-7' });
+  const line = place(page).locator('.small');
+  const press = async (name: string) => {
+    await laterOpen(page);
+    await row.hover();
+    await row.getByRole('button', { name }).click();
+  };
+  // The first move on a page counts as none.
+  await page.mouse.move(1, 1);
+  await press('End it');
+  await expect(line).toHaveText(/^\s*feed-7 has ended\. The posts stay\.\s*$/);
+  expect(server.feeds.has('feed-7')).toBe(false);
+  // She can take that back, and nothing else comes until she has gone.
+  await press('Bring it back');
+  await expect(line).toContainText('feed-7 is back, from now on.');
+  expect(server.feeds.has('feed-7')).toBe(true);
+  await page.mouse.move(1, 1);
+  await press('End it');
+  await expect(line).toContainText('feed-7 has ended.');
+  await expect(feeds.getByRole('listitem')).toHaveCount(20);
+  await expect(field(page)).toHaveCount(0);
+  await page.goBack();
+  await page.goForward();
+  await expect(place(page).getByRole('listbox')).toBeVisible();
+});
+
+test('two of the twenty end in the terminal while she looks: her feeds stay, and only the line goes', async ({
+  page,
+  server,
+}) => {
+  for (let at = 2; at <= 20; at += 1) server.feeds.set(`feed-${at}`, about(['quiet']));
+  await page.goto(FOLLOWING);
+  const feeds = place(page).getByRole('list', { name: 'Your feeds' });
+  const line = place(page).locator('.small');
+  await expect(line).toContainText('there is no room for more.');
+  const before = await feeds.boundingBox();
+  for (const [name, left] of [
+    ['feed-20', 19],
+    ['feed-19', 18],
+  ] as const) {
+    server.feeds.delete(name);
+    await hearFeeds(page, server);
+    await expect(feeds.getByRole('listitem')).toHaveCount(left);
+    await expect(line).toHaveText('');
+  }
+  expect((await feeds.boundingBox())?.y).toBe(before?.y);
+  await expect(field(page)).toHaveCount(0);
+});
+
+test('twenty from the terminal after she has begun one: hers stands there, and has its place after two', async ({
+  page,
+  server,
+}) => {
+  await page.clock.install();
+  for (let at = 2; at <= 20; at += 1) server.feeds.set(`feed-${at}`, about(['quiet']));
+  await page.addInitScript(
+    (begun) => {
+      if (!localStorage.getItem('was here')) localStorage.setItem('of/atlas/dana/sentence', begun);
+      localStorage.setItem('was here', 'yes');
+    },
+    JSON.stringify({ wants: about(['releases']), called: 'ships', from: about([]) }),
+  );
+  await page.goto(FOLLOWING);
+  await expect(words(page)).toHaveText([/releases/]);
+  const line = place(page).locator('.small');
+  await expect(line).toContainText('End two, and this one has its place.');
+  await page.mouse.move(1, 1);
+  for (const name of ['feed-7', 'feed-8']) {
+    const row = place(page).getByRole('listitem').filter({ hasText: name });
+    await laterOpen(page);
+    await row.hover();
+    await row.getByRole('button', { name: 'End it' }).click();
+    await expect(line).toContainText(`${name} has ended.`);
+  }
+  await expect(page.getByLabel('Call it')).toHaveValue('ships');
+  await expect(button(page, 'Keep')).toBeVisible();
+});
+
 test('she follows nothing singly: the sentence stands open with the names, and leads out again', async ({
   page,
   server,
@@ -415,13 +537,63 @@ test('she follows nothing singly: the sentence stands open with the names, and l
   await page.evaluate((address) => navigation.navigate(address), FOLLOWING);
   await expect(place(page).getByRole('listbox')).toBeVisible();
   await expect(page.getByText('Nothing at this address')).toHaveCount(0);
-  await expect(field(page)).not.toBeFocused();
   // Its heading leads to where she is.
   await page.getByRole('link', { name: 'Following', exact: true }).click();
   await expect(place(page).getByRole('listbox')).toBeVisible();
   await button(page, 'releases').click();
   await expect(page).toHaveURL(/topic\/releases$/);
 });
+
+for (const way of ['by the address', 'by the side', 'by the side with Enter'])
+  test(`she follows nothing and comes ${way}: she can type at once`, async ({ page, server }) => {
+    server.speaking = ['heron'];
+    if (way === 'by the address') await page.goto(FOLLOWING);
+    else {
+      await page.goto('/s/atlas/topic/releases');
+      const lead = page.getByRole('link', { name: 'Following', exact: true });
+      if (way === 'by the side') await lead.click();
+      else await lead.press('Enter');
+    }
+    await expect(field(page)).toBeFocused();
+    await page.keyboard.type('cus');
+    await expect(field(page)).toHaveValue('cus');
+    await expect(page).toHaveURL(FOLLOWING);
+  });
+
+test('she follows nothing, and types elsewhere before that is known: the caret stays there', async ({
+  page,
+  server,
+}) => {
+  server.speaking = ['heron'];
+  const held = Promise.withResolvers<boolean>();
+  server.onCall = ({ type }) => (type === 'subscriptions' ? held.promise : true);
+  await page.goto(FOLLOWING);
+  const search = page.getByRole('textbox', { name: 'Search' });
+  await search.click();
+  held.resolve(true);
+  await expect(place(page).getByRole('listbox')).toBeVisible();
+  await expect(search).toBeFocused();
+});
+
+for (const [what, width] of [
+  ['phone', 390],
+  ['tablet', 1180],
+] as const)
+  test.describe(`on a ${what}`, () => {
+    test.use({ viewport: { width, height: 820 }, hasTouch: true, isMobile: true });
+
+    test('she follows nothing: no keyboard comes until she asks for it', async ({
+      page,
+      server,
+    }) => {
+      server.speaking = ['heron'];
+      await page.goto(FOLLOWING);
+      await expect(place(page).getByRole('listbox')).toBeVisible();
+      await expect(field(page)).not.toBeFocused();
+      await place(page).locator('.sentence').tap();
+      await expect(field(page)).toBeFocused();
+    });
+  });
 
 test('the last thing she follows is taken back while she is there: all of it stays', async ({
   page,

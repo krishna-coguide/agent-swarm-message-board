@@ -4,18 +4,21 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from 'svelte';
   import type { Board } from '../board/board';
+  import { LIMITS } from '../board/contract';
   import { once } from '../board/once.svelte';
   import type { Room } from '../frame/Frame.svelte';
   import { FOLLOWING } from '../frame/leads';
   import { getNow } from '../parts/clock.svelte';
+  import { sleeps } from '../parts/sleeps';
   import { addressOf, goTo, newPostIn, type View } from '../router';
   import { wayToHers } from '../somebody/wayToHers';
   import { wayBack } from '../somebody/way';
+  import type { Follows } from '../wire';
   import { bestKeyOf, type Choice, keyOf } from '../window/choice.svelte';
   import Columns from '../window/Columns.svelte';
   import { nameOf } from '../window/List.svelte';
   import PlaceList from './PlaceList.svelte';
-  import { isNothing, isSame, NOTHING } from './parts';
+  import { inOrderOf, isNothing, isSame, NOTHING } from './parts';
   import type { Stands } from './PlaceHead.svelte';
   import type { OpenSentence } from './presses.svelte';
   import { Reading } from './reading.svelte';
@@ -88,6 +91,9 @@
   /** Its sentence stands open in the place of the list. */
   let isOpened = $state.raw(false);
   let sentence = $state.raw<OpenSentence | null>(null);
+  /** She follows nothing, has begun nothing and has no room to: then her feeds stand there, until she
+   * leaves. */
+  let isCrowded = $state(false);
   /** The open sentence says what the list of all she follows is made of, so that stays below it, whole. */
   const isLiving = $derived(
     isFollowing &&
@@ -161,18 +167,41 @@
     isOpened = false;
   }
 
-  async function openSentence(at: 'sentence' | 'plus' | 'more', isPressed = true): Promise<void> {
+  /** What she follows now, in the order in which she has just seen it. It is asked each time, and the same
+   * again as long as nothing has changed. */
+  function seenAs(shown: Follows): () => Follows {
+    let [now, words] = [NOTHING, NOTHING];
+    return () => {
+      if (now !== reading.follows) {
+        now = reading.follows;
+        words = inOrderOf(shown, now);
+      }
+      return words;
+    };
+  }
+
+  /** `shown`: her words as they stood there. */
+  async function openSentence(
+    at: 'sentence' | 'plus' | 'more',
+    shown = NOTHING,
+    takesKeys = true,
+  ): Promise<void> {
     if (isFollowing) {
       // It begins with what she follows now, and so does the list.
       reading.catchUp();
-      board.presses.startFrom(() => (at === 'more' ? NOTHING : reading.follows));
+      board.presses.startFrom(at === 'more' ? () => NOTHING : seenAs(shown));
     }
     if (!attend()) return;
+    isCrowded =
+      followsNothing &&
+      sentence !== null &&
+      isNothing(sentence.wants) &&
+      sentence.shaping.noRoom === LIMITS.agent_max_subscriptions;
     if (at === 'plus') sentence?.shaping.choose();
     isOpened = true;
     await tick();
     // A finger would get a keyboard.
-    if (isPressed && !isTouched) listed?.toSentence();
+    if (takesKeys && !isTouched && !isCrowded) listed?.toSentence();
   }
   let isTouched = false;
 
@@ -206,8 +235,15 @@
   );
   const coming = new AbortController();
   onDestroy(() => coming.abort());
-  // There is no list to read then: the sentence stands open with the names to choose from.
-  void once(() => followsNothing || null, coming.signal).then(() => openSentence('more', false));
+  // There is no list to read then: the sentence stands open with the names to choose from. Where no keyboard
+  // comes over them she can type at once, unless she does so elsewhere by now.
+  void once(() => followsNothing || null, coming.signal).then(() =>
+    openSentence(
+      'more',
+      NOTHING,
+      !sleeps.current && !document.activeElement?.matches('input, textarea'),
+    ),
+  );
 
   /** Where she was when it came back. The line says so until she goes on. */
   let backAt = $state.raw<View | null>(null);
@@ -292,10 +328,11 @@
       {stands}
       sentence={isOpened ? sentence : null}
       {isFollowing}
+      {isCrowded}
       {isLiving}
       {way}
       {out}
-      onopen={(at) => void openSentence(at)}
+      onopen={(at, shown) => void openSentence(at, shown)}
       onbringback={() => void bringBack()}
       letIn={() => void letIn()}
     />

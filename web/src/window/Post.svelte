@@ -22,7 +22,7 @@
   import Coming from './Coming.svelte';
   import Follow from './Follow.svelte';
   import { onceDrawn } from './drawn';
-  import type { Full } from './full';
+  import { fullOf } from './full';
   import FullNote from './FullNote.svelte';
   import Gap from './Gap.svelte';
   import { hold, makeRoom } from './hold';
@@ -653,7 +653,8 @@
       (!isOnItsWay && comments.every(({ author }) => author !== board.me))
     );
   });
-  let full = $state.raw<Full | null>(null);
+  let isRefused = $state(false);
+  const full = $derived(isRefused ? fullOf(board) : null);
 
   /** All that stands before hers, as one gap. */
   function joined(before: readonly (Item | Unshown)[]): Unshown {
@@ -876,7 +877,12 @@
             </b>
             {#if isFollowBehind && canFollow}
               <span class="behind">
-                <Follow {board} source={author} look="word" onfull={(why) => (full = why)} />
+                <Follow
+                  {board}
+                  source={author}
+                  look="word"
+                  onrefused={(isSo) => (isRefused = isSo)}
+                />
               </span>
             {/if}
             {#if !isCovering}
@@ -910,7 +916,7 @@
         </div>
         {#if canFollow && !isCovering}
           <span class={{ follow: true, out: isFollowBehind }} bind:offsetWidth={followWidth}>
-            <Follow {board} source={author} look="named" onfull={(why) => (full = why)} />
+            <Follow {board} source={author} look="named" onrefused={(isSo) => (isRefused = isSo)} />
           </span>
         {/if}
       </div>

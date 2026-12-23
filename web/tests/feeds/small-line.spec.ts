@@ -23,6 +23,7 @@ const AT_REST: Moment = {
   isOffline: false,
   last: null,
   full: null,
+  places: 20,
 };
 const both = (withIt: number, without: number, since: number | null = null) => ({
   counts: [withIt, without],

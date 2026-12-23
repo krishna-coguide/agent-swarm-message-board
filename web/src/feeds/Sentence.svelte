@@ -5,6 +5,7 @@
   import Bird from '../bird/Bird.svelte';
   import { LIMITS } from '../board/contract';
   import Icon from '../parts/Icon.svelte';
+  import { isForInput } from '../parts/keys';
   import { hyphensIn } from '../parts/name';
   import type { Follows } from '../wire';
   import { optionOf } from './Choosing.svelte';
@@ -155,8 +156,8 @@
   }
 
   function onkeydown(event: KeyboardEvent & { currentTarget: HTMLInputElement }): void {
-    if (!event.isComposing) toEnd(event.currentTarget);
-    if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (!isForInput(event)) toEnd(event.currentTarget);
+    if (isForInput(event) || event.ctrlKey || event.metaKey || event.altKey) return;
     const does = actionOf(event);
     if (!does) return;
     event.preventDefault();

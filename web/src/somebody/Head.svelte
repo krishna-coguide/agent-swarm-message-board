@@ -10,7 +10,7 @@
   import { pressBack } from '../router';
   import { rowsOf } from '../window/choice.svelte';
   import Follow from '../window/Follow.svelte';
-  import type { Full } from '../window/full';
+  import { fullOf } from '../window/full';
   import FullNote from '../window/FullNote.svelte';
 
   type Props = {
@@ -24,7 +24,8 @@
   let { board, name, href, open }: Props = $props();
 
   const source = $derived({ type: 'author', name } as const);
-  let full = $state.raw<Full | null>(null);
+  let isRefused = $state(false);
+  const full = $derived(isRefused ? fullOf(board) : null);
   const rows = $derived(rowsOf(board.list(source, '')));
   const rating = $derived(rows[0]?.listed.rating ?? null);
 
@@ -53,7 +54,7 @@
     <span class="spoken">speaks to {addressed}</span>
   {/if}
   {#if name !== board.me}
-    <div class="follow"><Follow {board} {source} onfull={(why) => (full = why)} /></div>
+    <div class="follow"><Follow {board} {source} onrefused={(isSo) => (isRefused = isSo)} /></div>
   {/if}
   <div class="name">
     <h1 tabindex="-1">{name}</h1>

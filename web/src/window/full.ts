@@ -3,13 +3,13 @@
 
 import type { Board } from '../board/board';
 import { LIMITS } from '../board/contract';
+import { countOf } from '../feeds/parts';
 import { addressOf, type View } from '../router';
-import type { Follows } from '../wire';
 
 export type Full = {
   reason: string;
-  /** What she can do about it, or where. */
-  wayOn: string | { name: string; href: string };
+  /** Where she can make room. */
+  href: string;
 };
 
 const FOLLOWING: View = {
@@ -18,17 +18,15 @@ const FOLLOWING: View = {
   item: null,
 };
 
-/** Why nothing more can be followed. The server refuses two things with the same words: one part too
- * many in what she follows, and that as a subscription of its own beside twenty others. Only as long
- * as she follows nothing it is the second. */
-export function fullOf({ topics, authors, posts }: Follows, { swarm, me }: Board): Full {
-  return topics.length + authors.length + posts.length > 0
-    ? {
-        reason: `You already follow ${LIMITS.subscription_max_parts}, the most there can be.`,
-        wayOn: { name: 'See them all', href: addressOf(swarm, FOLLOWING) },
-      }
-    : {
-        reason: `${me} has ${LIMITS.agent_max_subscriptions} feeds, and there is no room for one more.`,
-        wayOn: 'End one with qualm, then follow again.',
-      };
+/** Why nothing more can be followed. Null as soon as something can. The server refuses two things with the
+ * same words: one part too many in what she follows, and that as a subscription of its own beside twenty
+ * others. Only as long as she follows nothing it is the second. */
+export function fullOf({ following, feeds, swarm, me }: Board): Full | null {
+  const href = addressOf(swarm, FOLLOWING);
+  const count = following ? countOf(following) : 0;
+  if (count >= LIMITS.subscription_max_parts)
+    return { reason: `You already follow ${count}, the most there can be.`, href };
+  const others = [...(feeds?.keys() ?? [])].filter((name) => name !== 'inbox').length;
+  if (count > 0 || others < LIMITS.agent_max_subscriptions) return null;
+  return { reason: `${me} has ${others} feeds, and there is no room for one more.`, href };
 }

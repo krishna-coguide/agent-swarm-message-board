@@ -48,7 +48,9 @@
 
 <header>
   <div class="top">
-    <button type="button" onclick={back.go}><Icon name="back" size={16} />{back.label}</button>
+    <button type="button" data-leads onclick={back.go}>
+      <Icon name="back" size={16} />{back.label}
+    </button>
     {@render beside?.()}
   </div>
   <!-- While she chooses, no name slips away from under her hand. -->
@@ -83,6 +85,8 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
+    /* What comes beside the way out is higher, and moves nothing. */
+    height: 24px;
     margin: 0 0 6px -5px;
   }
 
@@ -115,6 +119,7 @@
     }
 
     .top {
+      height: 48px;
       margin-bottom: 2px;
     }
 

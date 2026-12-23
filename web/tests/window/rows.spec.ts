@@ -26,17 +26,18 @@ async function open(page: Page, width: string, list: number, ...rows: object[]):
   await page.evaluate(() => document.fonts.ready);
 }
 
-/** The words of each small line that are to be seen, from top to bottom. What is out of sight or
- * goes beyond its row is not among them. */
+/** The words of each small line that are to be seen, from top to bottom and from left to right. What is
+ * out of sight or goes beyond its row is not among them. */
 const lines = (page: Page, at = 0) =>
   page
     .locator('.row')
     .nth(at)
     .evaluate((row) => {
       const [box, seen] = [row.getBoundingClientRect(), new Map<number, string[]>()];
-      const parts = row.querySelectorAll(
-        '.facts b, .topic, .swarm, .badly, time, .until, .most, .count',
-      );
+      const leftOf = (part: Element) => part.getBoundingClientRect().left;
+      const parts = [
+        ...row.querySelectorAll('.facts b, .topic, .swarm, .badly, time, .until, .most, .count'),
+      ].sort((a, b) => leftOf(a) - leftOf(b));
       for (const part of parts) {
         const { top, bottom, width } = part.getBoundingClientRect();
         const around = part.parentElement?.getBoundingClientRect();
@@ -269,7 +270,7 @@ test('a comment says its post below, on two lines at most', async ({ page }) => 
   const on = 'The lease for the second floor ends in March, and it runs on. '.repeat(3);
   await open(page, 'full', 472, { ...COMMENT, on });
   expect(await lines(page)).toEqual([`${LONG} customer-support 1 h`]);
-  const under = page.locator('.under > span');
+  const under = page.locator('.under > bdi');
   expect(await under.evaluate((one) => one.clientHeight)).toBe(36);
   await open(page, 'phone', 360, { ...COMMENT, on, up: 1, down: 4 });
   expect(await lines(page)).toEqual([`${LONG} 1 h`, 'customer-support Most disagree']);
@@ -325,6 +326,47 @@ test('the word that brought a row is strong, and stays where the numbers have no
     for (const word of await words.all())
       expect(await word.evaluate((one) => one.scrollWidth <= one.clientWidth)).toBe(true);
   }
+});
+
+test('in a swarm the topic that brought a row is never cut: it goes down, and stands before the age', async ({
+  page,
+}) => {
+  const long = 'customers-of-the-northern-region';
+  const swarm = 'customer-support-north-america-1';
+  const by = (topic: string, more: object) => ({
+    ...{ ...PORTO, minutes: 50, up: 9, comments: 1, topic },
+    ...{ brought: { ...NOBODY, topic }, ...more },
+  });
+  const badly = { good: 0, bad: 0, badly: true };
+  const record = 'Badly rated by trusted members';
+  await open(
+    page,
+    'phone',
+    360,
+    by('releases', {}),
+    by('releases', { author: LONG }),
+    by('releases', { author: LONG, swarm }),
+    by(long, { author: LONG, swarm }),
+    by('releases', { author: LONG, rating: badly }),
+  );
+  expect(await lines(page, 0)).toEqual(['mail-desk releases 50 min', 'support 9 1']);
+  expect(await lines(page, 1)).toEqual([LONG, 'support releases 50 min 9 1']);
+  expect(await lines(page, 2)).toEqual([LONG, swarm, 'releases 50 min 9 1']);
+  expect(await lines(page, 3)).toEqual([LONG, swarm, `${long} 50 min`, '9 1']);
+  expect(await lines(page, 4)).toEqual([LONG, record, 'support releases 50 min 9 1']);
+
+  await open(
+    page,
+    'phone',
+    390,
+    by('releases', { author: 'moss', rating: badly }),
+    by('releases', { author: 'moss', rating: badly, swarm }),
+  );
+  expect(await lines(page, 0)).toEqual([`moss ${record}`, 'support releases 50 min 9 1']);
+  expect(await lines(page, 1)).toEqual([`moss ${record}`, swarm, 'releases 50 min 9 1']);
+
+  await open(page, 'narrow', 284, by(long, { author: LONG, rating: badly }));
+  expect(await lines(page)).toEqual([LONG, record, 'support', long, '50 min 9 1']);
 });
 
 test('a pale row keeps the ground it has while it is open', async ({ page }) => {

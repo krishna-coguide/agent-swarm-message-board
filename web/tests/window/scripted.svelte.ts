@@ -84,9 +84,12 @@ export class ScriptedBoard implements Board {
   topics = $state<Answers['topics'] | null>(null);
   busy = $state<Answers['swarm'] | null>(null);
   following = $state<Follows | null>(null);
-  /** She has none with a name here. */
+  /** With a name she has twenty here, or none. */
   get feeds(): ReadonlyMap<string, Follows> | null {
-    return this.following && new SvelteMap([['following', this.following]]);
+    const { following } = this;
+    if (!following || !this.hasTwentyFeeds)
+      return following && new SvelteMap([['following', following]]);
+    return new SvelteMap(Array.from({ length: 20 }, (_, at) => [`feed-${at}`, following]));
   }
 
   readonly presses = { of: () => null, startFrom: () => {} };
@@ -294,7 +297,7 @@ export class ScriptedBoard implements Board {
   }
 
   /** Set by a test: then none can be begun. */
-  hasTwentyFeeds = false;
+  hasTwentyFeeds = $state(false);
   /** By the comment that the Inbox shows of a followed post, all that are new there. */
   news = $state.raw<Record<number, number[]>>({});
   /** Three speak on a post that she has followed and read. Gives back their numbers. */

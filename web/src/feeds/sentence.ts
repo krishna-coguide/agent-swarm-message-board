@@ -10,7 +10,7 @@ export type Piece =
   | { type: 'posts' | 'more'; count: number }
   | { type: 'everything' };
 
-/** With more than these it is no longer said whole where she only reads it. */
+/** With more things than these the first of them are those heard last. */
 const MOST_THINGS = 3;
 
 const house = (text: string): Piece => ({ type: 'house', text });
@@ -26,13 +26,15 @@ export function sentenceOf({ topics, authors, posts, everything }: Follows): Pie
   );
 }
 
-export const isShortened = ({ topics, authors, posts, everything }: Follows): boolean =>
+export const isMany = ({ topics, authors, posts, everything }: Follows): boolean =>
   !everything && topics.length + authors.length + Math.min(posts.length, 1) > MOST_THINGS;
 
-/** Where she only reads it: of many things the first ones, and how many more there are. */
+/** Where she only reads it: of many things the first ones, and how many more there are. A single name more
+ * is named: "1 more" would be as long and say less. */
 export function shortSentenceOf(follows: Follows): Piece[] {
-  if (!isShortened(follows)) return sentenceOf(follows);
   const { topics, authors, posts } = follows;
+  const hasOneMore = posts.length === 0 && topics.length + authors.length === MOST_THINGS + 1;
+  if (!isMany(follows) || hasOneMore) return sentenceOf(follows);
   const fromAuthors = Math.min(authors.length, Math.max(1, MOST_THINGS - topics.length));
   const first = {
     topics: topics.slice(0, MOST_THINGS - fromAuthors),

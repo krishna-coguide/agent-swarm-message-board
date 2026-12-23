@@ -8,8 +8,8 @@ import { countOf, firstOf, isNothing, isSame, plus, shared, without } from './pa
 
 /** What she wants of a feed with a name. `saw` is what the page last had of it. */
 export type Press =
-  /** `Keep` under a new name, and `Bring it back`. */
-  | { type: 'make'; name: string; wants: Follows }
+  /** `Keep` under a new name. `isBack`: `Bring it back`. */
+  | { type: 'make'; name: string; wants: Follows; isBack?: true }
   /** `isBack`: it had ended under her hand, and this press has brought it back. */
   | { type: 'change'; name: string; saw: Follows; wants: Follows; isBack?: true }
   | { type: 'end'; name: string; saw: Follows };
@@ -64,8 +64,9 @@ const found = (there: Follows, wants: Follows): Outcome =>
 
 function make(feeds: Feeds, press: Extract<Press, { type: 'make' }>, limits: Limits): Next {
   const named = [...feeds.keys()].filter((name) => !UNNAMED.includes(name)).length;
-  // One place stays free, or she could follow nothing any more.
-  if (named >= limits.agent_max_subscriptions - 1) return { type: 'full', named };
+  // One place stays free, or she could follow nothing any more. One that comes back had its place before.
+  const isFree = press.isBack && !feeds.has('following');
+  if (named >= limits.agent_max_subscriptions - (isFree ? 0 : 1)) return { type: 'full', named };
   return {
     type: 'step',
     call: { type: 'subscribe', name: press.name, add: press.wants },

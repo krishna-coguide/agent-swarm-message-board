@@ -1134,9 +1134,12 @@ test('the fifty-first and the first beside twenty feeds are refused with a word'
   });
   await dana.list.getByRole('link', { name: /^The nightly backup/ }).click();
   await press();
-  await expect(
-    dana.post.getByText('dana has 20 feeds, and there is no room for one more.'),
-  ).toBeVisible();
+  const twenty = dana.post.getByText('dana has 20 feeds, and there is no room for one more.');
+  await expect(twenty).toBeVisible();
+  await expect(all).toHaveAttribute('href', '/s/platform/following');
+  // She ends one, and the post stays open meanwhile.
+  await page.evaluate(() => void (window.board.hasTwentyFeeds = false));
+  await expect(all).toHaveCount(0);
 });
 
 test('what has come on a followed post lies in one light, and it opens at the first of it', async ({

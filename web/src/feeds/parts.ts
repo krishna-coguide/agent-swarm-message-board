@@ -21,6 +21,9 @@ export const without = (a: Follows, b: Follows): Follows => ({
 
 export const shared = (a: Follows, b: Follows): Follows => without(a, without(a, b));
 
+/** In the order in which she sees them in `shown`. What is not there comes behind. */
+export const inOrderOf = (shown: Follows, now: Follows): Follows => plus(shared(shown, now), now);
+
 /** `now` was `from` when somebody else made `to` of it: what has changed in it since is put onto that. */
 export const carriedOver = (to: Follows, from: Follows, now: Follows): Follows =>
   plus(without(to, without(from, now)), without(now, from));

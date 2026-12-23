@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
-  import { letThrough, notAtOnce } from '../parts/double';
+  import { isRepeated, letThrough, notAtOnce } from '../parts/double';
   import { pointsAt } from './pointsAt';
 
   /** A button whose word changes under her hand, and with it what a press does. The second press of a
@@ -47,8 +47,9 @@
     const own = begun?.isKey === (detail === 0) ? begun : null;
     forget();
     if (isResting || (own && own.word !== word)) return;
-    // The second one of a slow double click. A third one is meant.
-    if (detail === 2) return;
+    // The second one of a double click, also of one so slow that the half second is over. A finger has no
+    // such number in Firefox and Safari.
+    if (detail === 2 || isRepeated()) return;
     const wasSaid = isSaid && (own?.isSaid ?? true);
     // The next press can do more than this one.
     if (!wasSaid) letThrough(currentTarget);
@@ -98,5 +99,7 @@
 <style>
   span {
     display: inline-flex;
+    /* For the ring round the button, which takes it from here. */
+    border-radius: inherit;
   }
 </style>
