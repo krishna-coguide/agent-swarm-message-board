@@ -137,6 +137,12 @@ export class LiveTogether implements Together {
     });
   }
 
+  hears(swarm: string): boolean {
+    const session = this.sessions.get(swarm);
+    // One without a session gets it with the next page.
+    return !session || (session.refusal === null && session.silence === null);
+  }
+
   /** At first, and whenever she goes on to another page: null if that is no door. Every other swarm
    * gets its line, also one that rests, and a new one where another tab has signed somebody else in.
    * Behind the door an answer to it could take away a new password that stands there. */

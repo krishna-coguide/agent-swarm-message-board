@@ -16,8 +16,8 @@ export type Place = {
 export type Known = {
   /** As it stands in the side: what she follows, then her swarms. */
   readonly hers: readonly Place[];
-  /** Those that every swarm has, and her own. Following only while it stands in the side. All topics and
-   * Following are missing on their own page. */
+  /** Those that every swarm has, and her own. Following only while it stands in the side. All topics is
+   * missing on its own page. */
   readonly pages: readonly Place[];
   readonly topics: readonly TopicIn[];
 };

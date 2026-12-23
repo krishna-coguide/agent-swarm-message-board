@@ -66,6 +66,8 @@ export type Together = {
     /** `wordsIn` has something. */
     readonly hasWords: boolean;
   }[];
+  /** Whether an answer can still come from it now, also while it only connects. */
+  hears(swarm: string): boolean;
   /** All of them in one list, by time. The same object for the same source and words, until a swarm
    * comes or goes while nobody looks at it. */
   list(source: { type: 'swarm' } | { type: 'inbox' }, words: string): MergedList;

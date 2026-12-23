@@ -1,0 +1,306 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { untrack } from 'svelte';
+import { createSubscriber } from 'svelte/reactivity';
+import { apart } from '../board/apart.svelte';
+import type { Board, Together } from '../board/board';
+import { FromEach } from '../board/fromEach.svelte';
+import { type Followed, followedIn } from '../frame/followed';
+import { leadsFromAll, leadsIn, leadTo } from '../frame/leads';
+import { swarms } from '../remembered';
+import { goTo } from '../router';
+import type { Answers, Source } from '../wire';
+import { isName, Names } from '../writing/told.svelte';
+import { actOf } from './keys';
+import {
+  type Act,
+  answersIn,
+  follow,
+  type Goal,
+  type Heard,
+  type Light,
+  litIn,
+  type Now,
+} from './light';
+import { lettersOf, type Place } from './places';
+
+/** So long nobody has pressed a key: a name is whole then, and only that is asked for. */
+const REST_MS = 300;
+
+type Below = Exclude<Goal, Place>;
+/** What was lit when an Enter led out of a search, by its step in the history of the browser: she may
+ * have searched for something else before she comes Back. */
+export type Lit = Record<string, Now['stood']>;
+/** It stays the same while she types. */
+const step = () => window.navigation?.currentEntry?.key ?? '';
+
+type Around = {
+  readonly together: Pick<Together, 'boards' | 'hears'>;
+  /** The swarm she is in. Null while she looks at all of them. */
+  readonly open: string | null;
+  /** Of the swarm she is in, or was in last. */
+  readonly at: () => Board | null;
+  readonly words: () => string;
+  /** Of the page, without the words and without what is open: or each letter would be another place. */
+  readonly address: () => string;
+  /** The page of all topics does not lead to itself. */
+  readonly isTopics: () => boolean;
+  /** What stands below places and members, null until it has come. Only looked at if the letters ask
+   * for posts. */
+  readonly below: () => readonly Below[] | null;
+  readonly hrefBelow: (goal: Below) => string;
+  /** Outlives this. */
+  readonly stood: () => { readonly lit: Lit };
+};
+
+const always = () => true;
+/** None waits for another, and each answer counts at once: `follow` says what has to be waited for. */
+const each = <T>(
+  boards: () => readonly Board[],
+  ask: (board: Board, signal: AbortSignal) => Promise<T>,
+): FromEach<T> => apart(() => new FromEach<T>(boards, ask, always, undefined, always));
+
+const isFirst = (name: string, at: number, all: readonly string[]) => all.indexOf(name) === at;
+const NO_TOPICS: Answers['topics'] = { type: 'topics', topics: [], total: 0 };
+const KINDS = { topic: 'topic', author: 'member', subscription: 'feed' } as const;
+const placeOf = ({ board, source: { type, name } }: Followed): Place => ({
+  kind: KINDS[type],
+  name,
+  swarm: board.swarm,
+});
+
+/** Where the letters in the field lead. Whoever shows it reads `light`, and only as long as somebody
+ * does is anything asked for it. */
+export class Jump {
+  readonly #around: Around;
+  isInField = $state(false);
+  #act = $state.raw<Act | null>(null);
+  /** Not state: what stands is handed back to `follow` alone. */
+  #before: Light | null = null;
+  /** The others have been asked for their topics, and what they said holds until they say it anew. */
+  #isAsked = false;
+  /** Another one each time somebody looks again after nobody did. */
+  #round = $state(0);
+
+  readonly #letters = $derived.by(() => lettersOf(this.#around.words()));
+  readonly #open = $derived.by(() =>
+    this.#around.together.boards.filter(({ swarm }) => this.#isOpen(swarm)),
+  );
+  /** The open one is asked by its board, but only where it is alone: all of them would be asked once a
+   * minute. */
+  readonly #topics = each(
+    () => this.#around.together.boards.filter(({ swarm }) => swarm !== this.#around.open),
+    async (board) => {
+      const answer = await board.ask({ type: 'topics' });
+      return answer.type === 'topics' ? answer : NO_TOPICS;
+    },
+  );
+  readonly #names = $derived.by(() => {
+    void this.#round;
+    const letters = this.#letters;
+    return each(
+      () => this.#around.together.boards,
+      (board, signal) =>
+        new Names((call, end) => board.ask(call, end)).find(letters, signal).catch(() => []),
+    );
+  });
+  /** Those in which only the server can say whether there is a topic so old. */
+  readonly #lacking = $derived.by(() => {
+    if (!isName(this.#letters)) return [];
+    return this.#open.filter((board) => {
+      const known = this.#topicsOf(board);
+      return (
+        known !== null &&
+        known.total > known.topics.length &&
+        known.topics.every(({ name }) => name !== this.#letters)
+      );
+    });
+  });
+  readonly #older = $derived.by(() => {
+    void this.#round;
+    const name = this.#letters;
+    return each(
+      () => this.#lacking,
+      async (board, signal) => {
+        await new Promise((done) => setTimeout(done, REST_MS));
+        if (signal.aborted) return false;
+        const source = { type: 'topic', name } as const;
+        const call = { type: 'feed', source, words: null, before: null } as const;
+        const answer = await board.ask(call, signal).catch(() => null);
+        return answer?.type === 'feed' && answer.rows.length > 0;
+      },
+    );
+  });
+
+  readonly #swarms = $derived.by((): Heard[] => {
+    const { together } = this.#around;
+    const { boards } = together;
+    const letters = this.#letters;
+    // A browser that keeps nothing knows only who was let in on this page.
+    const all = [...swarms(), ...boards].map(({ swarm }) => swarm);
+    return all.filter(isFirst).map((swarm) => {
+      const board = boards.find((board) => board.swarm === swarm);
+      const isOpen = this.#isOpen(swarm);
+      const known = board && (!isOpen || board.following) ? this.#topicsOf(board) : null;
+      const isThere = board ? this.#older.of(board) : null;
+      const names = board ? this.#names.of(board) : null;
+      return {
+        swarm,
+        isOpen,
+        hasLine: together.hears(swarm),
+        topics: known && known.topics.map(({ name, posts }) => ({ name, posts, swarm })),
+        hasAllTopics: board !== undefined && known !== null && !this.#lacking.includes(board),
+        older: isThere === null ? null : { typed: letters, found: isThere ? letters : null },
+        names: names && { typed: letters, found: names },
+      };
+    });
+  });
+
+  readonly #light = $derived.by(() => {
+    void this.#round;
+    const { address, below, stood, words } = this.#around;
+    const typed = words();
+    const followed = followedIn(this.#open).map(placeOf);
+    this.#before = follow(this.#before, {
+      typed,
+      address: address(),
+      act: this.#act,
+      isInField: this.isInField,
+      hers: [
+        ...followed,
+        ...this.#swarms.map(({ swarm }): Place => ({ kind: 'swarm', name: swarm, swarm })),
+      ],
+      pages: this.#pagesBeside(followed.length > 0),
+      swarms: this.#swarms,
+      below: () => {
+        const found = below();
+        return found && { typed, found };
+      },
+      stood: stood().lit[step()] ?? null,
+    });
+    return this.#before;
+  });
+  readonly #goes = $derived.by(() => this.#light.goes);
+
+  readonly #attend = createSubscriber(() => {
+    const stop = $effect.root(() => {
+      $effect(() => {
+        if (this.isInField && this.#isAsked) untrack(() => void this.#topics.again());
+      });
+      $effect(() => {
+        if (!this.isInField && !this.#letters) return;
+        this.#topics.follow();
+        this.#isAsked = true;
+      });
+      for (const asking of [() => this.#names, () => this.#older]) {
+        $effect(() => {
+          const asked = asking();
+          return () => asked.close();
+        });
+        $effect(() => asking().follow());
+      }
+      $effect(() => {
+        const goes = this.#goes;
+        if (goes) untrack(() => this.#go(goes.to));
+      });
+    });
+    return () => {
+      stop();
+      // What was under way will not come, and an old Enter leads nowhere any more.
+      this.#act = null;
+      this.#before = null;
+      this.#round += 1;
+    };
+  });
+
+  constructor(around: Around) {
+    this.#around = around;
+  }
+
+  get light(): Light {
+    this.#attend();
+    return this.#light;
+  }
+
+  get lit(): Goal | null {
+    return litIn(this.light);
+  }
+
+  /** For the rows below the places. */
+  get answers(): ReturnType<typeof answersIn> {
+    this.#attend();
+    return answersIn({ typed: this.#around.words(), swarms: this.#swarms });
+  }
+
+  /** A key in the field, before the field hears it. `rows`: all that stands in the list. */
+  press(event: KeyboardEvent, rows: readonly Goal[]): void {
+    this.#act = actOf(event, rows, this.lit) ?? this.#act;
+  }
+
+  enter(): void {
+    this.#act = { type: 'enter' };
+  }
+
+  /** She types. What she left lit here is only for whoever comes back. */
+  heard(): void {
+    this.#around.stood().lit[step()] = null;
+  }
+
+  hrefOf(goal: Goal): string {
+    if (!('name' in goal)) return this.#around.hrefBelow(goal);
+    const { kind, name, swarm } = goal;
+    const to = (source: Source) => leadTo(swarm, source);
+    const { open } = this.#around;
+    const leads = open === null ? leadsFromAll(swarm) : leadsIn(swarm, swarms().length > 1);
+    switch (kind) {
+      case 'topic':
+        return to({ type: 'topic', name });
+      case 'member':
+        return to({ type: 'author', name });
+      case 'feed':
+        return to({ type: 'subscription', name });
+      case 'swarm':
+        return to({ type: 'swarm' });
+      case 'inbox':
+        return leads.inbox;
+      case 'all':
+        return leads.feed;
+      case 'following':
+        return leads.following;
+      case 'topics':
+        return leads.topics;
+    }
+  }
+
+  #isOpen(swarm: string): boolean {
+    const { open } = this.#around;
+    return open === null || swarm === open;
+  }
+
+  #topicsOf(board: Board): Answers['topics'] | null {
+    return board.swarm === this.#around.open ? board.topics : this.#topics.of(board);
+  }
+
+  /** They lead where their rows in the side do. */
+  #pagesBeside(followsAnything: boolean): Place[] {
+    const at = this.#around.at();
+    if (!at) return [];
+    const { swarm, me } = at;
+    return [
+      { kind: 'inbox', name: 'Inbox', swarm },
+      { kind: 'all', name: 'Feed', swarm },
+      ...(followsAnything ? [{ kind: 'following', name: 'Following', swarm } as const] : []),
+      ...(this.#around.isTopics() ? [] : [{ kind: 'topics', name: 'All topics', swarm } as const]),
+      { kind: 'member', name: me, swarm },
+    ];
+  }
+
+  #go(to: Goal): void {
+    this.#around.stood().lit[step()] = { typed: this.#around.words(), found: to };
+    // As after a click: the next key is for what has opened.
+    const field = document.activeElement;
+    if (field instanceof HTMLElement && field.matches('search input')) field.blur();
+    goTo(this.hrefOf(to), 'push');
+  }
+}

@@ -50,6 +50,8 @@ export class Server {
   following: number[] = [];
   /** The topics in it. */
   followedTopics: string[] = [];
+  /** Topics so old that the list of all only counts them. */
+  oldTopics: string[] = [];
   /** In a subscription that she has made in a terminal. */
   elsewhere: Partial<Follows> | null = null;
   /** Those with a name. */
@@ -307,8 +309,9 @@ export class Server {
         return { type: 'unsubscribed', holds: this.following.length ? this.follows() : null };
       }
       case 'topics': {
-        const topics = this.topics();
-        return { type: 'topics', topics, total: topics.length };
+        const all = this.topics();
+        const topics = all.filter(({ name }) => !this.oldTopics.includes(name));
+        return { type: 'topics', topics, total: all.length };
       }
       case 'names':
         return { type: 'names', names: this.members.filter((name) => name.startsWith(call.start)) };
