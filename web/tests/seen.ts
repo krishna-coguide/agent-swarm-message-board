@@ -61,7 +61,8 @@ export function whatIsNotSeen(post: Element): string[] {
         if (left < start - 1 || right > start + around.scrollWidth + 1) {
           problems.add(`cannot be scrolled to: ${text(index)}`);
         }
-        if (!(around instanceof HTMLElement) || around.tabIndex < 0) {
+        const doesScroll = around.scrollWidth > around.clientWidth;
+        if (doesScroll && (!(around instanceof HTMLElement) || around.tabIndex < 0)) {
           problems.add(`scrolls without the keyboard: ${text(index)}`);
         }
         ({ left, right } = edge);
