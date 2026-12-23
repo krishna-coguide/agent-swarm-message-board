@@ -69,8 +69,10 @@
       return blocks;
     });
     // `{#await}` draws at once when it is told: whoever stands around it sees the page before and after.
+    // Not once the text has gone: by then whoever stood there may have gone as well.
     const drawn = {
-      then: (draw: (blocks?: Block[]) => void) => blocks.then((read) => letIn(() => draw(read))),
+      then: (draw: (blocks?: Block[]) => void) =>
+        blocks.then((read) => (left.aborted ? draw(read) : letIn(() => draw(read)))),
     };
     // Asked now: it goes before the waiting begins.
     return { drawn, blocks, before: unsettled.get(key) };
