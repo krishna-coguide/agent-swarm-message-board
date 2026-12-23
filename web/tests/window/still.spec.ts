@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Locator, Page } from '@playwright/test';
-import { later } from '../press';
+import { atOnce, later } from '../press';
 import { expect, numberOf, test } from './dana';
 
 const CHECKOUT = numberOf('Checkout failed');
@@ -1082,28 +1082,20 @@ for (const key of ['Enter', 'Space'])
     dana,
     page,
   }) => {
-    // The first half second lasts until the test ends it, however slow the machine is.
-    await page.addInitScript(() => {
-      const { animate } = Element.prototype;
-      Element.prototype.animate = function (...how) {
-        const early = animate.apply(this, how);
-        early.pause();
-        addEventListener('later', () => early.finish());
-        return early;
-      };
-    });
+    await page.clock.install();
     await dana.open();
     await page.getByRole('button', { name: 'Settings' }).click();
     const row = page.getByRole('button', { name: /^Sign out/ });
     const stay = page.getByRole('button', { name: 'Stay' });
     await row.focus();
+    await atOnce(page);
     await page.keyboard.press(key);
     await expect(stay).toBeFocused();
     await page.keyboard.press(key);
     await expect(stay).toBeFocused();
 
     await page.keyboard.down(key);
-    await page.evaluate(() => dispatchEvent(new Event('later')));
+    await later(page);
     await page.keyboard.down(key);
     await page.keyboard.up(key);
     await expect(stay).toBeFocused();
