@@ -201,13 +201,16 @@ const PHOTO = {
     'base64',
   ),
 };
-const photo = (page: Page) => page.getByRole('figure', { name: 'photo.png' });
+const photo = (page: Page, name = 'photo.png') => page.getByRole('figure', { name });
 const newPost = (page: Page) => page.getByRole('link', { name: 'New post' }).first();
 const kept = (page: Page) => page.evaluate(() => JSON.stringify({ ...localStorage }));
 
 /** She chooses a photo, and the page is not done with it before `read`. As in drafts.spec, but here the
  * page's clock stands still. */
-async function choosePhoto(page: Page) {
+async function choosePhoto(
+  page: Page,
+  choose = () => page.locator('input[type=file]').setInputFiles(PHOTO),
+) {
   const gate = await page.evaluateHandle(() => {
     const look = window.createImageBitmap;
     const [begun, asked, done] = [1, 2, 3].map(() => Promise.withResolvers<null>()) as [
@@ -226,7 +229,7 @@ async function choosePhoto(page: Page) {
     };
     return { begun: begun.promise, read };
   });
-  await page.locator('input[type=file]').setInputFiles(PHOTO);
+  await choose();
   // Without a swarm no word on the page says it.
   await gate.evaluate(({ begun }) => begun);
   const read = async () => {
@@ -277,6 +280,296 @@ test('a photo that is ready while she says where it goes leaves the caret there'
   await page.keyboard.type('enotes');
   await expect(page.getByRole('combobox', { name: 'Topic' })).toHaveValue('releasenotes');
   await expect(photo(page).getByRole('textbox')).toHaveValue('');
+});
+
+/** Where she writes, or over the page if she writes nowhere. */
+const give = (page: Page, way: 'paste' | 'drop') =>
+  page.evaluate(
+    ({ name, type, base64, way }) => {
+      const bytes = Uint8Array.from(atob(base64), (letter) => letter.charCodeAt(0));
+      const files = new DataTransfer();
+      files.items.add(new File([bytes], name, { type }));
+      const how = { bubbles: true, cancelable: true };
+      if (way === 'paste') {
+        const paste = new ClipboardEvent('paste', { clipboardData: files, ...how });
+        (document.activeElement ?? document.body).dispatchEvent(paste);
+      } else {
+        const drop = new DragEvent('drop', { dataTransfer: files, ...how });
+        document.querySelector('[data-drop]')?.dispatchEvent(drop);
+      }
+    },
+    { name: PHOTO.name, type: PHOTO.mimeType, base64: PHOTO.buffer.toString('base64'), way },
+  );
+
+for (const [way, add] of [
+  ['the button', (page) => page.locator('input[type=file]').setInputFiles(PHOTO)],
+  ['paste', (page) => give(page, 'paste')],
+  ['drop', (page) => give(page, 'drop')],
+] as [string, (page: Page) => Promise<void>][])
+  test(`she reads her post before it has a swarm: a photo by ${way} leads back into it, and goes with it`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    await page.goto('/?in=platform&item=1');
+    await newPost(page).click();
+    await write(page, 'The wall');
+    await button(page, 'Read it').click();
+    await expect(text(page)).toBeHidden();
+    await add(page);
+    await expect(photo(page)).toBeVisible();
+    await expect(text(page).first()).toBeVisible();
+    await choose(page, 'promises', 'support');
+    await later(page);
+    await button(page, 'Post to support').click();
+    await expect.poll(() => support.items.at(-1)?.body).toBe('The wall.\n\n![](<photo.png>)');
+    expect(platform.files.size).toBe(0);
+  });
+
+test('a photo she pastes while she says where the post goes is in it once, and her letters stay', async ({
+  page,
+  swarms: { support },
+}) => {
+  await page.goto('/?in=platform&item=1');
+  await newPost(page).click();
+  await write(page, 'The wall');
+  await button(page, 'Topic').click();
+  await page.keyboard.type('prom');
+  await give(page, 'paste');
+  await expect(photo(page)).toHaveCount(1);
+  await expect(page.getByRole('group', { name: 'Where?' })).toBeVisible();
+  await page.keyboard.type('ises');
+  await expect(page.getByRole('combobox', { name: 'Topic' })).toHaveValue('promises');
+  await button(page, 'promises in support').click();
+  await later(page);
+  await button(page, 'Post to support').click();
+  await expect.poll(() => support.items.at(-1)?.body).toBe('The wall.\n\n![](<photo.png>)');
+});
+
+test('one of her swarms is empty: a photo for its first line is still in New post when she comes back to it', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  support.items.length = 0;
+  await page.goto('/s/support/');
+  const room = page.getByRole('region', { name: 'First morning' });
+  await room.getByRole('textbox').first().pressSequentially('Good morning');
+  const { read } = await choosePhoto(page, () => give(page, 'paste'));
+  await expect(page).toHaveURL('/s/support/new');
+  await page.goBack();
+  await expect(page).toHaveURL('/s/support/');
+  // There it could go without the photo.
+  await expect(room).toHaveCount(0);
+  await read();
+  await page.goForward();
+  await expect(photo(page)).toBeVisible();
+  await expect(title(page)).toHaveValue('Good morning');
+  expect([...posts(platform), ...posts(support)]).toEqual([]);
+  expect(platform.files.size).toBe(0);
+});
+
+/** She chooses two photos, one after the other, and each is read only once `read` says so. */
+async function chooseTwo(page: Page) {
+  const gates = await page.evaluateHandle(() => {
+    const look = window.createImageBitmap;
+    const gate = () => ({
+      asked: Promise.withResolvers<null>(),
+      done: Promise.withResolvers<null>(),
+    });
+    const gates = new Map([
+      ['one.png', gate()],
+      ['two.png', gate()],
+    ]);
+    window.createImageBitmap = async (file: ImageBitmapSource) => {
+      const own = gates.get((file as File).name);
+      await own?.asked.promise;
+      return look(file).finally(() => own?.done.resolve(null));
+    };
+    return gates;
+  });
+  for (const name of ['one.png', 'two.png'])
+    await page.locator('input[type=file]').setInputFiles({ ...PHOTO, name });
+  const read = async (...names: string[]) => {
+    for (const name of names) {
+      await gates.evaluate((gates, name) => {
+        gates.get(name)?.asked.resolve(null);
+        return gates.get(name)?.done.promise;
+      }, name);
+      await page.clock.runFor(1_000);
+    }
+  };
+  return { read };
+}
+const photos = (page: Page) =>
+  page.getByRole('figure').evaluateAll((all) => all.map((one) => one.ariaLabel));
+const BOTH = 'The wall.\n\n![](<one.png>)\n\n![](<two.png>)';
+
+for (const order of [
+  ['one.png', 'two.png'],
+  ['two.png', 'one.png'],
+] as const) {
+  test(`two photos, ${order[0]} read first, and she says in between where they go: both, as she chose them`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    await page.goto('/?in=platform&item=1');
+    await newPost(page).click();
+    await write(page, 'The wall');
+    const { read } = await chooseTwo(page);
+    await read(order[0]);
+    await choose(page, 'promises', 'support');
+    await read(order[1]);
+    await expect.poll(() => photos(page)).toEqual(['one.png', 'two.png']);
+    await later(page);
+    await button(page, 'Post to support').click();
+    await expect
+      .poll(() => posts(support))
+      .toMatchObject([{ body: BOTH, files: [{ name: 'one.png' }, { name: 'two.png' }] }]);
+    expect(platform.files.size).toBe(0);
+  });
+
+  test(`two photos are still being read, and she goes from support over to platform: only there they go up, ${order[0]} read first`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    await page.goto('/?in=platform&item=1');
+    await newPost(page).click();
+    await write(page, 'The wall');
+    const { read } = await chooseTwo(page);
+    await choose(page, 'promises', 'support');
+    await later(page);
+    await button(page, 'Take #promises away').click();
+    await later(page);
+    await choose(page, 'refunds', 'platform');
+    await read(...order);
+    await expect.poll(() => photos(page)).toEqual(['one.png', 'two.png']);
+    await later(page);
+    await button(page, 'Post to platform').click();
+    await expect
+      .poll(() => posts(platform))
+      .toMatchObject([{ body: BOTH, files: [{ name: 'one.png' }, { name: 'two.png' }] }]);
+    expect([posts(support), support.files.size]).toEqual([[], 0]);
+  });
+}
+
+test('two photos are being read, and between them she says where the post goes: her letters stay in the word she was in', async ({
+  page,
+  swarms: { support },
+}) => {
+  await page.goto('/?in=platform&item=1');
+  await newPost(page).click();
+  await title(page).fill('The wall');
+  await text(page).click();
+  await page.keyboard.type('The wl.');
+  for (let at = 0; at < 'l.'.length; at += 1) await page.keyboard.press('ArrowLeft');
+  const { read } = await chooseTwo(page);
+  await button(page, 'Topic').click();
+  await page.keyboard.type('prom');
+  await read('one.png');
+  await expect(photo(page, 'one.png')).toBeVisible();
+  await page.keyboard.type('ises');
+  await expect(page.getByRole('combobox', { name: 'Topic' })).toHaveValue('promises');
+  await button(page, 'promises in support').click();
+  await page.keyboard.type('a');
+  await read('two.png');
+  await expect(photo(page, 'two.png')).toBeVisible();
+  await page.keyboard.type('l');
+  await expect(text(page).first()).toHaveValue('The wall.');
+  await later(page);
+  await button(page, 'Post to support').click();
+  await expect.poll(() => posts(support)).toMatchObject([{ body: BOTH }]);
+});
+
+test('she corrects her last word and says where the post goes while a photo is being read: the sentence stays whole', async ({
+  page,
+  swarms: { support },
+}) => {
+  await page.goto('/?in=platform&item=1');
+  await newPost(page).click();
+  await title(page).fill('The wall');
+  await text(page).click();
+  await page.keyboard.type('The wall is grey');
+  const { read } = await choosePhoto(page);
+  for (let at = 0; at < 'grey'.length; at += 1) await page.keyboard.press('Backspace');
+  await page.keyboard.type('green.');
+  await choose(page, 'promises', 'support');
+  await read();
+  await expect(photo(page)).toBeVisible();
+  await later(page);
+  await button(page, 'Post to support').click();
+  await expect
+    .poll(() => posts(support))
+    .toMatchObject([{ body: 'The wall is green.\n\n![](<photo.png>)' }]);
+});
+
+test('she takes the first photo out while the second is still being read: that one comes alone', async ({
+  page,
+  swarms: { support },
+}) => {
+  await page.goto('/?in=platform&item=1');
+  await newPost(page).click();
+  await write(page, 'The wall');
+  const { read } = await chooseTwo(page);
+  await read('one.png');
+  await choose(page, 'promises', 'support');
+  await button(page, 'Take out one.png').click();
+  await read('two.png');
+  await expect.poll(() => photos(page)).toEqual(['two.png']);
+  await later(page);
+  await button(page, 'Post to support').click();
+  await expect
+    .poll(() => posts(support))
+    .toMatchObject([{ body: 'The wall.\n\n![](<two.png>)', files: [{ name: 'two.png' }] }]);
+});
+
+test('she throws the post away while two photos are still being read: they are not in the next one', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  await page.goto('/?in=platform&item=1');
+  await newPost(page).click();
+  await write(page, 'The wall');
+  const { read } = await chooseTwo(page);
+  await choose(page, 'promises', 'support');
+  await button(page, 'Close').click();
+  await newPost(page).click();
+  await button(page, 'Throw it away').click();
+  await title(page).fill('Another wall');
+  await read('two.png', 'one.png');
+  expect(await photos(page)).toEqual([]);
+  expect(await kept(page)).not.toContain('.png');
+  expect([platform.files.size, support.files.size]).toEqual([0, 0]);
+});
+
+test('signed out of the chosen swarm while two photos are still being read: they stay in the post, and go where she says', async ({
+  page,
+  swarms: { platform, support },
+  context,
+}) => {
+  await page.goto('/?in=platform&item=1');
+  await newPost(page).click();
+  await write(page, 'The wall');
+  const { read } = await chooseTwo(page);
+  await choose(page, 'promises', 'support');
+  const other = await context.newPage();
+  await other.route('**/other', (route) => route.fulfill({ contentType: 'text/html', body: '' }));
+  await other.goto('/other');
+  await other.evaluate(() => {
+    for (const key of Object.keys(localStorage))
+      if (key.startsWith('of/support/')) localStorage.removeItem(key);
+    localStorage.removeItem('name/support');
+  });
+  await expect(button(page, 'Take #promises away')).toHaveCount(0);
+  await read('two.png', 'one.png');
+  await expect.poll(() => photos(page)).toEqual(['one.png', 'two.png']);
+  expect(await kept(page)).not.toContain('support');
+  await later(page);
+  await choose(page, 'refunds', 'platform');
+  await later(page);
+  await button(page, 'Post to platform').click();
+  await expect
+    .poll(() => posts(platform))
+    .toMatchObject([{ body: BOTH, files: [{ name: 'one.png' }, { name: 'two.png' }] }]);
+  expect([posts(support), support.files.size]).toEqual([[], 0]);
 });
 
 test('signed out everywhere while a photo is still being read, and moss is in: nothing of it is his', async ({
