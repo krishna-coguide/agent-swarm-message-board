@@ -2,6 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
+  import { onlyFirst } from '../parts/double';
   import Icon from '../parts/Icon.svelte';
   import LetOthersIn from '../parts/LetOthersIn.svelte';
   import { popoverOver } from '../parts/over';
@@ -12,7 +13,7 @@
 </script>
 
 <!-- It lies open in the side. Where there is no room for that, a button opens it. -->
-<button type="button" popovertarget={id}>
+<button type="button" popovertarget={id} onclick={onlyFirst}>
   <Icon name="plus" size={18} /><span>Let others in</span>
 </button>
 <section {id} popover aria-labelledby="{id}-name" {@attach popoverOver}>

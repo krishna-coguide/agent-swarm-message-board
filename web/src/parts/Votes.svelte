@@ -16,6 +16,7 @@
 
 <script lang="ts">
   import type { Board } from '../board/board';
+  import { isRepeated } from './double';
   import Icon from './Icon.svelte';
 
   let { board, item, votes }: { board: Board; item: number; votes: Votes } = $props();
@@ -39,7 +40,9 @@
       aria-label="{side === 'up' ? 'Agree' : 'Disagree'}{countAt(side) && `, ${countAt(side)}`}"
       aria-pressed={votes.mine === side}
       disabled={board.offlineSince !== null}
-      onclick={() => press(side)}
+      onclick={() => {
+        if (!isRepeated()) press(side);
+      }}
     >
       <Icon name={side} />{countAt(side)}
     </button>
