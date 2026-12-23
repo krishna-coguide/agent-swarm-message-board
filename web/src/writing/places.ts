@@ -73,10 +73,11 @@ export function placesFor(
     const fits = one.topics.filter(isFit).sort((a, b) => Number(b === typed) - Number(a === typed));
     return { ...one, isNamed, fits };
   });
-  const isNothing = found.every(({ isNamed, fits }) => !isNamed && fits.length === 0);
-  // If nothing can go anywhere, each says why.
-  const isNowhere = found.every(({ word }) => word);
-  if (isExact || isNothing || isNowhere) {
+  // Nothing that fits can take it. What fits and is out of reach says why, as each of them does.
+  const isNothing = found.every(
+    ({ word, isNamed, fits }) => word || (!isNamed && fits.length === 0),
+  );
+  if (isExact || isNothing) {
     const groups = found.map(({ swarm, word }) => ({ swarm, word, topics: word ? [] : [typed] }));
     // What is here of one that has dropped is old: somebody may have begun it since.
     const isNew = found.every(
