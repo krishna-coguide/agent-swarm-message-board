@@ -362,6 +362,7 @@
   async function throwAway(): Promise<void> {
     const { title: head, body, new_topics, about } = draft;
     const { topics } = text;
+    board.uploads(null).drop();
     change(NOTHING);
     carried = here;
     thrown = { title: head, body, topics, new_topics, about };

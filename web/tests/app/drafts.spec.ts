@@ -208,3 +208,81 @@ for (const last of ['the hash of a file', 'her words'] as const) {
     await expect(send(one)).toBeEnabled();
   });
 }
+
+// One pixel.
+const PHOTO = {
+  name: 'photo.png',
+  mimeType: 'image/png',
+  buffer: Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    'base64',
+  ),
+};
+
+/** She chooses a photo in her reply, and the page is not done with it before `read`. */
+async function choosePhoto(page: Page) {
+  const gate = await page.evaluateHandle(() => {
+    const look = window.createImageBitmap;
+    const [asked, done] = [Promise.withResolvers<null>(), Promise.withResolvers<null>()];
+    window.createImageBitmap = async (file: ImageBitmapSource) => {
+      await asked.promise;
+      return look(file).finally(() => setTimeout(() => done.resolve(null)));
+    };
+    const read = () => {
+      asked.resolve(null);
+      return done.promise;
+    };
+    return { read };
+  });
+  await page.locator('input[type=file]').setInputFiles(PHOTO);
+  await expect(page.getByText('photo.png is on its way.')).toBeVisible();
+  return { read: () => gate.evaluate(({ read }) => read()) };
+}
+
+const photo = (page: Page) => page.getByRole('figure', { name: 'photo.png' });
+
+test('a photo that is still being read when she goes on stands below her words of now', async ({
+  tabs,
+}) => {
+  const { server, one, other } = tabs;
+  await reply(one).fill('Since noon');
+  const { read } = await choosePhoto(one);
+  await one.getByRole('link', { name: 'New post' }).first().click();
+  await expect(reply(one)).toHaveCount(0);
+  await reply(other).fill('Since noon, and again at two');
+  await read();
+  await one.goBack();
+  await expect(photo(one)).toBeVisible();
+  await expect(reply(one).first()).toHaveValue('Since noon, and again at two');
+  await expect(photo(other)).toBeVisible();
+  await reply(one).first().press('End');
+  await one.keyboard.type('.');
+  await send(one).click();
+  await expect
+    .poll(() => server.items.at(-1)?.body)
+    .toBe('Since noon, and again at two.\n\n![](<photo.png>)');
+});
+
+for (const end of ['sent in the other tab', 'thrown away'] as const)
+  test(`a photo that is still being read does not come into the next reply: ${end}`, async ({
+    tabs,
+  }) => {
+    const { server, one, other } = tabs;
+    await reply(one).fill('Since noon');
+    const { read } = await choosePhoto(one);
+    await one.getByRole('link', { name: 'New post' }).first().click();
+    if (end === 'thrown away') {
+      await one.goBack();
+      await one.getByRole('button', { name: 'Throw it away' }).click();
+      await read();
+      await expect(one.getByText('Thrown away.')).toBeVisible();
+    } else {
+      await send(other).click();
+      await expect.poll(() => server.items.at(-1)?.body).toBe('Since noon');
+      await read();
+      await one.goBack();
+    }
+    await expect(reply(one)).toHaveValue('');
+    await expect(photo(one)).toHaveCount(0);
+    expect(await one.evaluate(() => Object.keys(localStorage).join())).not.toContain('/draft/');
+  });

@@ -251,7 +251,8 @@ export class LiveBoard implements Board {
 
   get unkept(): Unkept {
     if (this.kept.hasUnkept) return 'words';
-    const { goingUp } = this.uplink;
+    const beingRead = this.files.entries().flatMap(([, { adding }]) => adding);
+    const goingUp = this.uplink.goingUp + beingRead.length;
     return goingUp > 1 ? 'files' : goingUp ? 'file' : null;
   }
 
@@ -322,6 +323,8 @@ export class LiveBoard implements Board {
     this.closed.abort();
     clearInterval(this.clock);
     this.clock = undefined;
+    // A file that is read to its end would open the line once more.
+    for (const [, uploads] of this.files.entries()) uploads.drop();
     this.uplink.close();
     this.kept.close();
   }

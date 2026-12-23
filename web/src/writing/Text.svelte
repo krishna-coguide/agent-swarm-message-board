@@ -31,7 +31,7 @@
 
   /** Those of a text that was sent can only be shown. */
   type Files = Pick<Uploads, 'names' | 'list' | 'shown'> &
-    Partial<Pick<Uploads, 'keep' | 'add' | 'again' | 'takeOut'>>;
+    Partial<Pick<Uploads, 'keep' | 'add' | 'append' | 'again' | 'takeOut'>>;
   type Props = {
     /** The one text that is sent. A file is a line in it, and what is drawn here is read from it. */
     text: string;
@@ -164,8 +164,9 @@
     if (reading || isLocked || !uploads.add) return;
     const [before, into] = [text, uploads];
     const added = await uploads.add(chosen);
-    // She has gone on to another text meanwhile.
-    if (uploads !== into || !box) return;
+    // She has gone on meanwhile, to another text or out of this one.
+    if (uploads !== into || !box) return into.append?.(added);
+    if (!added.length) return;
     const lines = added.map(({ name, isPicture }) => ({ name, words: isPicture ? '' : null }));
     const place = placeAfter(before, text, at);
     const { start } = moment();
