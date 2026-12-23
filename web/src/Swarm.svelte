@@ -142,15 +142,15 @@
     void board;
     return swarms();
   });
-  let counts = $state.raw<Record<string, LiveCount>>({});
+  let counts = $state.raw<ReadonlyMap<string, LiveCount>>(new Map());
   $effect(() => {
     const others = board ? remembered.filter((other) => other.swarm !== swarm) : [];
     const made = untrack(() => others.map((other) => [other.swarm, new LiveCount(other)] as const));
-    counts = Object.fromEntries(made);
+    counts = new Map(made);
     return () => made.forEach(([, count]) => count.close());
   });
   const known = $derived(
-    remembered.map(({ swarm: name }) => ({ name, news: counts[name]?.news ?? 0 })),
+    remembered.map(({ swarm: name }) => ({ name, news: counts.get(name)?.news ?? 0 })),
   );
 
   const go: Go = (next, history) => goTo(addressOf(swarm, next), history);

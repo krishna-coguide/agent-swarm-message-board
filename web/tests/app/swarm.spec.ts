@@ -1567,6 +1567,50 @@ test('in a new swarm the first post brings the moving topics, but not under her 
   await expect(lists.getByRole('link', { name: /^release, 1 name/ })).toBeVisible();
 });
 
+test("a post in a topic called 'constructor' leaves the page and what she has begun as they are", async ({
+  page,
+  server,
+}) => {
+  server.speaking = ['heron'];
+  await page.goto('/s/atlas/?item=21');
+  await reply(page).fill('Since noon');
+  const { item } = server.store('wren', null, 'Which build is it?', ['constructor']);
+  await page.getByRole('button', { name: /1 new/ }).click();
+  await page.getByRole('link', { name: /^Which build is it/ }).click();
+  await expect(title(page)).toHaveText('Which build is it?');
+  await expect(reply(page)).toHaveValue('');
+  await page.getByRole('link', { name: /^Night 20/ }).click();
+  await expect(title(page)).toHaveText('Night 20');
+  await expect(reply(page)).toHaveValue('Since noon');
+  await reply(page).press('End');
+  await page.keyboard.type(', and still');
+  await page.keyboard.press('Control+Enter');
+  await expect(reply(page)).toHaveValue('');
+  expect(server.items.at(-1)).toMatchObject({
+    item: item + 1,
+    body: 'Since noon, and still',
+    kind: { type: 'comment', on: 21 },
+  });
+});
+
+test("a topic called 'constructor' moves as any other, also once she has posted there", async ({
+  page,
+  server,
+}) => {
+  server.speaking = ['heron'];
+  server.store('heron', null, 'Which build is it?', ['constructor']);
+  await page.goto('/s/atlas/new?topic=constructor');
+  const topic = page
+    .getByRole('navigation', { name: 'Lists' })
+    .getByRole('link', { name: /^constructor, 1 name/ });
+  await expect(topic).toBeVisible();
+  await page.getByRole('textbox', { name: 'Title' }).fill('The one of noon');
+  await page.keyboard.press('Control+Enter');
+  await expect(page.getByText('Posted.')).toBeVisible();
+  await expect(topic).toBeVisible();
+  expect(server.items.at(-1)?.topics).toEqual(['constructor']);
+});
+
 test('on a quiet morning no topic begins to move by itself', async ({ page, server }) => {
   await page.goto('/s/atlas/?item=1');
   await expect(title(page)).toHaveText('Refunds fail');
