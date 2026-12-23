@@ -107,7 +107,9 @@
   // is there also before something new is. On the phone, where New post stands at the bottom, the
   // word of Follow goes before anything else. Each with the gap before it; "Following" also while she
   // does not follow, or a press on it would move the others. How many are new changes nothing but the
-  // word of what is new: room is kept for few with it, and without it for the widest, "200+".
+  // word of what is new, and with Newest and Best not even that: it goes down where "200+ new" has no
+  // room beside Follow as it stands, because an arrow and a number alone look like votes. Else room is
+  // kept for few with the word, and without it for "200+".
   // With the word it takes 68 and 7.3 for each digit, 4 less beside that of Follow, whose 100 are ample.
   const FOLLOW_PX = 100;
   const BELL_PX = 39;
@@ -124,13 +126,19 @@
     isTopic && roomWidth ? roomWidth - nameWidth - (isPhone ? BELL_PX : FOLLOW_PX) : Infinity,
   );
   const canBreak = $derived(view.source.type === 'topic' && hyphensIn(view.source.name).length > 0);
-  const isFreshBelow = $derived.by(() => {
-    if (hasOrders) return left < newPostPx + newPx;
-    if (left === Infinity || isPhone) return false;
+  const isFreshBelow = $derived.by((): boolean => {
+    if (left === Infinity) return false;
+    if (hasOrders) {
+      const beside = hasWord ? FOLLOW_PX : BELL_PX;
+      return roomWidth - nameWidth - beside < newPostPx + 100 + morePx;
+    }
+    if (isPhone) return false;
     const partWidth = canBreak ? brokenWidth : nameWidth;
     return roomWidth - partWidth - BELL_PX < signPx + arrowPx;
   });
-  // Never because something new came: where there is no line for it below, its place is kept.
+  // Never because something new came: where there is no line for it below, its place is kept. The
+  // orders are asked first, because with them the place below asks for the word of Follow, and that
+  // asks here.
   const isFreshKept = $derived(isLoaded && !hasOrders && !isFreshBelow);
   const isSign = $derived(left < newPostPx + (isFreshKept ? newPx : 0));
   const needed = $derived(signPx + (isFreshKept ? newPx : 0));
@@ -155,7 +163,7 @@
   );
   const isFreshShort = $derived.by(() => {
     const { length } = list.waiting === 'many' ? '200+' : `${list.waiting}`;
-    return !isFreshBelow && freshRoom < (hasWord ? 64 : 68) + morePx + length * 7.3;
+    return isFreshKept && freshRoom < (hasWord ? 64 : 68) + morePx + length * 7.3;
   });
 
   /** The hyphen nearest to the middle. Only a name without one that is longer than the head breaks in

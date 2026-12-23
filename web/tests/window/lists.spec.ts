@@ -964,7 +964,7 @@ test('how many are new moves nothing in the head of a topic, and its word goes o
 }) => {
   await dana.open();
   const head = dana.list.locator('header');
-  const pill = dana.list.getByRole('button', { name: / new$/ });
+  const order = dana.list.getByRole('group', { name: 'Order' });
   const cases = [
     { width: 820, topic: 'annotations', shown: 1 },
     { width: 360, topic: 'customer-support', shown: 1 },
@@ -984,6 +984,7 @@ test('how many are new moves nothing in the head of a topic, and its word goes o
       [topic, shown] as const,
     );
     const heading = head.getByRole('heading', { name: topic });
+    const pill = (shown > 1 ? order : head).getByRole('button', { name: / new$/ });
     const parts = [
       heading,
       head.getByRole('button', { name: `Follow ${topic}` }),
@@ -1014,7 +1015,8 @@ test('how many are new moves nothing in the head of a topic, and its word goes o
       words.push((await pill.innerText()).includes('new'));
     }
     expect(words, topic).toEqual(words.toSorted((a, b) => Number(b) - Number(a)));
-    expect(words.at(-1), topic).toBe(false);
+    // Beside Newest and Best a number without it looks like votes.
+    expect(words.at(-1), topic).toBe(shown > 1);
   }
 });
 
