@@ -101,6 +101,7 @@ export class LiveList implements List, Live {
     const stop = this.use();
     return () => {
       this.lookers -= 1;
+      if (this.lookers === 0) this.short = null;
       stop();
     };
   });

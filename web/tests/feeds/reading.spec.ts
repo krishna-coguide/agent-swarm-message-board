@@ -329,6 +329,25 @@ test('what she had written before she came is not new, by whatever word it comes
     });
 });
 
+test('what she has written between two visits is not new, though the first was short', async ({
+  page,
+  server,
+}) => {
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => window.session.board?.feeds?.size)).toBe(1);
+  await page.evaluate(() => window.countLikeSide('morning'));
+  await readIn(page, 'releases: New release');
+  await page.evaluate(() => window.atFeed.leave());
+  server.store('dana', null, 'Her own from elsewhere', ['other']);
+  await expect.poll(() => page.evaluate(() => !!window.session.board?.row(5))).toBe(true);
+  await page.evaluate(() => void (window.atFeed = window.readIn('morning')));
+  await expect.poll(() => now(page)).toMatchObject({ seen: 'releases: ' });
+  await hearNewest(page, server);
+  await change(page, server, about(['releases', 'other']));
+  await renew(page);
+  await expect.poll(() => now(page)).toMatchObject({ seen: 'releases other: New one of hers' });
+});
+
 test('ended while there is more below: that still comes, and nothing newer', async ({
   page,
   server,

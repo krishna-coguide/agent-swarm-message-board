@@ -19,6 +19,7 @@ declare global {
     /** At what one of her feeds brings. Null: at the whole swarm. */
     lookAt(feed: string | null): Listed;
     listed: Listed;
+    countLikeSide(feed: string): void;
     readIn(feed: string): AtFeed;
     atFeed: AtFeed;
     Shaped: typeof Shaped;

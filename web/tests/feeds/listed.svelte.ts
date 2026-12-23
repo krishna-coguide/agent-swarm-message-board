@@ -47,3 +47,9 @@ export class Listed {
     this.list?.opened();
   }
 }
+
+/** As the side does it, which has only the number. The list stays the same one between two visits. */
+export const countLikeSide = (board: Board, name: string): (() => void) =>
+  $effect.root(() => {
+    $effect(() => void board.list({ type: 'subscription', name }, '').news);
+  });
