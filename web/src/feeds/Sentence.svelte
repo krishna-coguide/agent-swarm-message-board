@@ -32,6 +32,8 @@
 
   /** So many letters fit into every list. */
   const WHOLE_MAX = 16;
+  /** Straight in the markup Svelte would leave it out. */
+  const SPACE = ' ';
 
   const id = $props.id();
   const { wants, hand, choosing } = $derived(shaping);
@@ -333,8 +335,10 @@
         class={{ over: hasPlus }}
       >
         .
-      </span>{/if}{#if hasPlus}<span class={['on', isWhole && 'unseen']}>
-        &nbsp;and&nbsp;<button
+      </span>{/if}{#if hasPlus}<span class="gap">{SPACE}</span><span
+        class={['on', isWhole && 'unseen']}
+      >
+        and&nbsp;<button
           type="button"
           class="plus"
           tabindex="-1"
@@ -446,9 +450,12 @@
     position: absolute;
   }
 
+  /* The caret has room there, whether it stands there or not. A line that breaks here keeps none of it. */
+  .gap {
+    word-spacing: 3px;
+  }
+
   .on {
-    /* The caret has room there, whether it stands there or not. */
-    margin-left: 3px;
     white-space: nowrap;
   }
 

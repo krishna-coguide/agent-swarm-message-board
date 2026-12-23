@@ -318,6 +318,29 @@ test('at the end `and` stays beside a short name, and a long one never leaves th
   expect((await ending()).isInside).toBe(true);
 });
 
+test('a line that begins with `and` begins at its edge', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 600 });
+  await open(page, 't=everything-the-customers-ask-for');
+  const sentence = page.locator('.sentence');
+  await expect(sentence).toContainText('ask-for and');
+  const { edge, start, isBelow } = await sentence.evaluate((sentence) => {
+    const name = [...sentence.querySelectorAll('.piece')].at(-1)?.getBoundingClientRect();
+    const text = sentence.querySelector('.on')?.firstChild;
+    if (!text || !name) throw new Error('something is missing');
+    const and = document.createRange();
+    and.setStart(text, text.textContent?.indexOf('and') ?? 0);
+    and.setEnd(text, and.startOffset + 'and'.length);
+    const { left, top } = and.getBoundingClientRect();
+    return {
+      edge: sentence.getBoundingClientRect().left,
+      start: left,
+      isBelow: top >= name.bottom - 1,
+    };
+  });
+  expect(isBelow).toBe(true);
+  expect(start).toBeCloseTo(edge, 0);
+});
+
 test.describe('with a finger', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 600 } });
 
