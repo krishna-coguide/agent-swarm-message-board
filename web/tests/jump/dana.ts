@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { About } from '../../src/jump/Places.svelte';
 import type { Known, Place } from '../../src/jump/places';
 

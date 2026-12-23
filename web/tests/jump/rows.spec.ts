@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { expect, test } from '@playwright/test';
 
 test('what is read aloud, what is lit and what Enter opens is one row', async ({ page }) => {

@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { type Goal, isSameGoal } from './light';
 
 /** Of its row. No name has a stroke like these in it, so no two are the same. */

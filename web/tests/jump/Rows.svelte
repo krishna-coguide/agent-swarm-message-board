@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import Finished from '../../src/jump/Finished.svelte';
   import { type Act, follow, type Goal, type Light, litIn, nextIn } from '../../src/jump/light';
