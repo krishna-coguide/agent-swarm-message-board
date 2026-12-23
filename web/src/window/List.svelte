@@ -133,7 +133,11 @@
   // and Best, what is new goes down only if a part of the name would break otherwise, and that line
   // is there also before something new is. On the phone, where New post stands at the bottom, the
   // word of Follow goes before anything else. Each with the gap before it; "Following" also while she
-  // does not follow, or a press on it would move the others.
+  // does not follow, or a press on it would move the others. How many are new changes nothing but the
+  // word of what is new, and with Newest and Best not even that: it goes down where "200+ new" has no
+  // room beside Follow as it stands, because an arrow and a number alone look like votes. Else room is
+  // kept for few with the word, and without it for "200+".
+  // With the word it takes 68 and 7.3 for each digit, 4 less beside that of Follow, whose 100 are ample.
   const FOLLOW_PX = 100;
   const BELL_PX = 39;
   /** Her bird, which stands at the end of the head on the phone. */
@@ -141,9 +145,8 @@
   const signPx = $derived(isPhone ? birdPx : 37);
   const newPostPx = $derived(isPhone || (isFeed && isNarrow) ? signPx : 112);
   const morePx = $derived(isPhone ? 8 : 0);
-  const arrowPx = $derived(56 + morePx);
+  const arrowPx = $derived(70 + morePx);
   const newPx = $derived(80 + morePx);
-  const freshPx = $derived(list.waiting === 'many' ? 92 + morePx : newPx);
   let roomWidth = $state(0);
   let nameWidth = $state(0);
   let brokenWidth = $state(0);
@@ -160,13 +163,19 @@
     title && roomWidth ? roomWidth - nameWidth - (isPhone ? bellPx : followPx) : Infinity,
   );
   const canBreak = $derived(title !== null && hyphensIn(title).length > 0);
-  const isFreshBelow = $derived.by(() => {
-    if (hasOrders || isFeed) return left < newPostPx + freshPx;
-    if (left === Infinity || isPhone) return false;
+  const isFreshBelow = $derived.by((): boolean => {
+    if (left === Infinity) return false;
+    if (hasOrders || isFeed) {
+      const beside = isTopic && hasWord ? followPx : bellPx;
+      return roomWidth - nameWidth - beside < newPostPx + 100 + morePx;
+    }
+    if (isPhone) return false;
     const partWidth = canBreak ? brokenWidth : nameWidth;
     return roomWidth - partWidth - bellPx < signPx + arrowPx;
   });
-  // Never because something new came: where there is no line for it below, its place is kept.
+  // Never because something new came: where there is no line for it below, its place is kept. The
+  // orders are asked first, because with them the place below asks for the word of Follow, and that
+  // asks here.
   const isFreshKept = $derived(isLoaded && !hasOrders && !isFreshBelow);
   const isSign = $derived(left < newPostPx + (isFreshKept ? newPx : 0));
   const needed = $derived(signPx + (isFreshKept ? newPx : 0));
@@ -186,7 +195,13 @@
     left === Infinity ? left : roomWidth - (isBroken ? brokenWidth : nameWidth),
   );
   const hasWord = $derived(beyond - followPx >= (isPhone ? newPx : needed));
-  const isFreshShort = $derived(isFreshKept && !hasWord && beyond - bellPx < needed);
+  const freshRoom = $derived(
+    beyond - (hasWord ? followPx : bellPx) - (isSign ? signPx : newPostPx),
+  );
+  const isFreshShort = $derived.by(() => {
+    const { length } = list.waiting === 'many' ? '200+' : `${list.waiting}`;
+    return isFreshKept && freshRoom < (hasWord ? 64 : 68) + morePx + length * 7.3;
+  });
 
   /** The hyphen nearest to the middle. Only a name without one that is longer than the head breaks in
    * the middle itself, and on the phone it ends in dots. */
@@ -323,7 +338,7 @@
 
 {#snippet fresh()}
   {#if groups && list.waiting && board.offlineSince === null}
-    <Fresh waiting={list.waiting} {letIn} isShort={isFreshShort} />
+    <Fresh waiting={list.waiting} {letIn} isShort={isFreshShort} isRoomy={freshRoom >= newPx} />
   {/if}
 {/snippet}
 
