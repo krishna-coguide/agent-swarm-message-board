@@ -289,8 +289,9 @@
               <span class="topic" data-whole>you follow {lift.topic}</span>
             {:else if hasTopic && topic}
               <span
-                class={{ topic: true, strong: brought?.topic, kept: isTopicKept }}
+                class={{ topic: true, strong: brought?.topic }}
                 data-whole={isTopicKept ? undefined : ''}
+                data-sinks={isTopicKept ? '' : undefined}
                 data-stays={isUnderRecord ? '' : undefined}
               >
                 {topic}
@@ -539,7 +540,7 @@
       max-width: max-content;
     }
 
-    .topic:not(.kept) {
+    .topic:not([data-sinks]) {
       display: none;
     }
   }
@@ -702,7 +703,7 @@
   }
 
   /* In the narrowest list the longest name stands alone. */
-  .placed:global([data-broken~='name']) {
+  .placed:global([data-broken~='name']:not([data-broken~='sunk'])) {
     > .when {
       order: 3;
     }
@@ -710,6 +711,29 @@
     &.rated > .when {
       order: 1;
     }
+  }
+
+  /* What says why the row is there is never cut. Without room beside the name it stands before the age,
+   * behind the swarm if there is room for both. */
+  .placed:global([data-broken~='sunk']) {
+    [data-sinks] {
+      flex: none;
+      max-width: 100%;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    [data-sinks],
+    > .when,
+    > .most,
+    > .counts {
+      order: 4;
+    }
+  }
+
+  /* Side by side they go one line further. */
+  .placed:global([data-broken~='apart']) > .swarm {
+    flex: 0 0 100%;
   }
 
   /* Beside the longest swarm the words and the numbers have a line of their own too. The age comes

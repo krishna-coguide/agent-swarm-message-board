@@ -34,6 +34,19 @@ function isNameCut(line: Element): boolean {
   return name !== null && isCut(name);
 }
 
+function isTopicCut(line: Element): boolean {
+  const topic = line.querySelector('[data-sinks]');
+  return topic !== null && isCut(topic);
+}
+
+/** It has gone down, and the age has no room behind it there. */
+function isApart(line: Element): boolean {
+  const [topic, age] = ['[data-sinks]', '[data-stays]'].map((part) =>
+    line.querySelector(part)?.getBoundingClientRect(),
+  );
+  return topic !== undefined && age !== undefined && age.top >= topic.bottom;
+}
+
 /** Even alone in its line it has too little room. */
 function isWide(line: Element): boolean {
   const above = line.querySelector('[data-above=wide]');
@@ -64,15 +77,26 @@ function mark(lines: Element[], how: string): void {
     line.setAttribute('data-broken', `${line.getAttribute('data-broken') ?? ''} ${how}`);
 }
 
-function measure(lines: Element[]): void {
-  for (const line of lines) line.removeAttribute('data-broken');
-  fit(lines);
+/** One step after the other, as long as the name is cut. */
+function breakLines(lines: Element[], steps: readonly string[]): void {
   let cut = lines;
-  for (const how of ['', 'all', 'all name']) {
+  for (const how of steps) {
     cut = cut.filter(isNameCut);
     for (const line of cut) line.setAttribute('data-broken', how);
     fit(cut);
   }
+}
+
+function measure(lines: Element[]): void {
+  for (const line of lines) line.removeAttribute('data-broken');
+  fit(lines);
+  breakLines(lines, ['', 'all', 'all name']);
+  // Without it and the age there can be room for more beside the name, so all of it is asked anew.
+  const sunk = lines.filter(isTopicCut);
+  for (const line of sunk) line.setAttribute('data-broken', 'sunk');
+  fit(sunk);
+  breakLines(sunk, ['sunk all', 'sunk all name']);
+  mark(sunk.filter(isApart), 'apart');
   mark(lines.filter(isWide), 'wide');
   mark(lines.filter(isLow), 'low');
   const broken = lines.filter((line): line is HTMLElement =>
@@ -110,8 +134,10 @@ function lineAround(node: Node | null): Element | undefined {
  * then, the line gets `data-broken`, and may take two: the second is padding, so that the line itself
  * keeps its size. It gets `all` if the name is cut even so, and then keeps only its age beside it, and
  * `name` as well if even that is too much. It gets `wide` if a `data-above` that says so is wider than
- * the line, and `low` if a part with `data-stays` has no room beside the one with `data-above`. All of
- * that is decided when the line is made and at a new width. */
+ * the line, and `low` if a part with `data-stays` has no room beside the one with `data-above`. It gets
+ * `sunk` if a part with `data-sinks` is cut beside the name: that goes down then, and the age with it, and
+ * `apart` if the two would not stand side by side there. All of that is decided when the line is made and
+ * at a new width. */
 export const whole: Attachment = (line) => {
   watched.add(line);
   byWidth.observe(line);
