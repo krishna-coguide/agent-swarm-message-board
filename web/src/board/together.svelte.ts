@@ -321,7 +321,7 @@ export class LiveTogether implements Together {
     const all = this.known.flatMap(({ writing }) => writing?.unsettled ?? []);
     return (
       all.some(({ state }) => state.type !== 'refused') ||
-      this.known.some(({ mine }) => mine?.presses.isOnItsWay)
+      this.known.some(({ mine }) => mine && (mine.presses.isOnItsWay || mine.presses.hasOnlyHere))
     );
   }
 

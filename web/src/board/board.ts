@@ -102,7 +102,7 @@ export type Together = {
   /** What closing the page would lose, in all of them. */
   readonly unkept: Unkept;
   /** Something was sent, in whatever swarm, and nobody knows yet whether it is stored, or a feed is to be
-   * changed, ended or brought back as soon as there is a line. */
+   * changed, ended or brought back as soon as there is a line. Or she has changed one and not kept it. */
   readonly isOnItsWay: boolean;
   /** Who signs out there: whoever is in here, also if another tab has signed somebody else in since, or
    * if the browser remembers nobody. */

@@ -103,8 +103,11 @@ export class Shaping {
   private readonly takenOut = $derived.by(() =>
     this.saw ? without(this.saw, this.wants) : NOTHING,
   );
-  /** By her, not by somebody else since. */
-  readonly isChanged = $derived.by(() => this.saw !== null && !isSame(this.saw, this.wants));
+  /** By her, not by somebody else since. Emptied and then ended, it comes back as it was. */
+  readonly isChanged = $derived.by(() => {
+    if (!this.saw || (this.isEnded && isNothing(this.wants))) return false;
+    return !isSame(this.saw, this.wants);
+  });
   private readonly isOver = $derived.by(() => countOf(this.wants) > LIMITS.subscription_max_parts);
   private readonly full = $derived.by(() => {
     const named = [...this.around.feeds.keys()].filter((name) => !UNNAMED.includes(name)).length;

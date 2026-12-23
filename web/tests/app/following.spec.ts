@@ -327,6 +327,25 @@ test('the last thing she follows is taken back while she is there: all of it sta
   await expect(place(page).getByText('has ended')).toHaveCount(0);
 });
 
+test('signing out names a feed only once she has begun one', async ({ page, server }) => {
+  await open(page, server);
+  await sentence(page).click();
+  await expect(words(page)).toHaveCount(2);
+  const signOut = async () => {
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await expect(page.getByText(/^You need your password/)).toBeVisible();
+  };
+  const cleared = page.getByText('Signing out clears the feed you have begun.');
+  await signOut();
+  await expect(cleared).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await takeOut(page, 'kestrel');
+  await signOut();
+  await expect(cleared).toBeVisible();
+});
+
 test('Following is a place, also for who follows nothing singly', async ({ page, server }) => {
   await page.goto(FOLLOWING);
   // By then it has heard that there is no such feed.

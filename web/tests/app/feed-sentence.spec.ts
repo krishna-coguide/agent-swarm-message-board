@@ -236,6 +236,30 @@ test('the line drops under her hand: Keep rests with the focus on it, and wakes 
   await expect(sentence(page)).toHaveAccessibleName('Tell me about releases.');
 });
 
+/** Whether the page asks before it is closed. */
+const asks = (page: Page) =>
+  page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+
+test('changed and not kept, the page asks before it is closed, and no longer once she has left the sentence', async ({
+  page,
+  server,
+}) => {
+  await open(page, server);
+  expect(await asks(page)).toBe(false);
+  await place(page).locator('[data-word]', { hasText: 'kestrel' }).hover();
+  await button(page, 'Take kestrel out').click();
+  expect(await asks(page)).toBe(true);
+  await button(page, 'morning').click();
+  await expect(sentence(page)).toHaveAccessibleName(/releases.*kestrel/);
+  expect(await asks(page)).toBe(false);
+  await sentence(page).click();
+  await place(page).locator('[data-word]', { hasText: 'kestrel' }).hover();
+  await button(page, 'Take kestrel out').click();
+  await button(page, 'Keep').click();
+  await expect(sentence(page)).toHaveAccessibleName('Tell me about releases.');
+  expect(await asks(page)).toBe(false);
+});
+
 /** Pointing asks, pressing answers. */
 async function end(page: Page): Promise<void> {
   await button(page, 'End this feed').hover();
@@ -243,6 +267,22 @@ async function end(page: Page): Promise<void> {
   await button(page, 'End this feed').click();
   await expect(place(page).getByText('You called it morning.')).toBeVisible();
 }
+
+test('emptied and then ended, nothing of hers is left that closing the page would lose', async ({
+  page,
+  server,
+}) => {
+  await open(page, server);
+  for (const word of ['kestrel', 'releases']) {
+    await place(page).locator('[data-word]', { hasText: word }).hover();
+    await button(page, `Take ${word} out`).click();
+    await page.mouse.move(0, 0);
+  }
+  await end(page);
+  await expect(button(page, 'Bring it back')).toBeVisible();
+  expect(server.feeds.has('morning')).toBe(false);
+  expect(await asks(page)).toBe(false);
+});
 
 test('she ends it: everything stays where it is, pale, and the same spot brings it back', async ({
   page,
