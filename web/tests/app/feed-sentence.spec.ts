@@ -188,8 +188,12 @@ test('without a line: what stood there stays, also below other words', async ({ 
   await button(page, 'Take kestrel out').click();
   await expect(line(page)).toContainText('No longer kestrel.');
   await expect(rows(page)).toHaveCount(4);
+  // The page knows without the server which of them no word brings any more.
+  await page.mouse.move(0, 0);
+  await expect.poll(() => paleness(page)).toEqual(['0.4', '1', '0.4', '1']);
   server.onHello = () => true;
   await expect(rows(page)).toHaveText([/New release/, /Old release/]);
+  await expect.poll(() => paleness(page)).toEqual(['1', '1']);
 });
 
 test('what comes below the open sentence she has not seen: neither by n nor when the feed changes', async ({
@@ -209,6 +213,27 @@ test('what comes below the open sentence she has not seen: neither by n nor when
   await page.goto(MORNING);
   await expect(rows(page)).toHaveText([/Came meanwhile/]);
   await expect(place(page).getByText('everything new since')).toBeVisible();
+});
+
+test('the line drops under her hand: Keep rests with the focus on it, and wakes by itself', async ({
+  page,
+  server,
+}) => {
+  await open(page, server);
+  await place(page).locator('[data-word]', { hasText: 'kestrel' }).hover();
+  await button(page, 'Take kestrel out').click();
+  await button(page, 'Keep').focus();
+  server.onHello = () => false;
+  await server.cut();
+  await expect(button(page, 'Keep')).toHaveAttribute('aria-disabled', 'true');
+  await expect(button(page, 'Keep')).toBeFocused();
+  await page.keyboard.press('Enter');
+  server.onHello = () => true;
+  await expect(button(page, 'Keep')).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(button(page, 'Keep')).toBeFocused();
+  expect(sent(server)).toEqual([]);
+  await page.keyboard.press('Enter');
+  await expect(sentence(page)).toHaveAccessibleName('Tell me about releases.');
 });
 
 /** Pointing asks, pressing answers. */

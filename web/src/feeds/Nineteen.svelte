@@ -18,12 +18,14 @@
     /** The small line says what happens if this one ends. */
     hand: Hand | null;
     running: Pressed | null;
+    /** Neither `End it` nor `Bring it back` takes a press. */
+    isResting: boolean;
     /** From `End it` itself. A finger has to say first which one it means, and does so on the row. */
     onpoint: (name: string | null) => void;
     onend: (name: string) => void;
     onbringback: (name: string) => void;
   };
-  let { feeds, ended, hand, running, onpoint, onend, onbringback }: Props = $props();
+  let { feeds, ended, hand, running, isResting, onpoint, onend, onbringback }: Props = $props();
 
   const meant = $derived(hand?.type === 'ends' ? hand.name : null);
   /** The row that her pointer has moved to. */
@@ -80,7 +82,7 @@
       <div class="spot">
         <Spot
           word={isEnded ? 'Bring it back' : 'End it'}
-          isResting={running !== null}
+          {isResting}
           isSaid={meant === name}
           onpress={(wasSaid) => press(name, wasSaid)}
           onpoint={(isAt) => onpoint(isAt && !isEnded ? name : null)}

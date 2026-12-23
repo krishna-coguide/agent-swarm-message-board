@@ -101,6 +101,7 @@
       ended={shaping.ended}
       hand={shaping.hand}
       running={shaping.running}
+      isResting={!shaping.takesPresses}
       onpoint={(name) => shaping.point(name === null ? null : { type: 'ends', name })}
       onend={(name) => void shaping.end(name)}
       onbringback={(name) => void shaping.bringBack(name)}

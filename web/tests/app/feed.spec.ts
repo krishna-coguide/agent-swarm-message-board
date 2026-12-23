@@ -194,14 +194,28 @@ test('it cannot come back: the line says why, and the button stays', async ({ pa
   await expect(bringBack(page)).toBeVisible();
 });
 
-test('without a line it comes back as soon as there is one', async ({ page, server }) => {
+test('without a line it rests, and once pressed it comes back as soon as there is one', async ({
+  page,
+  server,
+}) => {
   await end(page, server);
   server.onHello = () => false;
   await server.cut();
   await expect(page.getByText(/^No connection since/).first()).toBeVisible();
+  await expect(bringBack(page)).toHaveAttribute('aria-disabled', 'true');
+  server.onHello = () => true;
+  await expect(bringBack(page)).not.toHaveAttribute('aria-disabled', 'true');
+  expect(sent(server)).toEqual([]);
+  // The line breaks under the press.
+  const held = Promise.withResolvers<boolean>();
+  server.onCall = () => held.promise;
   await bringBack(page).click();
+  server.onHello = () => false;
+  held.resolve(false);
   const waits = 'morning comes back as soon as the connection does.';
   await expect(place(page).getByText(waits).first()).toBeVisible();
+  await expect(bringBack(page)).toHaveAttribute('aria-disabled', 'true');
+  server.onCall = () => true;
   server.onHello = () => true;
   await expect(place(page).getByText('This feed is back, from now on.').first()).toBeVisible();
   expect(sent(server)).toEqual(['subscribe']);

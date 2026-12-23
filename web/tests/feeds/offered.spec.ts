@@ -343,3 +343,19 @@ for (const width of [1440, 1024, 800, 390])
     expect(title).toBe(left);
     expect(await line(page).evaluate((at) => at.getBoundingClientRect().left)).toBe(left);
   });
+
+test('at nineteen, without a line: she can ask what would end, and nothing ends', async ({
+  page,
+}) => {
+  await page.goto('/naming/?case=nineteen');
+  await page.evaluate(() => (window.opened.isOffline = true));
+  const feed = page.getByRole('listitem').filter({ hasText: 'feed-3' });
+  const end = feed.getByRole('button', { name: 'End it' });
+  await expect(end).toHaveAttribute('aria-disabled', 'true');
+  await end.focus();
+  await expect(line(page)).toContainText('feed-3 ends.');
+  await page.evaluate(() => (window.opened.isOffline = false));
+  await expect(end).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(end).toBeFocused();
+  expect(await page.evaluate(() => window.opened.pressed)).toEqual([]);
+});

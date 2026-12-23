@@ -90,8 +90,14 @@
     stood ??= untrack(() => best ?? [...(above ?? []), ...below]);
     return stood.map((row) => board.row(row.listed.item) ?? row);
   });
-  const leaving = $derived(sentence?.shaping.leaving ?? []);
-  const isEnded = $derived(sentence?.shaping.isEnded ?? false);
+  /** It has ended, or this row would leave with the word under her hand, or has no word any more and only
+   * waits for the answer. */
+  function isPale(row: RowOf): boolean {
+    if (!sentence) return false;
+    const { isEnded, leaving, wants } = sentence.shaping;
+    if (isEnded || leaving.includes(row.listed.item)) return true;
+    return !wants.everything && broughtBy(wants, row) === null;
+  }
   // Of the sentence that is open, or else of the list.
   const follows = $derived(sentence?.shaping.wants ?? reading.follows);
 
@@ -209,7 +215,7 @@
       isAgreed={false}
       hasTopic
       brought={broughtBy(follows, row)}
-      isPale={isEnded || leaving.includes(item)}
+      isPale={isPale(row)}
       texts={texts.of(item)}
       onneed={() => texts.want(item)}
     />

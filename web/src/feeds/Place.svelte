@@ -174,12 +174,13 @@
   const now = getNow();
   const stands = $derived.by((): Stands => {
     if (!reading.isEnded) return { type: backAt === view ? 'back' : 'sentence' };
+    const isOffline = board.offlineSince !== null;
     const moment = sentence?.shaping.momentAt(now());
-    if (!moment) return { type: 'ended', isResting: false, said: null };
-    const { running, isOffline, last } = moment;
+    if (!moment) return { type: 'ended', isResting: isOffline, said: null };
+    const { running, last } = moment;
     const hasNews = running ? isOffline : last?.outcome.type !== 'ended';
     const said = hasNews ? spokenLine(smallLineOf(moment, now())) : null;
-    return { type: 'ended', isResting: running !== null, said };
+    return { type: 'ended', isResting: isOffline || running !== null, said };
   });
 
   /** Also what the key `n` does. */
