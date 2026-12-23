@@ -3,15 +3,8 @@
 
 <script lang="ts">
   import Finished from '../../src/jump/Finished.svelte';
-  import {
-    type Act,
-    answersIn,
-    follow,
-    type Goal,
-    type Light,
-    litIn,
-    nextIn,
-  } from '../../src/jump/light';
+  import { actOf } from '../../src/jump/keys';
+  import { type Act, answersIn, follow, type Goal, type Light, litIn } from '../../src/jump/light';
   import { idOf } from '../../src/jump/option';
   import { members, type Place } from '../../src/jump/places';
   import Places, { type About } from '../../src/jump/Places.svelte';
@@ -55,10 +48,8 @@
   const about = ({ kind, swarm, name }: Place): About =>
     (swarm === ME.swarm && ABOUT[`${kind} ${name}`]) || {};
 
-  function step(event: KeyboardEvent): void {
-    const by = ({ ArrowDown: 1, ArrowUp: -1 } as const)[event.key];
-    const goal = by && nextIn(rows, lit, by);
-    if (goal) act = { type: 'reach', goal };
+  function press(event: KeyboardEvent): void {
+    act = actOf(event, rows, lit) ?? act;
   }
   function enter(event: SubmitEvent): void {
     event.preventDefault();
@@ -86,7 +77,7 @@
   <Finished {typed} name={lit && 'name' in lit ? lit.name : null}>
     <input
       bind:value={typed}
-      onkeydown={step}
+      onkeydown={press}
       role="combobox"
       aria-label="Search"
       aria-expanded={rows.length > 0}
