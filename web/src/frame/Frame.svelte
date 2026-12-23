@@ -41,7 +41,7 @@
   import { followClock, setNow } from '../parts/clock.svelte';
   import { isFieldAwaited, isForInput, isTyping } from '../parts/keys';
   import { followOver, layOver, liesOver } from '../parts/over';
-  import { type Go, goTo, returnTo, topicsBefore, type View } from '../router';
+  import { type Go, goTo, type View } from '../router';
   import type { Renewing } from '../door/renewal';
   import type { Jump } from '../jump/search.svelte';
   import type { SigningOut } from '../signOut';
@@ -195,9 +195,7 @@
     isEmpty = false;
     // She has been on the same page all the time.
     if (finding) return;
-    const topics = cameFrom === null && isCommon ? topicsBefore() : null;
-    if (topics) returnTo(topics);
-    else if (cameFrom === null) go({ ...FEED, item: view?.item ?? null }, 'push');
+    if (cameFrom === null) go({ ...FEED, item: view?.item ?? null }, 'push');
     else if (cameFrom !== here()) goTo(cameFrom, 'push');
   }
 

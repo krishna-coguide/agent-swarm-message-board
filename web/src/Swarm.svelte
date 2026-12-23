@@ -27,7 +27,6 @@
   import { rememberOpen, swarms } from './remembered';
   import {
     addressOf,
-    besideAll,
     type Go,
     goTo,
     newPostIn,
@@ -221,9 +220,9 @@
               ? searchIn(swarm, searched(), goal.swarm, goal.item)
               : addressOf(swarm, { source: FEED, words: searched(), item: goal.item });
           const words = searched().trim();
-          // What this swarm does not have another one may.
+          // What this swarm does not have another one may, and she stays in this one.
           return isSeveral
-            ? besideAll(words)
+            ? searchIn(swarm, words)
             : addressOf(swarm, { source: FEED, words, item: null });
         },
         onenter: (address) => enter(new URL(address, location.href)),

@@ -40,7 +40,7 @@ for (const [width, height, isByKey] of [
     await field(page).fill('nine');
     if (isByKey) await field(page).press('Enter');
     else await page.getByRole('link', { name: 'Search posts' }).click();
-    await expect(page).toHaveURL('/?words=nine');
+    await expect(page).toHaveURL('/s/platform/search?words=nine');
     await waitOnce(page);
     await expect(list(page).getByRole('link', { name: /^It takes nine/ })).toContainText('support');
     if (width !== 390)
@@ -58,7 +58,7 @@ for (const [width, way] of [
   [1440, 'Escape'],
   [820, 'the cross'],
 ] as const)
-  test(`${width} wide, ${way} leads from the search back to the topics it was typed in`, async ({
+  test(`${width} wide, ${way} leads out of a search typed in the topics as out of one from the window`, async ({
     page,
     swarms,
   }) => {
@@ -71,19 +71,24 @@ for (const [width, way] of [
     if (width === 820) await page.keyboard.press('/');
     await field(page).fill('nine');
     await field(page).press('Enter');
-    await expect(page).toHaveURL('/?words=nine');
+    await expect(page).toHaveURL('/s/platform/search?words=nine');
     await waitOnce(page);
     // What she opens there is a step of its own.
     await list(page).getByRole('link', { name: 'We keep it at nine' }).click();
-    await expect(page).toHaveURL('/?words=nine&in=support&item=2');
-    if (way === 'Escape') await page.keyboard.press('Escape');
-    else await page.getByRole('button', { name: 'Stop searching' }).click();
-    await expect(page).toHaveURL('/s/platform/topics');
-    await expect(field(page)).toHaveValue('nine');
+    await expect(page).toHaveURL('/s/platform/search?words=nine&in=support&item=2');
+    if (way === 'Escape') {
+      await page.keyboard.press('Escape');
+      await expect(page).toHaveURL('/s/platform/');
+    } else {
+      // There the field was opened at the head of the topics, and they begin anew.
+      await page.getByRole('button', { name: 'Stop searching' }).click();
+      await expect(page).toHaveURL('/s/platform/topics');
+      await expect(total(page)).toHaveText('90');
+    }
   });
 
 for (const [who, search] of [
-  ['in two swarms', '/?words=nine'],
+  ['in two swarms', '/s/platform/search?words=nine'],
   ['in one swarm', '/s/platform/?words=nine'],
 ] as const)
   test(`${who} "All topics" shows them all again, whatever she was looking for`, async ({
@@ -124,7 +129,7 @@ test('on the phone the sign for the topics shows them all again', async ({ page,
   await expect(box(page).getByRole('link', { name: 'topic-89' }).last()).toBeAttached();
   await field(page).fill('nine');
   await field(page).press('Enter');
-  await expect(page).toHaveURL('/?words=nine');
+  await expect(page).toHaveURL('/s/platform/search?words=nine');
   const pages = page.getByRole('navigation', { name: 'Pages' });
   await pages.getByRole('link', { name: 'Topics' }).click();
   await expect(page).toHaveURL('/s/platform/topics');
@@ -138,7 +143,7 @@ test('one that is out of reach was not searched, and that is said', async ({ pag
   await page.goto('/s/platform/topics');
   await field(page).fill('nine');
   await field(page).press('Enter');
-  await expect(page).toHaveURL('/?words=nine');
+  await expect(page).toHaveURL('/s/platform/search?words=nine');
   await expect(async () => {
     await waitOnce(page);
     await expect(list(page)).toContainText("support wasn't searched", { timeout: 100 });
@@ -151,12 +156,25 @@ test('what she typed there goes once platform lets her in no more', async ({ pag
   await page.goto('/s/platform/topics');
   await field(page).fill('nine');
   await field(page).press('Enter');
-  await expect(page).toHaveURL('/?words=nine');
+  await expect(page).toHaveURL('/s/platform/search?words=nine');
   await waitOnce(page);
   await expect(list(page).getByRole('link', { name: /^It takes nine/ })).toBeVisible();
   platform.turnOut({ code: 'key_changed' });
-  await expect(list(page)).toContainText("platform wasn't searched");
-  platform.refusal = null;
+  // She searched from there, so its door stands before it.
+  await expect(list(page)).toHaveCount(0);
+  await page.route('**/s/platform/return', (route) => {
+    platform.refusal = null;
+    const json = { type: 'welcome', swarm: 'platform', name: 'dana', takes_files: true };
+    return route.fulfill({ json });
+  });
+  await page.getByLabel('The new key').fill(`qualm_key_${'9c'.repeat(32)}`);
+  await page.getByLabel('The new key').press('Enter');
+  await expect(async () => {
+    await waitOnce(page);
+    await expect(list(page).getByRole('link', { name: /^It takes nine/ })).toBeVisible({
+      timeout: 100,
+    });
+  }).toPass();
   await page.goBack();
   await expect(page).toHaveURL('/s/platform/topics');
   await expect(box(page).getByRole('link', { name: 'topic-89' }).last()).toBeAttached();
@@ -722,7 +740,7 @@ test('as long as nothing has changed, a tap near the border of two rows opens th
     pressed?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
     clicked?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
   });
-  await expect(page).toHaveURL('/?words=re');
+  await expect(page).toHaveURL('/s/platform/search?words=re');
 });
 
 test('by finger, a pill opens nothing if its neighbour has moved under her thumb', async ({
@@ -1097,7 +1115,7 @@ test('in the strip what comes late stands behind the others, and a press on what
   await expect(theirs).toBeVisible();
   expect(await old.boundingBox()).toEqual(stood);
   await page.mouse.up();
-  await expect(page).toHaveURL('/?words=returns');
+  await expect(page).toHaveURL('/s/platform/search?words=returns');
 });
 
 for (const [what, own] of [
@@ -1340,7 +1358,7 @@ for (const [typed, to, says] of [
   ['returns', '/topic/zinc-returns', 'a pill'],
   ['kes', '/by/kestrel-care', 'a pill'],
   ['promi', '/s/support/topic/promises', 'a pill'],
-  ['nine', '/?words=nine', 'a pill'],
+  ['nine', '/s/platform/search?words=nine', 'a pill'],
 ] as const)
   test(`on the phone, once all have answered, "${typed}" shows where Enter leads in one place: ${says}`, async ({
     page,
