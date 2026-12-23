@@ -56,7 +56,6 @@ export class LiveBoard implements Board {
   readonly takings: Takings;
   stood = nowhere();
 
-  private readonly asking = { topics: false, swarm: false, subscriptions: false };
   private askedAt = 0;
   private clock: ReturnType<typeof setInterval> | undefined;
   /** With several swarms in one page only those are asked by the clock that somebody looks at. */
@@ -357,7 +356,7 @@ export class LiveBoard implements Board {
     for (const sent of this.sents) sent.connected();
     for (const live of this.shared.live()) live.connected();
     this.takings.connected();
-    void this.learn('subscriptions');
+    void this.ask({ type: 'subscriptions' });
     this.askedAt = 0;
     this.clock ??= setInterval(() => this.askAgain(), ASK_EARLY_EVERY_MS);
     if (this.isAttended) this.askAnew();
@@ -365,7 +364,7 @@ export class LiveBoard implements Board {
 
   heard(message: Heard): boolean {
     // The very first one: somebody is waiting for exactly that.
-    if (message.type === 'new' && this.lastTopics?.total === 0) void this.learn('topics');
+    if (message.type === 'new' && this.lastTopics?.total === 0) void this.ask({ type: 'topics' });
     return this.shared.heard(message);
   }
 
@@ -447,15 +446,8 @@ export class LiveBoard implements Board {
     if (String(before) !== String(follows.posts) && this.shared.lists.has(inbox)) inbox.connected();
   }
 
-  private async learn(type: 'topics' | 'swarm' | 'subscriptions'): Promise<void> {
-    if (this.asking[type]) return;
-    this.asking[type] = true;
-    await this.ask({ type });
-    this.asking[type] = false;
-  }
-
   private askAnew(): void {
-    void this.learn('swarm');
+    void this.ask({ type: 'swarm' });
     this.askAgain();
   }
 
@@ -465,15 +457,15 @@ export class LiveBoard implements Board {
     const { rows, waiting, hasMore } = this.list(SWARM, '');
     const isEarly =
       Array.isArray(rows) && !hasMore && waiting !== 'many' && rows.length + waiting < EARLY_POSTS;
-    if (isEarly) void this.learn('swarm');
+    if (isEarly) void this.ask({ type: 'swarm' });
     if (!isEarly && Date.now() - this.askedAt < ASK_EVERY_MS) return;
     this.askedAt = Date.now();
-    void this.learn('topics');
+    void this.ask({ type: 'topics' });
   }
 
   private arrived(answer: Mark, on: number | null, hasRow: boolean, then: () => void): void {
     this.shared.wrote(answer);
-    void this.learn('topics');
+    void this.ask({ type: 'topics' });
     const shown = this.threads
       .entries()
       .map(([, thread]) => thread)
