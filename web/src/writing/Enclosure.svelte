@@ -25,6 +25,8 @@
     upload: Pick<Upload, 'size' | 'sent' | 'source' | 'hash' | 'kind' | 'remarks'>;
     state: UploadState;
     swarm: string;
+    /** Another row stands below it. */
+    goesOn: boolean;
     /** It lies in what is selected. */
     isMarked: boolean;
     isLocked: boolean;
@@ -40,6 +42,7 @@
     upload,
     state: status,
     swarm,
+    goesOn,
     isMarked,
     isLocked,
     isStuck,
@@ -167,7 +170,7 @@
     <span class="actions">{@render actions()}</span>
     {@render way()}
   </div>
-  <div class="remarks">{@render remarks()}</div>
+  <div class={{ remarks: true, on: goesOn }}>{@render remarks()}</div>
 {/if}
 
 <style>
@@ -329,7 +332,7 @@
   .remarks:not(:empty) {
     margin: calc(6px - var(--file-below, 14px)) 0 14px;
 
-    &:has(+ :global(.between)) {
+    &.on {
       margin-bottom: var(--remarks-below, 26px);
     }
   }

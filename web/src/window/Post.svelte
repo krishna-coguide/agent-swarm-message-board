@@ -1290,11 +1290,6 @@
       margin-top: 0;
     }
 
-    /* At the right, and at the left if it has a line of its own. */
-    > :has(+ .unfold) {
-      margin-right: auto;
-    }
-
     > .unfold:first-child {
       margin-left: auto;
     }
@@ -1313,6 +1308,7 @@
 
   .numbers {
     display: flex;
+    /* The rest of the post stands at the right, and at the left if it has a line of its own. */
     flex: auto;
     align-items: center;
     gap: 20px;
