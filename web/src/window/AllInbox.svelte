@@ -66,8 +66,9 @@
       { name: 'New', rows: rowsAt(news) },
       { name: 'Earlier', rows: list.rows.filter(isOld) },
     ].filter(({ rows }) => rows.length);
-    // "Earlier" stays also alone: it says that there is nothing new.
-    return found.length === 1 && found[0]?.name === 'New'
+    // "Earlier" stays also alone: it says that there is nothing new. "New" does not, unless older ones
+    // follow further down: its name would push down what she reads once they are drawn.
+    return found.length === 1 && found[0]?.name === 'New' && !list.brought.some(isOld)
       ? [{ name: '', rows: found[0].rows }]
       : found;
   });

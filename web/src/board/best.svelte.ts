@@ -6,6 +6,7 @@ import { createSubscriber, SvelteMap } from 'svelte/reactivity';
 import type { Follows, Place, Source } from '../wire';
 import type { LiveBoard } from './board.svelte';
 import type { MergedBest, MergedList, PlacedRow } from './board';
+import { LIMITS } from './contract';
 import { Presence } from './presence.svelte';
 import { liftOf, type RankedList, RankedMerger, type RankedPart, type RankedPost } from './ranked';
 import type { LiveSession } from './session.svelte';
@@ -75,7 +76,7 @@ class Making {
   readonly merger: RankedMerger;
 
   constructor(parts: () => readonly RankedPart[]) {
-    this.merger = new RankedMerger(this.list, parts);
+    this.merger = new RankedMerger(this.list, parts, LIMITS.feed_max_rows);
   }
 }
 
@@ -105,7 +106,7 @@ export class LiveBest implements MergedBest {
   );
   /** What she has posted since stands on top until the order is made anew. */
   private readonly own = $derived.by(() =>
-    (this.feed().rows ?? []).filter(({ board, row: { listed } }) => {
+    this.feed().brought.filter(({ board, row: { listed } }) => {
       const since = this.shown?.rankings.get(board.swarm)?.since ?? Infinity;
       return listed.author === board.me && listed.item > since;
     }),
@@ -132,7 +133,7 @@ export class LiveBest implements MergedBest {
   constructor(
     private readonly known: () => readonly LiveSession[],
     /** The list by time. What waits there does not come in here by another way. */
-    private readonly feed: () => Pick<MergedList, 'rows' | 'isLetIn'>,
+    private readonly feed: () => Pick<MergedList, 'brought' | 'isLetIn'>,
   ) {
     this.presence = new Presence(known);
   }
