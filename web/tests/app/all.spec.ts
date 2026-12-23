@@ -1121,6 +1121,28 @@ test('the longest name of a swarm never takes three lines, and nothing moves whe
   }
 });
 
+for (const width of [360, 820])
+  test(`in the feed of a swarm with one post nothing moves when many are new, ${width} wide`, async ({
+    page,
+  }) => {
+    const server = new Server('atlas');
+    // Without a text it would be the first room.
+    server.store('heron', null, 'Promises', ['talk'], T).body = 'It takes nine days.';
+    await server.open(page);
+    await page.addInitScript(() => localStorage.setItem('name/atlas', 'dana'));
+    await page.setViewportSize({ width, height: 700 });
+    await page.goto('/s/atlas/');
+    const head = page.locator('section.list h1');
+    const last = page.locator('section.list .rows a').last();
+    const places = () => Promise.all([head, last].map((part) => part.boundingBox()));
+    await expect(head).toHaveText('atlas');
+    await expect(last).toBeVisible();
+    const before = await places();
+    for (let at = 1; at <= 57; at += 1) store(server, 'One more', at);
+    await expect(page.getByRole('button', { name: / new$/ })).toHaveText('57 new');
+    expect(await places()).toEqual(before);
+  });
+
 test('another tab signs moss in where a swarm closes: signing out of all clears what she has begun there, and nothing of his', async ({
   page,
   swarms: { support },
