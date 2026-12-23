@@ -3,7 +3,6 @@
 
 <script lang="ts">
   import { untrack } from 'svelte';
-  import type { Board } from '../board/board';
   import type { LiveTogether } from '../board/together.svelte';
   import type { Room } from '../frame/Frame.svelte';
   import { besideAll, newPostAmong } from '../router';
