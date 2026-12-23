@@ -163,6 +163,33 @@ test('an address with a search opens the first that is found', async ({
   await expect(title(page)).toHaveText('Night shift');
 });
 
+test('she presses what is found while one still owes the names: no row goes away for it', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  store(platform, 'Refunds fail', 1);
+  store(support, 'Promises', 2);
+  await page.goto('/');
+  await expect(rows(page)).toHaveCount(2);
+  support.onCall = (call) => call.type !== 'names' || new Promise(() => {});
+  await field(page).fill('refunds');
+  // The names have had their time.
+  await page.clock.runFor(1_500);
+  await expect(rows(page)).toHaveText(/Refunds fail/);
+  const counts = await page.evaluateHandle(() => {
+    const counts = new Set<number>();
+    const look = () => counts.add(document.querySelectorAll('section.list a[data-item]').length);
+    look();
+    new MutationObserver(look).observe(document.body, { childList: true, subtree: true });
+    return counts;
+  });
+  await rows(page).click();
+  await expect(page).toHaveURL('/?words=refunds&in=platform&item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  await page.clock.runFor(1_500);
+  expect(await counts.evaluate((counts) => [...counts])).toEqual([1]);
+});
+
 test('nowhere is not said of a word that is still being typed', async ({
   page,
   swarms: { platform, support },

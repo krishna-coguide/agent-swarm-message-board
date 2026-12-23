@@ -26,7 +26,7 @@
   import Word from '../parts/Word.svelte';
   import Find, { type Finding } from './Find.svelte';
   import Both from './Both.svelte';
-  import { type Followed, followedIn, isTwice } from './followed';
+  import { type Followed, followedIn, isTwice, keyOf } from './followed';
   import { leadsFromAll, leadsIn, leadTo } from './leads';
   import Menu from './Menu.svelte';
   import type { Moving } from './moving.svelte';
@@ -101,11 +101,13 @@
   let height = $state(0);
   /** By itself, or each new number and word would count as a change below. */
   const swarmCount = $derived(swarms.length);
+  /** The same way: each answer brings new ones, mostly with the same names. */
+  const rows = $derived(followed.map(keyOf).join(' '));
   // Begins anew with each change of what must fit, as a new object even if it was at 0 already. The
   // browser paints only the step that fits. What has given way for a word comes back only then too, or
   // a line that breaks for seconds would take topics away and bring them back.
   let fit = $derived.by(() => {
-    void [height, moving.topics, followed, swarmCount, onnewpost];
+    void [height, moving.topics, rows, swarmCount, onnewpost];
     return { step: 0 };
   });
   $effect(() => {
@@ -368,7 +370,7 @@
     {:else}
       {#if followed.length}
         <h2>Following</h2>
-        {#each followed as one (`${one.board.swarm} ${one.source.type} ${one.source.name}`)}
+        {#each followed as one (keyOf(one))}
           {const { board, source } = $derived(one)}
           {const icon = $derived(source.type === 'topic' ? 'hash' : null)}
           {const href = $derived(leadTo(board.swarm, source))}

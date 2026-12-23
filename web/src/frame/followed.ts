@@ -24,6 +24,9 @@ export const followedIn = (boards: readonly Board[]): Followed[] => [
   ),
 ];
 
+export const keyOf = ({ board, source }: Followed): string =>
+  `${board.swarm} ${source.type} ${source.name}`;
+
 /** Whether something of the same name in another swarm stands beside it. A topic and a person of one name
  * are told apart by their signs. */
 export function isTwice(

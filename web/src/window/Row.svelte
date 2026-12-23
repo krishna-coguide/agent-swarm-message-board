@@ -76,9 +76,9 @@
   const listed = $derived(row.listed);
   const topic = $derived(brought?.topic ?? listed.topics[0]);
   /** Nothing else says why the row is there. */
-  const isTopicKept = $derived(brought !== null && brought.topic !== null && !brought.isByAuthor);
-  /** Then a topic without room beside the record of its author has a line of its own. */
-  const isUnderRecord = $derived(isTopicKept && !swarm && row.listed.rating?.badly === true);
+  const isTopicKept = $derived(
+    hasTopic && !lift && brought !== null && brought.topic !== null && !brought.isByAuthor,
+  );
   const kind = $derived(listed.kind);
   /** Never cut then. */
   const isShort = $derived(kind.type === 'comment' && kind.on_title.length < 15);
@@ -103,6 +103,10 @@
       .filter((word) => firstIn(title, word) < 0)
       .join(' ');
   });
+  const isRecordShown = $derived(kind.type === 'post' && !sought && rating?.badly === true);
+  /** A topic without room beside the record of its author has a line of its own. */
+  const isUnderRecord = $derived(isTopicKept && isRecordShown && !swarm);
+  const hasCounts = $derived(balance !== 0 || row.comments > 0 || wasMost);
   const isFurtherDown = $derived(sought !== '' && firstIn(listed.opening ?? '', sought) < 0);
   const opening = $derived.by(() => {
     // An address is in none of its words, but the server has found it there.
@@ -204,7 +208,18 @@
         {/if}
       </span>
     </span>
-    <span class={{ facts: true, placed: swarm }} {@attach facts}>
+    <span
+      class={{
+        facts: true,
+        placed: swarm,
+        talk: kind.type === 'comment' && !swarm,
+        searched: kind.type === 'post' && sought,
+        rated: isRecordShown,
+        due: isTopicKept,
+        both: isUnderRecord,
+      }}
+      {@attach facts}
+    >
       {#if kind.type === 'comment' && swarm}
         <b class={{ strong: brought?.isByAuthor }} data-breaks>{listed.author}</b>
         {@render place()}
@@ -214,7 +229,7 @@
         <b class={{ strong: brought?.isByAuthor }} data-breaks>
           {listed.author}
         </b>
-        <span class="about">
+        <span class={{ about: true, short: isShort }}>
           <Icon name="talk" size={15} />
           <span class={{ on: true, strong: brought?.isByPost, short: isShort }} data-above>
             {kind.on_title}
@@ -233,10 +248,10 @@
           <b class={{ strong: brought?.isByAuthor }} data-breaks>
             {listed.author}
           </b>
-          <span class="about">
+          <span class={{ about: true, counted: hasCounts }}>
             {#if isUnderRecord}
               <span class="record" data-above><Rated {rating} /></span>
-            {:else if rating?.badly}
+            {:else if isRecordShown}
               <Rated {rating} />
             {/if}
             {#if lift === 'author'}<span class="topic" data-whole>you follow</span>{/if}
@@ -259,7 +274,7 @@
             <Age at={listed.posted_at} />
           {/if}
         {/if}
-        {#if balance || row.comments || wasMost}
+        {#if hasCounts}
           <span class="counts">
             {@render most()}
             <span
@@ -484,11 +499,11 @@
       }
     }
 
-    > .about:has(~ .counts) {
+    > .counted {
       flex: none;
     }
 
-    > .about:has(.kept) {
+    &.due > .about {
       flex: 9999 1 0;
       max-width: max-content;
     }
@@ -502,7 +517,7 @@
     flex: none;
   }
 
-  .facts:global([data-broken]) > .about:has(.record) {
+  .both:global([data-broken]) > .about {
     flex-wrap: wrap;
     row-gap: 2px;
   }
@@ -519,7 +534,7 @@
       content: '';
     }
 
-    > .about:has(.record) {
+    &.both > .about {
       display: contents;
     }
 
@@ -542,7 +557,7 @@
       max-width: none;
     }
 
-    > .about:not(:has(.on)) {
+    &:not(.talk) > .about {
       display: contents;
     }
 
@@ -563,25 +578,25 @@
       display: none;
     }
 
-    &:has(:global(.badly)),
-    &:has(.kept.topic) {
+    &.rated,
+    &.due {
       --more: 1;
     }
 
-    &:has(:global(.badly))::before {
+    &.rated::before {
       order: 2;
       width: 100%;
       height: 2px;
       content: '';
     }
 
-    &:has(.kept.topic)::after {
+    &.due::after {
       display: block;
       order: 4;
       height: 2px;
     }
 
-    &:has(.record):has(.kept.topic) {
+    &.both {
       --more: 2;
     }
   }
@@ -641,7 +656,7 @@
 
   /* Where not even the name and the record of its author stand side by side, that has a line of its
    * own. */
-  .placed:global([data-broken~='all']):has(:global(.badly)) {
+  .placed.rated:global([data-broken~='all']) {
     --record: 1;
 
     &::before {
@@ -663,7 +678,7 @@
       order: 3;
     }
 
-    &:has(:global(.badly)) > :global(time) {
+    &.rated > :global(time) {
       order: 1;
     }
   }
@@ -713,7 +728,7 @@
 
   /* What was found is never cut. The numbers give way first, into a line out of sight, and then the
    * name. */
-  .facts:has(.hit) {
+  .searched {
     flex-wrap: wrap;
     overflow: hidden;
     height: 18px;
@@ -789,12 +804,12 @@
     min-width: 96px;
   }
 
-  .facts:global([data-broken]) > .about:has(.on) {
+  .talk:global([data-broken]) > .about {
     min-width: 119px;
   }
 
   .about > .short,
-  .facts:global([data-broken]) > .about:has(.short) {
+  .talk:global([data-broken]) > .short {
     min-width: max-content;
   }
 

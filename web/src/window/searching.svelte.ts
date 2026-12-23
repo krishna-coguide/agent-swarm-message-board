@@ -16,6 +16,13 @@ export class Searching {
     return false;
   });
 
+  /** The only word that is searched, small. Empty if there are several. Whoever looks it up begins anew
+   * only for another word, and not each time the address changes. */
+  readonly word = $derived.by(() => {
+    const typed = this.#words().trim().toLowerCase();
+    return /\s/.test(typed) ? '' : typed;
+  });
+
   constructor(words: () => string, isShown: () => boolean) {
     this.#words = words;
     $effect(() => {
@@ -28,12 +35,6 @@ export class Searching {
       void this.rested;
       if (this.#isEntered && isShown()) this.#open();
     });
-  }
-
-  /** The only word that is searched, small. Empty if there are several. */
-  get word(): string {
-    const typed = this.#words().trim().toLowerCase();
-    return /\s/.test(typed) ? '' : typed;
   }
 
   enter(): void {

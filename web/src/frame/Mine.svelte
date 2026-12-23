@@ -11,7 +11,7 @@
   import type { SigningOut } from '../signOut';
   import type { Renewing } from '../door/renewal';
   import Both from './Both.svelte';
-  import { followedIn, isTwice } from './followed';
+  import { followedIn, isTwice, keyOf } from './followed';
   import { leadTo } from './leads';
   import NewPassword from './NewPassword.svelte';
   import SignOut from './SignOut.svelte';
@@ -95,7 +95,7 @@
   {/if}
   {#if followed.length}
     <h2>Following</h2>
-    {#each followed as one (`${one.board.swarm} ${one.source.type} ${one.source.name}`)}
+    {#each followed as one (keyOf(one))}
       {const { board, source } = $derived(one)}
       {@render row(
         source.name,
