@@ -330,6 +330,23 @@ test('a post that begins with a photo stays in its topic when she goes on while 
     .toMatchObject({ topics: ['release'], new_topics: [], body: '![](<photo.png>)' });
 });
 
+test('a photo that is ready while she writes a topic leaves the caret there', async ({ tabs }) => {
+  const { one } = tabs;
+  await one.evaluate(() => void navigation.navigate('/s/atlas/new'));
+  await one.getByRole('textbox', { name: 'Title' }).fill('What customers see');
+  const { read } = await choosePhoto(one);
+  await one.getByRole('button', { name: 'Topic', exact: true }).click();
+  await one.keyboard.type('releas');
+  await read();
+  await expect(photo(one)).toBeVisible();
+  await one.keyboard.type('enotes');
+  await expect(one.getByRole('combobox', { name: 'Topic' })).toHaveValue('releasenotes');
+  // Enter leads back into the text, and there it goes on beside the photo.
+  await one.keyboard.press('Enter');
+  await one.keyboard.type('Since noon');
+  await expect(photo(one).getByRole('textbox')).toHaveValue('Since noon');
+});
+
 /** The first room has no button for it. */
 const paste = (page: Page) =>
   page.locator('textarea:focus').evaluate(

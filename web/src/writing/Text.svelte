@@ -8,7 +8,7 @@
   import Body from '../parts/Body.svelte';
   import { setUnsentOwner } from '../files/shown';
   import type { Pieces } from '../parts/fileLine';
-  import { isForInput } from '../parts/keys';
+  import { isForInput, isWritingOutside } from '../parts/keys';
   import Enclosure from './Enclosure.svelte';
   import { endOf, placeNear, pointIn, scrollerOf } from './copy';
   import Field from './Field.svelte';
@@ -179,20 +179,28 @@
     const place = placeAfter(before, text, at);
     const { start } = moment();
     const [isWaiting, { length }] = [text === before, text];
+    // Or the rest of her word would stand beside the picture.
+    const isOutside = isWritingOutside(box);
     const [first, ...others] = lines;
     // Beside a picture there are neither lines nor names that tell somebody, so such a text stays.
     const isWords = !text.includes('\n') && read.names.length === 0 && pieces.files.length === 0;
     if (isSaidBeside && isWords && first?.words === '') {
       const texts = ['', ...lines.map(() => '')];
       const spot = { index: 0, isWords: true, offset: start };
-      put({ texts, files: [{ ...first, words: text }, ...others] }, spot);
+      put(
+        { texts, files: [{ ...first, words: text }, ...others] },
+        spot,
+        'other',
+        false,
+        isOutside,
+      );
       return;
     }
-    put(...enclosed(pieces, spotAt(parts, place), lines));
+    put(...enclosed(pieces, spotAt(parts, place), lines), 'other', false, isOutside);
     if (isWaiting) return;
     // Some pictures are made anew first, and she has written on meanwhile, so she stays there.
     const caret = start > place ? start + text.length - length : start;
-    select(caret, caret);
+    select(caret, caret, isOutside);
   }
 
   // The fields stand in the page in the order of the parts.
@@ -221,7 +229,8 @@
     return { text, start: at(area.selectionStart), end: at(area.selectionEnd) };
   }
 
-  function select(anchor: number, head: number): void {
+  /** While she writes outside, it is only where she goes on once she comes back. */
+  function select(anchor: number, head: number, isOutside = false): void {
     const [from, to] = [spotAt(parts, anchor), spotAt(parts, head)];
     const isOne = from.index === to.index && from.isWords === to.isWords;
     const area = areas()[parts.findIndex((part) => isIn(to, part))];
@@ -229,7 +238,8 @@
     // Firefox and WebKit would take the next press on what stays marked for dragging it.
     for (const other of areas()) if (other !== area) other.setSelectionRange(0, 0);
     across = isOne ? null : { anchor, head, put: head };
-    area.focus({ preventScroll: true });
+    last = areas().indexOf(area);
+    if (!isOutside) area.focus({ preventScroll: true });
     const start = isOne ? from.offset : to.offset;
     const isBack = to.offset < start;
     area.setSelectionRange(
@@ -261,7 +271,13 @@
     untrack(keepFiles);
   });
 
-  function put(next: Pieces, spot: Spot, as: Kind = 'other', isLine = false): void {
+  function put(
+    next: Pieces,
+    spot: Spot,
+    as: Kind = 'other',
+    isLine = false,
+    isOutside = false,
+  ): void {
     if (reading || isLocked) return;
     remember();
     kind = as;
@@ -269,13 +285,13 @@
     const place = placeOf(partsOf(next), spot);
     set(joinPieces(next));
     record({ text, start: place, end: place });
-    show(place, place);
+    show(place, place, isOutside);
   }
 
-  function show(anchor: number, head: number): void {
+  function show(anchor: number, head: number, isOutside = false): void {
     ontouch();
     flushSync();
-    select(anchor, head);
+    select(anchor, head, isOutside);
   }
 
   function replaceMarked(words: string, as?: Kind): void {
