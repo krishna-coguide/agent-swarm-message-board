@@ -189,7 +189,12 @@ export class LiveTogether implements Together {
     if (known?.refusal || isAnothers) void known?.connect();
     if (known) return known;
     const made = apart(
-      () => new LiveSession(swarm, (letter, drop) => this.bringBack(swarm, letter, drop)),
+      () =>
+        new LiveSession(
+          swarm,
+          (letter, drop) => this.bringBack(swarm, letter, drop),
+          () => this.unkeptByUpdate,
+        ),
     );
     this.sessions.set(swarm, made);
     return made;
@@ -239,9 +244,15 @@ export class LiveTogether implements Together {
   wordsIn(swarm: string): readonly Words[] {
     this.hearOthers();
     const who = this.whoIn(swarm);
-    const there =
-      this.sessions.get(swarm)?.mine?.words ?? (who ? wordsOf(new Kept(who.swarm, who.name)) : []);
+    const there = this.ownIn(swarm);
     return latestFirst(who ? [...there, ...this.begunAnywhere(who)] : there);
+  }
+
+  private ownIn(swarm: string): Timed[] {
+    const who = this.whoIn(swarm);
+    return (
+      this.sessions.get(swarm)?.mine?.words ?? (who ? wordsOf(new Kept(who.swarm, who.name)) : [])
+    );
   }
 
   forgetBytes(source: Blob): void {
@@ -315,6 +326,17 @@ export class LiveTogether implements Together {
     const words = this.anywhere.hasUnkept ? 'words' : null;
     const inEach = this.known.map((session) => this.unkeptOf(session));
     return unkeptIn([...inEach, words, this.unkeptAnywhere]);
+  }
+
+  get unkeptByUpdate(): Unkept {
+    if (this.unkept === 'words') return 'words';
+    this.hearOthers();
+    void this.draft.written;
+    const own = this.known.flatMap(({ swarm }) => this.ownIn(swarm));
+    const files = own.flatMap(({ words }) => words.files).length;
+    const others = this.anywhere.all().flatMap(({ text }) => text.files).length;
+    // One that is still being read stands in no text yet.
+    return asMany(files + others) ?? this.unkept;
   }
 
   private get unkeptAnywhere(): Unkept {
@@ -400,10 +422,11 @@ export class LiveTogether implements Together {
   }
 }
 
+const asMany = (files: number): Unkept => (files > 1 ? 'files' : files ? 'file' : null);
+
 /** Those whose bytes this page has. */
 function inFiles(files: readonly { readonly source: Blob | null }[]): Unkept {
-  const { length } = files.filter(({ source }) => source);
-  return length > 1 ? 'files' : length ? 'file' : null;
+  return asMany(files.filter(({ source }) => source).length);
 }
 
 class LiveMerged implements Merged<Held> {

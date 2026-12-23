@@ -729,7 +729,7 @@
         hasFiles={uploads.list.length > 0}
         isCopied={sent?.id === copied}
         isOutdated={desk.isOutdated}
-        unkept={desk.unkept}
+        unkept={desk.unkeptByUpdate}
         {reading}
         {isPhone}
         canRead={uploads.adding.length === 0}

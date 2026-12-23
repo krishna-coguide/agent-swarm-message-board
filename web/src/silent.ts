@@ -44,6 +44,7 @@ export const silentBoard = (
   newsAround: () => null,
   unsettled: [],
   unkept: null,
+  unkeptByUpdate: null,
   list: () => LIST,
   thread: () => THREAD,
   row: () => undefined,

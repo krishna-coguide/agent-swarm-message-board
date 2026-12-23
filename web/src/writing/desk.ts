@@ -25,7 +25,7 @@ export type Desk = {
   /** A swarm from which a file of the draft can be shown now. */
   homeOf: (file: string) => string | null;
   readonly isOutdated: boolean;
-  readonly unkept: Board['unkept'];
+  readonly unkeptByUpdate: Board['unkeptByUpdate'];
 };
 
 export const inSwarm = (board: Board, together: Together): Desk => ({
@@ -49,8 +49,8 @@ export const inSwarm = (board: Board, together: Together): Desk => ({
   get isOutdated() {
     return board.isOutdated;
   },
-  get unkept() {
-    return board.unkept;
+  get unkeptByUpdate() {
+    return board.unkeptByUpdate;
   },
 });
 
@@ -76,7 +76,7 @@ export const amongAll = (together: Together, me: string): Desk => ({
   get isOutdated() {
     return together.isTooOld || together.boards.some(({ isOutdated }) => isOutdated);
   },
-  get unkept() {
-    return together.unkept;
+  get unkeptByUpdate() {
+    return together.unkeptByUpdate;
   },
 });
