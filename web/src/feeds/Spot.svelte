@@ -83,9 +83,11 @@
     type="button"
     aria-disabled={isResting}
     onpointerdown={({ pointerType }) => {
+      // First, or the press that makes it said would count as one that knew.
       begin(false);
-      // It can have come to lie under a mouse that has not moved since.
-      if (pointerType === 'mouse') said ??= word;
+      // It can have come to lie under a mouse that has not moved since. The focus that it gets from this
+      // press would else say that she has gone.
+      if (pointerType === 'mouse') point(true, hasFocus);
     }}
     onfocus={({ currentTarget }) => point(isOver, currentTarget.matches(':focus-visible'))}
     onblur={() => {
