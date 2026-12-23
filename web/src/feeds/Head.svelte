@@ -48,7 +48,9 @@
 
 <header>
   <div class="top">
-    <button type="button" onclick={back.go}><Icon name="back" size={16} />{back.label}</button>
+    <button type="button" data-leads onclick={back.go}>
+      <Icon name="back" size={16} />{back.label}
+    </button>
     {@render beside?.()}
   </div>
   <!-- While she chooses, no name slips away from under her hand. -->
