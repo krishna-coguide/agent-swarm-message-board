@@ -181,7 +181,7 @@
 
 <svelte:window onkeydown={press} />
 
-<div class="page">
+<div class={{ page: true, whole: isSilent }}>
   <div class={{ somebody: true, silent: isSilent }} bind:this={page}>
     {#if isPhone}
       <Way
@@ -232,12 +232,14 @@
       </section>
     {/if}
   </div>
-  <div class={{ foot: true, whole: isSilent }}><OfflineFoot {board} /></div>
+  <OfflineFoot {board} />
 </div>
 
 <style>
   .page {
     --wall: clamp(300px, 100% - 700px, 480px);
+    /* Below the bird, who stands in the middle of the whole height. */
+    --foot-width: var(--wall);
 
     display: flex;
     flex-direction: column;
@@ -245,16 +247,9 @@
     min-height: 0;
   }
 
-  /* Below the bird, who stands in the middle of the whole height. */
-  .foot {
-    flex: none;
-    width: var(--wall);
-  }
-
   .whole {
+    --foot-width: auto;
     --foot-side: transparent;
-
-    width: auto;
   }
 
   .somebody {
@@ -329,8 +324,8 @@
   }
 
   :global([data-width='phone']) {
-    .foot {
-      width: auto;
+    .page {
+      --foot-width: auto;
 
       &:not(.whole) {
         --foot-ground: var(--sheet);

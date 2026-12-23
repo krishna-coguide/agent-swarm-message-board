@@ -2,15 +2,28 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
+  import type { Attachment } from 'svelte/attachments';
   import Offline, { type Connection, isCut } from '../parts/Offline.svelte';
 
   let { board }: { board: Connection } = $props();
+
+  /** What gets the focus by key comes out from behind it. Firefox alone minds the `scroll-padding` only
+   * for what was wholly out of sight. A press by hand must not move what it meets. */
+  const staysClear: Attachment<HTMLElement> = (line) => {
+    const page = line.parentElement;
+    const clear = ({ target }: FocusEvent) => {
+      if (target instanceof HTMLElement && target.matches(':is(a, button):focus-visible'))
+        target.scrollIntoView({ block: 'nearest' });
+    };
+    page?.addEventListener('focusin', clear);
+    return () => page?.removeEventListener('focusin', clear);
+  };
 </script>
 
 <!-- At the foot of a list or a page. Not in the head, where a name can have any length, and not among the
   rows, or it would scroll away with them. -->
 {#if isCut(board)}
-  <div role="status"><Offline {board} isPlain /></div>
+  <div role="status" {@attach staysClear}><Offline {board} isPlain /></div>
 {/if}
 
 <style>
@@ -19,6 +32,7 @@
   div {
     position: relative;
     flex: none;
+    width: var(--foot-width, auto);
     height: 44px;
     margin-top: -44px;
     padding: 13px 18px 13px 24px;
