@@ -1148,12 +1148,14 @@ for (const [what, own] of [
       const before = await seen();
       resolve(true);
       await expect(pills).toHaveCount(count + 1);
+      await expect(line.locator('.leads')).toHaveCount(1);
       const after = await seen();
       const says = after.map((one) => one.says).join(' | ');
       const isLate = after.length > before.length;
       const at = `${width}: ${says}`;
       // What stood there is where it was, and Enter leads to one of them.
-      expect(after, at).toEqual(expect.arrayContaining(before));
+      const places = before.map(({ left, right }) => expect.objectContaining({ left, right }));
+      expect(after, at).toEqual(expect.arrayContaining(places));
       const led = after.find(({ isLed }) => isLed);
       expect((led?.right ?? 0) - (led?.left ?? 0), at).toBeGreaterThan(60);
       const rights = after.map(({ right }) => right).slice(0, -1);
@@ -1166,6 +1168,11 @@ for (const [what, own] of [
       const [last, search] = [after.at(-2), after.at(-1)];
       if (isLate) lateWidth ||= (last?.right ?? 0) - (last?.left ?? 0);
       else expect((search?.left ?? 0) - (last?.right ?? 0), at).toBeLessThan(lateWidth);
+      // The arrow comes to the next one, also if it had no room until now.
+      if (isMember) continue;
+      await field(page).press('ArrowDown');
+      await expect(line.locator('.leads')).toHaveText(/^\s*#returns\s*$/);
+      await expect(line.locator('.leads')).toBeVisible();
     }
     expect(lateWidth).toBeGreaterThan(0);
   });
@@ -1282,3 +1289,88 @@ test('behind the empty field a long swarm is named whole, or not where the other
     await expect(others(page).locator('a, button').first()).toBeVisible();
   }
 });
+
+test('in the strip a member of support to whom Enter leads stands there whole, with his bird', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  platform.store('heron', null, 'Paid', ['payments'], T);
+  support.members = ['kes'];
+  await page.setViewportSize({ width: 820, height: 600 });
+  await page.goto('/s/platform/topics');
+  await expect(total(page)).toHaveText('1');
+  await page.keyboard.press('/');
+  await field(page).fill('kes');
+  const line = page.locator('.beside');
+  const member = line.getByRole('link', { name: 'kes in support' });
+  await expect(member).toHaveClass(/lit/);
+  await expect(member.locator('svg[data-name=kes]')).toBeVisible();
+  const isCut = (part: Element) => part.scrollWidth > part.clientWidth;
+  expect(await member.locator('.ground').evaluate(isCut)).toBe(false);
+});
+
+test('on the phone the row above the field is soft at its edge only where a pill goes on past it', async ({
+  page,
+  swarms: { platform },
+}) => {
+  for (let at = 0; at < 60; at += 1) platform.store('heron', null, 'Many', [`a-${at}`], T + at);
+  platform.store('heron', null, 'Far', ['the-reset-of-all-our-south-rooms'], T - 2);
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.goto('/s/platform/topics');
+  await expect(total(page)).toHaveText('61');
+  await field(page).fill('rooms');
+  // As wide as the row is, but for the room behind it.
+  const row = page.locator('.ways');
+  await expect(row.getByRole('button', { name: 'the-reset-of-all-our-south-rooms' })).toHaveClass(
+    /lit/,
+  );
+  await expect(row).not.toHaveClass(/right|left/);
+  await page.setViewportSize({ width: 380, height: 700 });
+  await expect(row).toHaveClass(/right/);
+});
+
+for (const [typed, to, says] of [
+  ['prices', '/topic/prices', 'a pill'],
+  ['releases', '/topic/releases', 'the page'],
+  ['zinc', '/topic/zinc-orders', 'the field'],
+  ['returns', '/topic/zinc-returns', 'a pill'],
+  ['kes', '/by/kestrel-care', 'a pill'],
+  ['promi', '/s/support/topic/promises', 'a pill'],
+  ['nine', '/?words=nine', 'a pill'],
+] as const)
+  test(`on the phone, once all have answered, "${typed}" shows where Enter leads in one place: ${says}`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    // Two of them out of sight, and the button only says how many.
+    for (const [at, name] of ['zinc-orders', 'zinc-returns'].entries())
+      platform.store('heron', null, 'Far down', [name], T - 200 + at);
+    for (let at = 0; at < 40; at += 1)
+      platform.store('heron', null, `Number ${at}`, [`topic-${at}`], T - 100 + at);
+    platform.store('heron', null, 'Newest', ['releases'], T);
+    platform.store('heron', null, 'Old', ['prices'], T - 900);
+    platform.oldTopics = ['prices'];
+    platform.members = ['kestrel-care'];
+    support.store('moss', null, 'We keep them', ['promises'], T);
+    await page.setViewportSize({ width: 390, height: 700 });
+    await page.goto('/s/platform/topics');
+    await expect(total(page)).toHaveText('44');
+    await field(page).fill(typed);
+    // An old topic is asked for only after a rest, and is there long before the wait is over.
+    await page.clock.runFor(400);
+    const places = {
+      'a pill': page.locator('.ways > .lit'),
+      'the page': box(page).locator('.name.best'),
+    };
+    const shown = () =>
+      Promise.all(Object.entries(places).map(async ([says, lit]) => [says, await lit.count()]));
+    await expect
+      .poll(async () => Object.fromEntries(await shown()))
+      .toEqual({
+        'a pill': says === 'a pill' ? 1 : 0,
+        'the page': says === 'the page' ? 1 : 0,
+      });
+    if (says === 'the field') await expect(page.locator('.finished .rest')).not.toBeEmpty();
+    await field(page).press('Enter');
+    await expect(page).toHaveURL((url) => `${url.pathname}${url.search}`.endsWith(to));
+  });

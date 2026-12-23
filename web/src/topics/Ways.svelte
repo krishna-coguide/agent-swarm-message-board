@@ -64,8 +64,11 @@
 
   /** What stands at the edge without being whole. */
   const look = (row: HTMLElement) => {
-    isMoreLeft = row.scrollLeft > 1;
-    isMoreRight = row.scrollLeft + row.clientWidth < row.scrollWidth - 1;
+    const { left, right } = row.getBoundingClientRect();
+    const [first, last] = [row.firstElementChild, row.lastElementChild];
+    // Not by `scrollWidth`: the room behind the last one is not a pill.
+    isMoreLeft = first !== null && first.getBoundingClientRect().left < left;
+    isMoreRight = last !== null && last.getBoundingClientRect().right > right;
   };
   const measured: Attachment<HTMLElement> = (row) => {
     void ways;
@@ -107,7 +110,11 @@
   {#if drawn.isNone}<div class="nothing">{@render none()}</div>{/if}
   {#each ways as way (keyOf(way))}
     {#if way === 'away'}
-      <button onpointerdown={stay} onclick={typing.away?.show}>
+      <button
+        class={{ lit: typing.away?.says === typing.lit }}
+        onpointerdown={stay}
+        onclick={typing.away?.show}
+      >
         {typing.away?.says}
         {typing.away?.arrow}
       </button>
