@@ -19,7 +19,13 @@
   };
   let { board, among = [], out = [] }: Props = $props();
 
-  type Sentence = { start: string; /** Never broken. */ end?: string };
+  type Sentence = {
+    start: string;
+    /** Goes to the next line whole, or its beginning would stand there like the name of another one. */
+    name?: string;
+    /** Never broken. */
+    end?: string;
+  };
   /** The first that has room in two lines is said, so a name stands there whole or not at all. */
   const sentences = $derived.by((): readonly Sentence[] => {
     const [one, other] = out;
@@ -32,8 +38,8 @@
     if (out.some(({ silence }) => silence.type === 'crowded'))
       return [{ start: `No connection to ${many.toLowerCase()}` }];
     const counted = { start: many, end: UNREACHED };
-    const names = `${one.swarm} and ${other.swarm}`;
-    return out.length === 2 ? [{ start: names, end: UNREACHED }, counted] : [counted];
+    if (out.length > 2) return [counted];
+    return [{ start: `${one.swarm} and`, name: other.swarm, end: UNREACHED }, counted];
   });
   const heights = $state<number[]>([]);
   const said = $derived(
@@ -53,8 +59,9 @@
   };
 </script>
 
-{#snippet words({ start, end }: Sentence)}
+{#snippet words({ start, name, end }: Sentence)}
   {start}
+  {#if name}<span class="name">{name}</span>{/if}
   {#if end}<span class="whole">{end}</span>{/if}
 {/snippet}
 
@@ -113,6 +120,10 @@
 
   .whole {
     white-space: nowrap;
+  }
+
+  .name {
+    display: inline-block;
   }
 
   .ruler {

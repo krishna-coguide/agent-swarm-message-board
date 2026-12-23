@@ -1337,10 +1337,27 @@ test('names are said whole at the foot, or their swarms are counted', async ({
   expect(await fits()).toBe(true);
   await drop(page, second, two);
   expect(await fits()).toBe(true);
-  await page.setViewportSize({ width: 390, height: 700 });
-  await expect(both).toBeVisible();
-  await expect(two).toHaveCount(0);
-  expect(await fits()).toBe(true);
+  /** Each name stands in one line, or its half would read like the name of another swarm. */
+  const linesOf = (name: string) =>
+    both.evaluate((words, name) => {
+      const texts = document.createTreeWalker(words, NodeFilter.SHOW_TEXT);
+      while (texts.nextNode()) {
+        const at = texts.currentNode.textContent?.indexOf(name) ?? -1;
+        if (at < 0) continue;
+        const range = new Range();
+        range.setStart(texts.currentNode, at);
+        range.setEnd(texts.currentNode, at + name.length);
+        return new Set([...range.getClientRects()].map(({ top }) => top)).size;
+      }
+      return 0;
+    }, name);
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 700 });
+    await expect(both).toBeVisible();
+    await expect(two).toHaveCount(0);
+    expect(await fits()).toBe(true);
+    for (const name of [LONGEST, other]) expect(await linesOf(name)).toBe(1);
+  }
   await page.setViewportSize({ width: 820, height: 700 });
   await expect(two).toBeVisible();
   await expect(both).toHaveCount(0);
