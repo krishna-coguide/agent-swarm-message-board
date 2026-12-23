@@ -445,12 +445,12 @@ test('twenty from the terminal and nothing followed: there are only her feeds, a
   const feeds = place(page).getByRole('list', { name: 'Your feeds' });
   await expect(feeds.getByRole('listitem')).toHaveCount(20);
   await expect(place(page).getByRole('heading', { name: 'Following' })).toBeVisible();
-  await expect(place(page).locator('.small')).toHaveText(
+  await expect(place(page).locator('.small').first()).toHaveText(
     /^\s*You have 20 feeds with a name, and there is no room for more\.\s*End one, and there is room to follow\.\s*$/,
   );
   await expect(field(page)).toHaveCount(0);
   const row = feeds.getByRole('listitem').filter({ hasText: 'feed-7' });
-  const line = place(page).locator('.small');
+  const line = place(page).locator('.small').first();
   const press = async (name: string) => {
     await laterOpen(page);
     await row.hover();
@@ -482,7 +482,7 @@ test('two of the twenty end in the terminal while she looks: her feeds stay, and
   for (let at = 2; at <= 20; at += 1) server.feeds.set(`feed-${at}`, about(['quiet']));
   await page.goto(FOLLOWING);
   const feeds = place(page).getByRole('list', { name: 'Your feeds' });
-  const line = place(page).locator('.small');
+  const line = place(page).locator('.small').first();
   await expect(line).toContainText('there is no room for more.');
   const before = await feeds.boundingBox();
   for (const [name, left] of [
@@ -655,6 +655,47 @@ test('nothing is called a wrong address before the swarm has let her in', async 
 
 test.describe('on the phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  // Above all the others where it is long, or a tap would scroll to it.
+  for (const [width, name] of [
+    [390, 'feed-10'],
+    [396, 'ammmmmmmmm-mmmmmmmmmm-mmmmmmmmmm'],
+    [412, 'amwmwmwmwmwmwmwmwmwmwmwmwmwmwmwm'],
+    [320, `a${'m'.repeat(31)}`],
+  ] as const)
+    test(`at twenty and ${width} none of her feeds moves for the line, whatever it says of ${name}`, async ({
+      page,
+      server,
+    }) => {
+      await page.clock.install();
+      await page.setViewportSize({ width, height: 844 });
+      for (let at = 2; at <= 19; at += 1) server.feeds.set(`feed-${at}`, about(['quiet']));
+      server.feeds.set(name === 'feed-10' ? 'feed-20' : name, about(['quiet']));
+      await page.goto(FOLLOWING);
+      const row = place(page).getByRole('listitem').filter({ hasText: name });
+      const small = place(page).locator('.small').first();
+      const heights: number[] = [];
+      const tops: (number | undefined)[] = [];
+      const look = async () => {
+        const all = await small.locator('p').all();
+        const boxes = await Promise.all(all.map((one) => one.boundingBox()));
+        heights.push(boxes.reduce((sum, box) => sum + (box?.height ?? 0), 0));
+        tops.push((await row.boundingBox())?.y);
+      };
+      await expect(small).toContainText('there is no room for more.');
+      await look();
+      await laterOpen(page);
+      await row.tap();
+      await expect(small).toContainText(`${name} ends.`);
+      await look();
+      await laterOpen(page);
+      await row.getByRole('button', { name: 'End it' }).tap();
+      await expect(small).toContainText(`${name} has ended.`);
+      await look();
+      // Or it would show nothing.
+      expect(new Set(heights).size).toBeGreaterThan(1);
+      expect(new Set(tops).size).toBe(1);
+    });
 
   test('what has come above behind a post leaves the row she comes back to at its height', async ({
     page,
