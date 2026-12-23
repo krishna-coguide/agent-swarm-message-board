@@ -57,36 +57,70 @@ for (const [width, height, isByKey] of [
 
 for (const [width, way] of [
   [1440, 'Escape'],
+  [820, 'Escape'],
   [820, 'the cross'],
+  [390, 'Escape'],
 ] as const)
-  test(`${width} wide, ${way} leads out of a search typed in the topics as out of one from the window`, async ({
-    page,
-    swarms,
-  }) => {
-    fill(swarms);
-    swarms.support.store('moss', null, 'We keep it at nine', ['hours'], T + 1);
-    swarms.support.store('moss', null, 'More than nine', ['hours'], T + 2);
-    await page.setViewportSize({ width, height: 600 });
-    await page.goto('/s/platform/topics');
-    await expect(box(page).getByRole('link', { name: 'topic-89' }).last()).toBeAttached();
-    if (width === 820) await page.keyboard.press('/');
-    await field(page).fill('nine');
-    await field(page).press('Enter');
-    await expect(page).toHaveURL('/s/platform/search?words=nine');
-    await waitOnce(page);
-    // What she opens there is a step of its own.
-    await list(page).getByRole('link', { name: 'We keep it at nine' }).click();
-    await expect(page).toHaveURL('/s/platform/search?words=nine&in=support&item=2');
-    if (way === 'Escape') {
-      await page.keyboard.press('Escape');
-      await expect(page).toHaveURL('/s/platform/');
-    } else {
-      // There the field was opened at the head of the topics, and they begin anew.
-      await page.getByRole('button', { name: 'Stop searching' }).click();
-      await expect(page).toHaveURL('/s/platform/topics');
-      await expect(total(page)).toHaveText('90');
-    }
-  });
+  for (const count of ['one swarm', 'three swarms'])
+    test(`${width} wide, in ${count}, ${way} leads out of a search typed in the topics back to them`, async ({
+      page,
+      swarms,
+    }) => {
+      fill(swarms);
+      swarms.platform.store('moss', null, 'We keep it at nine', ['hours'], T + 1);
+      swarms.platform.store('moss', null, 'More than nine', ['hours'], T + 2);
+      if (count === 'one swarm')
+        await page.addInitScript(() => localStorage.removeItem('name/support'));
+      else await join(page, ['ops']);
+      await page.setViewportSize({ width, height: 600 });
+      await page.goto('/s/platform/topics');
+      await expect(box(page).getByRole('link', { name: 'topic-89' }).last()).toBeAttached();
+      if (width === 820) await page.keyboard.press('/');
+      await field(page).fill('nine');
+      const search = `/s/platform/${count === 'one swarm' ? '' : 'search'}?words=nine`;
+      const leave = async () => {
+        if (way === 'Escape') await page.keyboard.press('Escape');
+        else await page.getByRole('button', { name: 'Stop searching' }).click();
+        await expect(page).toHaveURL('/s/platform/topics');
+        await expect(total(page)).toHaveText(/^9\d$/);
+      };
+      await field(page).press('Enter');
+      await expect(page).toHaveURL(search);
+      await waitOnce(page);
+      await leave();
+      // What she opens there is a step of its own.
+      await page.goBack();
+      await expect(page).toHaveURL(search);
+      await waitOnce(page);
+      await list(page).getByRole('link', { name: 'We keep it at nine' }).click();
+      await expect(page).not.toHaveURL(search);
+      if (width === 390) {
+        await page.keyboard.press('Escape');
+        await expect(page).toHaveURL(search);
+      }
+      await leave();
+    });
+
+test('a search begun in the feed leads back to the feed, also after one from the topics', async ({
+  page,
+  swarms,
+}) => {
+  fill(swarms);
+  await page.goto('/s/platform/topics');
+  await field(page).fill('nine');
+  await field(page).press('Enter');
+  await expect(page).toHaveURL('/s/platform/search?words=nine');
+  await lists(page).getByRole('link', { name: 'platform', exact: true }).click();
+  await expect(page).toHaveURL('/s/platform/');
+  await field(page).fill('nine');
+  await expect(page).toHaveURL('/s/platform/search?words=nine');
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL('/s/platform/');
+  await page.goto('/s/platform/search?words=nine');
+  await waitOnce(page);
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL('/s/platform/');
+});
 
 for (const [who, search] of [
   ['in two swarms', '/s/platform/search?words=nine'],

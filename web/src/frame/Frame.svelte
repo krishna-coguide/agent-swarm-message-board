@@ -176,6 +176,10 @@
   /** Where she was when she began to search. */
   let cameFrom: string | null = null;
   const here = () => location.pathname + location.search;
+  // The page with a field of its own hears her letters itself, and "Search posts" can lead out of it.
+  $effect(() => {
+    if (finding?.words) cameFrom = here();
+  });
 
   /** On the middle widths one searches at the head of what stands there. The side would lie over it. */
   function ask(): void {
