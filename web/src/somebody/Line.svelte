@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import Icon from '../parts/Icon.svelte';
   import { saidIn } from '../parts/said';
@@ -29,7 +32,9 @@
 <!-- One sentence of a name, beside the one that is open. -->
 <a {href} aria-current={isOpen ? 'true' : undefined} data-item={listed.item}>
   <span class="said">
-    <WholeNames text={kind.type === 'post' ? kind.title : wordsIn(saidIn(listed)).words} />
+    <bdi>
+      <WholeNames text={kind.type === 'post' ? kind.title : wordsIn(saidIn(listed)).words} />
+    </bdi>
   </span>
   <Under {row} {round}>
     {#if balance.count}

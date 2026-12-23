@@ -1,0 +1,119 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { expect, test } from '@playwright/test';
+import { type Known, type Places, placesFor, rowOf } from '../../src/writing/places';
+
+const swarm = (name: string, near: string[], others: string[] = []): Known => ({
+  ...{ swarm: name, word: null, near, topics: [...near, ...others], isWhole: true, wroteAt: 0 },
+});
+const PLATFORM = swarm('platform', ['releases', 'customers', 'payments', 'web-ui'], ['web']);
+const SUPPORT = swarm('support', ['promises', 'replies'], ['languages', 'payments', 'projects']);
+const OFFICE = swarm('office', ['lease', 'kitchen']);
+const ALL = [PLATFORM, SUPPORT, OFFICE];
+
+/** Each swarm with its topics, and what is lit with a star. */
+const said = ({ groups, lit }: Places) =>
+  groups.map(({ swarm, word, topics }) => {
+    const isLit = (topic: string) => lit?.swarm === swarm && lit.topic === topic;
+    const names = topics.map((topic) => `${topic}${isLit(topic) ? '*' : ''}`);
+    return [`${swarm}:`, ...(word ? [`(${word})`] : []), ...names].join(' ');
+  });
+const typing = (typed: string, known: Known[] = ALL, isExact = false) =>
+  placesFor(known, typed, isExact, 0);
+
+test('before she types nothing is lit, and each swarm has its nearest', () => {
+  expect(said(typing(''))).toEqual([
+    'platform: releases customers payments',
+    'support: promises replies',
+    'office: lease kitchen',
+  ]);
+});
+
+test('lit is only what she has typed, and only if it is there once', () => {
+  for (const [typed, shown] of [
+    ['prom', ['support: promises*']],
+    // Two of them.
+    ['pro', ['support: promises projects']],
+    ['payments', ['platform: payments', 'support: payments']],
+    ['pay', ['platform: payments', 'support: payments']],
+    // Typed whole, however many begin with it.
+    ['web', ['platform: web* web-ui']],
+    // Only a swarm.
+    ['supp', ['support: promises replies languages payments projects']],
+  ] as const)
+    expect(said(typing(typed)), typed).toEqual(shown);
+});
+
+test('a name that is also the beginning of a swarm lights nothing', () => {
+  expect(said(typing('off', [swarm('platform', ['offers']), OFFICE]))).toEqual([
+    'platform: offers',
+    'office: lease kitchen',
+  ]);
+});
+
+test('a swarm out of reach is named and offers nothing', () => {
+  const refused: Known = { ...swarm('support', []), word: 'new key' };
+  const dropped: Known = { ...SUPPORT, word: 'no connection' };
+  expect(said(typing('', [PLATFORM, refused]))[1]).toBe('support: (new key)');
+  // Nobody knows its topics, and nothing can go there.
+  expect(said(typing('payments', [PLATFORM, refused]))).toEqual(['platform: payments*']);
+  // These are known, so the name is there twice.
+  expect(said(typing('payments', [PLATFORM, dropped]))).toEqual([
+    'platform: payments',
+    'support: (no connection)',
+  ]);
+  expect(said(typing('prom', [PLATFORM, dropped]))).toEqual(['support: (no connection)']);
+});
+
+test('while not all topics are there nothing is lit', () => {
+  const more = { ...OFFICE, isWhole: false };
+  expect(said(typing('prom', [PLATFORM, SUPPORT, more]))).toEqual(['support: promises']);
+  expect(typing('zebra', [PLATFORM, more]).isNew).toBe(false);
+  // Also if nothing can go there: the same name may be among those that were not sent.
+  const dropped: Known = { ...more, word: 'no connection' };
+  expect(said(typing('prom', [SUPPORT, dropped]))).toEqual(['support: promises']);
+});
+
+test('a new topic is offered in each swarm that lets her in, and she says which', () => {
+  const refused: Known = { ...swarm('support', []), word: 'closed' };
+  const places = typing('zebra', [PLATFORM, refused, OFFICE]);
+  expect(said(places)).toEqual(['platform: zebra', 'office: zebra']);
+  expect(places.isNew).toBe(true);
+  // It begins like others, so she has to say that she means no longer one.
+  expect(said(typing('rel'))).toEqual(['platform: releases*']);
+  const exact = typing('rel', ALL, true);
+  expect(said(exact)).toEqual(['platform: rel', 'support: rel', 'office: rel']);
+  expect(exact.isNew).toBe(true);
+  expect(typing('payments', ALL, true).isNew).toBe(false);
+});
+
+test('of more than five swarms those stand there that she wrote in last, in the order of the side', () => {
+  const seven = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((name, at) => {
+    return { ...swarm(name, [`in-${name}`]), wroteAt: [5, 0, 7, 1, 9, 2, 3][at] ?? 0 };
+  });
+  const shown = typing('', seven).groups.map(({ swarm }) => swarm);
+  expect(shown).toEqual(['a', 'c', 'e', 'f', 'g']);
+  expect(said(typing('in-b', seven))).toEqual(['b: in-b*']);
+});
+
+test('where there is no room each swarm has fewer, and one always', () => {
+  const lengths = (typed: string, less: number) =>
+    placesFor(ALL, typed, false, less).groups.map(({ topics }) => topics.length);
+  expect(lengths('', 1)).toEqual([2, 2, 2]);
+  expect(lengths('', 9)).toEqual([1, 1, 1]);
+  expect(lengths('supp', 1)).toEqual([4]);
+});
+
+test('in the row of a phone each swarm has its first before any has its second', () => {
+  const refused: Known = { ...swarm('support', []), word: 'new key' };
+  const row = (known: Known[], most: number) =>
+    rowOf(typing('', known).groups, most).map(({ swarm, topics }) => [swarm, ...topics].join(' '));
+  expect(row(ALL, 4)).toEqual(['platform releases customers', 'support promises', 'office lease']);
+  expect(row(ALL, 2)).toEqual(['platform releases', 'support promises']);
+  expect(row([PLATFORM, refused, OFFICE], 4)).toEqual([
+    'platform releases customers',
+    'support',
+    'office lease',
+  ]);
+});

@@ -1,5 +1,11 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Page, WebSocketRoute } from '@playwright/test';
+import examples from '../../../crates/wire/examples.json' with { type: 'json' };
 import type { AnyCall } from '../../src/board/checks';
+import type { Step } from '../../src/feeds/press';
+import { Feeds } from '../feeds/feeds';
 import type {
   Choices,
   Follows,
@@ -42,14 +48,22 @@ export class Server {
   mostRows = 50;
   /** The posts in the subscription `following`. */
   following: number[] = [];
+  /** The topics in it. */
+  followedTopics: string[] = [];
   /** In a subscription that she has made in a terminal. */
   elsewhere: Partial<Follows> | null = null;
+  /** Those with a name. */
+  readonly feeds = new Feeds();
   /** By the number of the post. */
   readonly ranks = new Map<number, number>();
+  /** Who is found by the beginning of a name. */
+  members: string[] = [];
   /** Of every author. */
   talksWith: TalksWith | null = null;
   /** Instead of `welcome`. */
   refusal: Refusal | null = null;
+  /** Instead of any rows. */
+  givesNoRows: Refusal | null = null;
   /** Instead of storing anything. */
   takesNothing: Refusal | null = null;
   /** The hashes of what has gone up. The kinds are no matter here. */
@@ -62,6 +76,8 @@ export class Server {
   onCall: (call: AnyCall) => boolean | Promise<boolean> = () => true;
   /** False: the answer gets lost on the way. */
   onAnswer: (call: AnyCall) => boolean = () => true;
+  /** This page alone finds no way to it. */
+  away: Page | null = null;
   private lines: Line[] = [];
 
   constructor(private readonly swarm = 'atlas') {}
@@ -73,6 +89,7 @@ export class Server {
 
   async open(page: Page): Promise<void> {
     await page.routeWebSocket(`**/s/${this.swarm}/socket`, (route) => {
+      if (this.away === page) return void route.close();
       const line: Line = { route, name: '' };
       route.onClose(() => {
         this.lines = this.lines.filter((other) => other !== line);
@@ -169,14 +186,20 @@ export class Server {
       case 'watch':
         return { type: 'watching' };
       case 'feed': {
-        const { before } = call;
-        const all = this.rowsOf(call.source).filter(({ item }) => item < (before ?? Infinity));
+        const { before, source, words } = call;
+        if (this.givesNoRows) return this.givesNoRows;
+        if (source.type === 'subscription' && !this.subscriptions()[source.name])
+          return { code: 'subscription_gone', name: source.name };
+        const sought = words?.toLowerCase().split(/\s+/) ?? [];
+        const all = this.rowsOf(source)
+          .filter(({ item }) => item < (before ?? Infinity))
+          .filter(({ body }) => sought.every((word) => body.toLowerCase().includes(word)));
         const rows = all.slice(-this.mostRows).reverse();
         return {
           type: 'feed',
           rows: rows.map((item) => this.row(item)),
           next: all.length > rows.length ? (rows.at(-1)?.item ?? null) : null,
-          talks_with: call.source.type === 'author' ? this.talksWith : null,
+          talks_with: source.type === 'author' ? this.talksWith : null,
         };
       }
       case 'read': {
@@ -200,11 +223,20 @@ export class Server {
       case 'post': {
         if (this.takesNothing) return this.takesNothing;
         const topics = [...call.topics, ...call.new_topics];
-        const item = this.store(name, null, call.title, topics);
+        // The real one also compares the files, and after ten minutes it is another post.
+        const known = this.items.findLast(
+          ({ author, kind, body, topics: others }) =>
+            author === name &&
+            kind.type === 'post' &&
+            kind.title === call.title &&
+            body === call.body &&
+            others.join() === topics.join(),
+        );
+        const item = known ?? this.store(name, null, call.title, topics);
         item.body = call.body;
         const { item: number, posted_at } = item;
         const names = { new_topics: [], told: [], unknown_mentions: [] };
-        return { type: 'posted', item: number, posted_at, new: true, ...names };
+        return { type: 'posted', item: number, posted_at, new: !known, ...names };
       }
       case 'comment': {
         if (this.takesNothing) return this.takesNothing;
@@ -253,6 +285,12 @@ export class Server {
           })),
         };
       case 'subscribe':
+        if (call.name !== 'following') return this.held('subscribed', call);
+        if (
+          this.followedTopics.length + this.following.length >=
+          examples.limits.subscription_max_parts
+        )
+          return { code: 'invalid', field: 'subscription', problem: 'too_many' };
         this.following.push(...call.add.posts);
         return {
           type: 'subscribed',
@@ -261,6 +299,7 @@ export class Server {
           unknown_authors: [],
         };
       case 'unsubscribe': {
+        if (call.name !== 'following') return this.held('unsubscribed', call);
         const { remove } = call;
         this.following = this.following.filter(
           (post) => remove.type === 'parts' && !remove.posts.includes(post),
@@ -271,30 +310,54 @@ export class Server {
         const topics = this.topics();
         return { type: 'topics', topics, total: topics.length };
       }
+      case 'names':
+        return { type: 'names', names: this.members.filter((name) => name.startsWith(call.start)) };
+      case 'swap':
+        return { type: 'swapped' };
       case 'swarm':
         return { type: 'swarm', names: 1, recent_names: [this.name] };
     }
-    throw new Error(call.type);
+  }
+
+  private held(type: string, call: Step): object {
+    const holds = this.feeds.answer(call);
+    if (holds && 'code' in holds) return holds;
+    return {
+      type,
+      holds,
+      ...(type === 'subscribed' && { unused_topics: [], unknown_authors: [] }),
+    };
   }
 
   private subscriptions(): Record<string, Follows> {
     const following = this.follows();
     return {
-      ...(this.following.length && { following }),
+      ...(this.following.length + this.followedTopics.length && { following }),
+      ...Object.fromEntries(this.feeds),
       ...(this.elsewhere && { terminal: { ...following, posts: [], ...this.elsewhere } }),
     };
   }
 
   private follows(): Follows {
-    return { topics: [], authors: [], posts: [...this.following], everything: false };
+    const topics = [...this.followedTopics];
+    return { topics, authors: [], posts: [...this.following], everything: false };
   }
 
   private rowsOf(source: Source | Choices): Item[] {
     switch (source.type) {
       case 'choices':
         return this.items.filter(
-          ({ kind }) => kind.type === 'comment' && source.posts.includes(kind.on),
+          ({ kind, topics, author }) =>
+            source.everything ||
+            source.authors.includes(author) ||
+            (kind.type === 'comment'
+              ? source.posts.includes(kind.on)
+              : topics.some((name) => source.topics.includes(name))),
         );
+      case 'subscription': {
+        const holds = this.subscriptions()[source.name];
+        return holds ? this.rowsOf({ type: 'choices', ...holds }) : [];
+      }
       case 'swarm':
         return this.items.filter(({ kind }) => kind.type === 'post');
       case 'inbox':

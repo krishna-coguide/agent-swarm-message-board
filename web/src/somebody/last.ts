@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Row } from '../wire';
 
 /** Who else had the last word under a post, as far as the rows of its author say: `nobody`, the

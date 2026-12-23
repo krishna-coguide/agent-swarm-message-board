@@ -1,5 +1,8 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { SvelteSet } from 'svelte/reactivity';
-import { keyOf, swarms } from '../remembered';
+import { dropPointers, keyOf, swarms } from '../remembered';
 import type { Source } from '../wire';
 import type { DraftFile, Sent } from './board';
 import {
@@ -18,7 +21,7 @@ import {
   word,
   wordOf,
 } from './checks';
-import type { Letter } from './delivery';
+import { type Letter, LONG_AGO } from './delivery';
 import type { Mark } from './named';
 import type { Remark } from './place';
 
@@ -78,9 +81,25 @@ export const isNewer = (row: Mark, mark: Mark) =>
 
 const markOf = ({ item, posted_at }: Mark): Mark => ({ item, posted_at });
 
+/** Of the feed that has no name yet. Not under `draft/`: whatever stands there without a number is a New
+ * post. */
+export const sentenceKey = (swarm: string, name: string) => keyOf(swarm, name, 'sentence');
+
 const MARKS_MAX = 2_000;
 
 const isMark = object<Mark>({ item: isCount, posted_at: isCount });
+
+/** When she last looked at a feed of hers, in ms by the clock here. `made`: never since she made it in
+ * this browser. Null: this browser does not know. */
+type Looked = number | 'made' | null;
+export type Opened = Mark & { looked: Looked };
+const isLooked = (value: unknown): value is Looked =>
+  value === null || value === 'made' || isCount(value);
+const isOpened = object<Opened>({ item: isCount, posted_at: isCount, looked: isLooked });
+const wholeOpened = (opened: Fields): Fields => ({
+  ...opened,
+  looked: isLooked(opened.looked) ? opened.looked : null,
+});
 const isRemark = wordOf<Remark>({
   photo_may_tell: true,
   film_may_tell: true,
@@ -147,6 +166,8 @@ export class Kept {
   private isClosed = false;
   /** The keys of the texts that this browser has no room for. */
   private readonly unkept = new SvelteSet<string>();
+  /** `from` of the letters among them. */
+  private readonly unkeptFrom = new Map<string, string | null>();
 
   constructor(
     private readonly swarm: string,
@@ -178,6 +199,11 @@ export class Kept {
       .some((key) => ids.every((id) => key !== this.key(`sent/${id}`)));
   }
 
+  /** She has begun a feed that has no name yet. Also one that this page cannot read. */
+  hasSentence(): boolean {
+    return localStorage.getItem(sentenceKey(this.swarm, this.name)) !== null;
+  }
+
   /** The oldest first. */
   letters(): Letter[] {
     const start = this.key('sent/');
@@ -195,11 +221,26 @@ export class Kept {
 
   /** Before the text goes out, or a crash in between would lose it. */
   keepLetter(letter: Letter): void {
-    this.keepText(this.key(`sent/${letter.id}`), letter);
+    const key = this.key(`sent/${letter.id}`);
+    this.keepText(key, letter);
+    if (this.unkept.has(key)) this.unkeptFrom.set(letter.id, letter.from);
+    else this.unkeptFrom.delete(letter.id);
   }
 
-  dropLetter({ id }: Letter): void {
+  /** The swarm has closed, and no board is there that would know it. */
+  closed(): void {
+    for (const letter of this.letters())
+      if (!letter.refusal) this.keepLetter({ ...letter, at: LONG_AGO });
+  }
+
+  /** With the last letter of a New post that was begun while no swarm was open nobody has to know any more
+   * whose that was. */
+  dropLetter({ id, from }: Letter): void {
     this.dropText(this.key(`sent/${id}`));
+    this.unkeptFrom.delete(id);
+    if (from === null) return;
+    const others = [...this.unkeptFrom.values(), ...this.letters().map((letter) => letter.from)];
+    if (!others.includes(from)) dropPointers(from);
   }
 
   /** False once another tab has sent the text, taken it back or thrown it away, or she has signed out
@@ -207,6 +248,12 @@ export class Kept {
   holds(letter: Letter): boolean {
     const key = this.key(`sent/${letter.id}`);
     return this.unkept.has(key) || read(key, isLetter, wholeLetter)?.at === letter.at;
+  }
+
+  /** Another tab has seen the text stored, has taken it back or thrown it away. */
+  isGone({ id }: Letter): boolean {
+    const key = this.key(`sent/${id}`);
+    return !this.unkept.has(key) && localStorage.getItem(key) === null && this.isHere();
   }
 
   /** A refused text goes out once more. Null if it is no longer here to be sent. It is written over
@@ -232,7 +279,13 @@ export class Kept {
   }
 
   draft(on: Mark | null): Text | null {
-    return read(this.draftKey(on), isText, wholeText);
+    return textIn(localStorage.getItem(this.draftKey(on)));
+  }
+
+  /** What another tab has just written of this text, also if it is written over by now. Null if the text
+   * is gone since. */
+  heard(on: Mark | null, { key, newValue }: StorageEvent): Text | null {
+    return key === this.draftKey(on) && this.draft(on) ? textIn(newValue) : null;
   }
 
   /** What another tab has made of this text since: nothing if it was sent or thrown away there. Null
@@ -240,11 +293,7 @@ export class Kept {
   newer(on: Mark | null, than: Text): Text | null {
     const key = this.draftKey(on);
     if (this.isClosed || this.unkept.has(key)) return null;
-    if (localStorage.getItem(key) === null) {
-      // Signing out drops the name too, as clearing the storage does, and that empties no text.
-      const isHere = swarms().some(({ swarm, name }) => swarm === this.swarm && name === this.name);
-      return isHere && !isEmpty(than) ? NOTHING : null;
-    }
+    if (localStorage.getItem(key) === null) return this.isHere() && !isEmpty(than) ? NOTHING : null;
     const text = this.draft(on);
     if (!text || text.changedAt < than.changedAt) return null;
     return JSON.stringify(text) === JSON.stringify(than) ? null : text;
@@ -327,12 +376,12 @@ export class Kept {
 
   /** The newest row when the list was last opened, for the inbox the reader's own last word when
    * this browser began with it. Null if it never was. */
-  lastOpened(source: Source): Mark | null {
-    return read(this.openedKey(source), isMark);
+  lastOpened(source: Source): Opened | null {
+    return read(this.openedKey(source), isOpened, wholeOpened);
   }
 
-  keepOpened(source: Source, newest: Mark): void {
-    this.write(this.openedKey(source), markOf(newest));
+  keepOpened(source: Source, newest: Mark, looked = this.lastOpened(source)?.looked): void {
+    this.write(this.openedKey(source), { ...markOf(newest), ...(looked && { looked }) });
   }
 
   /** Also when another tab has written some. */
@@ -340,6 +389,11 @@ export class Kept {
     const marks = read(this.key('read'), isMarks) ?? [];
     this.marks = new Map(marks.map(({ item, posted_at }) => [item, posted_at]));
     this.oldestMark = marks.at(-1)?.item ?? 0;
+  }
+
+  /** Signing out drops the name too, as clearing the storage does, and that decides about no text. */
+  private isHere(): boolean {
+    return swarms().some(({ swarm, name }) => swarm === this.swarm && name === this.name);
   }
 
   private keepText(key: string, text: Text | Letter): void {
@@ -377,6 +431,16 @@ export class Kept {
   }
 }
 
+/** Two tabs have written at the same moment. The words are those of the later text, but only the tab
+ * that sends a file up knows its hash, and the size that goes with it. */
+export const joinedWith = (earlier: Text, later: Text): Text => ({
+  ...later,
+  files: later.files.map((file) => {
+    const known = earlier.files.find((other) => other.name === file.name && other.file !== '');
+    return file.file === '' && known ? known : file;
+  }),
+});
+
 /** Rises also if the clock is set back, or the tabs would not know which text is the last. */
 export const laterThan = (before: number) => Math.max(Date.now(), before + 1);
 
@@ -410,13 +474,18 @@ function wholeLetter(letter: Fields): Fields {
   return { ...LETTER, written: letter.at, ...letter, call: wholeFiles(whole) };
 }
 
-export function read<T>(
-  key: string,
+const textIn = (kept: string | null) => parse(kept, isText, wholeText);
+
+const read = <T>(key: string, check: Check<T>, whole?: (value: Fields) => Fields) =>
+  parse(localStorage.getItem(key), check, whole);
+
+export function parse<T>(
+  text: string | null,
   check: Check<T>,
   whole: (value: Fields) => Fields = (value) => value,
 ): T | null {
   try {
-    const kept: unknown = JSON.parse(localStorage.getItem(key) ?? 'null');
+    const kept: unknown = JSON.parse(text ?? 'null');
     const value = isObject(kept) && !Array.isArray(kept) ? whole(kept) : kept;
     return check(value) ? value : null;
   } catch {

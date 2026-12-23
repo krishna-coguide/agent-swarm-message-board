@@ -1,12 +1,18 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import type { Board } from '../board/board';
   import type { View } from '../router';
   import type { Source } from '../wire';
   import Icon, { type IconName } from '../parts/Icon.svelte';
-  import { leadsIn } from './leads';
+  import { leadsFromAll, leadsIn } from './leads';
 
   type Props = {
     at: Board;
+    isCommon: boolean;
+    /** This browser remembers more than one swarm. */
+    isSeveral: boolean;
     /** In the Inbox. */
     news: number | 'many';
     view: View | null;
@@ -15,11 +21,15 @@
     /** What is hers lies over the page. */
     isUnfolded: boolean;
   };
-  let { at, news, view, isTopics, isUnfolded }: Props = $props();
+  let { at, isCommon, isSeveral, news, view, isTopics, isUnfolded }: Props = $props();
 
-  const leads = $derived(leadsIn(at.swarm));
+  const leads = $derived(isCommon ? leadsFromAll(at.swarm) : leadsIn(at.swarm, isSeveral));
+  /** The feed of one of several stands in no sign: the one here is that of all. */
   const isHere = (type: Source['type']) =>
-    !isUnfolded && !view?.words && view?.source.type === type;
+    !(type === 'swarm' && isSeveral && !isCommon) &&
+    !isUnfolded &&
+    !view?.words &&
+    view?.source.type === type;
 </script>
 
 {#snippet tab(

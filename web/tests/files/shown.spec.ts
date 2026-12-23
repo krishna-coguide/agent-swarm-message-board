@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { expect, type Page, test as base } from '@playwright/test';
 import { lengthOf } from '../../src/files/length';
 import { addressOf, comesByItself, type Shown, sizeOf } from '../../src/files/shown';
@@ -322,6 +325,8 @@ test('a file is taken back only on purpose, and the page says what the server ha
   const offer = large.getByRole('button', { name: 'Take back c.png' });
   await offer.focus();
   await page.keyboard.press('Enter');
+  // A button that has just come takes no press yet.
+  await large.getByRole('button', { name: 'Keep' }).click({ trial: true });
   await page.keyboard.press('Enter');
   await expect(offer).toBeFocused();
   await page.keyboard.press('Enter');

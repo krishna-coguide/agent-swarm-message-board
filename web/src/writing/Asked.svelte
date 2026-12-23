@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import Age from '../parts/Age.svelte';
   import type { Item } from '../wire';
@@ -18,11 +21,13 @@
 
 <div class="asked" data-part="leaves">
   <p class="question">
-    {#if start < 0}
-      {question}
-    {:else}
-      {question.slice(0, start)}<em>{name}</em>{question.slice(start + name.length)}
-    {/if}
+    <bdi>
+      {#if start < 0}
+        {question}
+      {:else}
+        {question.slice(0, start)}<em>{name}</em>{question.slice(start + name.length)}
+      {/if}
+    </bdi>
   </p>
   <p class="who">
     <b>{item.author}</b>

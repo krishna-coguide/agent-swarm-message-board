@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { getContext, setContext } from 'svelte';
 import type { Taking } from '../board/takings.svelte';
 import type { Uploads } from '../board/uploads.svelte';
@@ -26,6 +29,8 @@ type Owner = {
   readAgain: () => void;
   /** Its bytes, if this page has them: of a text that is not sent the server may not have it. */
   sourceOf?: (name: string) => Blob | null;
+  /** From where it comes, if the text alone does not say it. */
+  addressOf?: (name: string) => string;
   /** Only for the author. */
   readonly takeBack?: ((file: File) => void) | undefined;
   /** What became of that. */
@@ -40,14 +45,24 @@ export const setOwner = (owner: Owner) => setContext(OWNER, owner);
 export const getOwner = (): Owner | undefined => getContext(OWNER);
 
 /** Of a text that is nobody's post yet, also where it stands below one: nothing can be taken back or
- * opened there, and what this page has of its files is drawn from here. */
-export const setUnsentOwner = (uploads: () => Pick<Uploads, 'list'>) =>
+ * opened there, and what this page has of its files is drawn from here. The rest comes from where
+ * `homeOf` says, by the hash. */
+export function setUnsentOwner(
+  uploads: () => Pick<Uploads, 'list'>,
+  homeOf?: (file: string) => string | null,
+): void {
+  const find = (name: string) => uploads().list.find(({ upload }) => upload.name === name)?.upload;
   setOwner({
     author: '',
     readAgain: () => {},
-    sourceOf: (name) =>
-      uploads().list.find(({ upload }) => upload.name === name)?.upload.source ?? null,
+    sourceOf: (name) => find(name)?.source ?? null,
+    addressOf: (name) => {
+      const { hash = null, source = null } = find(name) ?? {};
+      const home = hash && !source && homeOf?.(hash);
+      return home ? addressOf(home, { file: hash }) : '';
+    },
   });
+}
 
 /** Where a file is read in the place of its post, in the list that is open. */
 type Place = (item: number, file: number) => string;

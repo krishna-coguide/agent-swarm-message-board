@@ -1,3 +1,7 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { later } from '../press';
 import { numberOf } from '../window/dana';
 import { expect, test } from './poster';
 
@@ -69,6 +73,28 @@ test('without a topic Ctrl Enter leads to where one is missing', async ({ poster
   await poster.text.press('Control+Enter');
   await expect(poster.page.getByRole('combobox', { name: 'Topic' })).toBeFocused();
   expect(await poster.sent()).toEqual([]);
+});
+
+test('a letter that no topic can have falls out with a word, and Post still posts', async ({
+  poster,
+}) => {
+  const { page } = poster;
+  const words = 'a to z, 0 to 9 and -, nothing else.';
+  await poster.open();
+  await poster.write(TITLE, 'March');
+  await poster.button('Topic').click();
+  await poster.says('Add a topic');
+  await page.keyboard.type('#gr\u00fc');
+  await poster.says(words);
+  await page.keyboard.type('o');
+  await poster.says('Add a topic');
+  await expect(page.getByRole('combobox', { name: 'Topic' })).toHaveValue('gro');
+  await page.keyboard.press('Enter');
+  await poster.button('Topic').click();
+  await page.keyboard.type('\u00fc');
+  await poster.says(words);
+  await poster.post.click();
+  expect((await poster.sent()).map(({ topics }) => topics)).toEqual([['gro']]);
 });
 
 test('a typed topic is never left out in silence', async ({ poster }) => {
@@ -225,13 +251,12 @@ test('a topic is called empty only if nobody has spoken in it', async ({ poster 
 test('a post that asks her nothing only offers its topics', async ({ poster }) => {
   await poster.open(OTHER);
   await expect(poster.button('Write about this')).toBeHidden();
+  await poster.write(TITLE, '', 'design');
+  await poster.says('Tell somebody with @');
   await poster.button('Topic').click();
   const offered = poster.page.locator('.behind button');
   await expect(offered.first()).toHaveText('requests');
   await expect(offered.nth(1)).toHaveText('customers');
-  await poster.page.keyboard.press('Escape');
-  await poster.write(TITLE, '', 'design');
-  await poster.says('Tell somebody with @');
 });
 
 test('a post without an answer is locked, and Retry sends the same once more', async ({
@@ -246,7 +271,10 @@ test('a post without an answer is locked, and Retry sends the same once more', a
   await expect(poster.text).toHaveValue(' It stays  as it is. ');
   await expect(poster.text).not.toBeEditable();
   await expect(poster.title).not.toBeEditable();
+  await poster.meets('stored');
+  await later(poster.page);
   await poster.button('Retry').click();
+  await expect(poster.page.getByText('Posted.')).toBeVisible();
   // The board repeats it. A second `send` would be a second post.
   expect(await poster.sent()).toEqual([
     {
@@ -271,6 +299,7 @@ test('a refused post can be mended, and no word is lost', async ({ poster }) => 
   await poster.page.keyboard.type(' Two.');
   await expect(poster.text).toHaveValue('One. Two.');
   await poster.meets('stored');
+  await later(poster.page);
   await poster.post.click();
   expect((await poster.sent()).map(({ title, body }) => [title, body])).toEqual([
     [TITLE, 'One.'],
@@ -320,6 +349,7 @@ test('the second half of a press on Post does not take back what waits', async (
   await poster.post.dblclick();
   await poster.says('Everybody waits until');
   await expect(poster.text).not.toBeEditable();
+  await later(poster.page);
   await poster.button('Take back').click();
   await expect(poster.text).toBeEditable();
 });
@@ -336,9 +366,11 @@ test('one press answers which topic was meant, for each of them', async ({ poste
     window.board.draft(null).body = 'Another text.';
   });
   await poster.meets(near('refundz', 'refunds'));
+  await later(poster.page);
   await poster.button('Post in #payments').click();
   await poster.says('Did you mean #refunds?');
   await poster.meets('stored');
+  await later(poster.page);
   await poster.button('Post in #refundz').click();
   const words = { type: 'post', title: TITLE, body: 'Text.', files: [] };
   expect(await poster.sent()).toEqual([
@@ -414,13 +446,48 @@ test('what is thrown away comes back whole', async ({ poster }) => {
   await poster.write(TITLE, 'March is', 'design');
   await poster.page.getByRole('link', { name: 'Feed' }).click();
   await poster.page.goBack();
-  await poster.button('Throw it away').click();
+  // Held down, it goes on into the title, from there into the text, and makes lines.
+  await poster.button('Throw it away').focus();
+  await poster.page.keyboard.down('Enter');
+  await expect(poster.title).toBeFocused();
   await expect(poster.title).toHaveValue('');
-  await expect(poster.text).toHaveValue('');
+  await poster.page.keyboard.down('Enter');
+  await expect(poster.text).toBeFocused();
+  await poster.page.keyboard.down('Enter');
+  await poster.page.keyboard.up('Enter');
+  await expect(poster.text).toHaveValue('\n');
   await poster.button('Bring it back').click();
   await expect(poster.title).toHaveValue(TITLE);
   await expect(poster.text).toHaveValue('March is');
   await expect(poster.button('Take #design away')).toBeVisible();
+
+  await poster.page.getByRole('link', { name: 'Feed' }).click();
+  await poster.page.goBack();
+  await poster.button('Throw it away').click();
+  await poster.page.evaluate(() => (window.board.takesFiles = false));
+  await poster.text.evaluate((field) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File(['x'], 'plot.png', { type: 'image/png' }));
+    field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true }));
+  });
+  await poster.says('This server takes no files.');
+  await expect(poster.button('Bring it back')).toBeVisible();
+  await poster.add('accounts');
+  await expect(poster.button('Bring it back')).toBeHidden();
+});
+
+test('with a topic taken away she goes on in the text, by mouse and by keyboard', async ({
+  poster,
+}) => {
+  await poster.open();
+  await poster.write(TITLE, 'March', 'design', 'accounts');
+  await poster.text.focus();
+  await poster.button('Take #design away').click();
+  await poster.page.keyboard.type(' is');
+  await poster.button('Take #accounts away').press('Enter');
+  await expect(poster.button('Take #accounts away')).toBeHidden();
+  await poster.page.keyboard.type(' fine');
+  await expect(poster.text).toHaveValue('March is fine');
 });
 
 test('one undo takes back a run of typing', async ({ poster }) => {

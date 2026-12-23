@@ -1,6 +1,17 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { untrack } from 'svelte';
 import { createSubscriber, SvelteMap } from 'svelte/reactivity';
-import { forget, onRemembered, type Remembered, swarms } from '../remembered';
+import {
+  clearLeft,
+  forget,
+  hasLeft,
+  onRemembered,
+  refusedSince,
+  type Remembered,
+  swarms,
+} from '../remembered';
 import { Anywhere, LivePlaceless } from './anywhere.svelte';
 import { apart } from './apart.svelte';
 import { LiveBest } from './best.svelte';
@@ -12,11 +23,11 @@ import { Kept } from './kept';
 import type { LiveList } from './list.svelte';
 import { type Merged, Merger, type Part, type Placed } from './merged';
 import { isInside, Presence } from './presence.svelte';
-import { LiveSession, unkeptIn } from './session.svelte';
+import { isTooOld, LiveSession, unkeptIn } from './session.svelte';
 import { Registry } from './shared';
 import { type Stake, stakeIn } from './stake';
 import { Uploads } from './uploads.svelte';
-import { wordsOf } from './words';
+import { latestFirst, type Timed, wordsAnywhere, wordsOf } from './words';
 import type { BringBack } from './writing.svelte';
 
 type Everywhere = { type: 'swarm' } | { type: 'inbox' };
@@ -26,7 +37,9 @@ export class LiveTogether implements Together {
   private readonly sessions = new SvelteMap<string, LiveSession>();
   private readonly lists = new Registry<LiveMergedList>();
   private order: LiveBest | null = null;
-  private readonly anywhere = new Anywhere();
+  private readonly anywhere = new Anywhere((id) =>
+    this.known.some(({ mine }) => mine?.unsettled.some(({ from }) => from === id)),
+  );
   readonly draft: LivePlaceless = apart(
     () => new LivePlaceless(this.anywhere, () => this.uploads.follow()),
   );
@@ -53,16 +66,16 @@ export class LiveTogether implements Together {
   );
   private readonly inside = $derived(this.known.filter(isInside));
   readonly boards = $derived(this.known.flatMap(({ board }) => board ?? []));
+  readonly isTooOld = $derived(this.known.some(({ refusal }) => isTooOld(refusal)));
   readonly silent = $derived.by(() => {
     // Whoever comes in at the door is remembered from then on.
     void this.boards;
-    return swarms().flatMap(({ swarm, name }) => {
-      const session = this.sessions.get(swarm);
-      const silence = session?.silence;
-      if (!silence) return [];
-      const isLastBegun = isEverySwarm([swarm]) && this.anywhere.isBegun;
-      const hasWords = isLastBegun || this.wordsIn(swarm).length > 0;
-      return [{ swarm, name, silence, hasWords }];
+    return swarms().flatMap(({ swarm }) => {
+      const silence = this.sessions.get(swarm)?.silence;
+      const who = this.whoIn(swarm);
+      if (!silence || !who) return [];
+      const since = silence.type === 'refused' ? refusedSince(who) : null;
+      return [{ ...who, silence, refusedSince: since, hasWords: this.wordsIn(swarm).length > 0 }];
     });
   });
 
@@ -81,10 +94,17 @@ export class LiveTogether implements Together {
           if (me !== undefined) this.giveBack({ swarm: gone, name: me });
           this.end(gone);
         }
-      if (swarm !== null && !isIn && name !== null) this.anywhere.handOn({ swarm, name });
+      if (swarm === null || isIn || name === null) return;
+      const left = { swarm, name };
+      if (hasLeft(left)) this.anywhere.leave(left);
+      clearLeft(left);
     });
     const { signal } = this.closed;
-    window.addEventListener('storage', () => this.look(), { signal });
+    const hear = (event: StorageEvent) => {
+      this.look();
+      this.draft.crossed(event);
+    };
+    window.addEventListener('storage', hear, { signal });
     // One that slept may not have heard of it.
     window.addEventListener('focus', () => this.look(), { signal });
     document.addEventListener('visibilitychange', () => this.look(), { signal });
@@ -170,7 +190,7 @@ export class LiveTogether implements Together {
     if (this.draft.place === who.swarm) this.uploads.goTo(null);
     this.giveBack(who);
     this.end(who.swarm);
-    this.anywhere.handOn(who);
+    this.anywhere.leave(who);
     forget(who);
     this.look();
   }
@@ -184,27 +204,72 @@ export class LiveTogether implements Together {
     this.look();
   }
 
-  stake(leaving: readonly string[]): { stake: Stake; files: readonly string[] } {
-    const isAll = isEverySwarm(leaving);
-    const staying = isAll ? [] : leaving.flatMap((swarm) => this.returningFrom(swarm));
+  stake(leaving: readonly string[]): ReturnType<Together['stake']> {
+    const who = leaving.flatMap((swarm) => this.whoIn(swarm) ?? []);
+    const staying = leaving
+      .flatMap((swarm) => this.returningFrom(swarm))
+      .filter((letter) => this.anywhere.keeps(letter, who));
     const stakes = leaving.map((swarm) => this.stakeOf(swarm, staying));
-    if (isAll && this.anywhere.isBegun) stakes.push('begun');
+    if (this.anywhere.loses(who)) stakes.push('begun');
     const stake = (['unconfirmed', 'begun'] as const).find((one) => stakes.includes(one));
-    const files = isAll ? [] : this.anywhere.onlyIn(leaving, this.uploads.bare, staying);
-    return { stake: stake ?? 'nothing', files };
+    const files = this.anywhere.onlyIn(leaving, this.uploads.bare, staying);
+    // A closed swarm takes none any more.
+    const open = leaving.filter((swarm) => !this.isClosed(swarm));
+    const hasFeed = open.some((swarm) => this.hasFeedIn(swarm));
+    const changed = open.flatMap((swarm) => this.sessions.get(swarm)?.mine?.presses.changed ?? []);
+    return {
+      stake: stake ?? 'nothing',
+      hasFeed,
+      changed: changed.filter((name, at) => changed.indexOf(name) === at),
+      files,
+    };
+  }
+
+  private hasFeedIn(swarm: string): boolean {
+    const who = this.whoIn(swarm);
+    const isUnkept = this.sessions.get(swarm)?.mine?.presses.hasUnkept ?? false;
+    return isUnkept || (who !== undefined && new Kept(who.swarm, who.name).hasSentence());
   }
 
   wordsIn(swarm: string): readonly Words[] {
     this.hearOthers();
-    const mine = this.sessions.get(swarm)?.mine;
-    if (mine) return mine.words;
     const who = this.whoIn(swarm);
-    return who ? wordsOf(new Kept(who.swarm, who.name)) : [];
+    const there =
+      this.sessions.get(swarm)?.mine?.words ?? (who ? wordsOf(new Kept(who.swarm, who.name)) : []);
+    return latestFirst(who ? [...there, ...this.begunAnywhere(who)] : there);
   }
 
-  /** Whoever is in here signs out, also if another tab has signed somebody else in since, or if the
-   * browser remembers nobody. */
-  private whoIn(swarm: string): Remembered | undefined {
+  forgetBytes(source: Blob): void {
+    this.uploads.forgetBytes(source);
+    for (const { mine } of this.known) mine?.forgetBytes(source);
+  }
+
+  /** What was begun while no swarm was open, and goes with this one. */
+  private begunAnywhere(who: Remembered): Timed[] {
+    // What is kept is not reactive, and whatever is written here changes this one too.
+    void this.draft.written;
+    const { list } = this.uploads;
+    return this.anywhere.goingWith(who).map((found) => {
+      // Of another one this page has no bytes.
+      const files = found.id === this.draft.id ? list : [];
+      return wordsAnywhere(
+        found,
+        ({ name }) => files.find(({ upload }) => upload.name === name)?.upload.source ?? null,
+      );
+    });
+  }
+
+  isPostToCome(id: string | null): boolean {
+    return swarms().some(({ swarm, name }) => {
+      // While the page is being built it has no line yet.
+      const session = this.sessions.get(swarm);
+      if (session && (session.mine || !isInside(session) || session.silence)) return false;
+      const letters = new Kept(swarm, name).letters();
+      return letters.some((letter) => (id ? letter.id === id : letter.from !== null));
+    });
+  }
+
+  whoIn(swarm: string): Remembered | undefined {
     const name = this.sessions.get(swarm)?.mine?.me;
     return name === undefined ? swarms().find((who) => who.swarm === swarm) : { swarm, name };
   }
@@ -226,7 +291,7 @@ export class LiveTogether implements Together {
     return who ? new Kept(who.swarm, who.name).returning() : [];
   }
 
-  /** She signs out there. They stay hers as long as she is in another swarm. */
+  /** She signs out there. They stay hers if she was in another one when she began them. */
   private giveBack(who: Remembered): void {
     const bringBack: BringBack = (letter, drop) => this.anywhere.bringBack(letter, true, who, drop);
     const mine = this.sessions.get(who.swarm)?.mine;
@@ -249,16 +314,25 @@ export class LiveTogether implements Together {
   get unkept(): Unkept {
     const words = this.anywhere.hasUnkept ? 'words' : null;
     const inEach = this.known.map((session) => this.unkeptOf(session));
-    const { place } = this.draft;
-    const isClosed = place !== null && this.isClosed(place);
-    const draft = isClosed ? inFiles(this.uploads.list.map(({ upload }) => upload)) : null;
-    return unkeptIn([...inEach, words, draft ?? this.uploads.unkept]);
+    return unkeptIn([...inEach, words, this.unkeptAnywhere]);
   }
 
-  /** A closed swarm gives no file back, so also one that it has got is only on this page. */
+  private get unkeptAnywhere(): Unkept {
+    // `unkeptOf` has counted it with the words of the swarm that it goes with.
+    const closed = this.known.filter(({ swarm }) => this.isClosed(swarm));
+    const going = closed.flatMap(({ swarm }) => this.whoIn(swarm) ?? []);
+    if (going.some((who) => this.anywhere.goingWith(who).some(({ id }) => id === this.draft.id)))
+      return null;
+    const { place } = this.draft;
+    if (place === null || !this.isClosed(place)) return this.uploads.unkept;
+    return inFiles(this.uploads.list.map(({ upload }) => upload));
+  }
+
+  /** A closed swarm gives no file back, so also one that it has got is only on this page. What was still
+   * going up there says nothing: it never ends. */
   private unkeptOf({ swarm, unkept }: LiveSession): Unkept {
     if (unkept === 'words' || !this.isClosed(swarm)) return unkept;
-    return inFiles(this.wordsIn(swarm).flatMap(({ files }) => files)) ?? unkept;
+    return inFiles(this.wordsIn(swarm).flatMap(({ files }) => files));
   }
 
   private isClosed(swarm: string): boolean {
@@ -266,9 +340,12 @@ export class LiveTogether implements Together {
     return typeof refusal === 'object' && refusal?.code === 'swarm_closed';
   }
 
-  get isOnItsWay(): boolean {
+  get isUnsettled(): boolean {
     const all = this.known.flatMap(({ writing }) => writing?.unsettled ?? []);
-    return all.some(({ state }) => state.type !== 'refused');
+    return (
+      all.some(({ state }) => state.type !== 'refused') ||
+      this.known.some(({ mine }) => mine && (mine.presses.isOnItsWay || mine.presses.hasOnlyHere))
+    );
   }
 
   get draftBoard(): LiveBoard | null {
@@ -279,7 +356,9 @@ export class LiveTogether implements Together {
 
   /** Another tab may have written it, posted it, or signed out. */
   private look(): void {
-    this.draft.look();
+    // The lines of files that are still being read may not go into another text of hers.
+    if (this.uploads.adding.length > 0) this.draft.catchUp();
+    else this.draft.look();
     this.bringFiles();
   }
 
@@ -323,9 +402,6 @@ function inFiles(files: readonly { readonly source: Blob | null }[]): Unkept {
   const { length } = files.filter(({ source }) => source);
   return length > 1 ? 'files' : length ? 'file' : null;
 }
-
-const isEverySwarm = (leaving: readonly string[]) =>
-  swarms().every(({ swarm }) => leaving.includes(swarm));
 
 class LiveMerged implements Merged<Held> {
   shown = $state.raw<readonly Placed<Held>[] | null>(null);

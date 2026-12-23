@@ -1,6 +1,10 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import { flushSync } from 'svelte';
   import { SEND_KEYS } from '../parts/keys';
+  import { ROWS } from '../window/rows';
 
   type Props = {
     /** Escape leads somewhere from here. */
@@ -81,7 +85,7 @@
       });
     }
 
-    const rows = [...document.querySelectorAll<HTMLElement>('a[data-item]')];
+    const rows = [...document.querySelectorAll<HTMLElement>(ROWS)];
     const at = rows.findIndex((row) => row.ariaCurrent);
     const row = rows[at];
     if (row) {

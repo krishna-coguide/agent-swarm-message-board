@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts" module>
   import type { Snippet } from 'svelte';
 
@@ -14,6 +17,7 @@
 
 <script lang="ts">
   import Icon from '../parts/Icon.svelte';
+  import { isForInput } from '../parts/keys';
 
   type Props = Pick<Finding, 'words' | 'hear'> &
     Partial<Finding> & {
@@ -44,14 +48,14 @@
 
   function hearKey(event: KeyboardEvent): void {
     press?.(event);
-    if (event.key !== 'Escape' || !onleave) return;
+    if (event.key !== 'Escape' || !onleave || isForInput(event)) return;
     event.preventDefault();
     onleave();
   }
 </script>
 
 <search>
-  <label>
+  <label class={{ leavable: onleave }}>
     <Icon name="search" size={17} />
     <input
       bind:this={field}
@@ -148,7 +152,7 @@
     right: 5px;
   }
 
-  label:has(+ .leave) {
+  label.leavable {
     padding-right: 34px;
   }
 
@@ -162,6 +166,11 @@
     box-shadow:
       0 0 0 1px var(--edge-strong),
       0 10px 30px #0004;
+
+    /* Nobody knows what is found. */
+    &:empty {
+      display: none;
+    }
   }
 
   :global([data-width='phone']) {

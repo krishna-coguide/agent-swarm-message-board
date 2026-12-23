@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! What a loop meets.
 
 use qualm_wire::{AGENT_MAX_CONNECTIONS, AGENT_MAX_ITEMS_AN_HOUR, Call, Limit, Refusal, SignIn};

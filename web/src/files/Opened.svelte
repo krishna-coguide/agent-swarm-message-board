@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
@@ -85,14 +88,14 @@
 <article bind:this={scroll}>
   <div class="way">
     <a class="up" href={back} onclick={(event) => pressBack(event, back)}>
-      <Icon name="back" /><span>{opened.title}</span>
+      <Icon name="back" /><bdi>{opened.title}</bdi>
     </a>
   </div>
   <h1 tabindex="-1" {@attach takeFocus}>
     {#if title === undefined && !isTooMuch}
       <span class="late">{unturned(file.name)}</span>
     {:else if title && !isTooMuch}
-      {#if isOpened}<Hidden text={title} />{:else}{unturned(title)}{/if}
+      {#if isOpened}<Hidden text={title} />{:else}<bdi>{unturned(title)}</bdi>{/if}
     {:else}
       {unturned(file.name)}
     {/if}
@@ -171,7 +174,7 @@
       color: var(--text-1);
     }
 
-    span {
+    bdi {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;

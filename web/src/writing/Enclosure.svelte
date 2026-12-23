@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script module lang="ts">
   const isOnTheWay = (state: UploadState) => state === 'waiting' || state === 'sending';
   const isKept = (state: UploadState) => isOnTheWay(state) || state === 'there';
@@ -21,7 +24,12 @@
     file: FileLine;
     upload: Pick<Upload, 'size' | 'sent' | 'source' | 'hash' | 'kind' | 'remarks'>;
     state: UploadState;
-    swarm: string;
+    /** The swarm from which it can be shown. */
+    home: string | null;
+    /** False: the text goes nowhere yet, so the file waits for nothing that would have to be said. */
+    isPlaced: boolean;
+    /** Another row stands below it. */
+    goesOn: boolean;
     /** It lies in what is selected. */
     isMarked: boolean;
     isLocked: boolean;
@@ -36,7 +44,9 @@
     file,
     upload,
     state: status,
-    swarm,
+    home,
+    isPlaced,
+    goesOn,
     isMarked,
     isLocked,
     isStuck,
@@ -45,7 +55,7 @@
     again,
   }: Props = $props();
 
-  const isOnItsWay = $derived(isOnTheWay(status));
+  const isOnItsWay = $derived(isPlaced && isOnTheWay(status));
   const isIn = $derived(isKept(status));
   const isPicture = $derived(file.words !== null);
   const size = $derived.by(() => {
@@ -139,8 +149,8 @@
       >
         {#if upload.source}
           <canvas {@attach draw(upload.source)}></canvas>
-        {:else if upload.hash}
-          <img src={addressOf(swarm, { file: upload.hash })} alt="" {@attach onGround(file.name)} />
+        {:else if upload.hash && home !== null}
+          <img src={addressOf(home, { file: upload.hash })} alt="" {@attach onGround(file.name)} />
         {/if}
         {@render way()}
       </div>
@@ -164,7 +174,7 @@
     <span class="actions">{@render actions()}</span>
     {@render way()}
   </div>
-  <div class="remarks">{@render remarks()}</div>
+  <div class={{ remarks: true, on: goesOn }}>{@render remarks()}</div>
 {/if}
 
 <style>
@@ -326,7 +336,7 @@
   .remarks:not(:empty) {
     margin: calc(6px - var(--file-below, 14px)) 0 14px;
 
-    &:has(+ :global(.between)) {
+    &.on {
       margin-bottom: var(--remarks-below, 26px);
     }
   }

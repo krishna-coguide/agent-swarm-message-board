@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import { whole } from '../window/whole';
   import type { Typing } from './typing.svelte';
@@ -13,11 +16,12 @@
 </script>
 
 <!-- Measured anew with each change. -->
-{#key [words, count, typing.away?.says, typing.canSearch]}
+{#key [words, count, typing.away?.says, typing.canSearch, typing.beside]}
   <div class="beside" {@attach whole}>
     {#if words && !typing.hits.length}
-      <span data-whole>No topic is called <b>{words}</b></span>
-      <span class="that">No topic is called that</span>
+      {const visibility = $derived(typing.isUnsure ? 'hidden' : null)}
+      <span data-whole style:visibility>No topic is called <b>{words}</b></span>
+      <span class="that" style:visibility>No topic is called that</span>
     {:else}
       <span class="count">{count}</span>
     {/if}
@@ -29,10 +33,22 @@
     {#if words && typing.canSearch}
       <button
         class={{ posts: true, lit: typing.best === null }}
+        data-whole={typing.beside && 'last'}
         onpointerdown={stay}
         onclick={() => typing.search()}
       >
         Search posts{#if typing.best === null}<kbd>↵</kbd>{/if}
+      </button>
+    {/if}
+    {#if typing.beside}
+      {const { beside } = $derived(typing)}
+      {const isLit = $derived(typing.best === beside)}
+      <button
+        class={{ old: true, lit: isLit }}
+        onpointerdown={stay}
+        onclick={() => beside && typing.open(beside)}
+      >
+        #{beside}{#if isLit}<kbd>↵</kbd>{/if}
       </button>
     {/if}
   </div>
@@ -94,6 +110,10 @@
 
   .away {
     padding: 0 8px 0 4px;
+  }
+
+  .old {
+    padding: 0 8px;
   }
 
   i {

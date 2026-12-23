@@ -1,7 +1,10 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { expect, test } from '@playwright/test';
 import { isNewer, Kept } from '../../src/board/kept';
 import { stakeIn } from '../../src/board/stake';
-import { forget, hasAnywhere, remember } from '../../src/remembered';
+import { clearLeft, forget, losesAnywhere, remember, swarms } from '../../src/remembered';
 
 const EMPTY = {
   title: '',
@@ -296,22 +299,50 @@ test('a post that belongs to no swarm goes with the last one, and only hers', ()
     { swarm: 'atlas', name: 'dana' },
     { swarm: 'support', name: 'dana' },
   ];
-  const begun = (owner: object, place: object | null = null) =>
-    JSON.stringify({ owner, place, homes: {}, text: { ...EMPTY, body: 'begun' } });
+  const begin = (id: string, ...names: string[]) => {
+    for (const who of names) localStorage.setItem(`of/${who}/anywhere/${id}`, '{}');
+    localStorage.setItem(`anywhere/${id}`, JSON.stringify({ text: { ...EMPTY, body: 'begun' } }));
+  };
   for (const who of [atlas, support]) remember(who);
-  localStorage.setItem('anywhere/a', begun(atlas, support));
-  localStorage.setItem('anywhere/b', begun({ swarm: 'atlas', name: 'moss' }));
-  localStorage.setItem('anywhere/d', begun({ swarm: 'atlas', name: 'heron' }));
+  begin('a', 'atlas/dana', 'support/dana');
+  begin('b', 'atlas/moss');
+  begin('d', 'atlas/heron');
+  localStorage.setItem('of/atlas/dana/anywhere/c', '{}');
   localStorage.setItem('anywhere/c', 'of a page that nobody knows');
+  expect(losesAnywhere([support])).toBe(false);
   // By the time of the answer somebody else is in.
   remember({ swarm: 'support', name: 'moss' });
   forget(support);
-  expect(JSON.parse(localStorage.getItem('anywhere/a') ?? '')).toMatchObject({ place: null });
-  expect(hasAnywhere()).toBe(true);
+  expect(Object.keys(localStorage).join()).not.toContain('support/dana');
+  expect(localStorage.getItem('anywhere/a')).not.toBeNull();
+  expect(losesAnywhere([atlas])).toBe(true);
   remember({ swarm: 'atlas', name: 'heron' });
   forget(atlas);
   const left = Object.keys(localStorage).filter((key) => key.startsWith('anywhere/'));
   expect(left).toEqual(['anywhere/b', 'anywhere/d']);
+});
+
+test('no room for another name: she has not signed out, and nothing of hers goes', () => {
+  const dana = { swarm: 'atlas', name: 'dana' };
+  remember(dana);
+  const draft = 'of/atlas/dana/draft/new';
+  localStorage.setItem(draft, 'hers');
+  const { setItem } = localStorage;
+  const prototype = Object.getPrototypeOf(localStorage);
+  prototype.setItem = () => {
+    throw new Error('full');
+  };
+  remember({ swarm: 'atlas', name: 'heron' });
+  expect(swarms()).toEqual([]);
+  clearLeft(dana);
+  expect(localStorage.getItem(draft)).toBe('hers');
+  prototype.setItem = setItem;
+  // She signs out, and another tab writes late, when somebody else is in already.
+  forget(dana);
+  remember({ swarm: 'atlas', name: 'heron' });
+  localStorage.setItem('of/atlas/dana/refused', '1');
+  clearLeft(dana);
+  expect(Object.keys(localStorage)).toEqual(['of/atlas/heron/in', 'name/atlas']);
 });
 
 test('signing out says what it would lose, in the browser or only on the page', () => {

@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
   import { prefersReducedMotion } from 'svelte/motion';
@@ -237,7 +240,9 @@
   <!-- It scrolls, and the line above stays. -->
   <div class="scroll">
     <div class="words" bind:this={words}>
-      <h1 tabindex="-1" bind:this={title}><WholeNames text={unturned(sent.kind.title)} /></h1>
+      <h1 tabindex="-1" bind:this={title}>
+        <bdi><WholeNames text={unturned(sent.kind.title)} /></bdi>
+      </h1>
       <p class="topics">
         {#each post.topics as topic (topic)}<span>#{topic}</span>{/each}
       </p>

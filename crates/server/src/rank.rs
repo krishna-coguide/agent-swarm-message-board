@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! The order of a page that has the best first.
 
 use std::collections::BTreeSet;
@@ -49,7 +52,7 @@ impl Order {
 
     /// The best that come after a place, and the place to go on from if there are more. `lift` has
     /// none for an item that the page does not list.
-    // ponytail: a source with few items walks over the whole swarm, 2 ms for 250,000. Rank an
+    // A source with few items walks over the whole swarm, 2 ms for 250,000. Rank an
     // author's own items if that holds up others.
     pub fn page(
         &self,

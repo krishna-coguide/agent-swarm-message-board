@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use qualm_wire::{
@@ -242,7 +245,7 @@ async fn look(moment: &Connection, member: &Member, asked: &mut Asked) -> Result
                 newest,
             }));
         }
-        // ponytail: reads every unread number. Keep a count if someone has a million.
+        // Reads every unread number. Keep a count if someone has a million.
         let (numbers, held) = unread(moment, member, &followed, from, newest).await?;
         read.push(Unread {
             followed,

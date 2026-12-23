@@ -1,5 +1,8 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { SvelteSet } from 'svelte/reactivity';
-import type { Row } from '../wire';
+import type { Follows, Row } from '../wire';
 import type { Calls } from './calls';
 import { answerChecks } from './checks';
 import type { Heard } from './connection';
@@ -32,6 +35,10 @@ export class Shared {
     readonly isRead: (item: Mark) => boolean,
     /** Reactive. The posts she follows. Null while nobody has said it, or needs to know. */
     readonly followed: () => readonly number[] | null = () => null,
+    /** What one of her feeds holds now. Null while nobody has said it. */
+    readonly partsOf: (feed: string) => Follows | 'gone' | null = () => null,
+    /** Until when it has heard everything, in ms: now, or the moment the line broke. */
+    readonly heardUntil: () => number = Date.now,
   ) {}
 
   /** The open discussion asks first: its answer is what somebody waits for. */

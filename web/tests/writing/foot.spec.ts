@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { expect, test } from '@playwright/test';
 import { canPost, type Facts, footOf } from '../../src/writing/foot';
 
@@ -5,11 +8,13 @@ const WRITTEN: Facts = {
   sent: null,
   isLeft: false,
   isThrownAway: false,
+  shut: null,
   isOffline: false,
   problem: null,
   isFileRefused: false,
   unfinished: null,
   topics: 1,
+  isPlaceOpen: false,
   told: ['sales-lead'],
   nobody: [],
   missed: [],
@@ -23,6 +28,7 @@ test('the foot says one thing at a time, and first what stops her', () => {
     [{ sent: { type: 'sending' } }, 'posting'],
     [{ isLeft: true }, 'left'],
     [{ isThrownAway: true }, 'thrown away'],
+    [{ shut: 'new key' }, 'shut'],
     [{ isOffline: true }, 'offline'],
     [{ problem: 'Too long.' }, 'problem'],
     [{ unfinished: 'rel' }, 'unfinished'],
@@ -43,16 +49,30 @@ test('the foot says one thing at a time, and first what stops her', () => {
 test('what became of a post is never said better than it is known', () => {
   const after = (sent: Facts['sent'], isOffline = false) => footOf({ ...WRITTEN, sent, isOffline });
   const signedOut = { code: 'key_changed' } as const;
-  expect(after({ type: 'waiting' }, true)).toMatchObject({ says: 'unconfirmed', canRetry: false });
+  expect(after({ type: 'waiting' }, true)).toMatchObject({ goesAgain: true, canRetry: false });
   expect(after({ type: 'unconfirmed', refusal: signedOut })).toEqual({
     says: 'unconfirmed',
     refusal: signedOut,
+    shut: null,
+    goesAgain: false,
     canRetry: true,
   });
-  expect(after({ type: 'unconfirmed', refusal: null }, true)).toMatchObject({ canRetry: false });
+  expect(after({ type: 'unconfirmed', refusal: null }, true)).toMatchObject({
+    goesAgain: false,
+    canRetry: false,
+  });
   const late = { code: 'over_limit', limit: 'items', seconds: 9 } as const;
   expect(after({ type: 'refused', refusal: { code: 'cannot_store' } }).says).toBe('refused');
   expect(after({ type: 'refused', refusal: late })).toMatchObject({ says: 'late', canRetry: true });
+  for (const sent of [
+    { type: 'refused', refusal: late },
+    { type: 'queued', limit: 'items', until: 9, isAgain: false },
+  ] as const)
+    expect(footOf({ ...WRITTEN, shut: 'new key', sent })).toEqual({
+      says: 'shut',
+      why: 'new key',
+      was: sent.type,
+    });
   // On its way without a connection it would no longer be known that it is not there.
   expect(after({ type: 'refused', refusal: late }, true)).toMatchObject({ canRetry: false });
   const near = { code: 'near_topic', topic: 'exports', near: NEAR } as const;

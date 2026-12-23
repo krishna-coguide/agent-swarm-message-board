@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import { tick } from 'svelte';
   import type { Board } from '../board/board';
@@ -8,7 +11,7 @@
 
   type Props = {
     board: Board;
-    source: Extract<Source, { name: string }> | { type: 'post'; item: number };
+    source: Extract<Source, { type: 'topic' | 'author' }> | { type: 'post'; item: number };
     /** Only a `word` right behind the name, a `button` beside it, or one that is `named` itself.
      * That of a post is always named, and says beside it what follows from it. */
     look?: 'word' | 'button' | 'named';
@@ -41,7 +44,7 @@
     if (!isFollowed) {
       const answer = await board.ask({ type: 'subscribe', name: 'following', add: part });
       const isFull = answer.type === 'refused' && answer.refusal.code === 'invalid';
-      if (isFull && board.following) full = fullOf(board.following, board.me);
+      if (isFull && board.following) full = fullOf(board.following, board);
       onfull?.(full);
       await tick();
       note?.scrollIntoView({ block: 'nearest' });

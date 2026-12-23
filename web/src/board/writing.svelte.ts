@@ -1,9 +1,12 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Refusal } from '../wire';
 import type { Draft, DraftFile, Queued, Sent } from './board';
 import type { Calls } from './calls';
 import { LIMITS } from './contract';
-import { Delivery, type Letter } from './delivery';
-import { isEmpty, type Kept, laterThan, NOTHING, type Text } from './kept';
+import { Delivery, type Letter, LONG_AGO } from './delivery';
+import { isEmpty, joinedWith, type Kept, laterThan, NOTHING, type Text } from './kept';
 import type { Mark } from './named';
 import type { Queue, Text as InQueue, Wait, Waits } from './queue';
 import { filesOf, type Uplink, type Uploads } from './uploads.svelte';
@@ -13,6 +16,9 @@ export type Shelf = {
   read(): Text | null;
   /** What another tab has made of it since. Null if there is nothing newer. */
   newer(than: Text): Text | null;
+  /** What another tab has just written of it, also if it is written over by now. Null if it is another
+   * text, or if this one was sent or thrown away since. */
+  heard(event: StorageEvent): Text | null;
   /** Null: nothing is left of it. */
   keep(text: Text | null): void;
 };
@@ -21,6 +27,8 @@ export type Shelf = {
  * write in only one of them, so whatever is later than the text here was written elsewhere. */
 export class LiveDraft implements Draft {
   private text = $state.raw<Text>(NOTHING);
+  /** It was written here, and no other tab has written since. */
+  private isOurs = false;
 
   constructor(
     private readonly shelf: Shelf,
@@ -34,8 +42,20 @@ export class LiveDraft implements Draft {
     const text = this.shelf.newer(this.text);
     if (!text) return false;
     this.text = text;
+    this.isOurs = false;
     this.arrived();
     return true;
+  }
+
+  /** Another tab has written before it heard of what was written here. Only then: files are known by
+   * their names, and later the same name can stand for another one. */
+  crossed(event: StorageEvent): void {
+    const heard = this.isOurs ? this.shelf.heard(event) : null;
+    // Only the later text is written once more, so two tabs never correct each other for ever.
+    if (!heard || heard.changedAt >= this.text.changedAt) return;
+    this.text = joinedWith(heard, this.text);
+    this.shelf.keep(this.text);
+    this.arrived();
   }
 
   get title(): string {
@@ -91,6 +111,9 @@ export class LiveDraft implements Draft {
   get awaitsPlace(): boolean {
     return this.text.awaitsPlace;
   }
+  set awaitsPlace(awaitsPlace: boolean) {
+    this.write({ awaitsPlace });
+  }
 
   get changedAt(): number | null {
     return this.text.changedAt || null;
@@ -103,6 +126,7 @@ export class LiveDraft implements Draft {
   /** Stands in the fields now, and is kept already. */
   show(text: Text): void {
     this.text = text;
+    this.isOurs = true;
   }
 
   /** Before anything is written. Answers as `look`. */
@@ -119,6 +143,7 @@ export class LiveDraft implements Draft {
     const text = { ...this.text, ...change, changedAt: isHers ? laterThan(changedAt) : changedAt };
     if (text.topics.length + text.new_topics.length > 0) text.awaitsPlace = false;
     this.text = isEmpty(text) ? { ...text, awaitsPlace: false, changedAt: 0 } : text;
+    this.isOurs = true;
     if (!isEmpty(text)) this.shelf.keep(text);
     else if (!wasEmpty) this.shelf.keep(null);
   }
@@ -288,7 +313,11 @@ export class LiveSent implements Sent, InQueue {
 
   /** Another tab has written. */
   look(): void {
-    if (this.known.type === 'refused' && !this.post.kept.holds(this.letter)) this.leave();
+    const { kept } = this.post;
+    if (this.known.type === 'stored') return;
+    // A refused one can also have gone out again there.
+    if (this.known.type === 'refused' ? !kept.holds(this.letter) : kept.isGone(this.letter))
+      this.leave();
   }
 
   /** The server has let somebody in again. */
@@ -297,7 +326,13 @@ export class LiveSent implements Sent, InQueue {
   }
 
   shutOut(refusal: Refusal): void {
-    if (this.known.type === 'sending') this.delivery.shutOut(refusal);
+    const { type } = this.known;
+    const isClosed =
+      refusal.code === 'swarm_closed' && (type === 'sending' || type === 'unconfirmed');
+    if (isClosed) this.letter.at = LONG_AGO;
+    // Nothing else would keep that while a file it needs is sent once more.
+    if (isClosed) this.hear(type === 'sending' ? this.known : { type: 'unconfirmed', refusal });
+    if (type === 'sending') this.delivery.shutOut(refusal);
   }
 
   /** What would show it is gone. A stored one needs nothing more. */
@@ -318,12 +353,15 @@ export class LiveSent implements Sent, InQueue {
 
   /** Nothing of it is on this page any more. */
   private leave(): void {
+    this.delivery.stop();
     this.post.queue.leave(this);
     this.post.forgetFiles(this);
     this.post.drop(this);
   }
 
   private hear(state: Known): void {
+    // Written back it would stand here again, or even go out.
+    if (state.type !== 'stored' && this.post.kept.isGone(this.letter)) return this.leave();
     this.known = state;
     if (state.type !== 'sending' && state.type !== 'stored') this.waited = null;
     if (state.type === 'refused' && state.refusal.code === 'files_missing') {

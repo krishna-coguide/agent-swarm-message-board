@@ -1,3 +1,6 @@
+/* Copyright 2026 Krishna Ayyalasomayajula, see NOTICE */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
 @font-face {
   font-family: 'Hanken Grotesk';
   src: url('./hanken-grotesk.woff2');
@@ -15,6 +18,13 @@
   font-family: 'Geist Mono';
   src: url('./geist-mono.woff2');
   font-weight: 100 900;
+}
+
+/* Only a page with a formula fetches it. */
+@font-face {
+  font-family: 'Latin Modern Math';
+  src: url('./latin-modern-math.woff2');
+  font-display: swap;
 }
 
 /* Day first, night second. Without `data-look` the system decides. */

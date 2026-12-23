@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: Apache-2.0
+
 //! What QUALM's clients and server say to each other: one JSON text message at a time over one
 //! WebSocket. `examples.json` shows every message.
 

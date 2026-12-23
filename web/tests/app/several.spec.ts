@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { expect, type Page, test as base } from '@playwright/test';
 import { changePassword, Server } from '../board/server';
 
@@ -48,7 +51,7 @@ const comments = ({ calls }: Server) => calls.filter(({ type }) => type === 'com
 const leaveLetter = (page: Page, minutes: number) =>
   page.addInitScript((minutes) => {
     if (localStorage.getItem('left')) return;
-    localStorage.setItem('left', '');
+    localStorage.setItem('left', 'yes');
     const at = Date.now() - minutes * 60_000;
     const call = { type: 'comment', to: 1, body: 'I can call them', files: [] };
     const letter = { id: 'one', call, on: { item: 1, posted_at: 1 }, by: 'dana', at, after: 1 };
@@ -83,6 +86,23 @@ test('after five minutes it waits for her, also in the swarm that is not open', 
   await expect(title(page)).toHaveText('Two in support');
   expect(comments(support)).toBe(0);
   expect(await isLeft(page)).toBe(true);
+});
+
+test('its swarm is closed when the page opens, and soon open again: an answer without a yes waits for her', async ({
+  page,
+  swarms: { support },
+}) => {
+  await leaveLetter(page, 1);
+  support.refusal = { code: 'swarm_closed' };
+  await page.goto('/');
+  await expect(lists(page).getByText('closed')).toBeVisible();
+  support.refusal = null;
+  await page.goto('/s/support/?item=1');
+  await expect(page.getByText('Not confirmed. Retrying is safe.')).toBeVisible();
+  expect(comments(support)).toBe(0);
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect.poll(() => isLeft(page)).toBe(false);
+  expect(comments(support)).toBe(1);
 });
 
 test('something is on its way in another swarm: closing the page asks', async ({
@@ -162,7 +182,7 @@ test("somebody else's cookie answers in the swarm that is not open: nothing is a
   await expect(title(page)).toHaveText('Two in platform');
   await expect.poll(() => knocks).toBe(1);
   await expect.poll(() => support.visitors).toBe(0);
-  await expect(lists(page).getByRole('link', { name: 'support', exact: true })).toBeVisible();
+  await expect(lists(page).getByRole('link', { name: 'support, signed out' })).toBeVisible();
   expect(support.calls).toEqual([]);
   expect(await page.evaluate(() => localStorage.getItem('name/support'))).toBe('dana');
 });
@@ -355,8 +375,9 @@ test('a post that waits goes out while she is in another swarm, and the page can
   support.takesNothing = { code: 'over_limit', limit: 'items', seconds: 60 };
   await page.getByRole('button', { name: 'Post to support' }).click();
   await expect(page.getByText(/posts by itself|post it/).first()).toBeVisible();
+  await expect(page.getByText('dana has posted 240 times in support this hour.')).toBeVisible();
   await leaveItToWait(page, support);
-  await expect(page.getByRole('region', { name: 'Feed' }).getByText('It waits')).toHaveCount(1);
+  await expect(page.getByRole('region', { name: 'support' }).getByText('It waits')).toHaveCount(1);
   await expect(page.getByText(/not posted yet/i)).toHaveCount(0);
 });
 

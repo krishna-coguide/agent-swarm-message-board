@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { expect, test } from '@playwright/test';
 import { Post } from '../src/markdown/post';
 import type { Inline } from '../src/markdown/tree';
@@ -19,11 +22,31 @@ const HONEST = {
   'a list of 5,000 numbers': Array.from({ length: 5_000 }, (_, at) => `${at + 1}. pack\n`).join(''),
   'nine long paragraphs in Hebrew':
     `${'\u05d4\u05d4\u05d7\u05d6\u05e8 \u05e2\u05dc 8812 refund, '.repeat(150)}\n\n`.repeat(9),
+  'a heart right before a long address': `\u2764\ufe0fhttps://example.com/${'a/'.repeat(300)}`,
   'a log under a heading': `Nightly run\n---\n\n${'copied one file\n\n'.repeat(3_500)}`,
 };
 
 test('honest posts are read whole', () => {
   for (const [name, body] of Object.entries(HONEST)) expect(isUnbroken(body), name).toBe(false);
+});
+
+test('the full stop behind a link stands behind it in each line, whichever way that runs', () => {
+  const lines = ['See [this](https://a.example).', '\u05d0 [\u05d1](https://a.example).'];
+  const inBox = { kind: 'link', sign: '.' };
+  const words = { kind: 'turning', children: [{ text: '\u05d1' }, { text: '.' }] };
+  const inWords = { kind: 'link', children: [words] };
+  for (const [body, links] of [
+    [lines.join('<br>'), [inBox, inWords]],
+    [lines.toReversed().join('<br>'), [inWords, inBox]],
+  ] as [string, object[]][]) {
+    const [paragraph] = read(body);
+    const [part] = paragraph && 'children' in paragraph ? (paragraph.children as Inline[]) : [];
+    const inlines = part?.kind === 'turning' ? part.children : [];
+    expect(inlines.filter(({ kind }) => kind === 'link')).toMatchObject(links);
+  }
+  // To a browser this semicolon is a letter, and here the only one that makes the line run its way.
+  const [list] = read('[\u05d0](https://a.example)\u061b [\u05d1](https://b.example).');
+  expect(JSON.stringify(list)).toContain('"text":"\u061b "');
 });
 
 test('only what can turn has a place of its own, and in one there is not too much', () => {

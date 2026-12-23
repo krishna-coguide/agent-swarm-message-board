@@ -1,7 +1,47 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Locator, Page } from '@playwright/test';
+import { later } from '../press';
 import { expect, numberOf, test } from './dana';
 
 const CHECKOUT = numberOf('Checkout failed');
+
+// In all three browsers: in WebKit the history has the state of the new entry later.
+test('on the phone Back takes away what lies on top, and the page under it stays', async ({
+  dana,
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await dana.open();
+  await page.getByRole('link', { name: /^Inbox/ }).click();
+  const heading = dana.list.getByRole('heading', { level: 1 });
+  await expect(heading).toHaveText('Inbox');
+  await page.getByRole('button', { name: /^dana, yours/ }).click();
+  await page.getByRole('button', { name: 'Let others into platform' }).click();
+  await expect(page.getByText('qualm join NAME')).toBeVisible();
+
+  await page.goBack();
+  await expect(page.getByText('qualm join NAME')).toBeHidden();
+  const hers = page.getByRole('region', { name: 'Yours' });
+  await expect(hers).toBeVisible();
+  await hers.getByRole('link', { name: /^releases/ }).click();
+  await expect(heading).toHaveText('releases');
+  await expect(hers).toHaveCount(0);
+
+  await page.goBack();
+  await expect(hers).toBeVisible();
+  await page.goBack();
+  await expect(hers).toHaveCount(0);
+  await expect(heading).toHaveText('Inbox');
+  await expect(page).toHaveURL(/\/inbox$/);
+
+  await page.goForward();
+  await expect(hers).toBeVisible();
+  await page.goForward();
+  await expect(heading).toHaveText('releases');
+  await expect(hers).toHaveCount(0);
+});
 
 // In all three browsers: what holds the page still differs in them.
 test('new posts wait until they are let in, and what is being read does not move', async ({
@@ -659,6 +699,7 @@ test('new comments she has pressed for are in sight, or the first of them from i
   await expect(dana.post.getByRole('article').last()).toBeInViewport({ ratio: 1 });
 
   await arrive(page, `It begins here.\n\n${'Yes.\n\n'.repeat(50)}`);
+  await later(page);
   await press(1);
   const last = dana.post.getByRole('article').last();
   const under = async () =>
@@ -772,6 +813,8 @@ test('what is new waits below hers and the offer to follow, moves neither, and c
   await expect(dana.post.getByRole('article').last()).toHaveAccessibleName(/not posted yet/);
 
   // With nothing of hers there what is new comes at the end of the talk again, above the offer.
+  // The comments take no press right after she has sent, and Playwright would scroll to try again.
+  await expect(dana.post.locator('.comments')).toHaveCSS('pointer-events', 'auto');
   await hers.getByRole('button', { name: 'Take back' }).click();
   await expect(hers).toHaveCount(0);
   await arrive(page, 'Yes.\n\n'.repeat(50));
@@ -974,6 +1017,10 @@ test.describe('by finger and by mouse', () => {
         const at = [x + width / 2, y + height / 2] as const;
         const press = () =>
           hand === 'mouse' ? page.mouse.click(...at) : page.touchscreen.tap(...at);
+        // A button that has just come takes no press yet.
+        const take = (name: string) =>
+          sent.first().getByRole('button', { name, exact: true }).click({ trial: true });
+        await take(name);
         // However slow the machine is, no time passes between the two.
         await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
         await press();
@@ -988,8 +1035,43 @@ test.describe('by finger and by mouse', () => {
         expect(at[1]).toBeGreaterThan(under.y);
         expect(at[1]).toBeLessThan(under.y + under.height);
 
-        await page.clock.runFor(500);
+        await take(isHers ? name : 'Throw it away');
+        await later(page);
         await press();
         await expect(sent).toHaveCount(0);
       });
 });
+
+for (const key of ['Enter', 'Space'])
+  test(`by ${key} a question takes no press as soon as it comes, nor a key held down, and then the next one`, async ({
+    dana,
+    page,
+  }) => {
+    // The first half second lasts until the test ends it, however slow the machine is.
+    await page.addInitScript(() => {
+      const { animate } = Element.prototype;
+      Element.prototype.animate = function (...how) {
+        const early = animate.apply(this, how);
+        early.pause();
+        addEventListener('later', () => early.finish());
+        return early;
+      };
+    });
+    await dana.open();
+    await page.getByRole('button', { name: 'Settings' }).click();
+    const row = page.getByRole('button', { name: /^Sign out/ });
+    const stay = page.getByRole('button', { name: 'Stay' });
+    await row.focus();
+    await page.keyboard.press(key);
+    await expect(stay).toBeFocused();
+    await page.keyboard.press(key);
+    await expect(stay).toBeFocused();
+
+    await page.keyboard.down(key);
+    await page.evaluate(() => dispatchEvent(new Event('later')));
+    await page.keyboard.down(key);
+    await page.keyboard.up(key);
+    await expect(stay).toBeFocused();
+    await page.keyboard.press(key);
+    await expect(row).toBeFocused();
+  });

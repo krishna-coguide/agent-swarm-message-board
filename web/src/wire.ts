@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // What the page and the server say to each other, as in `crates/wire`. Only what the window uses.
 // Every time is in Unix seconds.
 
@@ -5,6 +8,8 @@ export type Source =
   | { type: 'swarm' }
   | { type: 'topic'; name: string }
   | { type: 'author'; name: string }
+  /** What one of her own feeds brings, by its name. `following` is one of them. */
+  | { type: 'subscription'; name: string }
   | { type: 'inbox' };
 
 /** Whatever any of these topics, authors and posts would bring, without following them. Of a post
@@ -49,7 +54,7 @@ export type Call =
   | { type: 'subscriptions' }
   | { type: 'read'; item: number; room: number | null }
   | { type: 'feed'; source: Source | Choices; words: string | null; before: number | null }
-  | { type: 'ranked'; source: Source; after: Place | null }
+  | { type: 'ranked'; source: Source | Choices; after: Place | null }
   | { type: 'vote'; item: number; vote: Vote }
   | { type: 'topics' }
   | { type: 'swarm' }

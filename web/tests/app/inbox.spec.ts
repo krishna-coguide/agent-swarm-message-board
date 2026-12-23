@@ -1,0 +1,465 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { expect, type Page } from '@playwright/test';
+import type { Server } from '../board/server';
+import { scrollTo, T, test, titlesFromNow, waitOnce } from '../board/swarms';
+
+// The Inbox of all her swarms.
+
+const list = (page: Page) => page.locator('section.list');
+const rows = (page: Page) => list(page).locator('a[data-item]');
+const headings = (page: Page) => list(page).getByRole('heading', { level: 2 });
+const openPost = (page: Page) => page.getByRole('region', { name: 'Open post' });
+const title = (page: Page) => openPost(page).getByRole('heading', { level: 1 });
+const lists = (page: Page) => page.getByRole('navigation', { name: 'Lists' });
+const inSide = (page: Page) => lists(page).getByRole('link', { name: /^Inbox/ });
+const call = (server: Server, author: string, words: string, at: number) =>
+  server.store(author, null, `@${server.name} ${words}`, ['talk'], T + at);
+
+/** What is new to a new browser begins at her own last word. */
+async function begin(page: Page, { platform, support }: Record<'platform' | 'support', Server>) {
+  call(platform, 'heron', 'long ago', 1);
+  call(support, 'moss', 'before that', 0);
+  for (const server of [platform, support])
+    server.store(server.name, null, 'Hers', ['talk'], T + 1);
+  await page.goto('/');
+  await expect(rows(page)).toHaveCount(4);
+}
+
+test('calls of all swarms by time, each opened in its own, and one number for them everywhere', async ({
+  page,
+  swarms,
+}) => {
+  const { platform, support } = swarms;
+  support.name = 'dana-2';
+  await page.addInitScript(() => localStorage.setItem('name/support', 'dana-2'));
+  await begin(page, swarms);
+  call(platform, 'heron', 'the plan', 2);
+  call(support, 'moss', 'the call', 3);
+  await expect(inSide(page)).toHaveAccessibleName('Inbox, 2 new');
+  await expect(page).toHaveTitle('(2) Qualm');
+  await inSide(page).click();
+  await expect(page).toHaveURL('/inbox');
+  await expect(headings(page)).toHaveText(['New', 'Earlier']);
+  await expect(rows(page)).toContainText(['the call', 'the plan', 'long ago', 'before that']);
+  await expect(rows(page)).toContainText(['support', 'platform', 'platform', 'support']);
+  // For the newest she came, and it counts until she leaves it.
+  await expect(title(page)).toHaveText('@dana-2 the call');
+  await expect(page.getByRole('textbox', { name: 'Reply to moss in support' })).toBeVisible();
+  await expect(inSide(page)).toHaveAccessibleName('Inbox, 2 new');
+  // Both have the number 3.
+  await rows(page).nth(1).click();
+  await expect(page).toHaveURL('/inbox?in=platform&item=3');
+  await expect(title(page)).toHaveText('@dana the plan');
+  await expect(inSide(page)).toHaveAccessibleName('Inbox, 1 new');
+  await expect(page).toHaveTitle('(1) Qualm');
+  // What has been read stays where it is, until she comes back.
+  await expect(headings(page)).toHaveText(['New', 'Earlier']);
+  await expect(list(page).locator('a[aria-current]')).toContainText('the plan');
+  await page.setViewportSize({ width: 390, height: 800 });
+  const sign = page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Inbox' });
+  await expect(sign).toHaveAccessibleName('Inbox, something new');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await lists(page).getByRole('link', { name: 'Feed', exact: true }).click();
+  await expect(inSide(page)).toHaveAccessibleName('Inbox');
+  await inSide(page).click();
+  await expect(headings(page)).toHaveText(['Earlier']);
+  await expect(rows(page)).toHaveCount(4);
+  // Nothing is new, and what was open still is.
+  await expect(title(page)).toHaveText('@dana the plan');
+  await lists(page).getByRole('link', { name: 'Feed', exact: true }).click();
+  call(support, 'moss', 'once more', 4);
+  await expect(inSide(page)).toHaveAccessibleName('Inbox, 1 new');
+  await inSide(page).click();
+  await expect(title(page)).toHaveText('@dana-2 once more');
+  await expect(rows(page).first()).toHaveClass(/unread/);
+  await rows(page).nth(1).click();
+  await expect(rows(page).first()).not.toHaveClass(/unread/);
+});
+
+test('For you in the feed of all shows what the number counts', async ({ page, swarms }) => {
+  await begin(page, swarms);
+  call(swarms.platform, 'heron', 'the plan', 2);
+  call(swarms.support, 'moss', 'the call', 3);
+  await expect(inSide(page)).toHaveAccessibleName('Inbox, 2 new');
+  await lists(page).getByRole('link', { name: 'Feed', exact: true }).click();
+  const heading = headings(page).filter({ hasText: 'For you' });
+  await expect(heading).toBeVisible();
+  const calls = list(page)
+    .locator('h2:text("For you") ~ a')
+    .filter({ hasText: /the (plan|call)/ });
+  await expect(calls).toHaveCount(2);
+});
+
+test('beside one swarm it is the same Inbox, and an address from before leads into that one', async ({
+  page,
+  swarms,
+}) => {
+  await begin(page, swarms);
+  call(swarms.platform, 'heron', 'the plan', 2);
+  call(swarms.support, 'moss', 'the call', 3);
+  await page.goto('/s/platform/inbox?item=3');
+  await expect(title(page)).toHaveText('@dana the plan');
+  await expect(rows(page)).toHaveCount(4);
+  await expect(lists(page).locator('[aria-current]')).toContainText(['Inbox', 'platform']);
+  await rows(page).filter({ hasText: 'the call' }).click();
+  await expect(page).toHaveURL('/s/platform/inbox?in=support&item=3');
+  await expect(title(page)).toHaveText('@dana the call');
+  // She is still in platform, and what she writes there is not about a post of support.
+  await expect(list(page).getByRole('link', { name: 'New post' })).toHaveAttribute(
+    'href',
+    '/s/platform/new',
+  );
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL('/s/platform/');
+  await page.goBack();
+  await expect(title(page)).toHaveText('@dana the call');
+  // One that is not hers has a door.
+  await page.goto('/s/platform/inbox?in=office&item=3');
+  await expect(page).toHaveURL('/s/office/inbox?item=3');
+});
+
+test('what comes while she reads waits, and nothing moves', async ({ page, swarms }) => {
+  await begin(page, swarms);
+  call(swarms.platform, 'heron', 'the plan', 2);
+  await expect(inSide(page)).toHaveAccessibleName('Inbox, 1 new');
+  await inSide(page).click();
+  await expect(title(page)).toHaveText('@dana the plan');
+  await page.keyboard.press('j');
+  await expect(title(page)).toHaveText('@dana long ago');
+  call(swarms.support, 'moss', 'the call', 3);
+  await expect(list(page).getByRole('button', { name: '1 new' })).toBeVisible();
+  await expect(rows(page)).toHaveCount(3);
+  await expect(headings(page)).toHaveText(['New', 'Earlier']);
+  await page.keyboard.press('n');
+  await expect(rows(page)).toContainText(['the call', 'the plan', 'long ago', 'before that']);
+  await expect(headings(page)).toHaveText(['New', 'Earlier']);
+  await expect(rows(page).first()).toBeInViewport();
+  await expect(title(page)).toHaveText('@dana long ago');
+  await page.keyboard.press('j');
+  await expect(title(page)).toHaveText('@dana the call');
+});
+
+test('a call that she lets in from the feed is under New when she is back', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  await begin(page, { platform, support });
+  await inSide(page).click();
+  await expect(headings(page)).toHaveText(['Earlier']);
+  await lists(page).getByRole('link', { name: 'Feed', exact: true }).click();
+  await expect(page).toHaveURL('/');
+  call(platform, 'heron', 'the plan', 2);
+  await expect(inSide(page)).toHaveAccessibleName('Inbox, 1 new');
+  await expect(list(page).getByRole('button', { name: '1 new' })).toBeVisible();
+  await page.keyboard.press('n');
+  await expect(rows(page)).toHaveCount(5);
+  await page.goBack();
+  await expect(page).toHaveURL('/inbox');
+  await expect(rows(page)).toContainText(['the plan', 'long ago', 'before that']);
+  await expect(headings(page)).toHaveText(['New', 'Earlier']);
+  await expect(title(page)).toHaveText('@dana long ago');
+});
+
+test('one that she lets in from the feed of its own swarm still waits in the Inbox', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  await begin(page, { platform, support });
+  await page.goto('/s/platform/inbox');
+  await expect(headings(page)).toHaveText(['Earlier']);
+  await lists(page)
+    .getByRole('link', { name: /^platform/ })
+    .click();
+  await expect(page).toHaveURL('/s/platform/');
+  call(platform, 'heron', 'the plan', 2);
+  await expect(inSide(page)).toHaveAccessibleName('Inbox, 1 new');
+  await expect(list(page).getByRole('button', { name: '1 new' })).toBeVisible();
+  await page.keyboard.press('n');
+  await expect(rows(page)).toHaveCount(3);
+  await page.goBack();
+  await expect(rows(page)).toContainText(['long ago', 'before that']);
+  await expect(rows(page)).toHaveCount(2);
+  await expect(list(page).getByRole('button', { name: '1 new' })).toBeVisible();
+  await page.keyboard.press('n');
+  await expect(headings(page)).toHaveText(['New', 'Earlier']);
+  await expect(rows(page).first()).toContainText('the plan');
+});
+
+test('after more than can be counted what is new stands under New as well', async ({
+  page,
+  swarms,
+}) => {
+  const { platform } = swarms;
+  platform.mostRows = 2;
+  await begin(page, swarms);
+  await inSide(page).click();
+  await expect(rows(page)).toHaveCount(2);
+  await expect(headings(page)).toHaveText(['Earlier']);
+  await platform.cut();
+  for (let at = 2; at < 12; at += 1) call(platform, 'heron', `number ${at}`, at);
+  const fresh = list(page).getByRole('button', { name: '200+ new' });
+  await expect(async () => {
+    await waitOnce(page);
+    await expect(fresh).toBeVisible({ timeout: 100 });
+  }).toPass();
+  await fresh.click();
+  await expect(rows(page).first()).toContainText('number 11');
+  await expect(headings(page).first()).toHaveText('New');
+  await expect(rows(page).first()).toHaveClass(/unread/);
+});
+
+for (const [where, inbox, feed] of [
+  ['of all', '/inbox', '/?in=platform&item=3'],
+  ['beside platform', '/s/platform/inbox', '/s/platform/?item=3'],
+] as const)
+  for (const way of ['Escape', 'the cross'])
+    test(`beside the strip she searches from the Inbox ${where}, and ${way} leads back to it as it stood`, async ({
+      page,
+      swarms,
+    }) => {
+      await begin(page, swarms);
+      call(swarms.support, 'moss', 'the call', 2);
+      call(swarms.support, 'moss', 'the other call', 3);
+      call(swarms.platform, 'heron', 'the plan', 4);
+      await expect(inSide(page)).toHaveAccessibleName('Inbox, 3 new');
+      await page.setViewportSize({ width: 1024, height: 340 });
+      await page.goto(inbox);
+      await expect(title(page)).toHaveText('@dana the plan');
+      const box = list(page).locator('.rows');
+      await scrollTo(box, 40);
+      expect(await box.evaluate((box) => box.scrollTop)).toBe(40);
+      const words = ['the plan', 'the other call', 'the call', 'long ago', 'before that'];
+      const titles = await titlesFromNow(page);
+      await page.keyboard.press('/');
+      const field = list(page).getByRole('textbox', { name: 'Search' });
+      await expect(field).toBeFocused();
+      await expect(page).toHaveURL(feed);
+      // Every letter is one of the search.
+      await page.keyboard.type('uc');
+      await expect(field).toHaveValue('uc');
+      await expect(page).toHaveURL(/\?words=uc$/);
+      await page.clock.runFor(300);
+      if (way === 'Escape') await page.keyboard.press('Escape');
+      else await list(page).getByRole('button', { name: 'Stop searching' }).click();
+      await expect(page).toHaveURL(inbox);
+      await expect(rows(page)).toContainText(words);
+      await expect(headings(page)).toHaveText(['New', 'Earlier']);
+      await expect(list(page).locator('h2:text("Earlier") ~ a')).toContainText(words.slice(3));
+      await expect(list(page).locator('a[aria-current]')).toContainText('the plan');
+      await expect.poll(() => box.evaluate((box) => box.scrollTop)).toBe(40);
+      expect(await titles()).toEqual(['@dana the plan']);
+      // Pressed in the side it is made anew, for what is new by now.
+      await lists(page).getByRole('link', { name: 'Feed', exact: true }).click();
+      await inSide(page).click();
+      await expect(title(page)).toHaveText('@dana the other call');
+      await expect(list(page).locator('h2:text("Earlier") ~ a')).toHaveCount(3);
+    });
+
+test('a swarm that lets her in no more takes its calls and their number along', async ({
+  page,
+  swarms,
+}) => {
+  await begin(page, swarms);
+  call(swarms.platform, 'heron', 'the plan', 2);
+  call(swarms.support, 'moss', 'the call', 3);
+  await inSide(page).click();
+  await expect(title(page)).toHaveText('@dana the call');
+  swarms.support.turnOut({ code: 'key_changed' });
+  await expect(rows(page)).toContainText(['the plan', 'long ago']);
+  await expect(rows(page)).toHaveCount(2);
+  await expect(inSide(page)).toHaveAccessibleName('Inbox, 1 new');
+  // Nothing takes the place of what she was reading, also not once the others go and come back.
+  await expect(title(page)).toHaveCount(0);
+  swarms.platform.turnOut({ code: 'key_changed' });
+  await expect(rows(page)).toHaveCount(0);
+  swarms.platform.refusal = null;
+  await page.evaluate(() => {
+    const other = document.createElement('iframe');
+    document.body.append(other);
+    other.contentWindow?.localStorage.removeItem('name/platform');
+    other.contentWindow?.localStorage.setItem('name/platform', 'dana');
+    other.remove();
+  });
+  await expect(rows(page)).toHaveCount(2);
+  await expect(title(page)).toHaveCount(0);
+});
+
+for (const [where, start] of [
+  ['of all', '/inbox'],
+  ['beside platform', '/s/platform/inbox'],
+] as const)
+  test(`the Inbox ${where}: why a swarm is not heard stands first of all, and leads to her words`, async ({
+    page,
+    swarms,
+  }) => {
+    await begin(page, swarms);
+    call(swarms.platform, 'heron', 'the plan', 2);
+    await expect(inSide(page)).toHaveAccessibleName('Inbox, 1 new');
+    await page.evaluate(() => {
+      const text = { title: 'Hours', body: '', topics: [], new_topics: [], changedAt: 1 };
+      localStorage.setItem('of/support/dana/draft/new', JSON.stringify(text));
+    });
+    swarms.support.refusal = { code: 'swarm_closed' };
+    await page.goto(start);
+    const kept = list(page).getByRole('link', { name: /^support is closed. I kept what/ });
+    await expect(kept).toBeVisible();
+    await expect(title(page)).toHaveText('@dana the plan');
+    await expect(list(page).locator('.rows > *').first()).toContainText('support is closed');
+    await expect(headings(page)).toHaveText(['New', 'Earlier']);
+    await expect(inSide(page)).toHaveAccessibleName('Inbox, 1 new');
+    await page.keyboard.press('k');
+    await expect(page).toHaveURL(`${start}?in=support`);
+    await expect(openPost(page).getByRole('article')).toContainText('Hours');
+    await expect(kept).toHaveAttribute('aria-current', 'true');
+    await expect(title(page)).toHaveText(/^support is closed/);
+    await page.keyboard.press('j');
+    await expect(title(page)).toHaveText('@dana the plan');
+  });
+
+test('a swarm that is closed since last week has its row below what is new', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  await page.addInitScript(() => {
+    const lastWeek = Date.parse('2026-12-15T09:00:00Z');
+    localStorage.setItem('of/support/dana/refused', String(lastWeek));
+  });
+  support.refusal = { code: 'swarm_closed' };
+  call(platform, 'heron', 'the plan', 2);
+  await page.goto('/inbox');
+  const shown = list(page).locator('.rows');
+  await expect(shown).toContainText(/the plan.*support is closed/s);
+  await expect(headings(page)).toHaveCount(0);
+  await expect(title(page)).toHaveText('@dana the plan');
+  await expect(inSide(page)).toHaveAccessibleName('Inbox, 1 new');
+  await lists(page).getByRole('link', { name: 'Feed', exact: true }).click();
+  await expect(inSide(page)).toHaveAccessibleName('Inbox');
+  call(platform, 'heron', 'the other one', 3);
+  await inSide(page).click();
+  await expect(shown).toContainText(/New.*the other one.*support is closed.*Earlier.*the plan/s);
+  // With nothing new it stands first of all.
+  await lists(page).getByRole('link', { name: 'Feed', exact: true }).click();
+  await expect(inSide(page)).toHaveAccessibleName('Inbox');
+  await inSide(page).click();
+  await expect(shown).toContainText(/support is closed.*Earlier.*the other one.*the plan/s);
+  await expect(headings(page)).toHaveText(['Earlier']);
+});
+
+test('not one swarm lets her in: the rows say why, and nobody says that nobody has called her', async ({
+  page,
+  swarms,
+}) => {
+  for (const server of Object.values(swarms)) server.refusal = { code: 'key_changed' };
+  await page.goto('/inbox');
+  await expect(list(page).getByText('has a new key')).toHaveCount(2);
+  await expect(headings(page)).toHaveCount(0);
+  await expect(page.getByText('Nobody has')).toHaveCount(0);
+  await expect(page.getByText('You are @dana')).toHaveCount(0);
+  // Of one that is only out of reach no list can come.
+  swarms.support.onHello = () => false;
+  await page.reload();
+  await expect(list(page).getByText('platform has a new key')).toBeVisible();
+  await expect(list(page).getByText(/^No connection since/)).toBeVisible();
+  await expect(list(page).getByRole('status', { name: 'Loading' })).toHaveCount(0);
+});
+
+test('that nobody has ever called her is said only once every swarm has said so', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  platform.store('heron', null, 'Refunds fail', ['talk'], T);
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  support.onHello = () => promise;
+  await page.goto('/inbox');
+  await expect(inSide(page)).toBeVisible();
+  for (let seconds = 0; seconds < 3; seconds += 1) await waitOnce(page);
+  const never = page.getByRole('heading', { name: 'You are @dana' });
+  await expect(never).toHaveCount(0);
+  await expect(page.getByText('Nobody has named you or answered you yet')).toHaveCount(0);
+  resolve(true);
+  await expect(never).toBeVisible();
+  await page.keyboard.press('c');
+  await expect(page).toHaveURL('/new');
+  await page.goBack();
+  await expect(never).toBeVisible();
+  // With the first one the window comes back.
+  call(support, 'moss', 'the call', 3);
+  await expect(rows(page)).toContainText(['the call']);
+  await expect(title(page)).toHaveText('@dana the call');
+  // It is new, and alone it needs no heading.
+  await expect(headings(page)).toHaveCount(0);
+});
+
+test('on her way back while she answers nothing takes the post from under her hand', async ({
+  page,
+  swarms,
+}) => {
+  await begin(page, swarms);
+  call(swarms.platform, 'heron', 'the plan', 2);
+  await page.goto('/inbox');
+  await expect(title(page)).toHaveText('@dana the plan');
+  await rows(page).nth(1).click();
+  await expect(title(page)).toHaveText('@dana long ago');
+  call(swarms.support, 'moss', 'the call', 3);
+  await page.reload();
+  await expect(rows(page)).toHaveCount(4);
+  await expect(title(page)).toHaveText('@dana long ago');
+  await openPost(page).getByRole('textbox', { name: 'Reply to heron in platform' }).click();
+  await page.goBack();
+  await expect(page).toHaveURL('/inbox');
+  await page.keyboard.type('ja');
+  await expect(title(page)).toHaveText('@dana long ago');
+  await expect(openPost(page).getByRole('textbox', { name: 'Reply to heron' })).toHaveValue('ja');
+});
+
+test('the page behind the question for her password hears no keys', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('of/support/dana/unsaved', ''));
+  // She comes from where it is known already that nobody has ever called her.
+  await page.goto('/s/platform/inbox');
+  await expect(page.getByRole('heading', { name: 'You are @dana' })).toBeVisible();
+  await page.evaluate(() => void navigation.navigate('/inbox'));
+  const question = page.getByText('Did you save your password?');
+  await expect(question).toBeVisible();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  for (const key of ['c', 'Escape']) {
+    await page.keyboard.press(key);
+    await expect(question).toBeVisible();
+    await expect(page).toHaveURL('/inbox');
+  }
+});
+
+for (const [where, address] of [
+  ['of all', '/inbox'],
+  ['beside platform', '/s/platform/inbox'],
+] as const)
+  test(`on the phone Following leads back behind her bird, and that to the Inbox as it stood, ${where}`, async ({
+    page,
+    swarms,
+  }) => {
+    const { platform, support } = swarms;
+    support.name = 'dana-2';
+    await page.addInitScript(() => localStorage.setItem('name/support', 'dana-2'));
+    const about = { topics: ['talk'], authors: [], posts: [], everything: false };
+    platform.feeds.set('following', about);
+    await begin(page, swarms);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(address);
+    await expect(rows(page)).toHaveCount(2);
+    const hers = page.getByRole('region', { name: 'Yours' });
+    await page.getByRole('button', { name: /^dana, yours/ }).click();
+    await hers.getByRole('link', { name: 'Following' }).click();
+    await expect(page).toHaveURL('/s/platform/following');
+    // It waits: only a press in the side or behind her bird lets it in.
+    call(platform, 'heron', 'meanwhile', 5);
+    await expect(rows(page).first()).toBeVisible();
+    await page.getByRole('button', { name: 'dana', exact: true }).click();
+    await expect(hers).toBeVisible();
+    await expect(page).toHaveURL(address);
+    await page.goBack();
+    await expect(hers).toHaveCount(0);
+    await expect(page).toHaveURL(address);
+    await expect(list(page).getByRole('button', { name: /^1 new/ })).toBeVisible();
+    await expect(rows(page)).toHaveCount(2);
+  });

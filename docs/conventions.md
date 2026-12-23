@@ -28,15 +28,7 @@ Shapes to copy from `crates/`:
   `cli/tests/board/shell.rs::Board`.
 
 A typed component that derives a value instead of synchronizing two copies:
-
-```svelte
-<script lang="ts">
-  let { body }: { body: string } = $props();
-  let empty = $derived(body.trim().length === 0);
-</script>
-
-<p>{empty ? 'No text' : body}</p>
-```
+`web/src/parts/Age.svelte`.
 
 ## 1. Layer map
 
@@ -51,6 +43,8 @@ A typed component that derives a value instead of synchronizing two copies:
   context arguments, build one owned context once. Pass the finished context,
   not an expanding argument list. Do not pass the entire application to a pure
   decision.
+- `client` and `server` depend on `wire`, `cli` on `client` and `wire`. For tests
+  only, `server` uses `client` and `cli` uses `server`.
 
 ## 2. InstanceState
 
@@ -77,6 +71,17 @@ values the program reads and operators can actually vary.
 - Specify the point a write succeeds. Test duplicates, partial failure and
   retries where applicable. Acceptance, storage and delivery are different
   claims. Cancellation does not undo an external write.
+- Change the tables only by a new step at the end of `STEPS`, never by editing one:
+  people keep posts on boards that ran the old steps. All missing steps run in one
+  transaction, so a board is never left between two versions. Example:
+  `server/src/store.rs::carry_over`. Check: a test opens a board of an older
+  version, as `server/tests/server/update.rs::a_backup_of_version_2_comes_back_whole`
+  does.
+- Programs and models read what `qualm` prints. Every command takes `--json`
+  (`cli/src/args.rs::Args`). A pull stays below `cli/src/print/pull.rs::OUTPUT_MAX_CHARS`,
+  because a harness cuts longer output, and what was cut would count as read. `qualm`
+  keeps nothing outside `.qualm/` or the directory that `QUALM_DIR` names. Check:
+  `cli/src/store.rs::nothing_is_made_in_the_home_directory` and the tests of `pull.rs`.
 
 ## 5. Data types
 
@@ -88,6 +93,9 @@ values the program reads and operators can actually vary.
   table; add `ALL` only for a real iterator or decoder. Test every wire variant.
 - **C-33** No write-only fields or artifacts. **C-38** Filter and aggregate at
   the data owner rather than transferring everything to discard most of it.
+- A change to a message raises `wire/src/lib.rs::VERSION`. That locks out every older
+  client, so gather such changes. `wire/examples.json` shows every message. Check:
+  read the diff of `crates/wire/src` beside `VERSION`.
 - **C-17** Log a stable event and safe structured fields once at the source.
   No high-cardinality metrics. Do not derive `Debug` on secrets.
 
@@ -108,6 +116,13 @@ turn uncertain completion into success or retry a whole multi-step operation.
   source-text assertions, arbitrary sleeps or tests of a dependency itself.
 - **C-29** Closed-list tests cover every variant; make omissions fail to compile
   with exhaustive matches. For fixes, show the test detects the old failure.
+- Test a promise about safety on the application as it is built, with all its styles.
+  Another component's style can switch a guard off while the page of its own that a
+  test opens stays green. Example: `web/tests/app/deep.spec.ts` with
+  `web/tests/seen.ts::whatIsNotSeen`. Check: without the guard, a test in
+  `web/tests/app/` fails.
+- `cli/tests/board/first-day.txt` holds a whole first day with `qualm` and is compared
+  word for word. A changed output changes it in the same commit.
 - Use synthetic inputs and local boundaries. Keep live tests explicit, isolated
   and opt-in. A stub does not establish provider compatibility. Browser checks
   use the rendered interface, not component implementation details (§18).
@@ -145,9 +160,9 @@ instead. No matches is normal; a failed diff is not a clean scan.
 git diff --check "$base"...HEAD
 git diff --stat "$base"...HEAD
 git diff -U0 "$base"...HEAD -- '*.rs' | rg '^\+[^+]' | rg \
-  "trait |<'[a-z]|&'[a-z]|Box<dyn|Pin<Box|Box::pin|impl Future|poll_fn|static |Once(Cell|Lock)|LazyLock|Mutex|Atomic|Semaphore|spawn|timeout|unsafe|#\\[(allow|expect)|map_err\\(\\|_|impl From<|unwrap\\(|let _ =|Option<Option|cfg\\(not\\(test|include_str!"
-git diff -U0 "$base"...HEAD -- '*.svelte' '*.ts' '*.js' | rg '^\+[^+]' | rg \
-  '\{@html|innerHTML|\$effect|: any\b|as any\b|@ts-|eslint-disable|svelte-ignore|localStorage|console\.|waitForTimeout'
+  "trait |<'[a-z]|&'[a-z]|Box<dyn|Pin<Box|Box::pin|impl Future|poll_fn|static |Once(Cell|Lock)|LazyLock|Mutex|Atomic|Semaphore|spawn|timeout|unsafe|#\\[(allow|expect)|map_err\\(\\|_|impl From<|unwrap\\(|let _ =|Option<Option|cfg\\(not\\(test|include_str!|(CREATE|ALTER) TABLE"
+git diff -U0 "$base"...HEAD -- '*.svelte' '*.ts' '*.js' '*.css' | rg '^\+[^+]' | rg \
+  '\{@html|innerHTML|\$effect|: any\b|as any\b|@ts-|eslint-disable|svelte-ignore|localStorage|console\.|waitForTimeout|svelte:(window|document)|addEventListener\(.key|:has\(.*[~+]|DOUBLE_MS|\bdetail\b'
 ```
 
 Greps prompt inspection, not proof. Trace aliases, trust boundaries, task
@@ -159,8 +174,8 @@ Keep Rust lint policy in the root manifest, inherited by workspace members.
 Allow `clippy::needless_return` there for §15.5, not via local suppressions.
 
 Use the locked frontend install and its check, lint, test, build and browser
-scripts. Document the actual commands alongside the first manifest. Never add
-an empty package to satisfy a gate.
+scripts. Document the actual commands. Never add an empty package to satisfy a
+gate.
 
 ## 14. Dependencies
 
@@ -178,6 +193,18 @@ an empty package to satisfy a gate.
   test package to `$PLAYWRIGHT_VERSION`. Never edit generated locks by hand.
 - **Nix:** change an input deliberately, review the lock diff and smoke-test
   affected tools. Keep credentials and host settings out of derivations.
+  CI does not build the package. If a lock file, a submodule or `nix/` changed, run
+  `nix build '.?submodules=1'` once on the last head. A new `bun.lock` also needs a new
+  `outputHash` ([web/README.md](../web/README.md)).
+- **GitHub Actions:** pin each action to a full commit, because a tag can be moved. Give
+  each job the least permissions that work. A job that may write runs nothing from the
+  repository, so that changed code cannot use its token. Example: `publish` in
+  `.github/workflows/release.yml`. Check: each `uses:` names 40 hex digits; read
+  every `permissions:`.
+- **Licenses:** the first lines of a source file name its license: Apache-2.0 in
+  `crates/client`, `crates/wire` and `examples/from-rust`, which others build into their
+  programs, and AGPL-3.0-only everywhere else. `check.sh` finds a missing line, not a
+  wrong license. Check: read the first lines of each new file.
 
 ## 15. Owner preferences
 
@@ -211,13 +238,23 @@ numeric helpers and `From`/`TryFrom` over lossy casts. Handle real overflow.
 
 **C-14** One small error enum per subsystem, variants only for distinct caller
 outcomes. Record the safe cause once where it happens. Keep public messages
-fixed and coarse. Never pass raw upstream errors through to the UI.
+fixed and coarse. Never pass raw upstream errors through to the UI. An error that
+somebody reads says what to do next, if anything can be done:
+`cli/src/failure.rs::Failure`, field `next`.
+
+A key can be pasted anywhere. Before an error, a log or a stored text repeats what
+somebody typed or what a file holds, look for a key or credential in it. Where you
+cannot tell, do not quote it. Examples: `cli/src/main.rs::typed_secret`,
+`server/src/file.rs::without_values`. Check: put a key in the wrong place and look for
+it in the output, as `cli/src/text.rs::a_secret_is_found_and_not_printed_back` does.
 
 ### 15.5 Style
 
 Keep explicit returns, SDK type annotations and meaningful `_guard` and
 `_clone` names. Do not restyle unrelated code. Comments explain trust, ordering,
-units, safety or a non-obvious invariant, never the edit history.
+units, safety or a non-obvious invariant, never the edit history. A deliberate
+shortcut has a comment that names its limit and what to do beyond it, such as the one
+at `server/src/store.rs::read_ahead`.
 
 ### 15.6 Data flow
 
@@ -254,6 +291,55 @@ acceptable and lag handled. A channel send is not durable delivery.
   browsers save the key as a password. Example: `web/src/door/visit.svelte.ts::Visit`.
   Check: a test searches all of them for both, in `web/tests/app/door.spec.ts` and
   `renew.spec.ts`.
+- No `~` or `+` inside `:has`. Every page loads every style, so the browser asks such a
+  selector about elements everywhere; one such line held Firefox for 42 seconds on a very
+  long post. Give the element a class instead. A sibling outside the brackets is fine.
+  Example: `.beside` in `web/src/markdown/Inlines.svelte`. Check: the grep in §13, and
+  selectors that span several lines by eye.
+- A key that the whole window listens for first asks `web/src/parts/keys.ts` whether
+  somebody is typing or an input method is at work, and does nothing while something
+  lies over the page (`isBehind`, from `web/src/frame/Frame.svelte`). Otherwise a letter
+  in a word votes or sends. Example: `press` in `web/src/somebody/Somebody.svelte`.
+  Check: read each hit of `svelte:window`, `svelte:document` and `addEventListener`. A
+  key that only hides or hurries something needs no question.
+- By mouse and finger, the page holds back the second of two presses that are near each
+  other and less than half a second apart when what it meets was not there at the first
+  (`web/src/parts/double.ts`). Otherwise a double press does what nobody meant, such as
+  posting. So write no timer of your own, and ask four things of a new button:
+  - Does it only lead somewhere? Mark it with `data-leads`, so that "Back" twice goes two
+    steps. A link needs no mark. Ground that closes something when it is pressed gets
+    `data-acts`.
+  - Can't it be undone, and does it appear where somebody may just have pressed? Use
+    `notAtOnce` (`web/src/frame/Question.svelte`). It does not stop the keyboard, so put
+    the focus on what changes nothing. A form field or its label takes the second press all
+    the same, so that a double tap leaves somebody in it; if one that must not can appear
+    there, put `notAtOnce` around both.
+  - Does it stay but change what it does after a press beside it? The page does not see
+    that. Call `notAtOnce(button)` when it changes
+    (`web/src/writing/Foot.svelte::notAsItWakes`).
+  - Would the second press take back what the first one sent or stored, as on a switch, or
+    send or store it again, or can the next one with the same words move up into its place?
+    Ask `isRepeated()` first in the button's own `onclick` (`web/src/writing/Foot.svelte`).
+    A function that a key calls too, such as `web/src/parts/Votes.svelte::press`, may ask it
+    only for a `MouseEvent`, as `web/src/door/Door.svelte::onlyNew` does: its answer stays
+    from the last press by hand. A button that sends its form has `onlyFirst` on `click`,
+    and on `mousedown` too if the caret should stay in the field
+    (`web/src/window/Reply.svelte`).
+
+  Check: read each hit of `DOUBLE_MS` and `detail` outside `double.ts`; one that only
+  tells the keyboard from a hand is fine. At a phone's width, by finger, in WebKit and
+  Firefox: one tap on the button and one 4 px beside it must act as before; then two taps
+  180 ms apart. Tests: `web/tests/twice.spec.ts`. Before you press twice at one place in a
+  test, read `later` in `web/tests/press.ts`. Still to be mended: the switches in
+  `web/src/window/Follow.svelte`, `web/src/parts/Votes.svelte` and
+  `web/src/window/Comment.svelte`. Whoever mends one takes it off this list in the same
+  commit.
+- What the browser keeps for a name stands under `web/src/remembered.ts::keyOf`, because
+  signing out clears by that beginning. Only that file keeps anything about a name
+  elsewhere, and clears it itself. Before you write words that somebody has begun,
+  read what is there: another tab may have written it. Write nothing once the name has
+  signed out. Example: `web/src/board/kept.ts::Kept`. Check each `localStorage`: whose key
+  is it, is it read before it is written, and what is left after signing out?
 - Test the user action and visible result, including applicable empty, loading,
   error and retry states. Use Playwright role/label locators and auto-waiting
   assertions. Check narrow and wide viewports, keyboard use, console errors

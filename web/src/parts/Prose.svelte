@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import type { Snippet } from 'svelte';
 
@@ -72,10 +75,12 @@
 
     /* The line ends with the last letter, and not with the space before the site. */
     a:has(> .text) {
+      color: inherit;
       text-decoration-line: none;
     }
 
     a > .text {
+      color: var(--text-1);
       text-decoration: underline var(--text-3);
     }
 
@@ -119,15 +124,24 @@
       }
     }
 
-    ul,
-    ol {
+    /* Deep ones have no room to move in: see Blocks.svelte. */
+    :is(ul, ol):not(.flat) {
       padding-left: 20px;
     }
 
-    /* Two digits stand out a little, so that every text begins at the same place. */
+    /* Two digits stand out a little, so that every text begins at the same place. Each further one
+     * moves all of the list in. */
+    ol {
+      --more: calc((var(--digits) - 2) * 1ch);
+
+      &:not(.flat) {
+        padding-left: calc(20px + var(--more));
+      }
+    }
+
     .number {
-      width: 28px;
-      margin-left: -28px;
+      width: calc(28px + var(--more));
+      margin-left: calc(-28px - var(--more));
       padding-right: 7px;
       white-space: nowrap;
       font-variant-numeric: tabular-nums;
@@ -148,11 +162,14 @@
     }
 
     li > :is(blockquote, [role='group']) {
-      margin: 8px 0 10px;
+      margin-block: 8px 10px;
+    }
+
+    blockquote:not(.flat) {
+      padding-left: 16px;
     }
 
     blockquote {
-      padding-left: 16px;
       border-left: 2px solid var(--edge-strong);
 
       > * + * {
@@ -222,6 +239,11 @@
       white-space: nowrap;
     }
 
+    /* The table scrolls sooner than it breaks them after each word. */
+    .wordy {
+      min-width: 120px;
+    }
+
     :is(th, td)[style*='right'] {
       font-variant-numeric: tabular-nums;
     }
@@ -251,7 +273,7 @@
         color: transparent;
       }
 
-      &::before {
+      &:not(.task)::before {
         position: absolute;
         top: calc(0.5lh - 2px);
         left: -16px;

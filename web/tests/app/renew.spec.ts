@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { type Browser, type BrowserContext, expect, type Page, test } from '@playwright/test';
 import examples from '../../../crates/wire/examples.json' with { type: 'json' };
 import { buildServer, Server } from './program';
@@ -19,6 +22,10 @@ test.afterEach(async () => {
 const heading = (page: Page) => page.getByRole('heading', { level: 1 });
 const newPassword = (page: Page) => page.getByLabel('Your new password');
 const press = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click();
+/** By key: it stands where the question was asked, and the second of two presses this fast at one place
+ * would be none. */
+const answer = (page: Page, name: string) =>
+  page.getByRole('button', { name, exact: true }).press('Enter');
 const window = (page: Page) => page.getByRole('button', { name: 'Settings' });
 /** Another tab holds a new password. */
 const waits = (page: Page) => page.locator('.rows').getByText('A new password is in another tab.');
@@ -29,7 +36,7 @@ async function make(page: Page): Promise<string> {
   await press(page, 'Settings');
   await press(page, 'New password');
   await expect(page.getByText('Your password works until you use the new one.')).toBeVisible();
-  await press(page, 'Make a new one');
+  await answer(page, 'Make a new one');
   await expect(heading(page)).toHaveAccessibleName('A new password. The old one still works.');
   return newPassword(page).inputValue();
 }
@@ -84,14 +91,19 @@ async function holdsLine(page: Page): Promise<HeldLine> {
   return { letGo: () => resolve(null), isOpen: () => isOpen, sent: () => sent };
 }
 
-/** She has not saved her password, and is asked about it before her line is open. */
-async function askedEarly(page: Page): Promise<HeldLine> {
+/** She has not saved her password, is asked about it before her line is open, and asks for a new one at
+ * once: half a second later the button would be off until the line is there. */
+async function pressesEarly(page: Page): Promise<HeldLine> {
   page.on('dialog', (dialog) => void dialog.accept());
+  await page.clock.install();
   await server.join(page, 'dana');
   await expect(heading(page)).toHaveAccessibleName('You are dana. Keep your password.');
   const line = await holdsLine(page);
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
   await page.goto(server.door);
   await expect(heading(page)).toHaveText('Did you save your password?');
+  await press(page, 'Make a new one');
+  await page.clock.resume();
   return line;
 }
 
@@ -137,13 +149,13 @@ test('both work until the old one is ended, and then only the new one does', asy
   await press(page, 'Settings');
   await press(page, 'New password');
   await expect(page.getByText('If you made one before and never used it')).toBeVisible();
-  await press(page, 'Make a new one');
+  await answer(page, 'Make a new one');
   const last = await newPassword(page).inputValue();
   expect(last).not.toBe(made);
 
-  await press(page, 'End the old one');
+  await answer(page, 'End the old one');
   await expect(page.getByRole('status')).toHaveText('Is it saved? I can show it only now.');
-  await press(page, 'It is saved, end the old one');
+  await answer(page, 'It is saved, end the old one');
   await expect(heading(page)).toHaveAccessibleName('The old one has ended. Only this one works.');
   await expect(newPassword(page)).toHaveValue(last);
   await expect(door(other)).toBeVisible();
@@ -171,7 +183,7 @@ test('both work until the old one is ended, and then only the new one does', asy
   const everywhere = () => [server.log, ...said].join();
   for (const password of [old, made, last])
     expect((await kept()) + everywhere()).not.toContain(password);
-  await press(page, 'Back to atlas');
+  await answer(page, 'Back to atlas');
   await expect(window(page)).toBeVisible();
   expect(await page.content()).not.toContain(last);
 });
@@ -192,7 +204,7 @@ test('the line breaks long after "No answer yet": the next press makes a new one
   await page.reload();
   await press(page, 'Settings');
   await press(page, 'New password');
-  await press(page, 'Make a new one');
+  await answer(page, 'Make a new one');
   await expect.poll(() => cut).toBeDefined();
   await page.clock.runFor(10_000);
   await expect(page.getByText('No answer yet. Your password still works.')).toBeVisible();
@@ -200,7 +212,7 @@ test('the line breaks long after "No answer yet": the next press makes a new one
   await cut?.();
   await page.clock.runFor(2_000);
   await (await again).waitForEvent('framereceived');
-  await press(page, 'Retry');
+  await answer(page, 'Retry');
   await expect(heading(page)).toHaveAccessibleName('A new password. The old one still works.');
 });
 
@@ -244,7 +256,7 @@ test('the answer comes late: another tab waits without the door, another browser
     await held.promise;
     await route.fulfill({ response });
   });
-  await press(page, 'End the old one');
+  await answer(page, 'End the old one');
   await expect(door(elsewhere)).toBeVisible();
   await expect(waits(second)).toBeVisible();
   // The old one has ended by now, and the page does not know it yet.
@@ -276,7 +288,7 @@ test('the swarm is closed while a tab waits for her new password: it waits no lo
     await route.fulfill({ status: 503 });
   });
   await press(page, 'Copy password');
-  await press(page, 'End the old one');
+  await answer(page, 'End the old one');
   await expect(waits(second)).toBeVisible();
   await server.closeSwarm();
   await page.unroute('**/sign-in');
@@ -290,14 +302,14 @@ test('no answer: it says what is certain, asks before she leaves, and goes on by
 }) => {
   await server.joined(page, 'dana');
   await make(page);
-  await press(page, 'End the old one');
+  await answer(page, 'End the old one');
   let isLost = true;
   await page.route('**/sign-in', async (route) => {
     // It arrives, and only the answer is lost.
     const response = await route.fetch();
     await route.fulfill(isLost ? { status: 503 } : { response });
   });
-  await press(page, 'It is saved, end the old one');
+  await answer(page, 'It is saved, end the old one');
   await expect(heading(page)).toHaveAccessibleName('The new one works. The old one may, too.');
   const asked = page.waitForEvent('dialog');
   await page.evaluate(() => void setTimeout(() => location.reload()));
@@ -316,13 +328,13 @@ test('a newer one was made meanwhile: she reads that this one is worth nothing, 
   await make(page);
   await make(second);
   await press(page, 'Copy password');
-  await press(page, 'End the old one');
+  await answer(page, 'End the old one');
   await expect(heading(page)).toHaveAccessibleName('This one has ended. A newer one works.');
   await expect(page.getByText('You are still signed in here.')).toContainText(
     'If you saved the newer one, keep it. Making another one ends it.',
   );
   await expect(newPassword(page)).toHaveCount(0);
-  await press(page, 'Back to atlas');
+  await answer(page, 'Back to atlas');
   await expect(window(page)).toBeVisible();
 
   // The newer one waits to be used, and she may have saved it.
@@ -352,7 +364,7 @@ test('a newer one is used in another tab, and no answer comes: the first one goe
     await route.fulfill({ status: 503 });
   });
   await press(second, 'Copy password');
-  await press(second, 'End the old one');
+  await answer(second, 'End the old one');
   await expect(heading(second)).toHaveAccessibleName('The new one works. The old one may, too.');
   await expect(heading(page)).toHaveAccessibleName('This one has ended. A newer one works.');
   await expect(newPassword(page)).toHaveCount(0);
@@ -365,7 +377,7 @@ test('a newer one is used in another tab, and no answer comes: the first one goe
   await expect(page.getByText('You are still signed in here.')).toHaveText(
     'You are still signed in here.',
   );
-  await press(page, 'Back to atlas');
+  await answer(page, 'Back to atlas');
   await expect(window(page)).toBeVisible();
 });
 
@@ -382,22 +394,22 @@ test('loaded anew before the password was saved: she is asked once, also at the 
   // Not answered yet, and asked in the window too.
   await page.goto(`${server.origin}/s/atlas/`);
   await expect(heading(page)).toHaveText('Did you save your password?');
-  await press(page, 'Make a new one');
+  await answer(page, 'Make a new one');
   await expect(heading(page)).toHaveAccessibleName('A new password. The old one still works.');
   // Back leads into the window, and the question stands as before.
   await page.goBack();
   await expect(window(page)).toBeVisible();
   await page.reload();
-  await press(page, 'Make a new one');
+  await answer(page, 'Make a new one');
   await expect(heading(page)).toHaveAccessibleName('A new password. The old one still works.');
-  await press(page, 'End the old one');
-  await press(page, 'It is saved, end the old one');
+  await answer(page, 'End the old one');
+  await answer(page, 'It is saved, end the old one');
   await expect(heading(page)).toHaveAccessibleName('The old one has ended. Only this one works.');
 
   // That one was not copied either.
   await page.reload();
   await expect(heading(page)).toHaveText('Did you save your password?');
-  await press(page, 'It is saved, go in');
+  await answer(page, 'It is saved, go in');
   await expect(window(page)).toBeVisible();
   await page.goto(server.door);
   await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toBeVisible();
@@ -406,9 +418,8 @@ test('loaded anew before the password was saved: she is asked once, also at the 
 test('pressed before her line is open: it waits for the line, and then she has the new password', async ({
   page,
 }) => {
-  const line = await askedEarly(page);
-  await press(page, 'Make a new one');
-  await expect(page.getByRole('button', { name: 'Make a new one' })).toBeDisabled();
+  const line = await pressesEarly(page);
+  await expect(page.getByRole('button', { name: 'Waiting for the connection' })).toBeDisabled();
   line.letGo();
   await expect(heading(page)).toHaveAccessibleName('A new password. The old one still works.');
   expect(line.sent()).toBe(1);
@@ -417,9 +428,7 @@ test('pressed before her line is open: it waits for the line, and then she has t
 test('her line does not come in time: nothing is sent, also not once it is there', async ({
   page,
 }) => {
-  await page.clock.install();
-  const line = await askedEarly(page);
-  await press(page, 'Make a new one');
+  const line = await pressesEarly(page);
   await page.clock.runFor(10_000);
   await expect(page.getByText('No answer yet. Nothing has changed.')).toBeVisible();
   line.letGo();
@@ -431,8 +440,7 @@ test('her line does not come in time: nothing is sent, also not once it is there
 });
 
 test('she goes in while it waits for her line: nothing is sent', async ({ page }) => {
-  const line = await askedEarly(page);
-  await press(page, 'Make a new one');
+  const line = await pressesEarly(page);
   await press(page, 'It is saved, go in');
   line.letGo();
   await expect(window(page)).toBeVisible();
@@ -442,8 +450,7 @@ test('she goes in while it waits for her line: nothing is sent', async ({ page }
 test('her password was ended before her line is open: the door asks for the one that works', async ({
   page,
 }) => {
-  const line = await askedEarly(page);
-  await press(page, 'Make a new one');
+  const line = await pressesEarly(page);
   server.endPassword('dana');
   line.letGo();
   await expect(page.getByLabel('Your password')).toBeFocused();
@@ -458,13 +465,12 @@ test('somebody else has signed in from another tab: no new password is made for 
   // It stood at the door before there was anybody to ask about.
   const other = await context.newPage();
   await other.goto(server.door);
-  const line = await askedEarly(page);
+  const line = await pressesEarly(page);
   await other.getByRole('textbox', { name: 'Name', exact: true }).fill('moss');
   await other.getByLabel('The key you were given').fill(server.key.key);
   await press(other, 'Join');
   await press(other, 'Come in as moss');
   await expect(heading(other)).toHaveAccessibleName('You are moss. Keep your password.');
-  await press(page, 'Make a new one');
   line.letGo();
   await expect(page.getByText('No answer yet. Nothing has changed.')).toBeVisible();
   expect(line.isOpen()).toBe(true);
@@ -478,14 +484,39 @@ test('she copied one, and made another that she did not copy: she is asked again
   await server.join(page, 'dana');
   await expect(heading(page)).toHaveAccessibleName('You are dana. Keep your password.');
   await page.reload();
-  await press(page, 'Make a new one');
+  await answer(page, 'Make a new one');
   await press(page, 'Copy password');
-  await press(page, 'Back to atlas');
+  await answer(page, 'Back to atlas');
   await make(page);
-  await press(page, 'Back to atlas');
+  await answer(page, 'Back to atlas');
   await expect(window(page)).toBeVisible();
   await page.reload();
   await expect(heading(page)).toHaveText('Did you save your password?');
+});
+
+test('she can make another only once the line is there', async ({ page }) => {
+  page.on('dialog', (dialog) => void dialog.accept());
+  await server.join(page, 'dana');
+  await expect(heading(page)).toHaveAccessibleName('You are dana. Keep your password.');
+  const { promise, resolve } = Promise.withResolvers<null>();
+  let lines = 0;
+  let asked = '';
+  await page.routeWebSocket('**/s/atlas/socket', async (line) => {
+    // The door asks over the first who is there.
+    lines += 1;
+    if (lines > 1) await promise;
+    const program = line.connectToServer();
+    line.onMessage((message) => {
+      asked += String(message);
+      program.send(message);
+    });
+  });
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Waiting for the connection' })).toBeDisabled();
+  resolve(null);
+  await answer(page, 'Make a new one');
+  await expect(heading(page)).toHaveAccessibleName('A new password. The old one still works.');
+  expect(asked.split('"swap"')).toHaveLength(2);
 });
 
 test('she copied one, and the answer to another gets lost: she is asked again', async ({
@@ -499,7 +530,7 @@ test('she copied one, and the answer to another gets lost: she is asked again', 
   await page.reload();
   await press(page, 'Settings');
   await press(page, 'New password');
-  await press(page, 'Make a new one');
+  await answer(page, 'Make a new one');
   await expect(
     page.getByText('If you made one before and never used it, it may have ended.'),
   ).toBeVisible();
@@ -520,10 +551,10 @@ test('a newer one waits, and the answer to another gets lost: she reads that it 
   await make(page);
   await make(second);
   await press(page, 'Copy password');
-  await press(page, 'End the old one');
+  await answer(page, 'End the old one');
   await expect(page.getByText('If you saved the newer one, keep it.')).toBeVisible();
   lose();
-  await press(page, 'Make a new one');
+  await answer(page, 'Make a new one');
   await expect(page.getByText('No answer yet.')).toHaveText(
     'No answer yet. If you saved the newer one, it may have ended.',
   );
@@ -535,13 +566,13 @@ test('the page goes between the press and the answer: she is asked whether she s
 }) => {
   await server.joined(page, 'dana');
   await make(page);
-  await press(page, 'End the old one');
+  await answer(page, 'End the old one');
   const arrived = Promise.withResolvers<null>();
   await page.route('**/sign-in', async (route) => {
     await route.fetch();
     arrived.resolve(null);
   });
-  await press(page, 'It is saved, end the old one');
+  await answer(page, 'It is saved, end the old one');
   await arrived.promise;
   // As in a crash: nobody asks.
   await page.close();
@@ -562,9 +593,9 @@ test('she is asked in two tabs, and answers in one: the other asks no more', asy
     await tab.goto(`${server.origin}/s/atlas/`);
     await expect(heading(tab)).toHaveText('Did you save your password?');
   }
-  await press(first, 'Make a new one');
+  await answer(first, 'Make a new one');
   await press(first, 'Copy password');
-  await press(first, 'End the old one');
+  await answer(first, 'End the old one');
   await expect(heading(first)).toHaveAccessibleName('The old one has ended. Only this one works.');
   await expect(window(second)).toBeVisible();
   await expect(second.getByText('Did you save your password?')).toHaveCount(0);
@@ -601,13 +632,13 @@ test('ten others take her place while the old one ends: the new password stays i
       if (String(payload).includes('over_limit')) refused.resolve(null);
     }),
   );
-  await press(page, 'End the old one');
-  await press(page, 'It is saved, end the old one');
+  await answer(page, 'End the old one');
+  await answer(page, 'It is saved, end the old one');
   await refused.promise;
   await expect(heading(page)).toHaveAccessibleName('The old one has ended. Only this one works.');
   await expect(newPassword(page)).toHaveValue(made);
   await press(page, 'Copy password');
-  await press(page, 'Back to atlas');
+  await answer(page, 'Back to atlas');
   await expect(heading(page)).toHaveAccessibleName('This swarm is open ten times as dana.');
   await others.evaluate(() => document.body.click());
   await expect(window(page)).toBeVisible({ timeout: 10_000 });

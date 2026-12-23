@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import type { Board } from '../board/board';
   import type { Room } from '../frame/Frame.svelte';
@@ -27,7 +30,7 @@
   const here = $derived(addressOf(board.swarm, { ...FEED, source: { type: 'author', name } }));
 </script>
 
-{#snippet beside()}<NewPostLink swarm={board.swarm} />{/snippet}
+{#snippet beside()}<NewPostLink href={newPostIn(board.swarm, null)} />{/snippet}
 
 {#snippet page(alike: Alike | null, isKnown: boolean)}
   <Columns
@@ -37,6 +40,7 @@
     open={null}
     nobody={name}
     closed={here}
+    beside={here}
     back={addressOf(board.swarm, FEED)}
     isSearch={false}
     isUnasked={false}

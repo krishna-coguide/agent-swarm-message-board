@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import Bird from '../bird/Bird.svelte';
   import Icon from '../parts/Icon.svelte';
@@ -16,7 +19,7 @@
 </script>
 
 <div>
-  <button type="button" class="back" onclick={way.go}>
+  <button type="button" class="back" data-leads onclick={way.go}>
     <Icon name="back" size={20} /><span>{way.label}</span>
   </button>
   {#if isNamed}

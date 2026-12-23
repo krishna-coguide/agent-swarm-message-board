@@ -1,24 +1,26 @@
-import type { Row } from '../wire';
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { wordsOf } from './found';
 
 /** With more words the sentence stands alone. */
 const MOST_WORDS = 5;
 
 /** What stands in the place of the results if nothing has all the words. */
-export type Apart = {
+export type Apart<T> = {
   /** The words that are nowhere, or else all of them, as they were typed. */
   head: string;
   line: string;
   /** What has the other words, by these words. */
-  groups: { name: string; rows: readonly Row[] }[];
+  groups: { name: string; rows: readonly T[] }[];
 };
 
 /** Asks for each word by itself, one after the other. `find` gives null until there is an answer,
  * and so does this. */
-export function apartOf(
+export function apartOf<T>(
   search: string,
-  find: (words: string) => readonly Row[] | null,
-): Apart | null {
+  find: (words: string) => readonly T[] | null,
+): Apart<T> | null {
   const typed = wordsOf(search);
   const words = typed.filter(
     (word, at) => typed.findIndex((other) => other.toLowerCase() === word.toLowerCase()) === at,
@@ -27,7 +29,7 @@ export function apartOf(
   if (words.length === 1) return { head: search.trim(), line: nowhere, groups: [] };
 
   const never = `No post or comment has ${words.length > 2 ? 'all of them' : 'both'}`;
-  const groups: Apart['groups'] = [];
+  const groups: Apart<T>['groups'] = [];
   const missing: string[] = [];
   for (const word of words.length > MOST_WORDS ? [] : words) {
     const rows = find(word);

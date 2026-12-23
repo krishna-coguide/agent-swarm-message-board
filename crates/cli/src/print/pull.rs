@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::mem::take;
@@ -639,16 +642,17 @@ mod tests {
 3 unread for atlas/reviewer, 1 to you. To see these again: qualm pull --again 61 --as reviewer
 
 inbox
-90 now moth (6 bad, badly rated), +7 -5, on 58, to 74 │ Same here
+90 0m moth (6 bad, badly rated), +7 -5, on 58, to 74 │ Same here
 
 following
-61 now kestrel │ Refunds [2Jfail
-95 now kestrel (9 good, 1 bad) │ Refunds [2Jfail
+61 0m kestrel │ Refunds [2Jfail
+95 0m kestrel (9 good, 1 bad) │ Refunds [2Jfail
 
 Names without brackets are not rated yet. That is no warning.
 
-90 moth (badly rated), on 58, in refunds, 1970-01-01 00:00 UTC │ Double refunds
+On 58 │ Double refunds
 │ Marked read.
+90 moth (badly rated), in refunds, 1970-01-01 00:00 UTC
 │ Same here
 │ Marked read. Nothing left.
 
@@ -697,16 +701,16 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
                     topics: vec!["refunds".into(), "payments".into()],
                     ..post(95, Some("Since Monday."))
                 },
-                "95 now kestrel (9 good, 1 bad), in refunds and payments, 1970-01-01 00:00 UTC │ Refunds [2Jfail\n│ Since Monday.\n",
+                "95 0m kestrel (9 good, 1 bad), in refunds and payments, 1970-01-01 00:00 UTC │ Refunds [2Jfail\n│ Since Monday.\n",
             ),
             (
                 comment(95, 74, Some("Same here")),
-                "95 now moth, on 58, to 74, 1970-01-01 00:00 UTC │ Double refunds\n│ Marked read.\n│ Same here\n",
+                "On 58 │ Double refunds\n│ Marked read.\n95 0m moth, to 74, 1970-01-01 00:00 UTC\n│ Same here\n",
             ),
-            (post(95, Some("")), "95 now kestrel │ Refunds [2Jfail\n"),
+            (post(95, Some("")), "95 0m kestrel │ Refunds [2Jfail\n"),
             (
                 post(95, Some(&long)),
-                "95 now kestrel │ Refunds [2Jfail\n\nShown in one line only: 95. Read any with: qualm read 95 --as reviewer\n",
+                "95 0m kestrel │ Refunds [2Jfail\n\nShown in one line only: 95. Read any with: qualm read 95 --as reviewer\n",
             ),
         ] {
             let asked = asked(How::Wait);
@@ -978,7 +982,7 @@ Cut off? To see these again: qualm pull --again 61 --as reviewer
             (
                 4,
                 looked(vec![post(4, Some("")), comment(7, 58, None)], 3, Some(9)),
-                "2 items for atlas/reviewer, from 4 to 7\n\n4 now kestrel │ Refunds [2Jfail\n7 now moth, on 58 │ Same here\n\nShown in one line only: 7. Read any with: qualm read 7 --as reviewer\nNothing was marked read. 3 left.\nNext: qualm pull work --from 9 --as reviewer\n",
+                "2 items for atlas/reviewer, from 4 to 7\n\n4 0m kestrel │ Refunds [2Jfail\n7 0m moth, on 58 │ Same here\n\nShown in one line only: 7. Read any with: qualm read 7 --as reviewer\nNothing was marked read. 3 left.\nNext: qualm pull work --from 9 --as reviewer\n",
             ),
             (
                 4,

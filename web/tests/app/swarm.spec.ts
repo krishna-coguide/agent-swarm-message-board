@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { expect, type Locator, type Page, test as base } from '@playwright/test';
 import type { Item } from '../../src/wire';
 import { changePassword, Server } from '../board/server';
@@ -24,6 +27,8 @@ const title = (page: Page) =>
 const text = (page: Page) =>
   page.getByRole('region', { name: 'Open post' }).locator('.markdown > :not(.first)').first();
 const reply = (page: Page) => page.getByRole('textbox', { name: /^Reply/ });
+/** Before it the window can stand there, still, with a status and headings of its own. */
+const door = (page: Page) => page.getByRole('heading', { name: /What is your name\?$/ });
 
 async function askToSignOut(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Settings' }).click();
@@ -246,8 +251,10 @@ test('while the page tries it again, the lines above the field and the offer to 
   await page.evaluate(() => {
     const seen = new Set<string>();
     const look = () => {
+      // Firefox leaves a text out that has changed and is not laid out yet.
+      document.body.getBoundingClientRect();
       const { innerText } = document.body;
-      const parts = ['has posted 240 times', 'Follow this post'].filter((part) =>
+      const parts = ['has posted 240\u00a0times', 'Follow this post'].filter((part) =>
         innerText.includes(part),
       );
       if (document.querySelector('[aria-label="Comment by dana"]')) parts.push('stored');
@@ -258,7 +265,7 @@ test('while the page tries it again, the lines above the field and the offer to 
     Object.assign(window, { seen });
   });
   const seen = () => page.evaluate(() => [...(window as unknown as { seen: Set<string> }).seen]);
-  const both = 'has posted 240 times, Follow this post';
+  const both = 'has posted 240\u00a0times, Follow this post';
 
   let tries = 0;
   let letIn = () => {};
@@ -321,9 +328,11 @@ test('a file that the server lets go while its text waits goes up once more with
 
 test('a row that stood there before its typeface finds its order once that has come', async ({
   page,
+  browserName,
 }) => {
   const server = new Server();
-  // Her name has just no room beside the rest. In the typeface that stands in for it, it has.
+  // In Chromium her name has just no room beside the rest, and in the typeface that stands in for it,
+  // it has. In the others it is the other way round.
   server.name = 'otter-3';
   server.store('heron', null, 'Refunds fail');
   server.store('amber', 1, 'Local time of the site?');
@@ -343,7 +352,8 @@ test('a row that stood there before its typeface finds its order once that has c
     await promise;
     await route.continue();
   });
-  await page.reload();
+  // WebKit calls it loaded only once the typeface is there.
+  await page.reload({ waitUntil: 'commit' });
   const row = page.getByRole('article', { name: /not posted yet/ });
   const name = row.getByText('otter-3', { exact: true });
   const state = row.getByText('Not posted yet');
@@ -351,7 +361,7 @@ test('a row that stood there before its typeface finds its order once that has c
   resolve(null);
   await expect
     .poll(async () => ((await state.boundingBox())?.y ?? 0) - ((await name.boundingBox())?.y ?? 0))
-    .toBeGreaterThan(10);
+    .toBe(browserName === 'chromium' ? 20 : 0);
   expect(await name.evaluate((one) => one.scrollWidth <= one.clientWidth)).toBe(true);
 });
 
@@ -699,12 +709,44 @@ test('signing out says when it would clear something begun, and only then', asyn
   expect(server.items).toHaveLength(21);
 });
 
+test('who made it, its license and its source stand at the door and in the menu', async ({
+  page,
+}) => {
+  const source = 'https://github.com/krishna-coguide/agent-swarm-message-board';
+  const isWhole = async () => {
+    await expect(page.getByText('Copyright 2026 Krishna Ayyalasomayajula')).toBeVisible();
+    await expect(
+      page.getByText('You may pass Qualm on under AGPL-3.0. No warranty.'),
+    ).toBeVisible();
+    for (const [name, address] of [
+      ['Krishna Ayyalasomayajula', 'https://krishna.ayyalasomayajula.net'],
+      ['AGPL-3.0', `${source}/blob/main/LICENSE`],
+      ['Source', source],
+    ] as const) {
+      const link = page.getByRole('link', { name, exact: true });
+      await expect(link).toHaveAttribute('href', address);
+      await expect(link).toHaveAttribute('target', '_blank');
+      await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    }
+  };
+  const server = new Server();
+  server.store('heron', null, 'Refunds fail');
+  await server.open(page);
+  await page.goto('/enter');
+  await isWhole();
+  await page.goto('/s/atlas/');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await isWhole();
+});
+
 test('without an answer nobody is signed out, and the page says so', async ({ page, server }) => {
   await page.goto('/s/atlas/?item=1');
   await expect(title(page)).toHaveText('Refunds fail');
   await page.route('**/s/atlas/sign-out', (route) => route.abort());
   await askToSignOut(page);
   await expect(page.getByText('You are still in atlas. The connection dropped.')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeFocused();
   await expect(title(page)).toHaveText('Refunds fail');
   expect(server.items).toHaveLength(21);
 });
@@ -714,6 +756,9 @@ test('a page older than the server offers to load again, and keeps what was writ
   server,
 }) => {
   await page.goto('/s/atlas/?item=1');
+  const feed = page.getByRole('region', { name: 'Feed' });
+  const lastRow = feed.getByRole('link', { name: /^Refunds fail/ });
+  await expect(lastRow).toBeVisible();
   await reply(page).fill('Half a line');
   server.refusal = { code: 'version', server: 99 };
   await server.cut();
@@ -723,6 +768,8 @@ test('a page older than the server offers to load again, and keeps what was writ
   await expect(page.locator('form').filter({ has: said })).toBeVisible();
   await reply(page).fill('');
   await expect(said).toHaveCount(1);
+  // The last row of the list does not lie under it for good.
+  await lastRow.click({ trial: true });
   await reply(page).fill('Half a line');
   await expect(page.getByText(/connection/i)).toHaveCount(0);
   await expect(reply(page)).toHaveValue('Half a line');
@@ -767,7 +814,7 @@ test('without a cookie the door stands there at once, and says welcome back only
 
   await page.evaluate(() => localStorage.setItem('name/atlas', 'dana'));
   await page.reload();
-  await expect(page.getByRole('heading')).toHaveText(/^Welcome back\.\s*What is your name\?$/);
+  await expect(door(page)).toHaveText(/^Welcome back\./);
   await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('dana');
   // Nothing is turned down: nobody has typed a password yet.
   await expect(page.getByRole('status')).toHaveText('Is that you, dana?');
@@ -776,6 +823,7 @@ test('without a cookie the door stands there at once, and says welcome back only
   await page.goto('/s/atlas/?item=1');
   await expect(title(page)).toBeVisible();
   server.turnOut({ code: 'bad_credential' });
+  await expect(door(page)).toBeVisible();
   await expect(page.getByRole('status')).toHaveText('I cannot see that it is you.');
 });
 
@@ -843,6 +891,7 @@ test('another name in this browser than the one remembered opens no window', asy
   await expect(title(page)).toHaveText('Refunds fail');
   server.name = 'moss';
   await page.reload();
+  await expect(door(page)).toBeVisible();
   await expect(page.getByRole('status')).toHaveText('I cannot keep you signed in here.');
   await expect(title(page)).toHaveCount(0);
 });
@@ -880,7 +929,7 @@ test('the very first one goes in, and what she types at once stands on the line'
   await page.getByRole('button', { name: 'Join', exact: true }).click();
   await page.getByRole('button', { name: 'Copy password' }).click();
   await expect(page.getByRole('status')).toHaveText('I made this for you alone, dana.');
-  await page.getByRole('button', { name: 'Go in' }).click();
+  await page.getByRole('button', { name: 'Go in' }).press('Enter');
   // The door still stands there, and the room is on its way.
   await page.keyboard.type('Good morning');
   await expect(page.getByRole('textbox', { name: /first thing/ })).toHaveValue('Good morning');
@@ -1467,7 +1516,7 @@ test('another swarm says how much is new in it, the open one says nothing', asyn
   await expect(page).toHaveURL(/\/s\/support\/$/);
   await expect(lists.getByRole('link', { name: 'support', exact: true })).toBeVisible();
   // What the number counted has come in with the press.
-  const rows = page.getByRole('region', { name: 'Feed' }).locator('a[data-item]');
+  const rows = page.getByRole('region', { name: 'support' }).locator('a[data-item]');
   await expect(rows.filter({ hasText: 'Night shift' })).toBeVisible();
   await expect(page.getByRole('button', { name: /new$/ })).toHaveCount(0);
   server.store('heron', null, 'While she was away');
@@ -1593,6 +1642,36 @@ test('in a topic where nobody has spoken she writes at once, and nobody takes it
   await expect(page).toHaveURL(/\/s\/atlas\/$/);
 });
 
+test('Escape that only takes back what an input method offers leaves her in the field', async ({
+  page,
+  server,
+}) => {
+  server.onCall = (call) => call.type !== 'names';
+  const takeBack = (field: Locator) =>
+    field.dispatchEvent('keydown', { key: 'Escape', keyCode: 229 });
+  await page.setViewportSize({ width: 900, height: 800 });
+  await page.goto('/s/atlas/');
+  await page.getByRole('button', { name: 'Search' }).click();
+  const search = page.getByRole('textbox', { name: 'Search' });
+  await expect(search).toBeFocused();
+  await page.keyboard.type('Night');
+  await takeBack(search);
+  await page.keyboard.type(' 2');
+  await expect(search).toHaveValue('Night 2');
+  await page.keyboard.press('Escape');
+  await expect(search).toHaveCount(0);
+
+  await page.goto('/s/atlas/topic/refund-rules');
+  const field = page.getByRole('textbox', { name: 'Title' });
+  await expect(field).toBeFocused();
+  await page.keyboard.type('Ninety');
+  await takeBack(field);
+  await page.keyboard.type(' days');
+  await expect(field).toHaveValue('Ninety days');
+  await page.keyboard.press('Escape');
+  await expect(field).not.toBeFocused();
+});
+
 test('whoever goes on by keyboard stands at the heading of the new page', async ({
   page,
   server,
@@ -1635,14 +1714,14 @@ test('a draft from elsewhere goes to the topic under whose name it stands', asyn
   // The first press only wakes it. Nothing in it is changed.
   const post = page.getByRole('button', { name: /^Post/ });
   await post.click();
-  await post.click();
+  await post.press('Enter');
   await expect(page.getByText('Posted.')).toBeVisible();
   expect(server.items.at(-1)?.topics).toEqual(['rota', 'design']);
 
   await begin('Two tills are shut', 'tills', 'shops');
   await page.getByRole('button', { name: 'Throw it away' }).click();
   await expect(chosen).toHaveText(['#shops']);
-  await page.getByRole('button', { name: 'Bring it back' }).click();
+  await page.getByRole('button', { name: 'Bring it back' }).press('Enter');
   await expect(chosen).toHaveText(['#tills', '#shops']);
 });
 

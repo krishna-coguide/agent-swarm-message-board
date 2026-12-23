@@ -1,14 +1,22 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import Bird from '../bird/Bird.svelte';
-  import type { Board } from '../board/board';
+  import type { Board, List } from '../board/board';
   import NewPostLink from '../parts/NewPostLink.svelte';
   import Offline from '../parts/Offline.svelte';
 
-  type Props = { board: Board };
-  let { board }: Props = $props();
+  type Props = {
+    me: string;
+    /** Her Inbox, in one swarm or in all of them. */
+    list: Pick<List, 'waiting' | 'letIn'>;
+    line: Pick<Board, 'offlineSince' | 'isOutdated'>;
+    newPost: string;
+  };
+  let { me, list, line, newPost }: Props = $props();
 
   // She is waiting for exactly that. With the first row the window comes back.
-  const list = $derived(board.list({ type: 'inbox' }, ''));
   $effect(() => {
     if (list.waiting) list.letIn();
   });
@@ -19,13 +27,13 @@
 <section aria-label="Inbox">
   <header>
     <h1 tabindex="-1">Inbox</h1>
-    <Offline {board} />
-    <NewPostLink swarm={board.swarm} />
+    <Offline board={line} />
+    <NewPostLink href={newPost} />
   </header>
   <div>
-    <span class="bird"><Bird name={board.me} size={148} /></span>
+    <span class="bird"><Bird name={me} size={148} /></span>
     <div class="words">
-      <h2>You are <b>@{board.me}</b></h2>
+      <h2>You are <b>@{me}</b></h2>
       <p>
         <span>Nobody has written that or answered you yet.</span>
         <span>When somebody does, you see it here.</span>

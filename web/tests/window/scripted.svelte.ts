@@ -1,5 +1,8 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { untrack } from 'svelte';
-import { SvelteSet } from 'svelte/reactivity';
+import { SvelteSet, SvelteMap } from 'svelte/reactivity';
 import { apart } from '../../src/board/apart.svelte';
 import type { Board, Draft, Gap, List, Refused, Sent, Thread } from '../../src/board/board';
 import { Post } from '../../src/markdown/post';
@@ -36,6 +39,8 @@ export type Data = {
   following: Follows;
   busy: Answers['swarm'];
   topics: Topic[];
+  /** So many more are too old for the answer. */
+  older?: number;
   items: Item[];
   /** A conversation under one of the posts, in which somebody asks the reader. */
   later: Item[];
@@ -71,6 +76,7 @@ export class ScriptedBoard implements Board {
   readonly swarm: string;
   readonly me: string;
   offlineSince = $state<number | null>(null);
+  isCrowded = $state(false);
   isOutdated = $state(false);
   isBadlyRated = $state(false);
   unkept = $state<Board['unkept']>(null);
@@ -78,6 +84,16 @@ export class ScriptedBoard implements Board {
   topics = $state<Answers['topics'] | null>(null);
   busy = $state<Answers['swarm'] | null>(null);
   following = $state<Follows | null>(null);
+  /** She has none with a name here. */
+  get feeds(): ReadonlyMap<string, Follows> | null {
+    return this.following && new SvelteMap([['following', this.following]]);
+  }
+
+  readonly presses = { of: () => null, startFrom: () => {} };
+
+  lastHeld(feed: string): Follows | null {
+    return this.feeds?.get(feed) ?? null;
+  }
 
   items = $state<Item[]>([]);
   #waiting: SvelteSet<number>;
@@ -200,6 +216,7 @@ export class ScriptedBoard implements Board {
         : !this.#read.has(item) && item > openedAt());
     const opened = () => {
       this.#opened[keyOf(source)] = this.newest;
+      return null;
     };
     const isGone = () =>
       source.type === 'author' &&
@@ -208,6 +225,9 @@ export class ScriptedBoard implements Board {
     const talksWith = () => this.talksWith;
     const { me } = this;
     const list: List = {
+      loaded: null,
+      follows: null,
+      isMoreRefused: false,
       get rows() {
         if (!isAnswered()) return null;
         if (isGone()) return 'gone';
@@ -230,6 +250,7 @@ export class ScriptedBoard implements Board {
         letIn();
         opened();
       },
+      letInUnopened: letIn,
       more() {},
       get news() {
         return all().filter(isNews).length;
@@ -306,6 +327,12 @@ export class ScriptedBoard implements Board {
     this.news = { [first + 2]: numbers };
     return numbers;
   }
+  lastOpened(): null {
+    return null;
+  }
+
+  made(): void {}
+
   newsAround(comment: number): number[] | null {
     return this.news[comment] ?? null;
   }
@@ -322,7 +349,11 @@ export class ScriptedBoard implements Board {
         return this.#vote(call);
       case 'topics':
         await this.#answered.promise;
-        return { type: 'topics', topics: this.data.topics, total: this.data.topics.length };
+        return {
+          type: 'topics',
+          topics: this.data.topics,
+          total: this.data.topics.length + (this.data.older ?? 0),
+        };
       case 'feed': {
         const { source, before } = call;
         const found = this.#found(source, '').filter(({ item }) => item < (before ?? Infinity));
@@ -718,6 +749,7 @@ class ScriptedSent implements Sent {
   readonly id = crypto.randomUUID();
   readonly whom: string | null;
   readonly at = Date.now();
+  readonly written = this.at;
   readonly by: string;
   readonly from = null;
   readonly uploads: Sent['uploads'];

@@ -1,49 +1,63 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
   import { chooseLook, chosenLook, LOOKS } from '../look/look';
-  import Icon, { type IconName } from '../parts/Icon.svelte';
+  import Credit from '../parts/Credit.svelte';
+  import Icon from '../parts/Icon.svelte';
   import type { SigningOut } from '../signOut';
   import type { Renewing } from '../door/renewal';
-  import { followedIn } from './followed';
-  import { leadTo } from './leads';
+  import Both from './Both.svelte';
+  import { type Followed, followedIn, isTwice, keyOf, signOf } from './followed';
+  import { FOLLOWING, leadTo } from './leads';
   import NewPassword from './NewPassword.svelte';
+  import { Seen } from './seen';
   import SignOut from './SignOut.svelte';
   import type { Swarm } from './swarm';
+  import SwarmName from './SwarmName.svelte';
   import Ways, { letInto } from './Ways.svelte';
 
   type Props = {
     /** Those in which what she follows stands here. */
     boards: readonly Board[];
     at: Board;
+    isCommon: boolean;
     swarms: Swarm[];
     signOut: SigningOut;
-    renewing: Renewing;
+    /** Null where she is in no single swarm. */
+    renewing: Renewing | null;
   };
-  let { boards, at, swarms, signOut, renewing }: Props = $props();
+  let { boards, at, isCommon, swarms, signOut, renewing }: Props = $props();
 
   let look = $state(chosenLook());
   let ways: Ways;
 
   const followed = $derived(followedIn(boards));
+  const seen = new Seen();
+  // The rows have made room for these. What comes later has to do without until she opens it again.
+  const atFirst = untrack(() => swarms);
 </script>
 
-{#snippet row(
-  name: string,
-  href: string,
-  icon: IconName | null,
-  news: number | 'many',
-  isHere: boolean,
-)}
+{#snippet row(one: Followed)}
+  {const { board, source } = $derived(one)}
+  {const { name } = $derived(source)}
+  {const icon = $derived(signOf(one))}
+  {const swarm = $derived(isTwice(one, followed) ? board.swarm : null)}
+  {const full = $derived(swarm ? `${name} in ${swarm}` : name)}
+  {const news = $derived(seen.mayAsk(one) && board.list(source, '').news)}
   {const count = $derived(news === 'many' ? '50+' : news)}
+  {const isQuiet = $derived(swarms.some((other) => other.word && other.name === board.swarm))}
   <a
-    class="row"
-    {href}
-    aria-label={count ? `${name}, ${count} new` : name}
-    aria-current={isHere ? 'true' : undefined}
+    class={{ row: true, quiet: isQuiet, tall: swarm }}
+    href={leadTo(board.swarm, source)}
+    aria-label={count ? `${full}, ${count} new` : full}
+    {@attach seen.watch(one)}
   >
-    {#if icon}<Icon name={icon} size={18} />{:else}<Bird {name} size={18} />{/if}
-    <span class="name">{name}</span>
+    {#if icon}<Icon name={icon} size={18} />{:else}<Bird {name} size={18} isMuted={isQuiet} />{/if}
+    {#if swarm}<Both {name} {swarm} />{:else}<span class="name">{name}</span>{/if}
     {#if count}<span class="count">{count}</span>{/if}
   </a>
 {/snippet}
@@ -62,26 +76,31 @@
   </a>
   {#if swarms.length > 1}
     <h2>Swarms</h2>
-    {#each swarms as { name, news } (name)}
-      {@render row(
-        name,
-        leadTo(name, { type: 'swarm' }),
-        'swarm',
-        news,
-        signOut.swarms.length === 1 && name === at.swarm,
-      )}
+    {#each swarms as { name, news, word } (name)}
+      {const said = $derived(word ?? (news && `${news === 'many' ? '50+' : news} new`))}
+      <a
+        class={{ row: true, quiet: word, tall: true }}
+        href={leadTo(name, { type: 'swarm' })}
+        aria-label={said ? `${name}, ${said}` : name}
+        aria-current={!isCommon && name === at.swarm ? 'true' : undefined}
+      >
+        <Icon name="swarm" size={18} />
+        <SwarmName
+          {name}
+          {news}
+          {word}
+          stood={atFirst.find((swarm) => swarm.name === name)?.word}
+          isSeveral
+        />
+      </a>
     {/each}
   {/if}
   {#if followed.length}
-    <h2>Following</h2>
-    {#each followed as { board, source } (`${board.swarm} ${source.type} ${source.name}`)}
-      {@render row(
-        source.name,
-        leadTo(board.swarm, source),
-        source.type === 'topic' ? 'hash' : null,
-        board.list(source, '').news,
-        false,
-      )}
+    <h2>
+      <a href={leadTo(at.swarm, FOLLOWING)}>Following<Icon name="next" size={12} /></a>
+    </h2>
+    {#each followed as one (keyOf(one))}
+      {@render row(one)}
     {/each}
   {/if}
   <div class="own">
@@ -100,11 +119,12 @@
         </label>
       {/each}
     </fieldset>
-    {#if signOut.swarms.length === 1}
+    {#if renewing}
       <NewPassword me={at.me} swarm={at.swarm} isSeveral={signOut.isSeveral} {renewing} sign={18} />
     {/if}
     <SignOut me={at.me} {signOut} sign={18} />
   </div>
+  <div class="credit"><Credit /></div>
   <Ways bind:this={ways} {signOut} />
 </section>
 
@@ -158,6 +178,29 @@
     line-height: 16px;
   }
 
+  h2 {
+    position: relative;
+
+    /* As far as the rows above and below it, for the thumb. */
+    > a::after {
+      position: absolute;
+      inset: -16px 0 -5px;
+      content: '';
+    }
+  }
+
+  h2 a {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    color: inherit;
+    text-decoration: none;
+
+    &:active {
+      color: var(--text-1);
+    }
+  }
+
   .row {
     display: flex;
     align-items: center;
@@ -184,13 +227,36 @@
     }
   }
 
+  /* As in Side.svelte, on the ground of the phone. */
+  .quiet:not([aria-current]) {
+    --clear: 55%;
+    --haze: var(--list);
+
+    color: var(--text-3);
+  }
+
   .name {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
+  /* It can have two lines. */
+  .row.tall {
+    --said-size: 14px;
+
+    align-items: flex-start;
+    height: auto;
+    min-height: 44px;
+    padding-block: 12px;
+
+    > :global(svg) {
+      margin-top: 1px;
+    }
+  }
+
   .count {
+    flex: none;
     margin-left: auto;
     color: var(--text-3);
     font-size: 14px;
@@ -215,6 +281,10 @@
       text-align: left;
       overflow-wrap: anywhere;
     }
+  }
+
+  .credit {
+    margin: 22px 10px 0;
   }
 
   fieldset {

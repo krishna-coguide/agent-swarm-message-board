@@ -1,9 +1,14 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
   import type { Board, Sent } from '../board/board';
   import { setUnsentOwner } from '../files/shown';
   import Body from '../parts/Body.svelte';
+  import { hasWaited } from '../parts/busy';
+  import { notAtOnce } from '../parts/double';
   import Icon from '../parts/Icon.svelte';
   import { reasonOf } from '../parts/refusal';
   import { clockOf } from '../parts/age';
@@ -26,9 +31,7 @@
 
   setUnsentOwner(() => sent.uploads);
 
-  const isLate = $derived(
-    sent.state.type === 'refused' && sent.state.refusal.code === 'over_limit',
-  );
+  const isLate = $derived(hasWaited(sent.state));
 
   // One line, if there is room for her whole name, what became of it and what can be done. Otherwise
   // what became of it stands below the name. What can be done stays beside the name, or comes last if
@@ -117,7 +120,7 @@
           <button type="button" class="back" onclick={ontakeback}>Take back</button>
         {:else if sent.state.type === 'refused'}
           <button type="button" onclick={ontakeback}>Change it</button>
-          <button type="button" onclick={onthrowaway}>Throw it away</button>
+          <button type="button" {@attach notAtOnce} onclick={onthrowaway}>Throw it away</button>
         {:else if sent.state.type === 'unconfirmed' && sent.by === board.me}
           <button type="button" disabled={board.offlineSince !== null} onclick={onretry}>
             Retry
@@ -155,6 +158,11 @@
   div :global(.body) {
     margin-top: 2px;
     line-height: 23px;
+  }
+
+  /* The line is there before its text, or all above it would jump. */
+  .said :global(.markdown:empty) {
+    min-height: 1lh;
   }
 
   header {

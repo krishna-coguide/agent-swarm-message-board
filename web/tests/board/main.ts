@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { Connection } from '../../src/board/connection';
 import { LiveBoard } from '../../src/board/board.svelte';
 import { Uplink, Uploads } from '../../src/board/uploads.svelte';
@@ -24,4 +27,10 @@ window.openUploads = (files) => {
   window.uploads.keep(files.map(({ name }) => name));
 };
 window.openUploads([]);
-window.openBoard = () => new LiveBoard('files', 'dana', () => false);
+window.openBoard = () =>
+  new LiveBoard(
+    'files',
+    'dana',
+    () => false,
+    () => false,
+  );

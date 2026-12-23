@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { defineConfig, devices } from '@playwright/test';
 
 // How a text is drawn, straight in `tests`.
@@ -5,8 +8,9 @@ const DRAWING = /\/tests\/[^/]+\.spec\.ts$/;
 // What a browser lays out, clicks, copies or loads differs between them. The tree of a post does
 // not, nor most of what a page does: the rest of the tests asks only Chromium.
 const IN_THREE_BROWSERS = [
-  ...['hostile', 'keyboard', 'long', 'seen', 'worker'],
-  ...['jump/finished', 'window/still', 'writing/fit'],
+  ...['formula', 'hostile', 'keyboard', 'long', 'seen', 'twice', 'worker'],
+  ...['choosing/still', 'feeds/naming', 'feeds/offered', 'feeds/twice'],
+  ...['first/caret', 'jump/finished', 'window/still', 'writing/fit'],
 ].map((name) => `${name}.spec.ts`);
 
 // Some systems smooth letters with coloured rims, and Chromium does not always draw those the same at
@@ -43,13 +47,24 @@ export default defineConfig({
       // Playwright puts a style into the page for a screenshot, which the policy refuses in WebKit.
       use: { ...devices['Desktop Safari'], bypassCSP: true },
     },
-    ...['board', 'files', 'first', 'jump', 'somebody', 'topics', 'window', 'writing'].map(
-      (name) => ({
-        name,
-        testMatch: `${name}/*.spec.ts`,
-        use: CHROMIUM,
-      }),
-    ),
+    ...[
+      'board',
+      'choosing',
+      'feeds',
+      'files',
+      'first',
+      'jump',
+      'place',
+      'somebody',
+      'topics',
+      'unheard',
+      'window',
+      'writing',
+    ].map((name) => ({
+      name,
+      testMatch: `${name}/*.spec.ts`,
+      use: CHROMIUM,
+    })),
     {
       name: 'app',
       testMatch: 'app/*.spec.ts',

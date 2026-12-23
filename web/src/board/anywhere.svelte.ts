@@ -1,7 +1,20 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { SvelteMap } from 'svelte/reactivity';
 import { addressOf } from '../files/shown';
-import { ANYWHERE, hasAnywhere, isSame, type Remembered, swarms } from '../remembered';
-import { type Begun, begun, type Found, isIn, placed } from './begun';
+import { ANYWHERE, isSame, losesAnywhere, type Remembered, swarms } from '../remembered';
+import {
+  begun,
+  begunAt,
+  dropBegun,
+  type Found,
+  isFoundBy,
+  isIn,
+  keepBegun,
+  placed,
+  namesOf,
+} from './begun';
 import type { DraftFile, Placeless } from './board';
 import { hold } from './connection';
 import type { Letter } from './delivery';
@@ -13,17 +26,26 @@ import { LiveDraft, type Shelf } from './writing.svelte';
  * so all tabs know it for the same one. */
 export class Anywhere implements Shelf, Moving {
   /** Changes in one step with the topics. */
-  place = $state.raw<Begun['place']>(null);
+  place = $state.raw<Found['place']>(null);
   id: string = crypto.randomUUID();
-  private owner: Remembered | null = null;
-  private homes: Begun['homes'] = {};
+  private names: Found['names'] = [];
+  private homes: Found['homes'] = {};
   /** Those that this browser has no room for. */
   private readonly unkept = new SvelteMap<string, Found>();
   private letGo: (() => void) | null = null;
 
+  /** Whether the one with this ID was sent, and may still come back. */
+  constructor(private readonly isOnItsWay: (id: string) => boolean) {}
+
   /** Reactive. */
   get hasUnkept(): boolean {
     return this.unkept.size > 0;
+  }
+
+  /** The name that it was found by has signed out, or somebody else is in there. */
+  get isLeft(): boolean {
+    const [first] = this.names;
+    return first !== undefined && !isIn(first);
   }
 
   // Of its words.
@@ -40,12 +62,23 @@ export class Anywhere implements Shelf, Moving {
     const found = this.current();
     // Posted or thrown away in another tab, or not hers.
     if (!found) return this.goTo(null) ?? NOTHING;
-    const { text, owner, homes } = found;
+    const { text, names, homes } = found;
     if (text.changedAt < than.changedAt || JSON.stringify(text) === JSON.stringify(than)) {
-      Object.assign(this, { owner, homes });
-      return null;
+      this.names = names;
+      this.learn(homes);
+      const { id, place } = this;
+      if (!place || isIn(place)) return null;
+      // Another tab has left that swarm, and then written what is older than this.
+      return this.goTo(placed({ id, names, place, homes: this.homes, text: than }));
     }
     return this.goTo(found);
+  }
+
+  heard({ key, newValue }: StorageEvent): Text | null {
+    // Not `read`, which would go on to another one.
+    const found = key === ANYWHERE + this.id && this.current() ? begunAt(this.id, newValue) : null;
+    if (found) this.learn(found.homes);
+    return found?.text ?? null;
   }
 
   keep(text: Text | null): void {
@@ -54,9 +87,10 @@ export class Anywhere implements Shelf, Moving {
       this.goTo(null);
       return;
     }
-    this.owner ??= swarms()[0] ?? { swarm: '', name: '' };
-    const { id, owner, place, homes } = this;
-    this.write({ id, owner, place, homes, text });
+    this.names = (this.names.length > 0 ? this.names : swarms()).filter(isIn);
+    const { id, names, place, homes } = this;
+    // Another tab has signed out everywhere, and this one is about to hear of it.
+    if (names.length > 0) this.write({ id, names, place, homes, text });
   }
 
   /** The one on view, as it is kept. */
@@ -65,18 +99,18 @@ export class Anywhere implements Shelf, Moving {
   }
 
   drop(id: string): void {
-    localStorage.removeItem(ANYWHERE + id);
+    dropBegun(id, this.isOnItsWay(id));
     this.unkept.delete(id);
   }
 
   /** A post that was begun here, and that its swarm did not take. It joins nothing: she may have begun
    * another one there or here. `isLeft`: she signs out of that swarm, which is no word about this text,
    * so it does not come before the one on view. `drop` is called once it is here, so a crash in between
-   * leaves it twice. False if nobody could find it here. */
+   * leaves it twice. False if none of the names is left that it was begun under. */
   bringBack(letter: Letter, isLeft: boolean, by: Remembered, drop: () => void): boolean {
     const { call, from, about, written } = letter;
-    const heir = heirOf(by, isLeft);
-    if (!heir || from === null || call.type !== 'post') return false;
+    const heir = from && heirOf(from, by, isLeft);
+    if (!heir || call.type !== 'post') return false;
     const all = this.all();
     const lies = all.find(({ id }) => id === from);
     const isSame = lies?.text.title.trim() === call.title && lies.text.body === call.body;
@@ -103,21 +137,31 @@ export class Anywhere implements Shelf, Moving {
     return true;
   }
 
-  /** Whether signing out of everything would lose one. */
-  get isBegun(): boolean {
-    return hasAnywhere() || this.all().length > 0;
+  /** Whether one goes if these sign out: nobody is left then who was in when she began it. */
+  loses(leaving: readonly Remembered[]): boolean {
+    return losesAnywhere(leaving) || [...this.unkept.values()].some(goesWith(leaving));
   }
 
-  /** The files, in every text of hers, that only the servers of these swarms have. `bare`: those on view
-   * that this page has no bytes of. Of another text it never has any, nor of the `returning` ones that
-   * come here from these swarms. */
+  /** Whether one that was sent comes back here if these sign out. */
+  keeps({ from }: Letter, leaving: readonly Remembered[]): boolean {
+    return from !== null && !goesWith(leaving)({ names: namesOf(from) });
+  }
+
+  /** Those that go if she signs out there. */
+  goingWith(left: Remembered): Found[] {
+    return this.all([...swarms(), left]).filter(goesWith([left]));
+  }
+
+  /** The files, in every text of hers that stays, that only the servers of these swarms have. `bare`:
+   * those on view that this page has no bytes of. Of another text it never has any, nor of the
+   * `returning` ones that come here from these swarms. */
   onlyIn(
     leaving: readonly string[],
     bare: readonly string[],
     returning: readonly Letter[],
   ): string[] {
-    const files = this.all().flatMap(({ id, text, homes }) =>
-      text.files
+    const files = this.all().flatMap(({ id, names, text, homes }) =>
+      (names.every(({ swarm }) => leaving.includes(swarm)) ? [] : text.files)
         .filter(({ name }) => id !== this.id || bare.includes(name))
         .filter(({ file }) => {
           const known = hereOf(homes, file);
@@ -129,13 +173,12 @@ export class Anywhere implements Shelf, Moving {
     return names.filter((name, at) => names.indexOf(name) === at);
   }
 
-  /** She has signed out there. In the browser it is done already, for all tabs. */
-  handOn(left: Remembered): void {
-    const next = swarms().find(({ swarm }) => swarm !== left.swarm);
+  /** She has signed out there: what stands only on this page goes by the same rule as what is kept. */
+  leave(left: Remembered): void {
     for (const [id, found] of this.unkept) {
-      const place = isSame(left, found.place) ? null : found.place;
-      const owner = isSame(left, found.owner) ? next : found.owner;
-      if (owner) this.unkept.set(id, { ...found, owner, place });
+      const names = found.names.filter((who) => !isSame(who, left));
+      const place = found.place && isSame(found.place, left) ? null : found.place;
+      if (names.length > 0) this.unkept.set(id, { ...found, names, place });
       else this.unkept.delete(id);
     }
   }
@@ -166,10 +209,18 @@ export class Anywhere implements Shelf, Moving {
   stored(file: string, swarm: string): void {
     // Another tab may have written some since.
     const found = this.current();
-    const homes = found?.homes ?? this.homes;
-    const others = (homes[file] ?? []).filter((home) => home !== swarm);
-    this.homes = { ...homes, [file]: [...others, swarm] };
+    if (found) this.learn(found.homes);
+    const others = (this.homes[file] ?? []).filter((home) => home !== swarm);
+    this.homes = { ...this.homes, [file]: [...others, swarm] };
     if (found) this.write({ ...found, homes: this.homes });
+  }
+
+  /** Another tab may have brought a file to another swarm in the same moment. */
+  private learn(homes: Found['homes']): void {
+    const all = { ...homes };
+    for (const [file, own] of Object.entries(this.homes))
+      all[file] = [...(homes[file] ?? []).filter((home) => !own.includes(home)), ...own];
+    this.homes = all;
   }
 
   private get lock(): string {
@@ -181,40 +232,52 @@ export class Anywhere implements Shelf, Moving {
     this.letGo = null;
   }
 
-  private all(): Found[] {
-    const own = [...this.unkept.values()].filter(({ owner }) => isIn(owner)).map(placed);
-    return [...own, ...begun().filter(({ id }) => !this.unkept.has(id))];
+  /** Of whoever is signed in, or of these. The latest first, but before them those that this browser has
+   * no room for. */
+  all(names: readonly Remembered[] = swarms()): Found[] {
+    const own = [...this.unkept.values()].filter((found) => isFoundBy(names, found)).map(placed);
+    return [...own, ...begun(names).filter(({ id }) => !this.unkept.has(id))];
   }
 
   private goTo(found: Found | null): Text | null {
-    const { id, owner, place, homes } = found ?? {
-      ...{ id: crypto.randomUUID(), owner: null, place: null, homes: {} },
+    const { id, names, place, homes } = found ?? {
+      ...{ id: crypto.randomUUID(), names: [], place: null, homes: {} },
     };
     if (id !== this.id) this.release();
-    Object.assign(this, { id, owner, place, homes });
+    Object.assign(this, { id, names, place, homes });
     return found?.text ?? null;
   }
 
-  private write(found: Found): void {
-    const { id, ...rest } = found;
-    try {
-      localStorage.setItem(ANYWHERE + id, JSON.stringify(rest));
-      this.unkept.delete(id);
-    } catch {
-      this.unkept.set(id, found);
-    }
+  /** Without a place that she has left, whoever has read it. */
+  private write(read: Found): void {
+    const found = placed(read);
+    const { id, names, place } = found;
+    const isNew = place && !names.some((who) => isSame(who, place));
+    const all = isNew ? { ...found, names: [...names, place] } : found;
+    if (keepBegun(all)) this.unkept.delete(id);
+    else this.unkept.set(id, all);
   }
 }
 
-/** Whose a text is that comes back from a swarm, and where its topics are, by the rule of `handOn`. */
-function heirOf(by: Remembered, isLeft: boolean): Pick<Begun, 'owner' | 'place'> | null {
-  if (!isLeft && isIn(by)) return { owner: by, place: by };
-  const next = swarms().find(({ swarm }) => swarm !== by.swarm);
-  return next ? { owner: next, place: null } : null;
+const goesWith =
+  (leaving: readonly Remembered[]) =>
+  ({ names }: Pick<Found, 'names'>): boolean =>
+    names.every((who) => leaving.some((one) => isSame(one, who)));
+
+/** Whose a text is that comes back from a swarm, and where its topics are. Whoever has come in since at
+ * another one gets nothing of it. */
+function heirOf(
+  from: string,
+  by: Remembered,
+  isLeft: boolean,
+): Pick<Found, 'names' | 'place'> | null {
+  const names = namesOf(from).filter((who) => !isSame(who, by));
+  if (!isLeft && isIn(by)) return { names: [by, ...names], place: by };
+  return names.length > 0 ? { names, place: null } : null;
 }
 
 /** The files that the server of this swarm has, as far as it has not said otherwise. */
-function homesIn(swarm: string, letter: Letter): Begun['homes'] {
+function homesIn(swarm: string, letter: Letter): Found['homes'] {
   return Object.fromEntries(
     letter.call.files.filter(isThere(letter)).map(({ file }) => [file, [swarm]]),
   );
@@ -226,7 +289,7 @@ const isThere =
     refusal?.code !== 'files_missing' || !refusal.files.includes(file);
 
 /** Those that she is still signed in to. */
-function hereOf(homes: Begun['homes'], file: string | null): readonly string[] {
+function hereOf(homes: Found['homes'], file: string | null): readonly string[] {
   const all = (file && homes[file]) || [];
   return all.filter((home) => swarms().some(({ swarm }) => swarm === home));
 }
@@ -245,6 +308,14 @@ export class LivePlaceless extends LiveDraft implements Placeless {
 
   get place(): string | null {
     return this.anywhere.place?.swarm ?? null;
+  }
+
+  get me(): string | null {
+    return this.anywhere.place?.name ?? null;
+  }
+
+  homesOf(file: string): readonly string[] {
+    return this.anywhere.homesOf(file);
   }
 
   showCurrent(): void {
@@ -271,7 +342,10 @@ export class LivePlaceless extends LiveDraft implements Placeless {
   }
 
   protected override write(change: Partial<Text>): void {
+    // The field hands over all that stands in it, and that must not become a text of whoever is in now.
+    const isLeft = this.anywhere.isLeft;
     this.catchUp();
+    if (isLeft && !this.written) return;
     const { topics = this.topics, new_topics = this.new_topics } = change;
     const isPlaced = this.place !== null && topics.length + new_topics.length > 0;
     if (!isPlaced) this.anywhere.place = null;

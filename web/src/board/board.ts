@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type {
   Answers,
   Attached,
@@ -11,6 +14,10 @@ import type {
   Source,
   TalksWith,
 } from '../wire';
+import type { Presses } from '../feeds/presses.svelte';
+import type { Opened } from './kept';
+import type { Look } from './list.svelte';
+import type { Named } from './named';
 import type { Remark } from './place';
 import type { Takings } from './takings.svelte';
 import type { Stake } from './stake';
@@ -46,12 +53,17 @@ export type Silence =
 export type Together = {
   /** Those that have let her in. What is loaded of one stays while it is only out of reach. */
   readonly boards: readonly Board[];
+  /** A server is newer than this page. Only loading it again helps. */
+  readonly isTooOld: boolean;
   /** Those that nobody hears now. One of which something is loaded is in `boards` too. */
   readonly silent: readonly {
     readonly swarm: string;
+    /** As `whoIn` says it. */
     readonly name: string;
     readonly silence: Silence;
-    /** `wordsIn` has something, or it is the last swarm and `draft` does. */
+    /** Since when nobody is let in, in ms. Null if it is only out of reach, or not known. */
+    readonly refusedSince: number | null;
+    /** `wordsIn` has something. */
     readonly hasWords: boolean;
   }[];
   /** All of them in one list, by time. The same object for the same source and words, until a swarm
@@ -68,17 +80,34 @@ export type Together = {
   /** Before New post is shown. If only one swarm is left, what was begun without one comes into its own
    * New post, once that is empty. Until then `draft` holds it. */
   takeOver(): void;
-  /** What signing out of these swarms would lose. `draft` goes only with the last. If its words stay,
-   * `files` names those that would not: no server of the others has them, nor this page. Asked at the
-   * press and not kept, because another tab may have written since. */
-  stake(leaving: readonly string[]): { stake: Stake; files: readonly string[] };
-  /** What she has written there and not posted, the latest first, also while nobody is let in. Without
-   * a text that this page cannot read, which `stake` counts. */
+  /** What signing out of these swarms would lose. `stake` counts no feeds: `hasFeed` is one that she has
+   * begun, and of those in `changed` only the change goes. `draft` goes only with the last. If its words
+   * stay, `files` names those that would not: no server of the others has them, nor this page. Asked at
+   * the press and not kept, because another tab may have written since. */
+  stake(leaving: readonly string[]): {
+    stake: Stake;
+    hasFeed: boolean;
+    changed: readonly string[];
+    files: readonly string[];
+  };
+  /** What signing out there would clear of her words, the latest first, also while nobody is let in: what
+   * is not posted, and with the last swarm each New post that was begun without one. Without a text that
+   * this page cannot read, which `stake` counts. */
   wordsIn(swarm: string): readonly Words[];
+  /** The `source` of a file could not be read: it was changed or moved on the disk. From then on it is
+   * null, and closing the page loses nothing by it. */
+  forgetBytes(source: Blob): void;
+  /** Whether a swarm that has not let her in yet keeps a post of hers that is not stored for certain: the
+   * one with this ID, or with null any that was begun while no swarm was open. */
+  isPostToCome(id: string | null): boolean;
   /** What closing the page would lose, in all of them. */
   readonly unkept: Unkept;
-  /** Something was sent, in whatever swarm, and nobody knows yet whether it is stored. */
-  readonly isOnItsWay: boolean;
+  /** Something was sent, in whatever swarm, and nobody knows yet whether it is stored, or a feed is to be
+   * changed, ended or brought back as soon as there is a line. Or she has changed one and not kept it. */
+  readonly isUnsettled: boolean;
+  /** Who signs out there: whoever is in here, also if another tab has signed somebody else in since, or
+   * if the browser remembers nobody. */
+  whoIn(swarm: string): { swarm: string; name: string } | undefined;
   /** She has signed out of it here, and the server knows. */
   forget(who: { swarm: string; name: string }): void;
 };
@@ -93,6 +122,8 @@ export type Words = {
   /** `source` is null once this page has the bytes no longer. A file that was changed on the disk since
    * cannot be read. */
   readonly files: readonly { name: string; size: number; source: Blob | null }[];
+  /** It was sent, and nobody knows whether it is stored. */
+  readonly isUnconfirmed: boolean;
 };
 
 /** A row and the board of its swarm, without which its number says nothing. */
@@ -140,10 +171,13 @@ export type Board = {
   readonly me: string;
   /** Since when there is no connection, in ms. Null while there is one, and before the first. */
   readonly offlineSince: number | null;
+  /** There is none because this name is open as often as may be. She can close one herself. */
+  readonly isCrowded: boolean;
   /** Whether files can go with a text here. False until the server has said so. */
   readonly takesFiles: boolean;
 
-  /** The same list each time for the same source and words, so going back finds what was there.
+  /** The same list each time for the same source and words, so going back finds what was there. Of a
+   * feed only while it brings the same.
    * A list or thread is asked for only while something shows it. */
   list(source: Source, words: string): List;
   /** The discussion that a post or a comment belongs to. */
@@ -157,11 +191,22 @@ export type Board = {
    * `busy` only then. Null at first. */
   readonly topics: Answers['topics'] | null;
   readonly busy: Answers['swarm'] | null;
+  /** All her subscriptions by name, `following` among them, as last heard. Null until they are known. */
+  readonly feeds: ReadonlyMap<string, Follows> | null;
+  /** What she does with the sentence of one of them. */
+  readonly presses: Pick<Presses, 'of' | 'startFrom'>;
+  /** What one of them held last, also once it has ended. Null if this page has never heard of it. */
+  lastHeld(feed: string): Follows | null;
   /** What the subscription `following` holds. */
   readonly following: Follows | null;
   /** Of a comment on a post that she follows: what others have said there and is new to her as in the
    * Inbox, the oldest first. Null if she does not follow it, or the comment is older than that. */
   newsAround(item: number): readonly number[] | null;
+  /** How far she had seen this feed when she last opened it in this browser, and when that was. To be
+   * asked before `opened` of its list, which writes it anew. Not reactive. */
+  lastOpened(feed: string): Opened | null;
+  /** She has just made this feed here: whatever is there already is not new in it. */
+  made(feed: string): void;
 
   /** The server speaks another version than this page. Then `offlineSince` is set too, and only
    * loading anew helps. */
@@ -212,6 +257,10 @@ export type Refused = { type: 'refused'; refusal: Refusal };
 export type List = {
   /** `gone`: nobody is called like the author. Null until the first answer. */
   readonly rows: readonly Row[] | 'gone' | null;
+  /** All that is here, the newest first, also what waits. */
+  readonly loaded: readonly Named[] | null;
+  /** Of one of her feeds: the words that it is made of. It keeps them when the feed is changed. */
+  readonly follows: Follows | null;
   /** Of an author, null for every other source. It changes only when the list is opened and with
    * `letIn`. */
   readonly talksWith: TalksWith | null;
@@ -221,6 +270,10 @@ export type List = {
   readonly hasMore: boolean;
   /** It is `opened` with it. */
   letIn(): void;
+  /** What waits comes in, and yet the list does not count as opened. */
+  letInUnopened(): void;
+  /** The server has not given the older ones. */
+  readonly isMoreRefused: boolean;
   more(): void;
   /** The number beside the list: how many of its first page are new. `many`: all of them. */
   readonly news: number | 'many';
@@ -232,7 +285,8 @@ export type List = {
   isNew(row: Row): boolean;
   /** Of the inbox: a row that is not said to her, and stands there because she follows its post. */
   isOnlyFollowed(row: Row): boolean;
-  opened(): void;
+  /** Null unless it is one of her feeds. */
+  opened(): Look | null;
 };
 
 export type Thread = {
@@ -290,8 +344,9 @@ export type Draft = {
   /** The post that a new one is written about. It is not sent, and alone it is no draft, so this
    * browser keeps it only beside other words. */
   about: number | null;
-  /** It was begun without a place: only she may choose its topic. */
-  readonly awaitsPlace: boolean;
+  /** It was begun without a place: only she may choose its topic. False as soon as it has one, or is
+   * empty. */
+  awaitsPlace: boolean;
   /** When it was last changed, in ms, also by an earlier page. Null while nothing is written. */
   readonly changedAt: number | null;
   /** Right before it is sent. True if another tab had changed it and this one had not heard of it:
@@ -304,8 +359,12 @@ export type Placeless = Draft & {
   readonly id: string;
   /** The swarm of its topics. Null while it has none: then it cannot be sent. */
   readonly place: string | null;
+  /** Her name there. */
+  readonly me: string | null;
   /** With its topics, in one step. Without any it has no place. */
   choose(place: string, topics: readonly string[], new_topics: readonly string[]): void;
+  /** The swarms she is signed in to whose servers have this file. */
+  homesOf(file: string): readonly string[];
 };
 
 type WithSizes<C> = C extends unknown ? Omit<C, 'files'> & { files: readonly DraftFile[] } : never;
@@ -330,6 +389,8 @@ export type Sent = {
   readonly from: string | null;
   /** The name it was sent under. */
   readonly by: string;
+  /** When she pressed, in ms. The same through every try. */
+  readonly written: number;
   /** In ms. Of a refused one, when it was refused. */
   readonly at: number;
   readonly state:

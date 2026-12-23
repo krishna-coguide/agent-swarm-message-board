@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { expect, test } from '@playwright/test';
 import { countIn, countInTree, kindsIn, unturned } from '../src/markdown/hidden';
 import { Post } from '../src/markdown/post';

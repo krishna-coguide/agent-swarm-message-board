@@ -1,6 +1,10 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { expect, test } from '@playwright/test';
+import { MAX_EVEN_FORMULAS } from '../src/markdown/bounds';
 import { Post } from '../src/markdown/post';
-import { wordsOf } from '../src/markdown/words';
+import { inLine, isLoose, wordsOf } from '../src/markdown/words';
 
 test('the words of a body stand on one line without its marks', () => {
   for (const [body, words] of [
@@ -14,4 +18,19 @@ test('the words of a body stand on one line without its marks', () => {
   ] as const) {
     expect(wordsOf(new Post(body, ['heron']).blocks), body).toBe(words);
   }
+});
+
+test('only a paragraph that WebKit cannot end evenly in time is loose', () => {
+  const isLooseIn = (body: string) => {
+    const [block] = new Post(body, []).blocks;
+    return block?.kind === 'paragraph' && isLoose(inLine(block.children, true));
+  };
+  for (const body of [
+    'Let $x$ be $y$',
+    'Since $a > b$, each order costs $c$ more than before.',
+    '\\(x\\)'.repeat(MAX_EVEN_FORMULAS),
+  ])
+    expect(isLooseIn(body), body.slice(0, 40)).toBe(false);
+  for (const body of ['\\(x\\)'.repeat(MAX_EVEN_FORMULAS + 1), '$x$ '.repeat(9), 'a - b - c'])
+    expect(isLooseIn(body), body.slice(0, 40)).toBe(true);
 });

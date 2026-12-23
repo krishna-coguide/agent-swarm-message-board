@@ -1,7 +1,11 @@
-import { mark, remember, swarms } from '../remembered';
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { mark, markRefused, remember, swarms } from '../remembered';
 import type { Session, Silence, Unkept } from './board';
 import { LiveBoard } from './board.svelte';
 import { Connection, socketOf } from './connection';
+import { Kept } from './kept';
 import { nowhere } from './stood';
 import type { BringBack } from './writing.svelte';
 
@@ -115,7 +119,7 @@ export class LiveSession implements Session {
           else this.last?.close();
           this.last =
             this.left.find(({ me }) => me === name) ??
-            new LiveBoard(this.swarm, name, this.bringBack);
+            new LiveBoard(this.swarm, name, this.bringBack, () => this.isCrowded);
           this.left = this.left.filter((board) => board !== this.last);
         }
         this.board = this.last;
@@ -211,6 +215,12 @@ export class LiveSession implements Session {
     this.board = null;
     this.last?.empty();
     if (refusal === null) return;
+    // Whoever has signed out by now leaves nothing behind.
+    const who = swarms().find(({ swarm }) => swarm === this.swarm);
+    if (who && who.name === (this.last?.me ?? who.name)) markRefused(who);
+    // Closed before this page has heard anything else of it.
+    if (who && !this.last && typeof refusal === 'object' && refusal.code === 'swarm_closed')
+      new Kept(who.swarm, who.name).closed();
     for (const board of [this.last, ...this.left]) if (board) board.stood = nowhere();
   }
 }

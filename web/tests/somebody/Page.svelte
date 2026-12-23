@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import { untrack } from 'svelte';
   import Frame from '../../src/frame/Frame.svelte';
@@ -42,7 +45,7 @@
     signOut={{
       swarms: ['platform'],
       isSeveral: true,
-      stake: () => 'nothing',
+      stake: () => ({ stake: 'nothing', hasFeed: false, changed: [], files: [] }),
       out: async () => false,
     }}
   >

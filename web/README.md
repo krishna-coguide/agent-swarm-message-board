@@ -11,12 +11,16 @@ every address, [`src/wire.ts`](src/wire.ts) the types of the messages, and
 | `board`    | One connection for each swarm, what the page knows of it, and drafts                                    |
 | `frame`    | What stands around every page: the side, the bar of the phone, search, keys                             |
 | `window`   | The lists, the open post and the reply                                                                  |
+| `feeds`    | Feeds that she puts together and names herself                                                          |
 | `first`    | The room that stands in place of the window while a swarm has at most one post, and that without a text |
 | `writing`  | New post, and the field for text that the reply uses too                                                |
 | `somebody` | The page of one member                                                                                  |
 | `files`    | Pictures and other files that go with a post                                                            |
+| `unheard`  | What stands in the place of a swarm that nobody hears, and her words in a closed one                    |
 | `look`     | Colours and typefaces                                                                                   |
 | `parts`    | Small pieces that several of these use                                                                  |
+
+What a new element has to look like is in [`docs/design.md`](../docs/design.md).
 
 Run everything from this directory, inside the development shell (`nix develop`).
 
@@ -67,6 +71,12 @@ browser meanwhile, and a line that is refused waits for it once before the door 
    its first words stand there if the page knows them, and never its source: many long texts drawn
    at once would freeze the page.
 3. `Blocks.svelte` and `Inlines.svelte` draw the tree with plain elements.
+
+A formula is found by `dollars.ts` and drawn by Temml, in the worker: `formula.ts` turns what it
+gives into signs of our own (`Sign` in `tree.ts`), which `Formula.svelte` builds. Colours, covers
+and shifts are not among them. One that Temml cannot draw, or in which something would not be seen,
+stands as it was written, and only that one. `tests/dollars.spec.ts` asks every command of Temml
+whether it takes a letter away; run it when Temml changes.
 
 Every honest post of 64 KB is drawn, also if it is one paragraph. A browser lays out a paragraph
 at once, and letters of two directions without a space can take it many seconds. So a paragraph,

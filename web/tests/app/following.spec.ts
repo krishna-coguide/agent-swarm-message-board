@@ -1,0 +1,507 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { expect, type Page } from '@playwright/test';
+import type { Server } from '../board/server';
+import { about, hearFeeds, test } from './morning';
+
+const FOLLOWING = '/s/atlas/following';
+const place = (page: Page) => page.getByRole('region', { name: 'Following', exact: true });
+const rows = (page: Page) => place(page).locator('.rows a[data-item]');
+const button = (page: Page, name: string) => place(page).getByRole('button', { name, exact: true });
+const sentence = (page: Page) => place(page).getByRole('button', { name: /^Tell me about/ });
+const field = (page: Page) => page.getByRole('combobox', { name: 'What you want to hear about' });
+const words = (page: Page) => place(page).locator('[data-word]');
+const end = (page: Page) => place(page).getByText('That is everything new since yesterday.');
+const paleness = (page: Page) =>
+  rows(page)
+    .locator('.words')
+    .evaluateAll((all) => all.map((words) => getComputedStyle(words).opacity));
+const sent = ({ calls }: Server) =>
+  calls.map(({ type }) => type).filter((type) => type.endsWith('subscribe'));
+
+/** Yesterday she had read as far as the second one. */
+async function open(page: Page, server: Server, follows = about(['releases'], ['kestrel'])) {
+  server.feeds.set('following', follows);
+  await page.addInitScript(
+    ([key, mark]) => {
+      if (!localStorage.getItem(key)) localStorage.setItem(key, mark);
+    },
+    [
+      'of/atlas/dana/opened/subscription/following',
+      JSON.stringify({
+        item: 2,
+        posted_at: server.items[1]?.posted_at,
+        looked: Date.now() - 24 * 3_600_000,
+      }),
+    ] as const,
+  );
+  await page.goto(FOLLOWING);
+}
+const takeOut = async (page: Page, word: string) => {
+  await words(page).filter({ hasText: word }).hover();
+  await button(page, `Take ${word} out`).click();
+  await page.mouse.move(0, 0);
+};
+
+test('below the untouched sentence the list stays whole, and her first change makes it a question', async ({
+  page,
+  server,
+}) => {
+  await open(page, server);
+  await expect(rows(page)).toHaveText([/New one of hers/, /New release/]);
+  await sentence(page).click();
+  await expect(field(page)).toBeFocused();
+  await expect(words(page)).toHaveText([/releases/, /kestrel/]);
+  await expect(rows(page)).toHaveText([/New one of hers/, /New release/]);
+  await expect(end(page)).toBeVisible();
+  // What would leave with a word goes pale in it too.
+  await words(page).filter({ hasText: 'kestrel' }).hover();
+  await button(page, 'Take kestrel out').hover();
+  await expect.poll(() => paleness(page)).toEqual(['0.4', '1']);
+  await page.mouse.move(0, 0);
+  await expect.poll(() => paleness(page)).toEqual(['1', '1']);
+  // It lives.
+  server.store('heron', null, 'Newest release', ['releases']);
+  await button(page, '1 new').click();
+  await expect(rows(page)).toHaveText([/Newest release/, /New one of hers/, /New release/]);
+  await takeOut(page, 'kestrel');
+  await expect(rows(page)).toHaveText([/Newest release/, /New release/, /Old release/]);
+  await expect(end(page)).toHaveCount(0);
+  await button(page, 'Add a topic or a member').click();
+  await field(page).fill('kes');
+  await expect(place(page).getByRole('option', { name: /kestrel/ })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(end(page)).toBeVisible();
+  await expect(rows(page)).toHaveText([/Newest release/, /New one of hers/, /New release/]);
+  expect(sent(server)).toEqual([]);
+});
+
+test('it opens with what she follows now, and the list becomes the same', async ({
+  page,
+  server,
+}) => {
+  await open(page, server, about(['releases']));
+  await expect(rows(page)).toHaveText([/New release/]);
+  server.feeds.set('following', about(['releases'], ['kestrel']));
+  await server.cut();
+  await expect(button(page, '1 new')).toBeVisible();
+  await expect(sentence(page)).toHaveAccessibleName('Tell me about releases.');
+  await sentence(page).click();
+  await expect(words(page)).toHaveText([/releases/, /kestrel/]);
+  await expect(rows(page)).toHaveText([/New one of hers/, /New release/]);
+  await expect(end(page)).toBeVisible();
+});
+
+test('untouched, it goes along when the list is made anew with other words', async ({
+  page,
+  server,
+}) => {
+  await open(page, server, about(['releases']));
+  await expect(rows(page)).toHaveText([/New release/]);
+  await sentence(page).click();
+  await expect(words(page)).toHaveText([/releases/]);
+  server.feeds.set('following', about(['releases'], ['kestrel']));
+  await server.cut();
+  await button(page, '1 new').click();
+  await expect(rows(page)).toHaveText([/New one of hers/, /New release/]);
+  await expect(words(page)).toHaveText([/releases/, /kestrel/]);
+  await expect(end(page)).toBeVisible();
+});
+
+test('nor does it stay behind when she comes back to the tab', async ({ page, server }) => {
+  await open(page, server, about(['releases']));
+  await sentence(page).click();
+  await expect(words(page)).toHaveText([/releases/]);
+  for (const [authors, titles] of [
+    [['kestrel'], [/New one of hers/, /New release/]],
+    [[], [/New release/]],
+  ] as const) {
+    server.feeds.set('following', about(['releases'], [...authors]));
+    await hearFeeds(page, server);
+    await expect(rows(page)).toHaveText([...titles]);
+    await expect(words(page)).toHaveCount(1 + authors.length);
+    await expect(end(page)).toBeVisible();
+  }
+});
+
+test('without a line the sentence of many things does not wait, and stays as it stood', async ({
+  page,
+  server,
+}) => {
+  server.store('pip', null, 'New price', ['pricing']);
+  server.feeds.set('following', MANY);
+  await page.goto('/s/atlas/topic/releases');
+  await expect(page.getByRole('heading', { name: 'releases', exact: true })).toBeVisible();
+  await hearFeeds(page, server);
+  const held = Promise.withResolvers<boolean>();
+  server.onCall = (call) =>
+    call.type === 'feed' && call.source.type === 'choices' ? held.promise : true;
+  await page.evaluate((address) => navigation.navigate(address), FOLLOWING);
+  await expect(place(page).getByRole('heading', { name: 'Following' })).toBeVisible();
+  server.onHello = () => false;
+  await server.cut();
+  await expect(sentence(page)).toBeVisible();
+  const stood = (await sentence(page).getAttribute('aria-label')) ?? '';
+  expect(stood).not.toBe('');
+  server.onHello = () => true;
+  held.resolve(true);
+  await expect(rows(page).first()).toBeVisible();
+  await expect(sentence(page)).toHaveAccessibleName(stood);
+});
+
+test('what she has taken out she still follows: the line says so, also when she comes back to it', async ({
+  page,
+  server,
+}) => {
+  const line = place(page).locator('.small p');
+  await open(page, server);
+  await sentence(page).click();
+  await expect(line).not.toContainText('You still follow');
+  await takeOut(page, 'kestrel');
+  await expect(line).toContainText('You still follow kestrel. 2 since yesterday');
+  // Followed since, so she has not taken it out.
+  server.feeds.set('following', about(['releases', 'other'], ['kestrel']));
+  await page.reload();
+  await sentence(page).click();
+  await expect(words(page)).toHaveText([/releases/]);
+  await expect(line).toContainText('You still follow kestrel. 2');
+  await button(page, 'kestrel').click();
+  await expect(words(page)).toHaveText([/releases/, /other/, /kestrel/]);
+  await expect(line).not.toContainText('You still follow');
+  await expect(rows(page).filter({ hasText: 'New one of hers' })).toBeVisible();
+});
+
+test('beside the strip "/" searches from here too, and Escape leads back to what she has begun', async ({
+  page,
+  server,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await open(page, server);
+  await sentence(page).click();
+  await takeOut(page, 'kestrel');
+  await page.getByLabel('Call it').fill('ships');
+  await page.getByLabel('Call it').blur();
+  await page.keyboard.press('/');
+  const search = page.locator('section.list').getByRole('textbox', { name: 'Search' });
+  await expect(search).toBeFocused();
+  await expect(page).toHaveURL('/s/atlas/');
+  await page.keyboard.type('new');
+  await expect(search).toHaveValue('new');
+  await expect(page).toHaveURL(/\?words=new$/);
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(FOLLOWING);
+  await expect(rows(page).filter({ hasText: 'New one of hers' })).toBeVisible();
+  await sentence(page).click();
+  await expect(words(page)).toHaveText([/releases/]);
+  await expect(page.getByLabel('Call it')).toHaveValue('ships');
+  await expect(place(page).locator('.small p')).toContainText('You still follow kestrel.');
+});
+
+test('she stops following it elsewhere: the line says no more of it', async ({ page, server }) => {
+  await open(page, server);
+  await sentence(page).click();
+  await takeOut(page, 'kestrel');
+  const still = place(page).locator('.small p').getByText('You still follow');
+  await expect(still).toBeVisible();
+  server.feeds.set('following', about(['releases']));
+  await hearFeeds(page, server);
+  await expect(still).toHaveCount(0);
+});
+
+test('below her changed sentence nothing moves, whatever comes and whatever she follows by now', async ({
+  page,
+  server,
+}) => {
+  await open(page, server, about(['releases', 'other'], ['kestrel']));
+  await sentence(page).click();
+  await takeOut(page, 'kestrel');
+  await expect(place(page).locator('.small p')).toContainText('These would have come.');
+  // No list of hers is made of just these.
+  const words = JSON.stringify(about(['releases', 'other']));
+  const asked = () =>
+    server.calls.filter((call) => {
+      if (call.type !== 'feed' || call.source.type !== 'choices') return false;
+      const { topics, authors } = call.source;
+      return JSON.stringify(about(topics, authors)) === words;
+    }).length;
+  const before = asked();
+  expect(before).toBeGreaterThan(0);
+  server.store('pip', null, 'Newest release', ['releases']);
+  server.feeds.set('following', about(['releases', 'other', 'pricing']));
+  await hearFeeds(page, server);
+  await expect(place(page).getByText('You still follow')).toHaveCount(0);
+  await expect(rows(page).filter({ hasText: 'Newest release' })).toHaveCount(0);
+  // By then the list behind it is another one.
+  await button(page, 'Following').click();
+  await expect(rows(page).first()).toHaveText(/Newest release/);
+  expect(asked()).toBe(before);
+});
+
+test('what came in while she pointed at a word is there when she takes it out', async ({
+  page,
+  server,
+}) => {
+  await open(page, server);
+  await sentence(page).click();
+  await words(page).filter({ hasText: 'kestrel' }).hover();
+  await button(page, 'Take kestrel out').hover();
+  await expect.poll(() => paleness(page)).toContain('0.4');
+  // The feed becomes another one and then the same again, and its list comes anew each time.
+  server.store('pip', null, 'Newest release', ['releases']);
+  for (const topics of [['releases', 'other'], ['releases']]) {
+    server.feeds.set('following', about(topics, ['kestrel']));
+    await hearFeeds(page, server);
+    await expect(words(page)).toHaveCount(topics.length + 1);
+  }
+  await expect(rows(page)).toHaveText([/Newest release/, /New one of hers/, /New release/]);
+  await takeOut(page, 'kestrel');
+  await expect(rows(page)).toHaveText([/Newest release/, /New release/, /Old release/]);
+});
+
+test('she has opened a post since she pressed Keep: she stays there, and the sentence has closed', async ({
+  page,
+  server,
+}) => {
+  await open(page, server);
+  await sentence(page).click();
+  await takeOut(page, 'kestrel');
+  await page.getByLabel('Call it').fill('ships');
+  const held = Promise.withResolvers<boolean>();
+  server.onCall = ({ type }) => (type === 'subscribe' ? held.promise : true);
+  await button(page, 'Keep').click();
+  await rows(page).filter({ hasText: 'Old release' }).click();
+  await expect(page).toHaveURL(/following\?item=1$/);
+  held.resolve(true);
+  await expect(sentence(page)).toHaveAccessibleName(/releases.*kestrel/);
+  await expect(page).toHaveURL(/following\?item=1$/);
+  expect(server.feeds.get('ships')).toEqual(about(['releases']));
+});
+
+test('kept under a name: she is led to it, and what she follows is as it was', async ({
+  page,
+  server,
+}) => {
+  await open(page, server);
+  await sentence(page).click();
+  await takeOut(page, 'kestrel');
+  await page.getByLabel('Call it').fill('ships');
+  await button(page, 'Keep').click();
+  await expect(page).toHaveURL(/\/s\/atlas\/feed\/ships$/);
+  await expect(page.getByRole('heading', { name: 'ships', exact: true })).toBeVisible();
+  expect(server.feeds.get('ships')).toEqual(about(['releases']));
+  expect(server.feeds.get('following')).toEqual(about(['releases'], ['kestrel']));
+  await page.goBack();
+  await sentence(page).click();
+  await expect(words(page)).toHaveText([/releases/, /kestrel/]);
+});
+
+test('one that she has begun opens again as she left it', async ({ page, server }) => {
+  await open(page, server);
+  await sentence(page).click();
+  await takeOut(page, 'kestrel');
+  await button(page, 'Following').click();
+  await expect(sentence(page)).toHaveAccessibleName(/releases.*kestrel/);
+  await expect(rows(page)).toHaveText([/New one of hers/, /New release/]);
+  await page.reload();
+  await sentence(page).click();
+  await expect(words(page)).toHaveText([/releases/]);
+});
+
+const MANY = about(['quiet', 'other', 'pricing', 'releases'], ['heron', 'kestrel']);
+
+test('of many things those heard last stand there, and "more" begins an empty sentence', async ({
+  page,
+  server,
+}) => {
+  server.store('pip', null, 'New price', ['pricing']);
+  await open(page, server, MANY);
+  await expect(sentence(page)).toHaveAccessibleName(
+    'Tell me about pricing and other, everything by kestrel, and 3 more.',
+  );
+  // Never under her eyes.
+  server.store('heron', null, 'Newest release', ['releases']);
+  await expect(button(page, '1 new')).toBeVisible();
+  await expect(sentence(page)).toHaveAccessibleName(/pricing and other, everything by kestrel/);
+  await button(page, '1 new').click();
+  await expect(sentence(page)).toHaveAccessibleName(/releases and pricing, everything by heron/);
+  await button(page, '3 more').click();
+  await expect(words(page)).toHaveCount(0);
+  await expect(place(page).getByRole('option')).toHaveCount(6);
+});
+
+test('Keep is refused while she is at a post: words and reason are there when she comes back', async ({
+  page,
+  server,
+}) => {
+  await open(page, server);
+  await sentence(page).click();
+  await takeOut(page, 'kestrel');
+  await page.getByLabel('Call it').fill('ships');
+  const held = Promise.withResolvers<boolean>();
+  server.onCall = ({ type }) => (type === 'subscriptions' ? held.promise : true);
+  await button(page, 'Keep').click();
+  await rows(page).filter({ hasText: 'Old release' }).click();
+  await expect(page).toHaveURL(/following\?item=1$/);
+  server.onHello = () => false;
+  held.resolve(false);
+  await server.cut();
+  await expect(page.getByText(/^No connection since/).first()).toBeVisible();
+  // Another tab was faster with the name.
+  server.feeds.set('ships', about(['pricing']));
+  server.onCall = () => true;
+  server.onHello = () => true;
+  await expect(place(page).getByText('There is a ships already.').first()).toBeAttached();
+  await page.goBack();
+  await expect(page).toHaveURL(/following$/);
+  await expect(words(page)).toHaveText([/releases/]);
+  await expect(page.getByLabel('Call it')).toHaveValue('ships');
+  await expect(place(page).locator('.small')).toContainText('There is a ships already.');
+  expect(server.feeds.get('ships')).toEqual(about(['pricing']));
+});
+
+test('until it is known who was heard last, the sentence of many things is not seen', async ({
+  page,
+  server,
+}) => {
+  server.store('pip', null, 'New price', ['pricing']);
+  server.feeds.set('following', MANY);
+  await page.goto('/s/atlas/topic/releases');
+  await expect(page.getByRole('heading', { name: 'releases', exact: true })).toBeVisible();
+  await hearFeeds(page, server);
+  const held = Promise.withResolvers<boolean>();
+  server.onCall = (call) =>
+    call.type === 'feed' && call.source.type === 'choices' ? held.promise : true;
+  await page.evaluate((address) => navigation.navigate(address), FOLLOWING);
+  await expect(place(page).getByRole('heading', { name: 'Following' })).toBeVisible();
+  await expect(place(page).getByText('Tell me about').first()).toBeHidden();
+  held.resolve(true);
+  await expect(sentence(page)).toHaveAccessibleName(/pricing and other, everything by kestrel/);
+});
+
+test('their order stays when more rows come in below', async ({ page, server }) => {
+  server.store('pip', null, 'New price', ['pricing']);
+  // By the first row nobody of those she follows has been heard yet.
+  server.mostRows = 1;
+  await open(page, server, MANY);
+  await expect(rows(page)).toHaveText([/New price/, /New one of hers/, /New release/]);
+  await expect(sentence(page)).toHaveAccessibleName(/pricing and other, everything by heron/);
+});
+
+test('at nineteen her feeds stand below it, and behind them nothing comes in unseen', async ({
+  page,
+  server,
+}) => {
+  for (let at = 2; at <= 19; at += 1) server.feeds.set(`feed-${at}`, about(['quiet']));
+  await open(page, server);
+  await expect(rows(page)).toHaveText([/New one of hers/, /New release/]);
+  await sentence(page).click();
+  await expect(place(page).getByRole('list', { name: 'Your feeds' })).toBeVisible();
+  server.store('heron', null, 'Newest release', ['releases']);
+  await field(page).blur();
+  await page.keyboard.press('n');
+  await page.keyboard.press('Escape');
+  await expect(button(page, '1 new')).toBeVisible();
+  await expect(rows(page)).toHaveText([/New one of hers/, /New release/]);
+});
+
+test('she follows nothing singly: the sentence stands open with the names, and leads out again', async ({
+  page,
+  server,
+}) => {
+  server.speaking = ['heron'];
+  await page.goto('/s/atlas/topic/releases');
+  await expect(page.getByRole('heading', { name: 'releases', exact: true })).toBeVisible();
+  await page.evaluate((address) => navigation.navigate(address), FOLLOWING);
+  await expect(place(page).getByRole('listbox')).toBeVisible();
+  await expect(page.getByText('Nothing at this address')).toHaveCount(0);
+  await expect(field(page)).not.toBeFocused();
+  // Its heading leads to where she is.
+  await page.getByRole('link', { name: 'Following', exact: true }).click();
+  await expect(place(page).getByRole('listbox')).toBeVisible();
+  await button(page, 'releases').click();
+  await expect(page).toHaveURL(/topic\/releases$/);
+});
+
+test('the last thing she follows is taken back while she is there: all of it stays', async ({
+  page,
+  server,
+}) => {
+  await open(page, server);
+  await expect(rows(page)).toHaveText([/New one of hers/, /New release/]);
+  server.feeds.delete('following');
+  await hearFeeds(page, server);
+  await expect(rows(page)).toHaveText([/New one of hers/, /New release/]);
+  await expect(sentence(page)).toHaveAccessibleName(/releases.*kestrel/);
+  await expect(place(page).getByText('has ended')).toHaveCount(0);
+});
+
+test('signing out names a feed only once she has begun one', async ({ page, server }) => {
+  await open(page, server);
+  await sentence(page).click();
+  await expect(words(page)).toHaveCount(2);
+  const signOut = async () => {
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await expect(page.getByText(/^You need your password/)).toBeVisible();
+  };
+  const cleared = page.getByText('Signing out clears the feed you have begun.');
+  await signOut();
+  await expect(cleared).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await takeOut(page, 'kestrel');
+  await signOut();
+  await expect(cleared).toBeVisible();
+});
+
+test('Following is a place, also for who follows nothing singly', async ({ page, server }) => {
+  await page.goto(FOLLOWING);
+  // By then it has heard that there is no such feed.
+  await hearFeeds(page, server);
+  await expect.poll(() => server.calls.at(-1)?.type).not.toBe('subscriptions');
+  await expect(place(page)).toBeVisible();
+  await expect(page.getByText('Nothing at this address')).toHaveCount(0);
+});
+
+test('nothing is called a wrong address before the swarm has let her in', async ({
+  page,
+  server,
+}) => {
+  const held = Promise.withResolvers<boolean>();
+  let isAsked = false;
+  server.onHello = () => {
+    isAsked = true;
+    return held.promise;
+  };
+  await page.goto('/s/atlas/feed/evening');
+  await expect.poll(() => isAsked).toBe(true);
+  await expect(page.getByText('/s/atlas/feed/evening')).toHaveCount(0);
+  held.resolve(true);
+  await expect(page.getByText('/s/atlas/feed/evening')).toBeVisible();
+});
+
+test.describe('on the phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test('what has come above behind a post leaves the row she comes back to at its height', async ({
+    page,
+    server,
+  }) => {
+    for (let at = 1; at <= 16; at += 1)
+      server.store('heron', null, `Release of day ${at}`, ['releases']);
+    await open(page, server, about(['releases']));
+    const row = rows(page).filter({ hasText: 'Release of day 12' });
+    await expect(row).toBeVisible();
+    const top = async () => Math.round((await row.boundingBox())?.y ?? -1);
+    const before = await top();
+    await row.tap();
+    await expect(page).toHaveURL(/item=/);
+    for (const at of [1, 2, 3]) server.store('kestrel', null, `Price ${at}`, ['pricing']);
+    server.feeds.set('following', about(['releases', 'pricing']));
+    await hearFeeds(page, server);
+    await expect(rows(page).filter({ hasText: 'Price 3' })).toBeAttached();
+    await page.goBack();
+    await expect.poll(top).toBe(before);
+  });
+});

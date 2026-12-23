@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import { addressOf, getOwner } from '../files/shown';
   import { getAround } from './around';
@@ -20,7 +23,7 @@
     {@render text()}
   {:else}
     {@render text()} <bdi class="site">({unturned(word.name)})</bdi>
-  {/if}
+  {/if}{word.sign}
 {/snippet}
 
 <!-- A file that has gone leaves its words. The router would take any other link for a page. -->

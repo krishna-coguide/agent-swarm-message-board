@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Limit, Refusal } from '../wire';
 import { type AnyCall, isServerMessage, type ServerMessage } from './checks';
 import { LIMITS, VERSION } from './contract';

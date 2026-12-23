@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { withoutAvif } from './avif';
 import { Calls } from './calls';
 import { answerChecks } from './checks';
@@ -81,6 +84,10 @@ export class Uplink {
 
   forget(files: readonly DraftFile[]): void {
     this.sources = this.sources.filter((known) => files.every(({ file }) => file !== known.file));
+  }
+
+  forgetBytes(source: Blob): void {
+    this.sources = this.sources.filter((known) => known.source !== source);
   }
 
   /** For a text on its way whose files the server has let go. False if one of them cannot come, or not
@@ -385,6 +392,8 @@ export class Uploads {
     this.adding = [...this.adding, ...read];
     const chosen = await Promise.all(files.map(asSent));
     this.adding = this.adding.filter((file) => !read.includes(file));
+    // Meanwhile she can have gone on in another tab, and the lines go into the text of now.
+    this.draft.catchUp();
     return chosen.map((file) => {
       const isTaken = (name: string) => this.names.includes(name) && !this.free.includes(name);
       const name = fileNameFor(file.source.name, isTaken, LIMITS.title_max_chars);
@@ -478,6 +487,12 @@ export class Uploads {
   /** The names of those whose bytes this page does not have. */
   get bare(): readonly string[] {
     return this.list.filter(({ upload }) => !upload.source).map(({ upload: { name } }) => name);
+  }
+
+  /** They cannot be read any more. */
+  forgetBytes(source: Blob): void {
+    for (const upload of this.had) if (upload.source === source) upload.source = null;
+    this.hearBytes();
   }
 
   /** Reactive. Those that only this page has, and that are not even going up. */

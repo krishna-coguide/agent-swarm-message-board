@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: Apache-2.0
+
 use qualm_wire::{Answer, Call, FILE_MAX_BYTES, FILE_PART_MAX_BYTES};
 use sha2::{Digest, Sha256};
 

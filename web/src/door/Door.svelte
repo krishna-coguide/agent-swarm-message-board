@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
   import { prefersReducedMotion } from 'svelte/motion';
@@ -5,11 +8,14 @@
   import { birdOf } from '../bird/bird';
   import Bird from '../bird/Bird.svelte';
   import type { Seat } from '../first/seat';
+  import { isRepeated } from '../parts/double';
+  import Credit from '../parts/Credit.svelte';
   import Elsewhere from '../parts/Elsewhere.svelte';
   import Icon from '../parts/Icon.svelte';
-  import { namesOnly } from '../parts/name';
+  import { isForInput } from '../parts/keys';
+  import { NAME_LETTERS, namesOnly } from '../parts/name';
   import { followTypeface, typefaceOrOther } from '../parts/typeface';
-  import Word from '../parts/Word.svelte';
+  import Brand from './Brand.svelte';
   import Room from './Room.svelte';
   import Silhouette from './Silhouette.svelte';
   import { type Inside, type Renewed, together, type Turned, Visit } from './visit.svelte';
@@ -41,6 +47,8 @@
     isAway?: boolean;
     /** It has waited a while for another tab that holds a new password. */
     waitsForTab?: boolean;
+    /** To the swarm, for somebody who is signed in. */
+    hasLine?: boolean;
   };
   let {
     swarm,
@@ -56,6 +64,7 @@
     renewal = null,
     isAway = false,
     waitsForTab = false,
+    hasLine = false,
   }: Props = $props();
 
   // One person at one door. Another address makes another door.
@@ -67,6 +76,16 @@
   });
   $effect(() => {
     if (isAway) untrack(() => void end(() => visit.lineEnded()));
+  });
+  // Said at once, it would come and go at every loading. A press before that waits for the line.
+  let isLineLate = $state(false);
+  $effect(() => {
+    if (hasLine) return;
+    const timer = setTimeout(() => (isLineLate = true), 500);
+    return () => {
+      clearTimeout(timer);
+      isLineLate = false;
+    };
   });
   const narrow = new MediaQuery('max-width: 1279px');
 
@@ -207,10 +226,9 @@
   }
 
   // "Is it saved?" is asked by the first press. A double click or a key held down is no answer to it.
-  const isRepeated = (event: MouseEvent | KeyboardEvent) =>
-    event instanceof MouseEvent ? event.detail > 1 : event.repeat && event.key === 'Enter';
   function onlyNew(event: MouseEvent | KeyboardEvent) {
-    if (isRepeated(event)) event.preventDefault();
+    const isHeld = event instanceof KeyboardEvent && event.repeat && event.key === 'Enter';
+    if (isHeld || (event instanceof MouseEvent && isRepeated())) event.preventDefault();
   }
 
   // By `submit`, or no browser offers to save the password.
@@ -230,7 +248,7 @@
   // The key's field never fires `submit`, or browsers offer to keep the key as a password. Only a
   // returning person's password goes that way.
   function onEnter(event: KeyboardEvent) {
-    if (event.key !== 'Enter' || event.isComposing || isBack) return;
+    if (event.key !== 'Enter' || isForInput(event) || isBack) return;
     event.preventDefault();
     if (event.currentTarget === nameField && visit.secret === '') keyField?.focus();
     else void press();
@@ -358,10 +376,14 @@
   <button
     type="button"
     class="quiet"
-    disabled={!isIn || visit.making === 'waiting'}
+    disabled={!isIn || isLineLate || visit.making === 'waiting'}
     onclick={makeAnew}
   >
-    {visit.making === null || visit.making === 'waiting' ? 'Make a new one' : 'Retry'}
+    {#if isIn && isLineLate}
+      Waiting for the connection
+    {:else}
+      {visit.making === null || visit.making === 'waiting' ? 'Make a new one' : 'Retry'}
+    {/if}
   </button>
 {/snippet}
 
@@ -391,7 +413,14 @@
     }}
     bind:this={win}
   >
-    <div class={['brand', { out: scene.light === 'out' }]}><Word height={18} /></div>
+    <div class={['brand', { out: scene.light === 'out' }]}>
+      <Brand
+        {swarm}
+        isShutOut={step.at === 'form' && visit.as !== 'new' && !visit.isUnsaved}
+        narrow={narrow.current}
+        isDark={scene.light === 'out'}
+      />
+    </div>
     <div class="door">
       {#if step.at === 'closed'}
         {@render sign('The', swarm)}
@@ -608,8 +637,8 @@
                 Wrong name? <button
                   type="button"
                   class="link"
-                  onclick={(event) => {
-                    if (!isRepeated(event)) void startOver();
+                  onclick={() => {
+                    if (!isRepeated()) void startOver();
                   }}
                   onkeydown={onlyNew}
                 >
@@ -728,7 +757,7 @@
                   </button>.
                 {/if}
               {:else if visit.odd}
-                a to z, 0 to 9 and -, nothing else.
+                {NAME_LETTERS}, nothing else.
               {:else if visit.isDark && (visit.name || visit.secret)}
                 Nothing is lost. What you typed stays here.
               {:else if isBack}
@@ -757,6 +786,7 @@
           </form>
         {/key}
       {/if}
+      <div class="made"><div><Credit /></div></div>
     </div>
     {#if level !== null}
       <Room bind:this={room} {scene} narrow={narrow.current} {level} />
@@ -792,9 +822,37 @@
   .door {
     display: flex;
     flex-direction: column;
-    justify-content: safe center;
-    /* Above and below, so that a low window scrolls and does not cut off the first line. */
-    padding: 72px 64px 72px 72px;
+    padding: 0 64px 0 72px;
+  }
+
+  /* As much above the form as below, so that it stands in the middle, and in a low window the page
+   * scrolls and does not cut off the first line. */
+  .door::before,
+  .made {
+    flex: 1 0 72px;
+    min-height: 0;
+  }
+
+  .door::before {
+    content: '';
+  }
+
+  /* At the foot of the window. Without room for that it hangs out below, and the form stays. */
+  .made {
+    display: grid;
+    align-items: safe end;
+    pointer-events: none;
+
+    > div {
+      margin-top: 18px;
+      padding-bottom: 9px;
+      pointer-events: auto;
+    }
+  }
+
+  /* The last line of this form hangs out below it, under `made`. */
+  .back ~ .made > div {
+    margin-top: calc(18px + 1lh);
   }
 
   .empties .brand,
@@ -1073,7 +1131,26 @@
 
   .narrow .door {
     order: 1;
-    padding: 20px 20px 28px;
+    padding: 20px 20px 0;
+
+    &::before {
+      content: none;
+    }
+  }
+
+  .narrow .made {
+    align-items: start;
+    flex: none;
+    height: 28px;
+
+    > div {
+      margin-top: 28px;
+      padding-bottom: 22px;
+    }
+  }
+
+  .narrow .back ~ .made > div {
+    margin-top: 39px;
   }
 
   .narrow .sign {

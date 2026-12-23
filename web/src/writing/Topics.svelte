@@ -1,16 +1,28 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
+  import type { Snippet } from 'svelte';
+  import type { Attachment } from 'svelte/attachments';
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
   import { LIMITS } from '../board/contract';
   import { unturned } from '../markdown/hidden';
   import { plainOf } from '../markdown/plain';
   import Icon from '../parts/Icon.svelte';
+  import { isForInput } from '../parts/keys';
   import { namesOnly } from '../parts/name';
   import type { Topic } from '../wire';
+  import AddFile from './AddFile.svelte';
+  import type { Shut } from './foot';
 
   type Props = {
-    board: Board;
+    /** Null in a swarm that has not let her in yet. */
+    board: Board | null;
     chosen: string[];
+    /** Where they are, if she has said it with the first of them. `word`: why nothing can go there now.
+     * `as`: her name there, if it is another one. */
+    place: { swarm: string; word: Shut | null; as: string | null } | null;
     /** Those of the post that was open. */
     offeredFirst: string[];
     /** Nobody has said anything in those chosen. */
@@ -25,10 +37,13 @@
     /** From here on into the text. */
     onenter: () => void;
     onsend: () => void;
+    /** Said behind it, or below it. */
+    after?: Snippet | null;
   };
   let {
     board,
     chosen,
+    place,
     offeredFirst,
     isFirst,
     isLocked,
@@ -38,12 +53,12 @@
     onfiles,
     onenter,
     onsend,
+    after = null,
   }: Props = $props();
 
   const MOST_MOVING = 6;
   const MOST_TYPED = 5;
 
-  let input = $state<HTMLInputElement>();
   let line = $state<HTMLInputElement>();
   const id = $props.id();
 
@@ -53,19 +68,21 @@
   let typed = $state('');
   /** Post was pressed while a word stands here that is no topic yet. */
   let isAskedFor = $state(false);
+  /** The letter she typed last cannot stand in a name. */
+  let isOdd = $state(false);
   /** She has taken the grey rest away: it is this word and no longer one. */
   let isExact = $state(false);
   /** Which of the names an arrow has put into her word. */
   let lit = $state<number | null>(null);
 
   const isFull = $derived(chosen.length >= LIMITS.post_max_topics);
-  const topics = $derived(board.topics?.topics ?? []);
+  const topics = $derived(board?.topics?.topics ?? []);
   const voicesIn = ({ recent_authors }: Topic) => recent_authors.length;
 
   /** What she comes from, what she follows, and where people are talking now. */
   const near = $derived([
     ...offeredFirst,
-    ...(board.following?.topics ?? []),
+    ...(board?.following?.topics ?? []),
     ...topics
       .filter((topic) => voicesIn(topic) > 0)
       .toSorted((a, b) => voicesIn(b) - voicesIn(a) || b.last - a.last)
@@ -94,22 +111,53 @@
       typed !== '' &&
       !taken &&
       !chosen.includes(typed) &&
-      board.topics !== null &&
-      board.topics.total === topics.length,
+      board?.topics?.total === topics.length,
   );
   const only = $derived(
     typed && taken && others.length === 0 ? topics.find(({ name }) => name === taken) : undefined,
   );
 
+  const canAdd = $derived(!isFull && !isLocked && board !== null && !place?.word);
+
+  let width = $state(0);
+  /** How high it was at this width while she was let in. */
+  let stood = { width: 0, height: 0 };
+  /** A swarm shuts by itself, and her text below may not move by it: what goes leaves its room, and the
+   * side's word stands here only if it makes no new line. The foot says it too. */
+  const fit: Attachment<HTMLElement> = (line) => {
+    void [chosen, canAdd, isFirst, isHere, after];
+    if (!place && !after) return;
+    if (stood.width !== width) stood = { width, height: 0 };
+    line.style.minHeight = '';
+    // Where it has no room at rest it stays below while she chooses, when there would be some.
+    const next = line.querySelector<HTMLElement>(':scope > .next');
+    if (next && !isHere) {
+      next.style.flexBasis = '';
+      if (next.offsetTop > (line.firstElementChild as HTMLElement).offsetTop)
+        next.style.flexBasis = '100%';
+    }
+    const word = line.querySelector<HTMLElement>(':scope > .why');
+    if (word) word.hidden = true;
+    const room = Math.max(stood.height, line.clientHeight);
+    if (word) {
+      word.hidden = false;
+      word.hidden = line.clientHeight > room;
+    }
+    // Let in again, nobody knows at once whether she is the first.
+    if (word || !board?.topics) line.style.minHeight = `${room}px`;
+    else stood.height = line.clientHeight;
+  };
+
   /** What was said there last tells whether it is the right one. */
   let last = $state.raw<{ item: number; author: string; words: string } | null>(null);
   const lastItem = $derived(only?.last_item);
   $effect(() => {
-    if (lastItem === undefined || !isHere) return;
+    const there = board;
+    if (!there || lastItem === undefined || !isHere) return;
     const left = new AbortController();
     const read = async (item: number) => {
       const call = { type: 'read', item, room: LIMITS.room_min_chars } as const;
-      const answer = await board.ask(call, left.signal);
+      const answer = await there.ask(call, left.signal);
       if (answer.type !== 'read') return;
       const { author, kind } = answer.item;
       const words = kind.type === 'post' ? kind.title : await plainOf(answer.item, left.signal);
@@ -120,8 +168,9 @@
     return () => left.abort();
   });
 
-  const nameOnly = namesOnly((name) => {
+  const nameOnly = namesOnly((name, odd) => {
     typed = name;
+    isOdd = odd;
     if (!name) isAskedFor = false;
     isExact = false;
     lit = null;
@@ -145,6 +194,11 @@
     return isAskedFor ? typed : null;
   }
 
+  /** True from a letter that fell out until the next one, or until she leaves the line. */
+  export function hasOdd(): boolean {
+    return isHere && isOdd;
+  }
+
   /** Nothing is offered over the text while she reads it. */
   export function rest(): void {
     line?.blur();
@@ -162,7 +216,7 @@
 
   function leave(): void {
     typed = '';
-    [isOpen, isAskedFor, isExact, lit] = [false, false, false, null];
+    [isOpen, isAskedFor, isOdd, isExact, lit] = [false, false, false, false, null];
     onenter();
   }
 
@@ -176,7 +230,7 @@
   }
 
   function onkeydown(event: KeyboardEvent): void {
-    if (event.isComposing) return;
+    if (isForInput(event)) return;
     const does = actionOf(event);
     if (!does) return;
     event.preventDefault();
@@ -206,19 +260,29 @@
   }
 </script>
 
-<div class={{ choosing: isHere }}>
+<div class={{ choosing: isHere, placed: place || after }} bind:clientWidth={width} {@attach fit}>
   {#each chosen as name (name)}
     <button
       type="button"
       class="chosen"
       disabled={isLocked}
       aria-label="Take #{name} away"
-      onclick={() => onremove(name)}
+      onmousedown={(event) => event.preventDefault()}
+      onclick={({ detail }) => {
+        onremove(name);
+        // The keyboard's focus went with the button.
+        if (detail === 0) onenter();
+      }}
     >
       #{name}
     </button>
   {/each}
-  {#if isOpen && !isFull && !isLocked}
+  {#if place}
+    <span class="place"><Icon name="swarm" size={12} />{place.swarm}</span>
+    {#if place.word}<span class="why">{place.word}</span>{/if}
+    {#if place.as}<span>as {place.as}</span>{/if}
+  {/if}
+  {#if isOpen && canAdd}
     <span class="word">
       #<span class="typed">
         <span aria-hidden="true">{typed}</span><input
@@ -237,7 +301,7 @@
           {onbeforeinput}
           onfocus={() => (isHere = true)}
           onblur={() => {
-            isHere = false;
+            [isHere, isOdd] = [false, false];
             lit = null;
             if (!typed) isOpen = false;
           }}
@@ -255,7 +319,7 @@
         {#if isNew}
           <span class="note">Nobody has spoken here yet</span>
         {:else if last && last.item === lastItem}
-          <span class="said"><Bird name={last.author} size={18} /><span>{last.words}</span></span>
+          <span class="said"><Bird name={last.author} size={18} /><bdi>{last.words}</bdi></span>
         {:else if !isOfferOutside}
           {#each others as name (name)}
             <button
@@ -273,7 +337,7 @@
     <span class="spoken" role="status">
       {taken ? `${taken}, Enter takes it` : isNew ? 'Nobody has spoken here yet' : ''}
     </span>
-  {:else if !isFull && !isLocked}
+  {:else if canAdd}
     <!-- Tab leads straight into the line: on a button her word would go nowhere. -->
     <button
       type="button"
@@ -287,32 +351,11 @@
       <Icon name="plus" size={15} />Topic
     </button>
   {/if}
-  {#if onfiles && !isLocked && !isHere}
-    <!-- The caret stays in the text: there the file goes. -->
-    <button
-      type="button"
-      class="add"
-      data-part="leaves"
-      onmousedown={(event) => event.preventDefault()}
-      onclick={() => input?.click()}
-    >
-      <Icon name="plus" size={15} />File
-    </button>
-    <input
-      bind:this={input}
-      type="file"
-      multiple
-      hidden
-      onchange={({ currentTarget }) => {
-        onfiles([...(currentTarget.files ?? [])]);
-        // Or the same one could not be chosen a second time.
-        currentTarget.value = '';
-      }}
-    />
-  {/if}
+  {#if onfiles && !isLocked && !isHere}<AddFile {onfiles} />{/if}
   {#if isFirst && !isHere}
     <span class="first">Nobody has spoken here yet. You are the first.</span>
   {/if}
+  {@render after?.()}
 </div>
 
 <style>
@@ -323,6 +366,23 @@
     color: var(--text-3);
     font-size: 13px;
     line-height: 18px;
+  }
+
+  /* So that what goes onto a line of its own stands where the other draft's sentence does. */
+  .placed {
+    align-content: start;
+    row-gap: 7px;
+  }
+
+  .place {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .placed > .first {
+    order: 1;
+    margin: 0;
   }
 
   .chosen {
@@ -429,7 +489,7 @@
     gap: 6px;
     min-width: 0;
 
-    > span {
+    > bdi {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;

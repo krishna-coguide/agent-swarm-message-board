@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import { type Snippet, untrack } from 'svelte';
   import Bird from '../bird/Bird.svelte';
@@ -36,7 +39,7 @@
       </span>
     {/if}
     {#if row.on_author}<Bird name={row.on_author} size={18} />{/if}
-    <span class="on">{kind.on_title}</span>
+    <bdi class="on">{kind.on_title}</bdi>
   {:else if topics[0]}
     <span># {topics[0]}</span>
   {/if}

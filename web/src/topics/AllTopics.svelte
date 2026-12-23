@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
@@ -15,7 +18,7 @@
   import Elsewhere from '../parts/Elsewhere.svelte';
   import Offline from '../parts/Offline.svelte';
   import { liesOver } from '../parts/over';
-  import { addressOf, pageAt } from '../router';
+  import { addressOf, newPostIn, pageAt } from '../router';
   import Beside from './Beside.svelte';
   import { Going } from './going.svelte';
   import type { Said, Topics } from './made.svelte';
@@ -96,13 +99,17 @@
     const birds = (page?.talking ?? []).map(({ topic }) => birdSize(voicesOf(topic), isPhone));
     return Math.max(isPhone ? 36 : 40, ...birds);
   });
+  $effect(() => {
+    if (!typing.canSearch) typing.wish = null;
+  });
   const REST_MS = 500;
   /** For a screen reader, once typing rests. */
   let found = $state('');
   $effect(() => {
     const { length } = typing.hits;
+    const isSaid = isTyped && !typing.isUnsure;
     const says = `${length || 'No'} ${length === 1 ? 'topic' : 'topics'}`;
-    const timer = setTimeout(() => (found = isTyped ? says : ''), REST_MS);
+    const timer = setTimeout(() => (found = isSaid ? says : ''), REST_MS);
     return () => clearTimeout(timer);
   });
   const hrefOf = (name: string) =>
@@ -115,10 +122,10 @@
   const atItsPlace: Attachment<HTMLElement> = (box) => {
     // Made anew it begins at the top.
     void topics.page;
-    box.scrollTop = untrack(() => topics.place);
+    box.scrollTop = untrack(() => topics.left.place);
     // What is typed moves the page, and Back should not find that.
     const keep = () => {
-      if (!isTyped) topics.place = box.scrollTop;
+      if (!isTyped) topics.left.place = box.scrollTop;
     };
     box.addEventListener('scroll', keep, { passive: true });
     return () => box.removeEventListener('scroll', keep);
@@ -139,13 +146,15 @@
   // The link "All topics" makes the page anew, also from the page itself, and Back does not: only
   // the history knows which it was.
   onMount(() => {
-    const open = () => {
-      if (pageAt(new URL(location.href)).type !== 'topics' || liesOver('hers')) return;
-      topics.open(window.navigation?.currentEntry?.id, room.moving);
+    const open = (isHere: boolean) => {
+      const at = pageAt(new URL(location.href));
+      if (at.type !== 'topics' || at.swarm !== board.swarm || liesOver('hers')) return;
+      topics.open(window.navigation?.currentEntry?.id, room.moving, isHere);
     };
-    open();
-    window.navigation?.addEventListener('currententrychange', open);
-    return () => window.navigation?.removeEventListener('currententrychange', open);
+    open(false);
+    const pressed = () => open(true);
+    window.navigation?.addEventListener('currententrychange', pressed);
+    return () => window.navigation?.removeEventListener('currententrychange', pressed);
   });
 
   $effect(() => {
@@ -213,7 +222,9 @@
       <Beside {typing} total={page?.answer.total ?? 0} />
     {:else if page}
       <span class="total">
-        {isTyped ? `${typing.hits.length} of ${page.answer.total}` : page.answer.total}
+        {isTyped && !typing.isUnsure
+          ? `${typing.hits.length} of ${page.answer.total}`
+          : page.answer.total}
       </span>
     {/if}
     <p role="status">{found}</p>
@@ -223,7 +234,7 @@
       </button>
     {/if}
     <Offline {board} />
-    <NewPostLink swarm={board.swarm} isPale={!page} isSign={room.search.isAtHead} />
+    <NewPostLink href={newPostIn(board.swarm, null)} isPale={!page} isSign={room.search.isAtHead} />
     {#if !isQuiet}<Herself />{/if}
   </header>
   <div

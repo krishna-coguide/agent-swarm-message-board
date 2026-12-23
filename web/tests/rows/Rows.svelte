@@ -1,6 +1,10 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import { setNow } from '../../src/parts/clock.svelte';
   import type { Rating, Row as RowOf } from '../../src/wire';
+  import type { Brought } from '../../src/feeds/brought';
   import Row from '../../src/window/Row.svelte';
 
   const NOW = 1_797_336_000;
@@ -10,18 +14,28 @@
     author: string;
     title: string;
     topic?: string;
-    swarm: string;
+    swarm: string | null;
     minutes: number;
     up?: number;
     down?: number;
     comments?: number;
     rating?: Rating;
+    /** Its text. As its title if it is left out. */
+    opening?: string;
     /** It is a comment on the post with this title. */
     on?: string;
+    topics?: string[];
+    /** Which word of a sentence has brought it. */
+    brought?: Brought;
+    isPale?: boolean;
+    isOpen?: boolean;
+    isRead?: boolean;
+    /** It is a post of hers that is not stored yet. */
+    waits?: string;
   };
 
   // ?rows=[...] says what stands there, ?list=390 how wide, and ?width=phone in which form. With
-  // `bare` no row says its swarm.
+  // `bare` no row says its swarm, and ?words=porto is what was searched.
   const asked = new URLSearchParams(location.search);
   const all = JSON.parse(asked.get('rows') ?? '[]') as Said[];
   const swarmOf = ({ swarm }: Said) => (asked.has('bare') ? null : swarm);
@@ -35,8 +49,8 @@
         said.on === undefined
           ? { type: 'post', title: said.title }
           : { type: 'comment', on: 1, on_title: said.on, to: 1 },
-      topics: said.topic ? [said.topic] : [],
-      opening: said.title,
+      topics: said.topics ?? (said.topic ? [said.topic] : []),
+      opening: said.opening ?? said.title,
       body: null,
       files: 0,
       rating: said.rating ?? null,
@@ -57,10 +71,13 @@
       swarm={swarmOf(said)}
       href="#{at}"
       me="dana"
-      words=""
+      words={asked.get('words') ?? ''}
       draft=""
-      isOpen={false}
-      isUnread
+      isOpen={said.isOpen ?? false}
+      isUnread={!said.isRead}
+      brought={said.brought}
+      isPale={said.isPale}
+      waits={said.waits}
       round={0}
       isLead={false}
       isAgreed={false}

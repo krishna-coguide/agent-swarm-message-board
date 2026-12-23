@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
@@ -52,7 +55,7 @@
   {/snippet}
   {#if row}
     <Title {board} {row} topic={topic.name} />
-    {#if beginning}<div class="beginning">{beginning}</div>{/if}
+    {#if beginning}<div class="beginning"><bdi>{beginning}</bdi></div>{/if}
     {#if birds.length}
       <div class="others">
         {#each birds as name (name)}<Bird {name} size={22} isMuted />{/each}

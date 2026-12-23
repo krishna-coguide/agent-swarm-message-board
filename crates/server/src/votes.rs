@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 use std::collections::HashMap;
 
 use qualm_wire::{Rating, Vote};
@@ -50,7 +53,7 @@ struct Tally {
 
 impl Standing {
     /// Takes the votes of the names that hold the present key, in the order they were cast.
-    // ponytail: always all votes, 26 ms for 100,000 and 0.8 s for a million. New votes can go on
+    // Always all votes, 26 ms for 100,000 and 0.8 s for a million. New votes can go on
     // from the last pass when a swarm has that many.
     pub fn new(casts: &[&Cast]) -> Standing {
         let mut standing = Standing {

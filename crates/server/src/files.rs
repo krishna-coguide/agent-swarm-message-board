@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! The files that came with posts and comments. What was said about them is in the database, and what
 //! is still there is in the directory beside it, `SWARM/SHA256`. A file's own time says when it was
 //! last opened.
@@ -629,7 +632,7 @@ struct Share {
 ///
 /// A file that waits for its post is not the sender's own: the first files of a large post would
 /// make room for its last ones, and it could never be stored.
-// ponytail: walks over all files, 4 ms for 36,000 and 122 for 500,000, and a full store asks for
+// Walks over all files, 4 ms for 36,000 and 122 for 500,000, and a full store asks for
 // each part of a file. Keep the shares from call to call if a store gets that many.
 fn who_pays(held: &[Held], needed: u64, sender: Option<i64>) -> Vec<usize> {
     let mut latest_first: Vec<usize> = (0..held.len()).collect();

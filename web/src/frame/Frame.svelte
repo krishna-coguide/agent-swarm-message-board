@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts" module>
   import type { Width } from './width';
 
@@ -17,6 +20,9 @@
     /** The side lies over what stands beside it, or on the phone what is hers in its place. */
     isUnfolded: boolean;
     isBehind: boolean;
+    /** This browser remembers more than one swarm, so "Feed" is that of all, and that of one has the
+     * name of its swarm. */
+    isSeveral: boolean;
     /** How much lies under the keyboard of a phone, in px. The frame ends above it. */
     covered: number;
     /** Chosen anew by whoever lets new posts in. */
@@ -29,9 +35,9 @@
   import { onMount, type Snippet, untrack } from 'svelte';
   import type { Board, Sent } from '../board/board';
   import { followClock, setNow } from '../parts/clock.svelte';
-  import { isTyping } from '../parts/keys';
+  import { isForInput, isTyping } from '../parts/keys';
   import { followOver, layOver, liesOver } from '../parts/over';
-  import { type Go, goTo, type View } from '../router';
+  import { type Go, goTo, returnTo, topicsBefore, type View } from '../router';
   import type { Renewing } from '../door/renewal';
   import type { SigningOut } from '../signOut';
   import Find, { type Finding } from './Find.svelte';
@@ -48,12 +54,14 @@
   type Props = {
     /** Whose topics and people stand in the side. */
     boards: readonly Board[];
-    /** Of the swarm she is in. */
+    /** Of the swarm she is in, or was in last. */
     at: Board;
+    /** She looks at all swarms together, and is in none of them. */
+    isCommon?: boolean;
+    /** In the Inbox, if it is that of all her swarms. */
+    calls?: number | 'many';
     /** The list whose row is lit in the side. Null if there is none, as beside a new post. */
     view: View | null;
-    /** There the row stays lit that she came by. */
-    cameBy?: View | null;
     go: Go;
     /** A row in the side was pressed, or a sign in the bar of the phone. */
     onenter?: (address: URL) => void;
@@ -61,7 +69,8 @@
     swarms: Swarm[];
     /** Whether it is done. */
     signOut: SigningOut;
-    renewing: Renewing;
+    /** Null where she is in no single swarm. */
+    renewing: Renewing | null;
     /** The door stands before it. It hears no keys then. */
     isBehind?: boolean;
     /** Both only beside the first morning: see Side. */
@@ -79,8 +88,9 @@
   let {
     boards,
     at,
+    isCommon = false,
+    calls,
     view,
-    cameBy = null,
     go,
     onenter,
     swarms,
@@ -103,9 +113,10 @@
   const keyboard = $derived(width === 'phone' ? currentKeyboard() : null);
   const moving = new Moving(() => boards);
   $effect(() => moving.follow());
+  $effect(() => () => moving.close());
   const isFeed = $derived(view?.source.type === 'swarm' && !view.words);
   const isFinding = $derived(Boolean(view?.words));
-  const news = $derived(at.list({ type: 'inbox' }, '').news);
+  const news = $derived(calls ?? at.list({ type: 'inbox' }, '').news);
 
   // The first time it asks by itself.
   let wasFeed = true;
@@ -138,7 +149,15 @@
 
   const FEED: View = { source: { type: 'swarm' }, words: '', item: null };
   const isStrip = $derived((width === 'middle' || width === 'narrow') && !invite);
-  const hasList = $derived(view !== null && view.source.type !== 'author' && !isBare);
+  /** Where the field stays while she types. The Inbox of several swarms has none, nor has one of her feeds:
+   * with her first letter another window would come, and the next ones would be keys. */
+  const hasList = $derived(
+    view !== null &&
+      !isBare &&
+      view.source.type !== 'author' &&
+      view.source.type !== 'subscription' &&
+      !(view.source.type === 'inbox' && swarms.length > 1),
+  );
   /** The field at the head of the list is open and still empty. With words the address says so. */
   let isEmpty = $state(false);
   let isAsked = $state(false);
@@ -168,7 +187,9 @@
     isEmpty = false;
     // She has been on the same page all the time.
     if (finding) return;
-    if (cameFrom === null) go({ ...FEED, item: view?.item ?? null }, 'push');
+    const topics = cameFrom === null && isCommon ? topicsBefore() : null;
+    if (topics) returnTo(topics);
+    else if (cameFrom === null) go({ ...FEED, item: view?.item ?? null }, 'push');
     else if (cameFrom !== here()) goTo(cameFrom, 'push');
   }
 
@@ -176,8 +197,7 @@
   const hers = $derived({
     me: at.me,
     isGrey: at.isBadlyRated,
-    swarm: swarms.length > 1 ? at.swarm : null,
-    hasNews: swarms.some(({ name, news }) => name !== at.swarm && news !== 0),
+    hasNews: !isCommon && swarms.some(({ name, news }) => name !== at.swarm && news !== 0),
     open: () => {
       isUnfolded = true;
       layOver('hers');
@@ -191,6 +211,9 @@
     follow();
     return followOver(follow);
   });
+
+  /** The keyboard needs the room while somebody types. */
+  const hasTabs = $derived(width === 'phone' && !keyboard && (isUnfolded || !finding?.words));
 
   let side = $state<Side>();
   let keys = $state<Keys>();
@@ -218,7 +241,7 @@
   }
 
   function press(event: KeyboardEvent) {
-    if (isBehind || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (isBehind || isForInput(event) || event.ctrlKey || event.metaKey || event.altKey) return;
     // A large picture lies over the page.
     if (document.querySelector('dialog[open]')) return;
     const does = actionOf(event);
@@ -267,15 +290,16 @@
   style:transform={keyboard && `translateY(${keyboard.top}px)`}
 >
   {#if width === 'phone' && isUnfolded}
-    <Mine {boards} {at} {swarms} {signOut} {renewing} />
+    <Mine {boards} {at} {isCommon} {swarms} {signOut} {renewing} />
   {:else if width !== 'phone' || isFinding}
     <Side
       bind:this={side}
       {boards}
       {at}
+      {isCommon}
       {news}
       {moving}
-      view={view ?? cameBy}
+      {view}
       search={hear}
       onask={isStrip ? ask : undefined}
       {width}
@@ -294,6 +318,7 @@
       width,
       isUnfolded,
       isBehind,
+      isSeveral: swarms.length > 1,
       covered: keyboard?.covered ?? 0,
       moving,
       search: {
@@ -307,7 +332,7 @@
   </main>
   {#if width === 'phone'}
     {#if finding && !isUnfolded}
-      <div class="field">
+      <div class={{ field: true, last: !hasTabs }}>
         <Find
           bind:this={field}
           words={finding.words}
@@ -317,9 +342,16 @@
         />
       </div>
     {/if}
-    <!-- The keyboard needs the room while somebody types. -->
-    {#if !keyboard && (isUnfolded || !finding?.words)}
-      <Tabs {at} {news} {view} isTopics={finding !== undefined} {isUnfolded} />
+    {#if hasTabs}
+      <Tabs
+        {at}
+        {isCommon}
+        isSeveral={swarms.length > 1}
+        {news}
+        {view}
+        isTopics={finding !== undefined}
+        {isUnfolded}
+      />
     {/if}
   {/if}
   <Keys
@@ -375,7 +407,7 @@
     padding: 9px 14px 3px;
     border-top: 1px solid var(--edge);
 
-    &:not(:has(+ nav)) {
+    &.last {
       padding-bottom: 8px;
     }
 

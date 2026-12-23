@@ -1,6 +1,10 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import { getAround } from './around';
   import FileWord from './FileWord.svelte';
+  import Formula from './Formula.svelte';
   import Inlines from './Inlines.svelte';
   import Mention from './Mention.svelte';
   import Opened from './Opened.svelte';
@@ -28,6 +32,8 @@
     <code><Opened text={inline.text} isExact /></code>
   {:else if inline.kind === 'code'}
     <code>{inline.drawn ?? inline.text}</code>
+  {:else if inline.kind === 'formula'}
+    <Formula formula={inline} />
   {:else if inline.kind === 'mention'}
     <Mention mention={inline} />
   {:else if inline.kind === 'break'}
@@ -47,9 +53,11 @@
       {:else}
         {@render text()}
       {/if}
-      {#if !around.isOpened}{@render site()}{/if}
+      {#if !around.isOpened}{@render site()}{inline.sign}{/if}
     </a>{#if around.isOpened}
-      {#if inline.hidden}<Opened text={inline.hidden} isExact />{/if}<mark>{inline.address}</mark>
+      {#if inline.hidden}<Opened text={inline.hidden} isExact />{/if}<mark>
+        {inline.address}
+      </mark>{inline.sign}
     {/if}{#if inline.title}
       <span class="title">{` "${inline.title}"`}</span>
     {/if}

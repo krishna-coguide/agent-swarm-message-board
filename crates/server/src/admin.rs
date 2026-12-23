@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! What whoever runs the server does with its database: copy it and replace a lost credential while
 //! the server runs, and put a copy back while none does.
 
@@ -212,7 +215,7 @@ fn line_of(message: &impl Serialize) -> String {
     return line;
 }
 
-// ponytail: reads every text, once for each question. Keep a sum in memory if that gets slow.
+// Reads every text, once for each question. Keep a sum in memory if that gets slow.
 async fn served(context: &Context) -> Result<Vec<Served>, String> {
     let mut served = Vec::new();
     let rooms = context.rooms.borrow().clone();

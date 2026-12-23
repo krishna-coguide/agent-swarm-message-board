@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { unturned } from '../markdown/hidden';
 import { wordsIn } from '../parts/fileLine';
 import type { File, Item, Listed } from '../wire';
@@ -14,11 +17,11 @@ export type Laid = {
 // Longer than this it is no sentence any more.
 const SENTENCE_CHARS = 120;
 /** Where a paragraph ends, or something begins that is none. */
-const END = /\n\s*(?:\n|[-+*>#`|]|\d+[.)])/;
+const END = /\n\s*(?:\n|[-+*>#`|]|\$\$|\\\[|\d+[.)])/;
 /** `[1]: https://...` */
 const LINK = /^ {0,3}\[[^\]]+\]:/;
 /** Not a paragraph itself. */
-const NO_WORDS = /^(?: {4}|\t|```|~~~|[>|]|[-+*] |\d+[.)] )/;
+const NO_WORDS = /^(?: {4}|\t|```|~~~|\$\$|\\\[|[>|]|[-+*] |\d+[.)] )/;
 
 export function laidIn(item: Item | Listed): Laid {
   if (item.kind.type === 'post')

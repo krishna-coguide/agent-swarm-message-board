@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import Icon from '../parts/Icon.svelte';
@@ -139,6 +142,7 @@
   {onclose}
   aria-label={shown.sentence || shown.file.name}
   onkeydown={press}
+  data-acts
   onclick={pressBeside}
   onwheel={turn}
   style:--x="{room?.x}px"

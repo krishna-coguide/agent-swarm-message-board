@@ -1,5 +1,9 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import { LIMITS } from '../board/contract';
+  import { isForInput } from '../parts/keys';
 
   type Props = {
     text: string;
@@ -30,7 +34,7 @@
   }
 
   function onkeydown(event: KeyboardEvent): void {
-    if (event.key !== 'Enter' || event.isComposing) return;
+    if (event.key !== 'Enter' || isForInput(event)) return;
     event.preventDefault();
     if (event.ctrlKey || event.metaKey) onsend();
     else onenter();

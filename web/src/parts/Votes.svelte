@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts" module>
   import type { Votes } from '../wire';
 
@@ -72,6 +75,13 @@
     &:disabled {
       background: none;
       cursor: default;
+    }
+
+    /* Room for one digit from the start: icon, gap, digit and padding. Else 'Disagree' would come to
+     * lie where the number was, and a quick second press would meet it. */
+    &:first-child {
+      justify-content: center;
+      min-width: calc(42px + 1ch);
     }
 
     & + & {

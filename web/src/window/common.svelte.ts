@@ -1,0 +1,175 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { untrack } from 'svelte';
+import type { Board, Together } from '../board/board';
+import { once } from '../board/once.svelte';
+import { nowhere, type Stood } from '../board/stood';
+import { swarms } from '../remembered';
+import { Gathered, isSame, type Placed, placedOf } from './gathered.svelte';
+
+const FEED = { type: 'swarm' } as const;
+const INBOX = { type: 'inbox' } as const;
+
+/** Where `places` has the feed, or a search. */
+export const placeOf = (words: string) => `all ${words}`;
+
+const hasListed = (board: Board | undefined, source: typeof FEED | typeof INBOX): boolean =>
+  board !== undefined && board.list(source, '').rows !== null;
+
+/** One of her swarms has not said yet what it has, and nothing is known to be wrong with it. An empty
+ * list of all of them says nothing until then. */
+export const isAwaited = (
+  { boards, silent }: Pick<Together, 'boards' | 'silent'>,
+  source: typeof FEED | typeof INBOX,
+): boolean =>
+  swarms().some(({ swarm }) => {
+    if (silent.some((one) => one.swarm === swarm)) return false;
+    const board = boards.find((board) => board.swarm === swarm);
+    return !hasListed(board, source);
+  });
+
+/** Nobody has ever called her by name or answered her, in any swarm. False as long as one of them has
+ * not said so. One that has and drops its line then takes nothing away. */
+export function isNeverCalled(together: Pick<Together, 'boards' | 'list'>): boolean {
+  const { boards } = together;
+  const known = swarms().map(({ swarm }) => boards.find((board) => board.swarm === swarm));
+  const hasAnswered = [...boards, ...known].every((board) => hasListed(board, INBOX));
+  return hasAnswered && together.list(INBOX, '').rows?.length === 0;
+}
+
+/** The Inbox of all swarms as she left it. It is the same one beside each of them. Whoever only looked for
+ * something, or comes back, finds it as it stood, though she has read some of it meanwhile. */
+export class CommonInbox {
+  readonly #together: Pick<Together, 'list'>;
+  /** What was open last. */
+  last = $state.raw<Placed | null>(null);
+  // Not state: both are decided when they are first asked for, and stay.
+  #news: readonly Placed[] | null = null;
+  #first: Placed | null = null;
+  /** Changes each time something is let in. */
+  round = $state(0);
+  /** It was pressed in the side, and what waits there has not been let in yet. */
+  isPressed = $state(false);
+  readonly places: Stood['places'] = {};
+
+  constructor(
+    together: Pick<Together, 'list'>,
+    /** The same as beside the feed: one post is open at a time. */
+    readonly kept: Stood['kept'],
+  ) {
+    this.#together = together;
+  }
+
+  /** Which rows were new when the list was made. What has been read meanwhile stays where it is. */
+  get news(): readonly Placed[] {
+    void this.round;
+    const list = this.#together.list(INBOX, '');
+    const { rows } = list;
+    // One that has no row yet is not made.
+    if (!rows?.length) return [];
+    this.#news ??= untrack(() => rows.filter((one) => list.isNew(one)).map(placedOf));
+    return this.#news;
+  }
+
+  /** What it opens with: the newest of what is new in any case, for that she came. Beside anything else
+   * that comes, goes or is read she stays where she is. Null until there is a row. */
+  get first(): Placed | null {
+    const list = this.#together.list(INBOX, '');
+    const { rows } = list;
+    if (!rows?.length) return this.#first;
+    this.#first ??= untrack(() => {
+      const { last } = this;
+      // Her next letters would vote on another post.
+      if (last && document.activeElement?.closest('.post form')) return last;
+      const places = rows.map(placedOf);
+      const call = rows.find((one) => list.isNew(one));
+      if (call) return placedOf(call);
+      return places.find((one) => isSame(one, last)) ?? places[0] ?? null;
+    });
+    return this.#first;
+  }
+
+  /** She came for what is new. */
+  begin(): void {
+    this.#news = null;
+    this.#first = null;
+  }
+
+  /** Says how much that was. */
+  letIn(): number | 'many' {
+    const list = this.#together.list(INBOX, '');
+    const { waiting } = list;
+    list.letIn();
+    if (waiting === 0) return 0;
+    const makeAnew = () => {
+      this.#news = null;
+      this.round += 1;
+    };
+    makeAnew();
+    this.places[INBOX.type] = 0;
+    // What stands there is the old list until the new one has come.
+    if (waiting === 'many') {
+      const isThere = () => (list.waiting === 'many' ? null : true);
+      void once(isThere, new AbortController().signal).then(makeAnew);
+    }
+    return waiting;
+  }
+}
+
+/** The page of all swarms as she left it. It outlives the page, so that whoever comes back from one of
+ * them finds the same rows, at the same place, and the same post open. */
+export class Common {
+  readonly #together: Pick<Together, 'boards' | 'list'>;
+  /** What was open last. It stays while the list grows, and when its swarm has gone nothing takes its
+   * place by itself: her next letters would vote on another post. */
+  last = $state.raw<Placed | null>(null);
+  /** What was open when a search began. What is opened in a search does not outlast it. */
+  #before: { open: Placed | null } | null = null;
+  /** Changes each time something is let in. */
+  round = $state(0);
+  /** The feed was pressed in the side, and what waits there has not been let in yet. */
+  isPressed = $state(false);
+  readonly gathered: Gathered;
+  readonly inbox: CommonInbox;
+  readonly places: Stood['places'] = {};
+  readonly kept: Stood['kept'] = nowhere().kept;
+
+  constructor(together: Pick<Together, 'boards' | 'list'>) {
+    this.#together = together;
+    this.gathered = new Gathered(together, () => this.last);
+    this.inbox = new CommonInbox(together, this.kept);
+  }
+
+  get beforeSearch(): Placed | null {
+    return this.#before?.open ?? null;
+  }
+
+  search(isGoingOn: boolean): void {
+    if (isGoingOn) this.#before ??= { open: this.last };
+    else if (this.#before) {
+      this.last = this.#before.open;
+      this.#before = null;
+    }
+  }
+
+  /** Says how much that was. */
+  letIn(words: string): number | 'many' {
+    const [feed, inbox] = [this.#together.list(FEED, words), this.#together.list(INBOX, '')];
+    const { waiting } = feed;
+    feed.letIn();
+    if (words) {
+      // Also if nothing waits: what is said of the search is made anew.
+      this.round += 1;
+      this.places[placeOf(words)] = 0;
+      return waiting;
+    }
+    // Only something of her own, or nothing.
+    if (waiting === 0) return 0;
+    this.round += 1;
+    this.places[placeOf('')] = 0;
+    if (inbox.waiting) this.inbox.letIn();
+    this.gathered.again();
+    return waiting;
+  }
+}

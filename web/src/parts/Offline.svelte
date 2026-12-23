@@ -1,9 +1,12 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts">
   import type { Board } from '../board/board';
   import { timeOf } from './age';
   import { getNow } from './clock.svelte';
 
-  let { board }: { board: Board } = $props();
+  let { board }: { board: Pick<Board, 'offlineSince' | 'isOutdated'> } = $props();
 
   const now = getNow();
 </script>

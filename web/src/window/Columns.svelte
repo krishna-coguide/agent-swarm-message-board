@@ -1,3 +1,6 @@
+<!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <script lang="ts" module>
   /** Two swarms give out the same numbers. */
   export const keyOf = (swarm: string, item: number) => `${swarm} ${item}`;
@@ -11,7 +14,8 @@
   import Opened from '../files/Opened.svelte';
   import { setPlace } from '../files/shown';
   import Icon from '../parts/Icon.svelte';
-  import { isInSearch, isTyping } from '../parts/keys';
+  import { keepWriting } from '../parts/double';
+  import { isForInput, isInSearch, isTyping } from '../parts/keys';
   import Offline from '../parts/Offline.svelte';
   import Outdated from '../parts/Outdated.svelte';
   import { goBackTo, goTo } from '../router';
@@ -28,19 +32,25 @@
     name: string;
     /** `file` is read in the place of the post. */
     open: { board: Board; item: number; file: number | undefined } | null;
+    /** What stands in the place of a post, and turns its own pages. Then nothing is open. */
+    instead?: { view: Snippet; turn: (pages: 1 | -1) => void } | null;
     /** An address that leads nowhere, as it was typed. Then nothing is open. */
     lost?: string;
     /** A name that nobody has. Then nothing is open either. */
     nobody?: string;
     /** The same list without the open post, for the phone, where the post covers it. */
     closed: string;
-    /** Where Escape leads. Null where there is nothing behind. */
-    back: string | null;
+    /** That list with the swarm of the open post, to which the number of an item is added. */
+    beside: string;
+    /** Where Escape leads, or what it closes. Null where there is nothing behind. */
+    back: string | (() => void) | null;
     isSearch: boolean;
     /** Nobody pressed the open post: it is what the list begins with. */
     isUnasked: boolean;
     /** What lies open beside it still counts as unread. */
     isInbox: boolean;
+    /** Rows of several swarms stand together, so the open post says its own where its row is out of sight. */
+    isSeveral?: boolean;
     /** Whose page the list is. */
     author: string | null;
     newPost: string;
@@ -56,13 +66,16 @@
     list,
     name,
     open,
+    instead = null,
     lost,
     nobody,
     closed,
+    beside,
     back,
     isSearch,
     isUnasked,
     isInbox,
+    isSeveral = false,
     author,
     newPost,
     enter = () => {},
@@ -71,10 +84,11 @@
   }: Props = $props();
   const { width, isUnfolded, isBehind, covered } = $derived(room);
 
+  const board = $derived(open?.board);
   const key = $derived(open && keyOf(open.board.swarm, open.item));
   /** What has come on a post she follows, as it was when she opened it: read, nothing of it is new. */
   const news = $derived.by(() => {
-    void key;
+    void [board, key];
     return untrack(() => open?.board.newsAround(open.item)) ?? [];
   });
   /** Then the post stands there with all of it, and not only the comment that the list shows. */
@@ -88,6 +102,7 @@
   );
   let isTouched = $state(false);
   $effect(() => {
+    void board;
     isTouched = false;
     fresh = null;
     if (start?.key !== key) start = null;
@@ -99,7 +114,7 @@
   // With `j` and `k` the open row is marked well enough without a ring.
   let isStepping = $state(false);
   // Not state: only the next step looks at it.
-  let fresh: number | null = null;
+  let fresh: string | null = null;
   let root = $state<HTMLElement>();
   let post = $state<Post>();
   let page = $state<Opened>();
@@ -107,14 +122,14 @@
   /** The address of an item in this list, or of a file that goes with it. */
   function placeOf(item: number, file?: number): string {
     const query = new URLSearchParams({ item: String(item), ...(file && { file: String(file) }) });
-    return `${closed}${closed.includes('?') ? '&' : '?'}${query}`;
+    return `${beside}${beside.includes('?') ? '&' : '?'}${query}`;
   }
   setPlace(placeOf);
   const opened = $derived(open?.file ? openedAt(open.board, open.item, open.file) : null);
 
   /** It has just come in, and the next `j` leads to it. */
-  export function showFresh(item: number): void {
-    fresh = item;
+  export function showFresh(address: string): void {
+    fresh = address;
   }
 
   /** From the row with the focus, or else from the open one. A member among what was found is only
@@ -125,14 +140,15 @@
     const at = focused < 0 ? rows.findIndex((row) => row.ariaCurrent) : focused;
     let next = rows[at < 0 || isFromField ? 0 : at + by];
     if (by === 1 && !isFromField) {
-      next = rows.find((row) => row.dataset.item === String(fresh)) ?? next;
+      // The number alone could be that of another swarm.
+      next = rows.find((row) => row.getAttribute('href') === fresh) ?? next;
       fresh = null;
     }
     if (!next) return;
     isStepping = true;
     next.focus({ preventScroll: true });
     next.scrollIntoView({ block: 'nearest' });
-    if (next.dataset.item) goTo(next.href, 'replace');
+    if (next.dataset.item || next.dataset.swarm) goTo(next.href, 'replace');
   }
 
   /** One step back. What is being read stays, except on the phone, where it covers the list. */
@@ -140,10 +156,11 @@
     if (document.querySelector(':popover-open')) return;
     if (!opened && !isTyping(event) && post?.lookAway()) return;
     if (open && opened) goBackTo(placeOf(open.item));
-    else if (width === 'phone' && (open || lost)) goBackTo(closed);
+    else if (width === 'phone' && (open || lost || instead)) goBackTo(closed);
     else if (isTyping(event) && !isSearch) (event.target as HTMLElement).blur();
     else if (isSearch || room.search.isAtHead) room.search.leave();
-    else if (back !== null) goBackTo(back);
+    else if (typeof back === 'string') goBackTo(back);
+    else back?.();
   }
 
   function unfold() {
@@ -155,7 +172,7 @@
     if (
       isBehind ||
       event.defaultPrevented ||
-      event.isComposing ||
+      isForInput(event) ||
       event.ctrlKey ||
       event.metaKey ||
       event.altKey
@@ -183,18 +200,6 @@
       post?.use();
   }
 
-  let wasButton = false;
-  /** Whoever presses a button while she writes goes on writing, unless it leads elsewhere by itself.
-   * Without the caret her next letters would be keys, and vote. Those of the reply know it better. */
-  function keepCaret(event: MouseEvent) {
-    const { target, detail } = event;
-    const button = target instanceof Element && root?.contains(target) && target.closest('button');
-    // The second press of a double one may find something else there.
-    const isPress = button ? !button.form : wasButton && detail > 1;
-    wasButton = isPress || Boolean(button);
-    if (isPress && document.activeElement?.matches('textarea')) event.preventDefault();
-  }
-
   /** What is read in the place of the post turns its pages, and the keys of the post rest. */
   function actionOf({ key, shiftKey, repeat, target }: KeyboardEvent): (() => void) | undefined {
     const pressed = target instanceof Element ? target.closest('button, a') : null;
@@ -208,11 +213,11 @@
       case ' ':
         return pressed?.matches('button')
           ? undefined
-          : () => (page ?? post)?.turn(shiftKey ? -1 : 1);
+          : () => (page ?? post ?? instead)?.turn(shiftKey ? -1 : 1);
       case 'PageDown':
-        return () => (page ?? post)?.turn(1);
+        return () => (page ?? post ?? instead)?.turn(1);
       case 'PageUp':
-        return () => (page ?? post)?.turn(-1);
+        return () => (page ?? post ?? instead)?.turn(-1);
       case 'Enter':
         if (opened) return;
         return !pressed || pressed.ariaCurrent === 'true' ? () => post?.unfold() : undefined;
@@ -232,30 +237,38 @@
   }
 </script>
 
-<svelte:window
-  onkeydown={press}
-  onpointerdown={touch}
-  onmousedown={keepCaret}
-  onclick={touch}
-  onwheel={touch}
-/>
+<svelte:window onkeydown={press} onpointerdown={touch} onclick={touch} onwheel={touch} />
 
 <div
   class={{
     window: true,
     stepping: isStepping,
-    reading: open ?? lost,
+    reading: open ?? lost ?? instead,
     covered: isUnfolded && width !== 'phone',
   }}
   bind:this={root}
+  {@attach keepWriting}
 >
   {@render list(isTouched)}
   <section class="post" aria-label="Open post">
     {#if width === 'phone' && !opened}
-      <button type="button" class="back" onclick={() => goBackTo(closed)}>
-        <Icon name="back" size={20} />{name}
-      </button>
-      {#if open}<span class="offline"><Offline board={open.board} /></span>{/if}
+      <div class="top">
+        <button
+          type="button"
+          class="back"
+          aria-label={name}
+          data-leads
+          onclick={() => goBackTo(closed)}
+        >
+          <Icon name="back" size={20} />
+          <span class="name"><i></i><b>{name}</b></span>
+        </button>
+        {#if open && isSeveral && open.board.offlineSince === null}
+          <span class="swarm"><Icon name="swarm" size={13} />{open.board.swarm}</span>
+        {:else if open}
+          <Offline board={open.board} />
+        {/if}
+      </div>
       {#if open?.board.isOutdated}
         <p class="outdated"><Outdated unkept={open.board.unkept} isApart /></p>
       {/if}
@@ -267,32 +280,38 @@
     {:else if isGone}
       <Nowhere address={location.host + location.pathname + location.search} post={open?.item} />
     {:else if open && key !== null && item !== null}
-      {#key key}
-        <!-- It stays as it is while a file is read in its place. -->
-        <div class={{ whole: true, under: opened }} inert={opened !== null}>
-          <Post
-            bind:this={post}
-            board={open.board}
-            {item}
-            {news}
-            isWhole={whole.includes(key)}
-            {isUnasked}
-            isInInbox={isInbox}
-            besideAuthor={author}
-            isCovering={width === 'phone'}
-            {covered}
-            onunfold={unfold}
-            ontouch={() => (isTouched = true)}
-            top={start?.key === key ? start.top : 0}
-            onscrolled={(top) => Object.assign(kept, { key, top })}
-          />
-        </div>
+      <!-- Another name can have come in there meanwhile, and what is begun is not his. -->
+      {#key board}
+        {#key key}
+          <!-- It stays as it is while a file is read in its place. -->
+          <div class={{ whole: true, under: opened }} inert={opened !== null}>
+            <Post
+              bind:this={post}
+              board={open.board}
+              {item}
+              {news}
+              isWhole={whole.includes(key)}
+              {isUnasked}
+              isInInbox={isInbox}
+              {isSeveral}
+              besideAuthor={author}
+              isCovering={width === 'phone'}
+              {covered}
+              onunfold={unfold}
+              ontouch={() => (isTouched = true)}
+              top={start?.key === key ? start.top : 0}
+              onscrolled={(top) => Object.assign(kept, { key, top })}
+            />
+          </div>
+        {/key}
       {/key}
       {#if opened}
         {#key `${open.item} ${opened.file.name}`}
           <Opened bind:this={page} board={open.board} {opened} back={placeOf(open.item)} />
         {/key}
       {/if}
+    {:else if instead}
+      {@render instead.view()}
     {/if}
   </section>
 </div>
@@ -332,11 +351,41 @@
     outline: 0;
   }
 
-  .back {
+  /* Without a connection a long name makes room, whole, or the text would jump while she reads. */
+  .top {
     display: flex;
     flex: none;
+    justify-content: space-between;
+
+    > :global(span) {
+      margin: 11px 18px 11px 0;
+    }
+  }
+
+  /* Without room for all of it, it wraps out of sight. */
+  .name {
+    display: flex;
+    flex-wrap: wrap;
+    overflow: hidden;
+    height: 20px;
+    line-height: 20px;
+  }
+
+  i {
+    width: 1px;
+    height: 20px;
+    margin-right: -1px;
+  }
+
+  b {
+    font-weight: inherit;
+    white-space: nowrap;
+  }
+
+  .back {
+    display: flex;
+    min-width: 0;
     align-items: center;
-    align-self: flex-start;
     gap: 4px;
     height: 48px;
     padding: 0 18px 0 10px;
@@ -345,10 +394,13 @@
     font-weight: 500;
   }
 
-  .offline {
-    position: absolute;
-    top: 11px;
-    right: 18px;
+  .swarm {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 26px;
+    color: var(--text-3);
+    font-size: 13px;
   }
 
   /* The strip at the foot of the list is covered. */

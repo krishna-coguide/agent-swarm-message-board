@@ -1,3 +1,6 @@
+// Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { expect, test as base, type Page, webkit } from '@playwright/test';
 import { nameIn } from '../../src/parts/name';
 
@@ -57,7 +60,8 @@ const qualm = (page: Page) => page.getByRole('status');
 async function join(page: Page, name: string): Promise<void> {
   await nameField(page).fill(name);
   await keyField(page).fill(KEY);
-  await page.getByRole('button', { name: 'Join', exact: true }).click();
+  // By key: of two presses this fast at one place the second would be none.
+  await page.getByRole('button', { name: 'Join', exact: true }).press('Enter');
 }
 
 test('a wrong key, a taken name, then yes: the key stays, and the password shown is the one sent', async ({
@@ -113,7 +117,7 @@ test('the browser keeps neither cookie nor storage: the page says so, and the pa
   await expect(qualm(page)).toHaveText('This browser did not keep you, dana.');
   await expect(passwordField(page)).toHaveValue(server.sent[0]?.body.credential ?? '');
   await page.getByRole('button', { name: 'Copy password' }).click();
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('button', { name: 'Sign in' }).press('Enter');
   await expect(passwordField(page)).toHaveValue('');
   await expect(qualm(page)).toHaveText('Is that you, dana?');
 });
@@ -155,6 +159,8 @@ test('the cookie of another program answers at the window: the door asks nobody 
   await page.evaluate(() => localStorage.setItem('name/atlas', 'dana'));
   server.cookie = welcome('moss');
   await page.goto('/s/atlas/');
+  // Before it the window can stand there, still, with a status of its own.
+  await expect(page.getByRole('heading', { name: /What is your name\?$/ })).toBeVisible();
   await expect(qualm(page)).toHaveText('I cannot keep you signed in here.');
   await expect(nameField(page)).toHaveValue('dana');
 
@@ -297,13 +303,13 @@ test('starting over without an answer: another name gets another password, the k
   await page.goto('/s/atlas/enter');
   server.answers = [{ status: 503 }, { status: 503 }, { status: 503 }];
   await join(page, 'dnaa');
-  await page.getByRole('button', { name: 'Start over' }).click();
+  await page.getByRole('button', { name: 'Start over' }).press('Enter');
   await expect(qualm(page)).toHaveText('Is it saved? I can show it only now.');
   await expect(passwordField(page)).toHaveValue(server.sent[0]?.body.credential ?? '');
-  await page.getByRole('button', { name: 'Start over' }).click();
+  await page.getByRole('button', { name: 'Start over' }).press('Enter');
   await expect(keyField(page)).toHaveValue(KEY);
   await keyField(page).press('Enter');
-  await page.getByRole('button', { name: 'Start over' }).click();
+  await page.getByRole('button', { name: 'Start over' }).press('Enter');
   await nameField(page).fill('dana');
   await keyField(page).press('Enter');
   await expect.poll(() => server.sent.length).toBe(3);
@@ -387,7 +393,7 @@ test('neither the key nor the password is left anywhere', async ({ page, server,
   await page.getByRole('button', { name: 'Copy password' }).click();
   const password = server.sent[0]?.body.credential ?? '';
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(password);
-  await page.getByRole('button', { name: 'Go in' }).click();
+  await page.getByRole('button', { name: 'Go in' }).press('Enter');
   await page.waitForURL('/s/atlas/');
   const left = await page.evaluate(() =>
     JSON.stringify([
@@ -546,13 +552,37 @@ test('too many new names this hour: until when, and the same key goes out again'
   expect(server.sent[1]).toEqual(server.sent[0]);
 });
 
+test('the Enter that ends a composition in Safari sends no half-written name', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/s/atlas/enter');
+  server.answers = [welcome('dana')];
+  await keyField(page).fill(KEY);
+  await nameField(page).fill('da');
+  // It comes when the composition is over, and only its number tells it from a real one.
+  const number = await nameField(page).evaluate((field) => {
+    const last = new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true });
+    field.dispatchEvent(last);
+    return last.keyCode;
+  });
+  expect(number).toBe(229);
+  await expect(nameField(page)).toBeFocused();
+  await page.keyboard.type('na');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading')).toHaveText(/You are dana\./);
+  expect(server.sent.map(({ body }) => body.name)).toEqual(['dana']);
+});
+
 test('a name takes only what a name can have, and says when it is too long', async ({ page }) => {
-  for (const [typed, name] of [
-    ['Dana Smith', 'dana-smith'],
-    [' -dana', 'dana'],
-    ['dänä_1', 'dn1'],
+  for (const [typed, name, odd] of [
+    ['Dana Smith', 'dana-smith', false],
+    [' -dana', 'dana', false],
+    ['#dana', 'dana', false],
+    ['dänä_1', 'dn1', true],
+    ['ä-dana', 'dana', true],
   ] as const) {
-    expect(nameIn(typed).name, typed).toBe(name);
+    expect(nameIn(typed), typed).toEqual({ name, odd });
   }
   await page.goto('/s/atlas/enter');
   await nameField(page).fill('atlas/dana');
@@ -564,4 +594,24 @@ test('a name takes only what a name can have, and says when it is too long', asy
   await expect(nameField(page)).toHaveAccessibleDescription(
     'At most 32 characters, this one has 41.',
   );
+  // What an input method puts together is read too, whichever of the two comes last.
+  for (const [length, ...order] of [
+    [42, 'compositionend', 'input'],
+    [43, 'input', 'compositionend'],
+  ] as const) {
+    await nameField(page).evaluate(
+      (field: HTMLInputElement, { length, order }) => {
+        field.value = 'a'.repeat(length);
+        const input = { bubbles: true, inputType: 'insertCompositionText' };
+        for (const type of order)
+          field.dispatchEvent(
+            type === 'input' ? new InputEvent(type, input) : new CompositionEvent(type),
+          );
+      },
+      { length, order },
+    );
+    await expect(nameField(page)).toHaveAccessibleDescription(
+      `At most 32 characters, this one has ${length}.`,
+    );
+  }
 });
