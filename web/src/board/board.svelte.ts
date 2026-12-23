@@ -366,12 +366,12 @@ export class LiveBoard implements Board {
   }
 
   get unkept(): Unkept {
-    return this.unkeptBut([]);
+    return this.presses.hasUnkept ? 'words' : this.unkeptBut([]);
   }
 
   /** Not counting the texts with these IDs. */
   unkeptBut(ids: readonly string[]): Unkept {
-    if (this.kept.hasUnkeptBut(ids) || this.presses.hasUnkept) return 'words';
+    if (this.kept.hasUnkeptBut(ids)) return 'words';
     const { goingUp } = this.uplink;
     return goingUp > 1 ? 'files' : goingUp ? 'file' : null;
   }

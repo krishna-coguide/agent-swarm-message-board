@@ -191,7 +191,7 @@ export class LiveTogether implements Together {
     this.look();
   }
 
-  stake(leaving: readonly string[]): { stake: Stake; files: readonly string[] } {
+  stake(leaving: readonly string[]): ReturnType<Together['stake']> {
     const isAll = isEverySwarm(leaving);
     const staying = isAll ? [] : leaving.flatMap((swarm) => this.returningFrom(swarm));
     const stakes = leaving.map((swarm) => this.stakeOf(swarm, staying));
@@ -199,7 +199,16 @@ export class LiveTogether implements Together {
     if (isAll && this.anywhere.isBegun(who)) stakes.push('begun');
     const stake = (['unconfirmed', 'begun'] as const).find((one) => stakes.includes(one));
     const files = isAll ? [] : this.anywhere.onlyIn(leaving, this.uploads.bare, staying);
-    return { stake: stake ?? 'nothing', files };
+    const hasFeed = leaving.some((swarm) => this.hasFeedIn(swarm));
+    return { stake: stake ?? 'nothing', hasFeed, files };
+  }
+
+  /** A closed swarm takes none any more. */
+  private hasFeedIn(swarm: string): boolean {
+    const who = this.whoIn(swarm);
+    if (!who || this.isClosed(swarm)) return false;
+    const isOnlyHere = this.sessions.get(swarm)?.mine?.presses.hasOnlyHere ?? false;
+    return isOnlyHere || new Kept(who.swarm, who.name).hasSentence();
   }
 
   wordsIn(swarm: string): readonly Words[] {

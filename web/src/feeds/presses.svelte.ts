@@ -64,6 +64,12 @@ export class Presses {
     return this.begun.isUnkept;
   }
 
+  /** What she has made of a sentence would be lost with the page: one without room in the browser, or a
+   * feed with a name that she has changed and not kept. */
+  get hasOnlyHere(): boolean {
+    return this.hasUnkept || this.all.entries().some(([, { shaping }]) => shaping.isChanged);
+  }
+
   /** The server lets her in no more, for now or for good. What came from it goes, her words stay. */
   empty(): void {
     for (const [, sentence] of this.all.entries()) sentence.askAnew();

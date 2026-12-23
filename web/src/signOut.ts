@@ -27,12 +27,17 @@ export function allOf(count: number): string {
 
 const CLEARED: Record<Stake, string | null> = {
   nothing: null,
-  begun: 'Signing out clears what you have not posted.',
-  unconfirmed: 'Signing out clears words that may not have arrived.',
+  begun: 'what you have not posted',
+  unconfirmed: 'words that may not have arrived',
 };
 
+type Lost = Pick<ReturnType<Together['stake']>, 'stake' | 'hasFeed'>;
+
 /** What goes with it. Null if nothing would be lost. */
-export const clearedBy = (stake: Stake): string | null => CLEARED[stake];
+export function clearedBy({ stake, hasFeed }: Lost): string | null {
+  const what = [CLEARED[stake], hasFeed ? 'the feed you have begun' : null].filter(Boolean);
+  return what.length > 0 ? `Signing out clears ${what.join(', and ')}.` : null;
+}
 
 const NAME_CHARS = 24;
 

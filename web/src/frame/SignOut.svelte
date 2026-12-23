@@ -31,8 +31,8 @@
   const isNamed = $derived(signOut.isSeveral || stage === 'dropped');
 
   function ask(): void {
-    const { stake, files } = signOut.stake();
-    losses = [clearedBy(stake), without(files)]
+    const lost = signOut.stake();
+    losses = [clearedBy(lost), without(lost.files)]
       .filter((loss) => loss !== null)
       .filter((loss) => loss !== said);
     stage = 'asked';

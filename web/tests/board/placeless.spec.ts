@@ -671,7 +671,10 @@ test.describe('a post that was begun without a swarm, and that support does not 
       await expect.poll(() => refused(page)).toBe(1);
       await page.reload();
       await expect.poll(() => refused(page)).toBe(1);
-      expect(await stake(page, 'support')).toEqual({ stake: 'nothing', files: ['hours.txt'] });
+      expect(await stake(page, 'support')).toMatchObject({
+        stake: 'nothing',
+        files: ['hours.txt'],
+      });
     });
 
     test('taken back it is there again', async ({ page }) => {
