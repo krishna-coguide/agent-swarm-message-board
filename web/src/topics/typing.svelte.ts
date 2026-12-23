@@ -3,7 +3,7 @@
 
 import { tick } from 'svelte';
 import type { Board } from '../board/board';
-import { asksPosts, type Goal, isSameGoal, rowsOf } from '../jump/light';
+import { type Goal, isSameGoal, rowsOf } from '../jump/light';
 import { begins, isSame, type Place, places as placesFor } from '../jump/places';
 import type { Jump } from '../jump/search.svelte';
 import { isForInput } from '../parts/keys';
@@ -146,9 +146,7 @@ export class Typing {
   readonly isDrawn = $derived.by(() => this.drawn.words === this.words.trim());
   readonly canSearch = $derived.by(() => this.board.offlineSince === null);
   /** The search will be offered in any case, whatever anybody answers. */
-  readonly willSearch = $derived.by(
-    () => this.canSearch && asksPosts({ typed: this.words, place: null }) === true,
-  );
+  readonly willSearch = $derived.by(() => this.canSearch && this.words.trim() !== '');
   /** Nothing fits, and nobody can say yet that no topic is called so. */
   readonly isUnsure = $derived.by(
     () => this.hits.length === 0 && (!this.shown() || !this.#found?.knows),

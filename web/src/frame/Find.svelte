@@ -76,7 +76,7 @@
   });
 
   function type(typed: string): void {
-    jump?.heard();
+    jump?.heard(typed);
     hear(typed);
   }
 

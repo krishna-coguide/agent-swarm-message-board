@@ -26,6 +26,7 @@
       typed,
       address: '/',
       act,
+      asksAtOnce: false,
       isInField: true,
       hers: HERS,
       pages: PAGES,

@@ -1035,6 +1035,202 @@ test('on Topics names are asked for with the letters, and no posts', async ({
   expect(searchedIn(platform)).toEqual(['names refunds']);
 });
 
+for (const width of [1440, 820, 390])
+  test(`${width} wide, one letter that leads somewhere: 'Search posts' stands below, and brings them in its place`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    platform.store('heron', null, 'Night shift', ['releases'], T);
+    platform.store('heron', null, 'A rota for May', ['releases'], T + 1);
+    support.members = ['rex'];
+    await page.setViewportSize({ width, height: 700 });
+    // On the phone the field is only open with letters in it.
+    await page.goto(width === 390 ? '/s/platform/search?words=night' : '/s/platform/');
+    await expect(rows(page).first()).toBeVisible();
+    if (width === 820) await page.keyboard.press('/');
+    const way = list(page).getByRole('option', { name: 'Search posts' });
+    const asked = () => searchedIn(platform).filter((words) => words === 'r').length;
+    await field(page).fill('r');
+    await expect(way).toBeVisible();
+    await expect(list(page).getByRole('option')).toHaveText([/releases/, /rex/, /Search posts/]);
+    await expect(way).toHaveAttribute('aria-selected', 'false');
+    await rest(page);
+    expect(asked()).toBe(0);
+    const { y } = (await way.boundingBox()) ?? {};
+    const steps = await page.evaluate(() => history.length);
+    // The second press meets the post that has come there by then.
+    await way.dblclick();
+    await expect(rows(page).first()).toBeVisible();
+    await rest(page);
+    await expect(way).toHaveCount(0);
+    expect(Math.abs(((await top(page)) ?? 0) - (y ?? 0))).toBeLessThan(20);
+    await expect(page).toHaveURL('/s/platform/search?words=r');
+    expect(await page.evaluate(() => history.length)).toBe(steps);
+    await expect(field(page)).toBeFocused();
+    await expect(list(page).getByRole('option', { name: /^releases/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(asked()).toBe(1);
+
+    // Said for these letters alone.
+    await field(page).fill('re');
+    await expect(way).toHaveCount(0);
+    await field(page).fill('r');
+    await expect(way).toBeVisible();
+    for (let at = 0; at < 2; at += 1) await field(page).press('ArrowDown');
+    await expect(way).toHaveAttribute('aria-selected', 'true');
+    // Nor does a second Enter open the post that has come there by then.
+    for (let at = 0; at < 2; at += 1) await field(page).press('Enter');
+    await expect(rows(page).first()).toHaveAttribute('aria-selected', 'true');
+    await rest(page);
+    await field(page).press('Enter');
+    await expect(page).toHaveURL('/s/platform/search?words=r');
+    await later(page);
+    await field(page).press('Enter');
+    await expect(page).toHaveURL('/s/platform/search?words=r&item=2');
+    await page.goBack();
+    await expect(page).toHaveURL('/s/platform/search?words=r');
+
+    // Opened by its address, and by Back, it is a search like any other.
+    await page.reload();
+    await expect(rows(page).first()).toBeVisible();
+    await expect(way).toHaveCount(0);
+    await list(page).getByRole('link', { name: 'rex' }).click();
+    await expect(page).toHaveURL('/s/support/by/rex');
+    await page.goBack();
+    await expect(rows(page).first()).toBeVisible();
+    await expect(way).toHaveCount(0);
+  });
+
+test('one letter: an arrow leads to nothing that does not stand there yet, and while the posts come the rest stays lit', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  platform.store('heron', null, 'Rota', ['releases'], T);
+  platform.members = ['rosa', 'roxy'];
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  support.onCall = ({ type }) => type !== 'names' || promise;
+  await page.goto('/s/platform/');
+  await expect(rows(page)).toHaveCount(1);
+  await field(page).fill('r');
+  const rosa = list(page).getByRole('option', { name: /^rosa/ });
+  const roxy = list(page).getByRole('option', { name: /^roxy/ });
+  const way = list(page).getByRole('option', { name: 'Search posts' });
+  await expect(rosa).toBeVisible();
+  // Support still owes its names, and they would push it down.
+  await field(page).press('ArrowDown');
+  await expect(rosa).toHaveAttribute('aria-selected', 'true');
+  for (let at = 0; at < 2; at += 1) await field(page).press('ArrowDown');
+  await expect(roxy).toHaveAttribute('aria-selected', 'true');
+  await field(page).press('ArrowUp');
+  await expect(way).toHaveCount(0);
+  resolve(true);
+  await expect(way).toBeVisible();
+  const { isAsked, letGo } = holdSearch(platform);
+  await way.click();
+  await expect.poll(isAsked).toBe(true);
+  await expect(way).toHaveCount(0);
+  await expect(rosa).toHaveAttribute('aria-selected', 'true');
+  await expect(roxy).toBeVisible();
+  letGo();
+  await expect(rows(page)).toHaveText([/Rota/]);
+});
+
+test('one letter while nobody can be asked for posts: no arrow leads to a way that is not there', async ({
+  page,
+  swarms,
+}) => {
+  swarms.platform.store('heron', null, 'Rota', ['releases'], T);
+  await page.goto('/s/platform/');
+  await expect(rows(page)).toHaveCount(1);
+  for (const server of Object.values(swarms)) {
+    server.onHello = () => false;
+    await server.cut();
+  }
+  await field(page).fill('r');
+  await expect(async () => {
+    await rest(page);
+    await expect(list(page).getByText('The search starts when the connection is back')).toBeVisible(
+      {
+        timeout: 100,
+      },
+    );
+  }).toPass();
+  const releases = list(page).getByRole('option', { name: /^releases/ });
+  await expect(releases).toHaveAttribute('aria-selected', 'true');
+  await expect(list(page).getByRole('option')).toHaveCount(1);
+  await field(page).press('ArrowDown');
+  await expect(releases).toHaveAttribute('aria-selected', 'true');
+  await field(page).press('Enter');
+  await expect(page).toHaveURL('/s/platform/topic/releases');
+});
+
+test('one letter that Back or Forward leads to brings its posts, behind which the names are asked for', async ({
+  page,
+  swarms: { platform },
+}) => {
+  platform.store('heron', null, 'Rota', ['releases'], T);
+  await page.goto('/s/platform/');
+  await expect(rows(page)).toHaveCount(1);
+  await field(page).fill('r');
+  const way = list(page).getByRole('option', { name: 'Search posts' });
+  await expect(way).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL('/s/platform/');
+  await page.goForward();
+  await expect(page).toHaveURL('/s/platform/search?words=r');
+  await expect(rows(page)).toHaveText([/Rota/]);
+  await expect(way).toHaveCount(0);
+  await list(page).getByRole('option', { name: 'releases', exact: true }).click();
+  await expect(page).toHaveURL('/s/platform/topic/releases');
+  await page.goBack();
+  await expect(page).toHaveURL('/s/platform/search?words=r');
+  await expect(rows(page)).toHaveText([/Rota/]);
+  platform.calls.length = 0;
+  await page.reload();
+  await expect.poll(() => searchedIn(platform)).toEqual(['r', 'names r']);
+});
+
+test('one letter in the search of platform alone: its posts, and she stays there', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  platform.store('heron', null, 'Rota', ['releases'], T);
+  store(support, 'Rain', 1);
+  await page.goto('/s/platform/?words=night');
+  await field(page).fill('r');
+  await list(page).getByRole('option', { name: 'Search posts' }).click();
+  await expect(rows(page)).toHaveText([/Rota/]);
+  await expect(page).toHaveURL('/s/platform/?words=r');
+  // She has asked for them, and that holds for these letters in all swarms too.
+  await several(page).click();
+  await expect(rows(page)).toHaveText([/Rain/, /Rota/]);
+  await field(page).fill('ro');
+  await field(page).fill('r');
+  await expect(list(page).getByRole('option', { name: 'Search posts' })).toBeVisible();
+});
+
+for (const width of [1440, 820, 390])
+  test(`${width} wide on Topics, one letter that leads somewhere offers 'Search posts' too, and leads to them`, async ({
+    page,
+    swarms: { platform },
+  }) => {
+    platform.store('heron', null, 'Rota', ['releases'], T);
+    await page.setViewportSize({ width, height: 700 });
+    await page.goto('/s/platform/topics');
+    await expect(page.getByRole('link', { name: 'releases' }).last()).toBeVisible();
+    if (width === 820) await page.keyboard.press('/');
+    await page.getByPlaceholder('Search').fill('r');
+    const way = page.getByText('Search posts', { exact: true });
+    await expect(way).toBeVisible();
+    await waitOnce(page);
+    expect(searchedIn(platform)).toEqual(['names r']);
+    await way.click();
+    await expect(page).toHaveURL('/s/platform/search?words=r');
+    await expect(rows(page)).toHaveText([/Rota/]);
+  });
+
 for (const [has, titles, name] of [
   ['a post with it', ['Fix the x axis'], 'Results'],
   ['none either', [], 'Searching'],

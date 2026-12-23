@@ -1627,7 +1627,7 @@ test('in the strip a member of support who comes too late for the light stands b
 });
 
 for (const typed of ['xq', 'kes'])
-  test(`on the phone "Search posts" stands from the second letter on, and ${typed === 'xq' ? 'the sentence' : 'a member of support'} comes behind it`, async ({
+  test(`on the phone "Search posts" stands from the first letter on, and ${typed === 'xq' ? 'the sentence' : 'a member of support'} comes behind it`, async ({
     page,
     swarms: { platform, support },
   }) => {
@@ -1641,8 +1641,7 @@ for (const typed of ['xq', 'kes'])
     const row = page.locator('.ways');
     const search = row.getByRole('link', { name: 'Search posts' });
     await field(page).fill(typed.slice(0, 1));
-    await expect(row).toBeAttached();
-    await expect(search).toHaveCount(0);
+    await expect(search).toBeVisible();
     await field(page).fill(typed);
     await expect(search).toBeVisible();
     await expect(row.locator('.lit')).toHaveCount(0);

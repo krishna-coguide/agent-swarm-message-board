@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { untrack } from 'svelte';
+import { on } from 'svelte/events';
 import { createSubscriber } from 'svelte/reactivity';
 import { apart } from '../board/apart.svelte';
 import type { Board, Together } from '../board/board';
 import { FromEach, PATIENCE_MS } from '../board/fromEach.svelte';
 import { type Followed, followedIn } from '../frame/followed';
 import { leadsFromAll, leadsIn, leadTo } from '../frame/leads';
+import { DOUBLE_MS } from '../parts/double';
 import { swarms } from '../remembered';
 import { addressAmong, addressOf, goTo, type View } from '../router';
 import type { Answers, Source } from '../wire';
@@ -40,6 +42,8 @@ type Found = {
   readonly below: Light['below'];
   /** What has come since these stand, at the very end. */
   readonly late: readonly Place[];
+  /** So many of these stand above what is below. Null as long as the way to the posts is not there. */
+  readonly above: number | null;
   /** The same once posts stand there: without a row, until she lets it in. */
   readonly waiting: readonly Place[];
   /** All that have a row, in this order. */
@@ -77,6 +81,8 @@ type Around = {
   /** What stands below places and members, null until it has come. Only looked at if the letters ask
    * for posts. */
   readonly below: () => readonly Below[] | null;
+  /** The posts can be asked of nobody. Only looked at if they are not asked for. */
+  readonly isOffline?: () => boolean;
   /** Whether that swarm has said which posts stand there, or is not asked for any. */
   readonly hasPosts: (board: Board) => boolean;
   readonly hrefBelow: (goal: Below) => string;
@@ -111,6 +117,10 @@ export class Jump {
   readonly #around: Around;
   isInField = $state(false);
   #act = $state.raw<Act | null>(null);
+  /** What she has typed here, until she asks for its posts or goes Back. Any other letters the address says. */
+  #typed = $state<string | null>(null);
+  /** When an Enter has asked for posts. */
+  #askedAt = -DOUBLE_MS;
   /** Not state: what stands is handed back to `follow` alone. */
   #before: Light | null = null;
   /** The others have been asked for their topics, and what they said holds until they say it anew. */
@@ -124,6 +134,7 @@ export class Jump {
   #round = $state(0);
 
   readonly #letters = $derived.by(() => lettersOf(this.#around.words()));
+  readonly #asksAtOnce = $derived.by(() => this.#typed !== this.#around.words());
   readonly #open = $derived.by(() =>
     this.#around.together.boards.filter(({ swarm }) => this.#isOpen(swarm)),
   );
@@ -148,7 +159,9 @@ export class Jump {
     // A line answers one question after the other, and of two that wait it takes names first. So on a slow one
     // the posts would come later by that answer. Names are asked for only once the same swarm has said its
     // posts, wherever the letters ask for posts from the start.
-    const isBehind = asksPosts({ typed: letters, place: null }) === true;
+    // Asked for later, they come to names that have been asked for already.
+    const isBehind =
+      untrack(() => this.#asksAtOnce) || asksPosts({ typed: letters, place: null }) === true;
     return each(
       () =>
         this.#boards.filter(
@@ -233,6 +246,7 @@ export class Jump {
       typed,
       address: address(),
       act: this.#act,
+      asksAtOnce: this.#asksAtOnce,
       isInField: this.isInField,
       hers: [
         ...followed,
@@ -269,9 +283,16 @@ export class Jump {
   readonly #found = $derived.by(() => {
     const light = this.#light;
     const { shown: places, called: members, below } = light;
+    // Where nobody can be asked for them the page draws no way there.
+    const above = below === 'unasked' && this.#around.isOffline?.() ? null : light.above;
     const late = light.late ?? [];
-    const rows = [...places, ...(members ?? []), ...rowsOf(below), ...late];
-    return { places, members, below, late, waiting: light.waiting, rows, knows: this.#knows };
+    const isWayMissing = below === 'unasked' && above === null;
+    const rows = [
+      ...[...places, ...(members ?? []), ...late.slice(0, above ?? 0)],
+      ...[...(isWayMissing ? [] : rowsOf(below)), ...late.slice(above ?? 0)],
+    ];
+    const { waiting } = light;
+    return { places, members, below, late, above, waiting, rows, knows: this.#knows };
   });
   readonly #others = $derived.by(() =>
     othersIn(this.#light, { typed: this.#around.words(), swarms: this.#swarms }),
@@ -301,6 +322,7 @@ export class Jump {
         const clock = setTimeout(() => (this.#due = names), PATIENCE_MS);
         return () => clearTimeout(clock);
       });
+      $effect(() => on(window, 'popstate', () => (this.#typed = null)));
       $effect(() => {
         const goes = this.#goes;
         if (goes) untrack(() => this.#go(goes.to));
@@ -393,7 +415,14 @@ export class Jump {
   }
 
   enter(): void {
-    if (this.#letters) this.#act = { type: 'enter' };
+    // The second one of a double one would open a post that she has not seen yet.
+    const isSecond = performance.now() < this.#askedAt + DOUBLE_MS;
+    if (this.#letters && !isSecond) this.#act = { type: 'enter' };
+  }
+
+  /** Of one letter that leads somewhere: they come below that. */
+  showPosts(): void {
+    this.#typed = null;
   }
 
   /** She has come back to where an Enter led out of the field, and writes on there. Said once: later she
@@ -406,8 +435,10 @@ export class Jump {
     return true;
   }
 
-  /** She types. What she left lit here is only for whoever comes back. */
-  heard(): void {
+  /** She types this. What she left lit here is only for whoever comes back. */
+  heard(typed: string): void {
+    // Topics has no posts to show: she asks for them there, and where that leads the address says the letters.
+    this.#typed = this.#around.isTopics() ? null : typed;
     // Another search begins.
     const { together, words } = this.#around;
     if (!words()) together.met.forget();
@@ -476,6 +507,10 @@ export class Jump {
   }
 
   #go(to: Goal): void {
+    if (to.kind === 'search' && !this.#around.isTopics()) {
+      this.#askedAt = performance.now();
+      return this.showPosts();
+    }
     const { onenter, together, words } = this.#around;
     together.lit[step()] = { typed: words(), found: to, takesCaret: true };
     // As after a click: the next key is for what has opened.

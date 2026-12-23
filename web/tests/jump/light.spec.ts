@@ -53,6 +53,7 @@ const begun = (typed: string, stood: Goal | null): Omit<Now, 'swarms'> => ({
   typed,
   address: '/s/platform/',
   act: null,
+  asksAtOnce: false,
   isInField: true,
   hers: [],
   pages: [place('inbox', 'Inbox'), ME],
@@ -476,7 +477,7 @@ test('posts are asked for beside the last names, and nobody sees them if a place
   const { support } = answersTo({ typed: 'x', others: ['x-rays'] });
   const lights = countIn('x', [], [{}, support, { isDue: true }]);
   expect(lights.slice(4).map(({ asks }) => asks)).toEqual([null, null, false, false]);
-  expect(lights.flatMap((light) => rowsOf(light.below))).toEqual([]);
+  expect(lights.flatMap(({ below }) => (Array.isArray(below) ? below : []))).toEqual([]);
   const last = lights.at(-1);
   expect(last && litIn(last)).toEqual(place('topic', 'x-rays', 'support'));
   // Where a place or a member is known, for none.
@@ -904,6 +905,65 @@ test.describe('she waits only once, for rows, light and Enter alike', () => {
     const back = run('promises', [...all, support], place('member', 'promises', 'support'));
     expect(back.map(({ first }) => first).slice(-3)).toEqual([null, post(52), post(52)]);
   });
+});
+
+test('one letter that leads somewhere: the posts come once she asks for them, below whoever stands there', () => {
+  const { known, older, names, support } = answersTo({
+    ...{ typed: 'r', names: ['reed-9'], others: ['rain'], strangers: ['rex'] },
+  });
+  const here = [known, older, names];
+  const wish: Step = { asksAtOnce: true };
+  const found: Step = { below: () => ({ typed: 'r', found: POSTS }) };
+  const steps = [...here, { isDue: true }, support, found, wish];
+  const [owed, waited, came, unasked, asked] = run('r', steps).slice(-5);
+  const places = ['releases', 'refunds'];
+  // While somebody can still bring a row above it, the way to them is not there.
+  expect(owed).toMatchObject({ asks: false, below: 'unasked', above: null, first: RELEASES });
+  expect(waited).toMatchObject({ above: 0, first: RELEASES });
+  // Whoever is late does not push it away from under her hand.
+  expect(rowsIn(came)).toEqual([places, ['reed-9'], ['rain', 'rex']]);
+  expect(unasked).toMatchObject({ below: 'unasked', above: 0 });
+  // The posts stand below them all.
+  expect(asked).toMatchObject({ asks: true, below: POSTS, above: 2 });
+  expect(rowsIn(asked)).toEqual(rowsIn(came));
+  expect(asked && litIn(asked)).toEqual(RELEASES);
+  // Nobody owes a row any more.
+  expect(ends('r', [...here, support])).toMatchObject({ below: 'unasked', above: 2 });
+
+  // Until they are there nothing is shown for them, and whoever comes then waits.
+  const early = [...here, { isDue: true }, wish];
+  expect(ends('r', early)).toMatchObject({ asks: true, below: null, above: 0 });
+  const behind = ends('r', [...early, support]);
+  expect([namesOf(behind?.late), namesOf(behind?.waiting)]).toEqual([[], ['rain', 'rex']]);
+  // It is said once, and not of the next letter.
+  const next: Step = { typed: 're', asksAtOnce: false };
+  const again: Step = { typed: 'r' };
+  expect(ends('r', [...steps, next, again])).toMatchObject({ asks: false, below: 'unasked' });
+});
+
+test('an arrow leads to the way to the posts, Enter takes it, and the first of them is lit', () => {
+  const { known, older, names, support } = answersTo({ typed: 'r', names: ['reed-9'] });
+  const goal: Goal = { kind: 'search' };
+  const reach: Step = { act: { type: 'reach', goal } };
+  const steps = [known, older, names, support, reach, enter()];
+  expect(run('r', steps).map(litIn).slice(-3)).toEqual([RELEASES, goal, goal]);
+  expect(ledTo(run('r', steps))).toEqual([goal]);
+  const wish: Step = { asksAtOnce: true };
+  const lit = (...more: Step[]) => {
+    const light = ends('r', [...steps, wish, ...more]);
+    return light && litIn(light);
+  };
+  expect(lit({ below: () => ({ typed: 'r', found: POSTS }) })).toEqual(post(52));
+  expect(lit({ below: () => ({ typed: 'r', found: [] }) })).toEqual(RELEASES);
+});
+
+test('one letter that the address says asks for posts at once', () => {
+  const { known, older, names, support, below } = answersTo({ typed: 'r' });
+  const lights = run('r', [{ asksAtOnce: true }, known, older, names, support, below]);
+  expect(lights.slice(1).map(({ asks }) => asks)).toEqual(Array(6).fill(true));
+  expect(lights.at(-1)).toMatchObject({ below: POSTS, first: RELEASES });
+  // Without letters nobody searches.
+  expect(ends('', [{ asksAtOnce: true }, known])?.asks).not.toBe(true);
 });
 
 test('what has no row is not lost', () => {

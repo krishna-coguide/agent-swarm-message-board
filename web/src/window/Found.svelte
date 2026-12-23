@@ -27,7 +27,8 @@
   const apart = $derived(stands?.isSaid ? stands.apart : null);
   const places = $derived(list?.places ?? []);
   const members = $derived(stands?.members ?? []);
-  const typedBefore = $derived(stands?.isOld ? stands.typed : null);
+  /** While the posts of the same letter come nothing is old. */
+  const typedBefore = $derived(stands?.isOld && stands.typed !== words ? stands.typed : null);
   const hasRows = $derived(places.length + members.length > 0);
   /** With several swarms one of them can always be late. Inside one it is said beside the way out of that
    * search (`OneOrAll`). */
@@ -41,12 +42,18 @@
     })),
   ]);
   /** In the order in which they came, for so the arrows go through them. */
-  const lateRuns = $derived(
-    (list?.late ?? []).reduce<Place[][]>((runs, place) => {
+  const runsOf = (late: readonly Place[]) =>
+    late.reduce<Place[][]>((runs, place) => {
       const last = runs.at(-1);
       const isNext = last && (last[0]?.kind === 'member') === (place.kind === 'member');
       return isNext ? [...runs.slice(0, -1), [...last, place]] : [...runs, [place]];
-    }, []),
+    }, []);
+  const above = $derived(list?.above ?? 0);
+  const runsAbove = $derived(runsOf((list?.late ?? []).slice(0, above)));
+  const runsBelow = $derived(runsOf((list?.late ?? []).slice(above)));
+  /** Below the last of those who stand above it. */
+  const showPosts = $derived(
+    list?.below === 'unasked' && list.above !== null ? () => jump.showPosts() : undefined,
   );
   const boardOf = (swarm: string) => searched.boards.find((board) => board.swarm === swarm);
   const ratingIn = ({ name, swarm }: Place) => {
@@ -55,7 +62,7 @@
   };
 </script>
 
-{#snippet found(places: readonly Place[], members: readonly Place[])}
+{#snippet found(places: readonly Place[], members: readonly Place[], onposts?: () => void)}
   <Places
     typed={words}
     {typedBefore}
@@ -65,7 +72,19 @@
     {about}
     hrefOf={(place) => jump.hrefOf(place)}
     optionOf={(goal) => jump.optionOf(goal)}
+    {onposts}
   />
+{/snippet}
+
+{#snippet runs(all: readonly Place[][], onposts?: () => void)}
+  {#each all as run, at (at)}
+    {const isMembers = $derived(run[0]?.kind === 'member')}
+    {@render found(
+      isMembers ? [] : run,
+      isMembers ? run : [],
+      at === all.length - 1 ? onposts : undefined,
+    )}
+  {/each}
 {/snippet}
 
 {#if hits.isOffline}
@@ -78,7 +97,8 @@
     <!-- It keeps its place, whoever answers when. -->
     <SearchLine texts={hits.lines} />
   {/if}
-  {@render found(places, members)}
+  {@render found(places, members, runsAbove.length ? undefined : showPosts)}
+  {@render runs(runsAbove, showPosts)}
   {#if apart}
     <!-- Below a row the sentence alone would be about the row. -->
     {#if isHeadless && (hasRows || apart.head !== words)}<h2 class="word">{apart.head}</h2>{/if}
@@ -102,9 +122,7 @@
       isPlaced={searched.isInAll}
     />
   {/each}
-  {#each lateRuns as run, at (at)}
-    {#if run[0]?.kind === 'member'}{@render found([], run)}{:else}{@render found(run, [])}{/if}
-  {/each}
+  {@render runs(runsBelow)}
 {/if}
 
 <style>

@@ -55,6 +55,8 @@ export type Now = {
   readonly typed: string;
   readonly address: string;
   readonly act: Act | null;
+  /** Also with one letter: she has asked for them, or the address says it and she has not typed it. */
+  readonly asksAtOnce: boolean;
   readonly isInField: boolean;
   /** Of the open swarms, as far as it has come. */
   readonly hers: Known['hers'];
@@ -89,6 +91,9 @@ export type Light = {
   /** Below all else, what has come since the list was drawn. Null until then: it is drawn in one go, once
    * there are members and `below`. She may be about to press what stands, so nothing moves it. */
   readonly late: readonly Place[] | null;
+  /** So many of the late ones stand above the posts, or above the way to them. Null as long as that is not
+   * there: it comes once nobody can bring a place or a member any more, or she has waited once. */
+  readonly above: number | null;
   /** What would be late, but posts stand there, and nobody would see it below them. Exactly these get their
    * rows when she lets them in. */
   readonly waiting: readonly Place[];
@@ -135,16 +140,9 @@ export function follow(before: Light | null, now: Now): Light {
   // Then all is decided anew, and yet the rows of the others stay as they stand.
   const stands = gone.length > 0 ? null : standing;
   const isLeft = ({ swarm }: Place) => !gone.includes(swarm);
-  const drawn = standing?.late
-    ? {
-        shown: standing.shown.filter(isLeft),
-        called: (standing.called ?? []).filter(isLeft),
-        late: standing.late.filter(isLeft),
-        waiting: standing.waiting.filter(isLeft),
-        below: standing.below,
-      }
-    : null;
   const isNewAct = before?.act !== act;
+  const isWished = lettersOf(typed) !== '' && now.asksAtOnce;
+  const drawn = standing?.late ? drawnIn(standing, isWished, isLeft) : null;
   const hasLost = stands?.heard.some(
     ({ swarm, hasLine }) => hasLine && !heard.some((one) => one.swarm === swarm && one.hasLine),
   );
@@ -153,7 +151,7 @@ export function follow(before: Light | null, now: Now): Light {
   const known = found ?? (now.isDue ? knownIn(now) : null);
   const place = stands?.place ?? placeOf(known, drawn, now);
   // A letter for which nothing has come when the wait is over asks as well.
-  const asks = standing?.asks ?? asksPosts({ typed, place }) ?? (now.isDue || null);
+  const asks = isWished || (standing?.asks ?? asksPosts({ typed, place }) ?? (now.isDue || null));
   const below: Light['below'] = asks === false ? 'unasked' : asks && postsIn(now);
   // She waits only once, also for the posts: they are asked for while the last swarm can still bring a place.
   // Each time, or the page would give them up. Until `asks` is decided nobody sees them.
@@ -185,6 +183,9 @@ export function follow(before: Light | null, now: Now): Light {
   const { late, waiting } = stays
     ? lateIn(stays, leads, now)
     : { late: called && below ? [] : null, waiting: [] };
+  const isDecided = now.isDue || !someoneOwes(now);
+  const above =
+    late && (drawn?.above ?? (below !== 'unasked' ? 0 : isDecided ? late.length : null));
   const isOwed =
     someoneOwes(now) ||
     (below === null && now.swarms.some(({ isOpen, hasLine }) => isOpen && hasLine));
@@ -193,8 +194,11 @@ export function follow(before: Light | null, now: Now): Light {
   let reached = stands?.reached ?? null;
   if (isNewAct && act?.type === 'reach') reached = act.goal;
   else if (!stands?.first && first) reached ??= row ?? null;
+  // The first post has come in the place of the way to them, on which an arrow had led.
+  if (reached?.kind === 'search' && below && !rowsOf(below).some(({ kind }) => kind === 'search'))
+    reached = rowsOf(below)[0] ?? null;
 
-  const rows = { found, shown, called, below, late, waiting, round: now.round };
+  const rows = { found, shown, called, below, late, above, waiting, round: now.round };
   const light = { typed, address, act, heard, ...rows, asks, place, first, reached };
   const isPressed = isNewAct && act?.type === 'enter';
   const waits = !isNewAct && stands?.isWaiting && now.isInField && !hasLost;
@@ -276,8 +280,29 @@ function calledIn(
   return withMore(all.slice(0, now.cut.members), led);
 }
 
+/** What stands there, without the swarms that have gone. */
+function drawnIn(
+  { shown, called, late, waiting, below, above }: Light,
+  isWished: boolean,
+  isLeft: (place: Place) => boolean,
+): Drawn {
+  const stays = (places: readonly Place[] | null) => (places ?? []).filter(isLeft);
+  // The posts come where the way to them stands, below everybody who is there.
+  const isBegun = isWished && below === 'unasked';
+  const all = late ?? [];
+  return {
+    ...{ shown: stays(shown), called: stays(called), late: stays(all), waiting: stays(waiting) },
+    below: isBegun ? null : below,
+    above:
+      isBegun || above !== null ? stays(isBegun ? all : all.slice(0, above ?? 0)).length : null,
+  };
+}
+
 /** The rows, once they are drawn. */
-type Drawn = Pick<Light, 'below'> & {
+type Drawn = {
+  /** Null while posts are on their way below them. */
+  readonly below: Light['below'];
+  readonly above: Light['above'];
   readonly shown: readonly Place[];
   readonly called: readonly Place[];
   readonly late: readonly Place[];
@@ -315,7 +340,7 @@ function lateIn(drawn: Drawn, leads: Leads, now: Now): Pick<Drawn, 'late' | 'wai
     (place) => fits.includes(place) || isWhole(place) || isLedTo(place, leads),
   );
   if (more.length === 0) return { late, waiting };
-  return hasPosts(drawn.below)
+  return drawn.below === null || hasPosts(drawn.below)
     ? { late, waiting: [...waiting, ...more] }
     : { late: [...late, ...more], waiting };
 }
@@ -373,8 +398,10 @@ const isNothingYet = (now: Now) =>
 
 const postsIn = (now: Now) => answerIn(now.below(), now) ?? null;
 
+const SEARCH = [{ kind: 'search' }] as const;
+/** Where no posts are asked for, the way to them. */
 export const rowsOf = (below: Light['below']): readonly Below[] =>
-  below === 'unasked' || !below ? [] : below;
+  below === 'unasked' ? SEARCH : (below ?? []);
 
 const hasPosts = (below: Light['below']) => rowsOf(below).some(({ kind }) => kind === 'post');
 

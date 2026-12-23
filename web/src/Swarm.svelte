@@ -215,6 +215,7 @@
           if (page.type === 'topics') return topics?.typing.canSearch ? [{ kind: 'search' }] : [];
           return hits.below;
         },
+        isOffline: () => page.type === 'window' && hits.isOffline,
         hasPosts: (board) => hits.hasAnswered(board),
         hrefBelow: (goal) => {
           if (goal.kind === 'post')
@@ -222,7 +223,7 @@
               ? searchIn(swarm, searched(), goal.swarm, goal.item)
               : addressOf(swarm, { source: FEED, words: searched(), item: goal.item });
           const words = searched().trim();
-          // What this swarm does not have another one may, and she stays in this one.
+          // From Topics. What this swarm does not have another one may, and she stays in this one.
           return isSeveral
             ? searchIn(swarm, words)
             : addressOf(swarm, { source: FEED, words, item: null });

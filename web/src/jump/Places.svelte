@@ -49,6 +49,8 @@
     /** The same that Enter opens. */
     hrefOf: (place: Place) => string;
     optionOf: Jump['optionOf'];
+    /** The way to the posts of one letter, below all of them. */
+    onposts?: (() => void) | undefined;
   };
   let {
     typed,
@@ -59,6 +61,7 @@
     about,
     hrefOf,
     optionOf,
+    onposts,
   }: Props = $props();
 
   const says = (place: Place) => saysSwarm(place, [...places, ...members], swarm);
@@ -79,7 +82,7 @@
   <b>{before}{#if letters}<mark>{letters}</mark>{/if}{after}{@render last?.()}</b>
 {/snippet}
 
-{#if places.length || members.length}
+{#if places.length || members.length || onposts}
   <div class="found">
     {#if places.length}
       <div class="places">
@@ -140,6 +143,20 @@
         {/each}
       </div>
     {/if}
+    {#if onposts}
+      <div class="places">
+        <!-- A button: the posts come in its place, and the second press of a double one is not for them. -->
+        <button
+          type="button"
+          onmousedown={(event) => event.preventDefault()}
+          onclick={onposts}
+          {...optionOf({ kind: 'search' })}
+        >
+          <Icon name="search" size={18} />
+          <b>Search posts</b>
+        </button>
+      </div>
+    {/if}
   </div>
 {/if}
 
@@ -156,11 +173,18 @@
     padding: 2px 0 16px;
   }
 
-  .places + .members {
+  .places + .members,
+  .members + .places {
     padding-top: 6px;
   }
 
-  a {
+  /* Whoever comes late to other members stands at their own step. */
+  .found:has(> .members:last-child) + :global(.found:has(> .members:first-child)) {
+    margin-top: -18px;
+  }
+
+  a,
+  button {
     display: flex;
     align-items: center;
     margin: 0 8px 0 var(--free);
@@ -178,7 +202,15 @@
     }
   }
 
-  .places a {
+  button {
+    width: calc(100% - 8px - var(--free));
+
+    > b {
+      margin-block: -1px;
+    }
+  }
+
+  .places :is(a, button) {
     min-height: 34px;
     padding-block: 7px;
     padding-left: calc(var(--sign-left) - var(--free));
@@ -285,7 +317,8 @@
     --tile-left: 18px;
     --free: 8px;
 
-    a {
+    a,
+    button {
       border-radius: 12px;
     }
   }
