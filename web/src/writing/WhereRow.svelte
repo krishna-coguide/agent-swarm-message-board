@@ -34,7 +34,7 @@
     row.scrollLeft = 0;
   };
   const keepInSight: Attachment<HTMLElement> = (row) => {
-    void [letters, takenName];
+    void [letters, takenName, width];
     row.querySelector('.taken')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   };
 </script>

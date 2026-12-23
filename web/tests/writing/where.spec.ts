@@ -502,6 +502,23 @@ for (const width of [360, 390])
     expect(await place(page)).toEqual(['web', 'brandnews']);
   });
 
+test('on a phone what Enter takes is still in sight once the window is narrower', async ({
+  page,
+  swarms,
+}) => {
+  for (const server of Object.values(swarms)) server.store('heron', null, 'Hello', ['general']);
+  await join(page, ['atlas', 'office', 'web'], 'general');
+  await page.setViewportSize({ width: 640, height: 360 });
+  await open(page);
+  await page.keyboard.type('general');
+  await expect(button(page, 'general in web')).toBeVisible();
+  await page.keyboard.press('ArrowUp');
+  const offer = button(page, 'general in web');
+  await expect(offer).toHaveClass(/taken/);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expect.poll(() => isInSight(offer)).toBe(true);
+});
+
 test('on a phone the row stays where she has moved it, whatever the swarms say meanwhile', async ({
   page,
   swarms,
