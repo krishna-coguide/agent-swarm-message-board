@@ -1038,7 +1038,7 @@ for (const [has, titles, name] of [
   ['a post with it', ['Fix the x axis'], 'Results'],
   ['none either', [], 'Searching'],
 ] as const)
-  test(`one letter that leads nowhere, support is silent, platform has ${has}: posts are asked for after the wait`, async ({
+  test(`one letter that leads nowhere, support is silent, platform has ${has}: posts are asked for beside the names, and shown after the wait`, async ({
     page,
     swarms: { platform, support },
   }) => {
@@ -1049,11 +1049,11 @@ for (const [has, titles, name] of [
     support.onCall = ({ type }) =>
       type !== 'feed' && type !== 'names' ? true : new Promise(() => {});
     await field(page).fill('x');
-    await expect.poll(() => searchedIn(platform)).toEqual(['names x']);
-    await expect(async () => {
-      await page.clock.runFor(200);
-      await expect(said(page)).toHaveText('Still searching support', { timeout: 100 });
-    }).toPass({ intervals: [10] });
+    await expect.poll(() => searchedIn(platform)).toEqual(['names x', 'x']);
+    await page.clock.runFor(900);
+    await expect(rows(page)).toHaveCount(0);
+    await page.clock.runFor(200);
+    await expect(said(page)).toHaveText('Still searching support');
     expect(searchedIn(platform)).toEqual(['names x', 'x']);
     await expect(rows(page)).toHaveText(titles.map((title) => new RegExp(title)));
     await expect(head(page)).toHaveText(name);

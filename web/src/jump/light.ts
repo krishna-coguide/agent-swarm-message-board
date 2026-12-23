@@ -61,7 +61,7 @@ export type Now = {
   readonly pages: Known['pages'];
   /** In the order of the side. */
   readonly swarms: readonly Heard[];
-  /** Only looked at if the letters ask for posts. */
+  /** Only looked at if the letters ask for posts, or may well do so in a moment. */
   readonly below: () => For<readonly Below[]> | null;
   /** What was lit when she left the search for these letters. */
   readonly stood: For<Goal> | null;
@@ -155,6 +155,9 @@ export function follow(before: Light | null, now: Now): Light {
   // A letter for which nothing has come when the wait is over asks as well.
   const asks = standing?.asks ?? asksPosts({ typed, place }) ?? (now.isDue || null);
   const below: Light['below'] = asks === false ? 'unasked' : asks && postsIn(now);
+  // She waits only once, also for the posts: they are asked for while the last swarm can still bring a place.
+  // Each time, or the page would give them up. Until `asks` is decided nobody sees them.
+  if (asks === null && isNothingYet(now)) now.below();
   const row = whereSheStood(found ?? [], rowsOf(below), now);
   const leads = { found: known, place, row: row ?? null };
   const isRowMissing = row === undefined && !now.isDue && canStillCome(below, now);
@@ -361,6 +364,12 @@ const hasAnswered = ({ isOpen, topics, hasAllTopics, older, names }: Heard, now:
 
 const owes = (swarm: Heard, now: Now) => swarm.hasLine && !hasAnswered(swarm, now);
 const someoneOwes = (now: Now) => now.swarms.some((swarm) => owes(swarm, now));
+
+/** Somebody has answered in full, and neither a place nor a member has come. */
+const isNothingYet = (now: Now) =>
+  knownIn(now).length === 0 &&
+  askedFor([], now).length === 0 &&
+  now.swarms.some((swarm) => hasAnswered(swarm, now));
 
 const postsIn = (now: Now) => answerIn(now.below(), now) ?? null;
 

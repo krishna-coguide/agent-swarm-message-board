@@ -457,6 +457,41 @@ test('one letter for which nothing has come when the wait is over asks for posts
   expect(led.slice(4).map((light) => light.below)).toEqual(Array(4).fill('unasked'));
 });
 
+test('posts are asked for beside the last names, and nobody sees them if a place comes after all', () => {
+  const asked: number[] = [];
+  /** How often each step has looked at them. */
+  const countIn = (typed: string, names: string[], more: Step[] = [{}], begin = SWARMS) => {
+    let looks = 0;
+    const { known, older, names: hers } = answersTo({ typed, names });
+    const posts: Step = {
+      below: () => {
+        looks += 1;
+        return { typed, found: POSTS };
+      },
+    };
+    const lights = run(typed, [posts, known, older, hers, ...more], null, begin);
+    asked.push(looks);
+    return lights;
+  };
+  const { support } = answersTo({ typed: 'x', others: ['x-rays'] });
+  const lights = countIn('x', [], [{}, support, { isDue: true }]);
+  expect(lights.slice(4).map(({ asks }) => asks)).toEqual([null, null, false, false]);
+  expect(lights.flatMap((light) => rowsOf(light.below))).toEqual([]);
+  const last = lights.at(-1);
+  expect(last && litIn(last)).toEqual(place('topic', 'x-rays', 'support'));
+  // Where a place or a member is known, for none.
+  countIn('r', []);
+  countIn('k', ['kestrel-care']);
+  expect(asked[0]).toBeGreaterThan(1);
+  expect(asked.slice(1)).toEqual([0, 0]);
+  // At `/` all of them are open, and support says nothing, not even its topics.
+  const all: Swarms = { ...SWARMS, support: { ...SWARMS.support, isOpen: true } };
+  countIn('x', [], [{}], all);
+  countIn('r', [], [{}], all);
+  expect(asked[3]).toBeGreaterThan(1);
+  expect(asked[4]).toBe(0);
+});
+
 test('what is shown stands from the letter on, and what comes late takes no place away', () => {
   const names = (light: Light | undefined) => light?.shown.map(({ name }) => name).join(' ');
   const known = (...topics: string[]): Step => ({
