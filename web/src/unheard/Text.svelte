@@ -4,6 +4,7 @@
 <script lang="ts">
   import type { Words } from '../board/board';
   import { unturned } from '../markdown/hidden';
+  import { isRepeated } from '../parts/double';
   import WholeNames from '../parts/WholeNames.svelte';
   import type { Saving } from './saving.svelte';
   import { piecesOf } from './taken';
@@ -31,7 +32,9 @@
           <button
             type="button"
             aria-label="Save {file.name}"
-            onclick={() => saving.save(words, file)}
+            onclick={() => {
+              if (!isRepeated()) void saving.save(words, file);
+            }}
           >
             Save
           </button>
