@@ -25,6 +25,8 @@ export type Moment = {
   /** Null until the feed is kept, also when she has typed a name. */
   name: string | null;
   hand: Hand | null;
+  /** The words that stand in it. */
+  wants: Follows;
   /** Null until the answer is there. With a hand on a word: with it, and without it. */
   counted: Counted | null;
   /** While she chooses. */
@@ -57,11 +59,15 @@ export type Bit = {
   isSpare?: true;
   /** On a phone it has a row of its own. */
   isApart?: true;
+  /** Out of sight while she points at a word, which needs its rows. */
+  givesWay?: true;
 };
 
 /** A sentence goes to the next row as a whole, if it has room there. */
 export type Small = {
   said: Bit[][];
+  /** Which of these counts. It has its place before it says anything, and as much of it as it can need. */
+  count?: number;
   below: Bit[] | null;
   /** The first sentence has one row to itself, and says this if that is too narrow. The others have the
    * second one, and whichever has no room there is left out. */
@@ -94,19 +100,25 @@ export function smallLineOf(moment: Moment, now: number): Small {
   const room = parts.most - parts.count;
   if (room < 0) return tooMany(name, parts);
 
-  const below = isChanged
-    ? [quiet('If an agent works under your name, this feed wakes it too.')]
+  const below: Bit[] | null = isChanged
+    ? [{ ...quiet('If an agent works under your name, this feed wakes it too.'), givesWay: true }]
     : null;
   if (hand) return { said: counted ? [compared(counted, hand, now)] : [], below };
-  const said = counted ? [howMany(counted, now)] : [];
   const isNew = name === null;
+  // A new one has two rows whatever it says.
+  const isAwaited = !isNew && !isNothing(moment.wants);
+  const said = counted ? [howMany(counted, now)] : isAwaited ? [[]] : [];
   const isOut = !isNothing(takenOut);
   if (isNew && !choosing && counted && counted.counts[0] !== 0)
     said.push([{ ...quiet('These would have come.'), ...(!isOut && { isApart: true }) }]);
-  if (!isOut) return { said, below };
+  const count = isAwaited ? { count: Number(isOut) } : {};
+  if (!isOut) return { said, ...count, below };
   const { names, short } = missing(takenOut, room, isNew);
-  return { said: [names ?? short, ...said], below, ...(isNew && { short }) };
+  return { said: [names ?? short, ...said], ...count, below, ...(isNew && { short }) };
 }
+
+/** The same without her hand on a word. */
+export const atRest = (moment: Moment): Moment => ({ ...moment, hand: null, counted: null });
 
 /** Those that need most of all that can stand above her feeds while she makes room. Where there is room for
  * each, none of the feeds moves for it. Which name needs most only the browser knows, so all of them are
@@ -128,6 +140,7 @@ export function longestOf(moment: Moment, names: readonly string[]): Moment[] {
 
 export const spokenLine = ({ said, below }: Small): string =>
   [...said, ...(below ? [below] : [])]
+    .filter((bits) => bits.length > 0)
     .map((bits) => bits.map(({ text }) => text).join(''))
     .join(' ');
 
@@ -243,6 +256,15 @@ function compared(counted: Counted, hand: Exclude<Hand, { type: 'ends' }>, now: 
 
 const when = ({ since }: Counted, now: number) =>
   since === null ? 'in the last 7 days' : `since ${dayWord(since, now)}`;
+
+/** The longest it can say of how many there are, if an answer has room for `most`. Which of them is the
+ * widest only the browser knows. */
+export const longestCounts = (most: number): Bit[][] =>
+  [
+    { counts: [0], today: null },
+    { counts: [most], today: most - 1 },
+    { counts: [most], today: most },
+  ].map((one) => howMany({ ...one, since: null }, 0));
 
 /** What is out of a feed with a name comes no longer. Out of a new one it is only not in there: she follows
  * it still. No button for what has no room any more. `names` is null where there are too many, or where a

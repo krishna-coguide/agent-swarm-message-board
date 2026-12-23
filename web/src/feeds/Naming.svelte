@@ -9,7 +9,7 @@
   import { namesOnly } from '../parts/name';
   import type { Follows } from '../wire';
   import type { Shaping } from './shaping.svelte';
-  import { longestOf, type Moment, type Small, smallLineOf } from './smallLine';
+  import { atRest, longestOf, type Moment, type Small, smallLineOf } from './smallLine';
   import SmallLine from './SmallLine.svelte';
   import Spot from './Spot.svelte';
 
@@ -34,6 +34,12 @@
   const isSaid = $derived(button === 'ends' && hand?.type === 'ends');
   /** By a press and not by pointing, as a finger does. */
   const isAsked = $derived(isSaid && !isHere);
+
+  /** At a word, in the sentence or among those she could add, and the line says what comes of it. Between two
+   * words that is still asked for, but without a connection nobody answers. */
+  const isPointing = $derived(
+    hand !== null && hand.type !== 'ends' && (moment.hand !== null || !moment.isOffline),
+  );
 
   const nameOnly = namesOnly((typed, isOdd) => shaping.type(typed, isOdd));
 
@@ -126,7 +132,15 @@
         </div>
       </div>
     {/if}
-    <SmallLine {small} {before} {onback} />
+    <div class={['lines', { pointing: isPointing }]}>
+      <SmallLine {small} {before} {onback} />
+      <!-- It needs as much room as without her hand, or the posts below would come up. -->
+      {#if isPointing}
+        <div class="unseen">
+          <SmallLine small={smallLineOf(atRest(moment), now())} before="" onback={() => {}} />
+        </div>
+      {/if}
+    </div>
   </div>
   {#if shaping.needsRoom}
     {#each longestOf(moment, shaping.names) as most, at (at)}
@@ -140,7 +154,9 @@
             <div class="spot main"><button type="button">{WORDS.keeps}</button></div>
           </div>
         {/if}
-        <SmallLine small={smallLineOf(most, now())} before="" onback={() => {}} />
+        <div class="lines">
+          <SmallLine small={smallLineOf(most, now())} before="" onback={() => {}} />
+        </div>
       </div>
     {/each}
   {/if}
@@ -169,8 +185,29 @@
     margin-top: 6px;
   }
 
-  .stands > :global(.small:first-child) {
-    padding-top: 10px;
+  .lines {
+    display: grid;
+
+    > :global(*) {
+      grid-area: 1 / 1;
+      min-width: 0;
+    }
+
+    &:first-child :global(.small) {
+      padding-top: 10px;
+    }
+
+    /* What she points at takes these rows. It can still be read there, and on her way to the next word it does
+     * not come back. */
+    > :global(.small .gives) {
+      transition: opacity 0s 0.2s;
+    }
+
+    &.pointing > :global(.small .gives) {
+      position: absolute;
+      opacity: 0;
+      transition: none;
+    }
   }
 
   .called {
@@ -304,7 +341,7 @@
   .full {
     display: grid;
 
-    > .stands > :global(.small) {
+    > .stands > .lines > :global(.small) {
       min-height: 18px;
     }
   }

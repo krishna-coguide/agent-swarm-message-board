@@ -218,6 +218,7 @@ export class Shaping {
       name,
       // Without both answers the line speaks of the sentence as it stands.
       hand: hand?.type === 'ends' ? hand : isFirst ? null : (compared?.hand ?? null),
+      wants,
       counted: counts,
       choosing: this.choosing && {
         fitsNothing: this.around.fitsNothing,
