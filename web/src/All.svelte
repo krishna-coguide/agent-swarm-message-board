@@ -142,6 +142,8 @@
         isTopics: () => false,
         below: () => hits.below,
         isOffline: () => hits.isOffline,
+        near: () => hits.near,
+        others: () => hits.others,
         hasPosts: (board) => hits.hasAnswered(board),
         list: { id: 'found', cut: IN_WINDOW },
         onenter: (address) => enter(new URL(address, location.href)),

@@ -5,8 +5,8 @@ import { untrack } from 'svelte';
 import type { Board, List, MergedList, PlacedRow, Silence } from '../board/board';
 import type { LiveTogether } from '../board/together.svelte';
 import { swarms } from '../remembered';
-import type { Source, Topic } from '../wire';
-import { type Below, isSameGoal } from '../jump/light';
+import type { Source } from '../wire';
+import { type Below, isSameGoal, rowsOf as rowsIn } from '../jump/light';
 import { isSame as isSamePlace, type Place } from '../jump/places';
 import type { About } from '../jump/Places.svelte';
 import type { Jump } from '../jump/search.svelte';
@@ -106,7 +106,6 @@ const formsOf = (names: readonly string[]) =>
   names.length > 2 ? [countOf(names)] : [names.join(' and '), countOf(names)];
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-type PlacedTopic = { readonly board: Board; readonly topic: Topic };
 type Group = { readonly name: string; readonly rows: readonly PlacedRow[] };
 
 /** What was found for some letters, all of it at one moment. The places stand there before. */
@@ -122,7 +121,7 @@ export type Stands = {
   /** What begins with the only word, if no post has it, and has no row above. */
   readonly others: readonly Place[];
   /** One slip away, if nothing at all is called so. */
-  readonly near: readonly PlacedTopic[];
+  readonly near: readonly Place[];
   /** Those that nobody hears, and that have not answered. One that has and drops afterwards was searched. */
   readonly missing: readonly string[];
   /** Those that can still answer. */
@@ -185,6 +184,20 @@ export class Hits {
     return all?.filter((goal, at) => all.findIndex((one) => isSameGoal(one, goal)) === at) ?? null;
   });
 
+  /** Nowhere may be said. */
+  readonly #isSaid = $derived.by(() => {
+    const last = this.#before;
+    const wasSaid = Boolean(last?.apart && last.isSaid && this.words.startsWith(last.typed));
+    return !this.#searching.word || wasSaid || this.#isRested;
+  });
+  /** One slip away, for the light: it stands there with the sentence. */
+  readonly near = $derived.by((): readonly Place[] | null => {
+    const { word } = this.#searching;
+    if (!word || !this.#isNowhere) return [];
+    const near = this.#near(word);
+    return near.length > 0 && !this.#isSaid ? null : near;
+  });
+
   readonly #missing = $derived.by((): readonly string[] => {
     if (this.jump.asksPosts)
       return this.#unanswered.filter((swarm) => this.#silent.includes(swarm));
@@ -216,17 +229,15 @@ export class Hits {
     const { word } = this.#searching;
     const others = apart && word ? this.jump.others : [];
     const hasRows = list.rows.length > 0;
-    const last = this.#before;
-    const wasSaid = Boolean(last?.apart && last.isSaid && this.words.startsWith(last.typed));
     return {
       typed: this.words,
       head: apart?.head ?? (hasRows ? 'Results' : 'Searching'),
       members: list.members,
       groups: (asksPosts && this.#groups) || [],
       apart: apart && { head: apart.head, line: apart.line },
-      isSaid: !word || wasSaid || this.#isRested,
+      isSaid: this.#isSaid,
       others,
-      near: apart && !hasRows && !others.length ? this.#near(word) : [],
+      near: apart ? rowsIn(list.below).filter((goal) => 'name' in goal) : [],
       missing,
       owing,
       isOld: false,
@@ -257,7 +268,7 @@ export class Hits {
           rows: rows.filter(({ board }) => boards.includes(board)),
         })),
         others: this.#before.others.filter(({ swarm }) => isHere(swarm)),
-        near: this.#before.near.filter(({ board }) => boards.includes(board)),
+        near: this.#before.near.filter(({ swarm }) => isHere(swarm)),
         missing: this.#before.missing.filter((swarm) => names.includes(swarm)),
         owing: this.#before.owing.filter((swarm) => names.includes(swarm)),
         isOld: true,
@@ -272,6 +283,12 @@ export class Hits {
     if (!this.stands) return true;
     const { isOld, apart, groups } = this.stands;
     return isOld && !apart && groups.every(({ rows }) => rows.length === 0);
+  });
+
+  /** What stands below the sentence, besides what is near. */
+  readonly others = $derived.by((): readonly Place[] => {
+    const { stands } = this;
+    return stands?.isSaid && stands.apart && !stands.isOld ? stands.others : [];
   });
 
   /** Who was not searched, the longest first. Never why: that stands at the side. */
@@ -376,9 +393,13 @@ export class Hits {
     return !words || !searched.boards.includes(board) || searched.hasAnswered(board, words);
   }
 
-  #near(word: string): PlacedTopic[] {
+  #near(word: string): Place[] {
     return this.searched.boards.flatMap((board) =>
-      topicsNear(word, board.topics?.topics ?? []).map((topic) => ({ board, topic })),
+      topicsNear(word, board.topics?.topics ?? []).map(({ name }) => ({
+        kind: 'topic' as const,
+        name,
+        swarm: board.swarm,
+      })),
     );
   }
 

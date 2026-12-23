@@ -32,6 +32,7 @@
       pages: PAGES,
       swarms,
       below: () => ({ typed, found: [] }),
+      near: () => ({ typed, found: [] }),
       stood: null,
       isDue: false,
       round: 0,

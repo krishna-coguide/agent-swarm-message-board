@@ -83,6 +83,10 @@ type Around = {
   readonly below: () => readonly Below[] | null;
   /** The posts can be asked of nobody. Only looked at if they are not asked for. */
   readonly isOffline?: () => boolean;
+  /** What she may have meant if nothing at all is found, null until that can be said. */
+  readonly near?: () => readonly Place[] | null;
+  /** What was found besides and stands at the very end of the list, in sight. */
+  readonly others?: () => readonly Place[];
   /** Whether that swarm has said which posts stand there, or is not asked for any. */
   readonly hasPosts: (board: Board) => boolean;
   readonly hrefBelow: (goal: Below) => string;
@@ -239,7 +243,7 @@ export class Jump {
   );
   readonly #light = $derived.by(() => {
     void this.#round;
-    const { address, below, together, words } = this.#around;
+    const { address, below, near, together, words } = this.#around;
     const typed = words();
     const followed = followedIn(this.#open).map(placeOf);
     this.#before = follow(this.#before, {
@@ -256,6 +260,10 @@ export class Jump {
       swarms: this.#swarms,
       below: () => {
         const found = below();
+        return found && { typed, found };
+      },
+      near: () => {
+        const found = near ? near() : [];
         return found && { typed, found };
       },
       stood: together.lit[step()] ?? null,
@@ -368,7 +376,8 @@ export class Jump {
     return this.#swarms.some(({ swarm, names }) => swarm === name && names === null);
   }
 
-  /** What was found and has no row in the list, topics before members. No Enter leads there. */
+  /** What was found and has no row in the list, topics before members. An arrow leads there once
+   * it stands in sight, and nothing else does. */
   get others(): readonly Place[] {
     this.#attend();
     return this.#others;
@@ -410,7 +419,7 @@ export class Jump {
   /** A key in the field, before the field hears it. */
   press(event: KeyboardEvent): void {
     if (!this.list || !this.#letters) return;
-    const ways = this.#around.ways?.() ?? this.#found.rows;
+    const ways = this.#around.ways?.() ?? this.#rows;
     this.#act = actOf(event, ways, this.lit) ?? this.#act;
   }
 
@@ -477,10 +486,17 @@ export class Jump {
     }
   }
 
+  /** With the others, which stand above whoever comes below the posts. */
+  get #rows(): readonly Goal[] {
+    const { above, late, rows } = this.#found;
+    const others = this.#around.others?.() ?? [];
+    return rows.toSpliced(rows.length - late.length + (above ?? 0), 0, ...others);
+  }
+
   #idOf(goal: Goal | null): string | undefined {
     const { list } = this;
     if (!list || !goal) return;
-    return list.rows.some((row) => isSameGoal(row, goal)) ? idOf(list.id, goal) : undefined;
+    return this.#rows.some((row) => isSameGoal(row, goal)) ? idOf(list.id, goal) : undefined;
   }
 
   #isOpen(swarm: string): boolean {

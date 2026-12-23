@@ -65,6 +65,8 @@ export type Now = {
   readonly swarms: readonly Heard[];
   /** Only looked at if the letters ask for posts, or may well do so in a moment. */
   readonly below: () => For<readonly Below[]> | null;
+  /** What she may have meant, null until that can be said. Only looked at if nothing at all is found. */
+  readonly near: () => For<readonly Place[]> | null;
   /** What was lit when she left the search for these letters. */
   readonly stood: For<Goal> | null;
   /** One of her swarms has answered to these letters, and that is a moment ago. Rows, light and Enter go on
@@ -98,8 +100,9 @@ export type Light = {
    * rows when she lets them in. */
   readonly waiting: readonly Place[];
   readonly round: number;
-  /** Null until it has come, and as long as it is not decided whether the letters ask for posts. */
-  readonly below: 'unasked' | readonly Below[] | null;
+  /** The posts, or what she may have meant where nothing at all is found. Null until it has come, and as long
+   * as it is not decided whether the letters ask for posts. */
+  readonly below: 'unasked' | readonly Goal[] | null;
   /** Whether the letters ask for posts. Null until that is decided, once, whatever comes or goes then. */
   readonly asks: boolean | null;
   /** The place or member that the letters lead to. Null until it is decided. */
@@ -152,7 +155,9 @@ export function follow(before: Light | null, now: Now): Light {
   const place = stands?.place ?? placeOf(known, drawn, now);
   // A letter for which nothing has come when the wait is over asks as well.
   const asks = isWished || (standing?.asks ?? asksPosts({ typed, place }) ?? (now.isDue || null));
-  const below: Light['below'] = asks === false ? 'unasked' : asks && postsIn(now);
+  const posts = asks === false ? 'unasked' : asks && postsIn(now);
+  const isNothing = place === 'none' && posts?.length === 0;
+  const below: Light['below'] = isNothing ? nearIn(now) : posts;
   // She waits only once, also for the posts: they are asked for while the last swarm can still bring a place.
   // Each time, or the page would give them up. Until `asks` is decided nobody sees them.
   if (asks === null && isNothingYet(now)) now.below();
@@ -397,10 +402,11 @@ const isNothingYet = (now: Now) =>
   now.swarms.some((swarm) => hasAnswered(swarm, now));
 
 const postsIn = (now: Now) => answerIn(now.below(), now) ?? null;
+const nearIn = (now: Now) => answerIn(now.near(), now) ?? null;
 
 const SEARCH = [{ kind: 'search' }] as const;
 /** Where no posts are asked for, the way to them. */
-export const rowsOf = (below: Light['below']): readonly Below[] =>
+export const rowsOf = (below: Light['below']): readonly Goal[] =>
   below === 'unasked' ? SEARCH : (below ?? []);
 
 const hasPosts = (below: Light['below']) => rowsOf(below).some(({ kind }) => kind === 'post');

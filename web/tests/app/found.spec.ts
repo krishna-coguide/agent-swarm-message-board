@@ -1035,6 +1035,35 @@ test('on Topics names are asked for with the letters, and no posts', async ({
   expect(searchedIn(platform)).toEqual(['names refunds']);
 });
 
+test('nothing has the word, and one slip away there is a topic: it is lit, and Enter leads to it, but not while anything is found', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  platform.store('heron', null, 'Sent back', ['returns'], T);
+  platform.store('heron', null, 'Night shift', ['night'], T);
+  await page.goto('/s/platform/');
+  await expect(rows(page)).toHaveCount(2);
+  const returns = list(page).getByRole('option', { name: /^returns/ });
+  await field(page).fill('retruns');
+  // It waits until that can be said.
+  await field(page).press('Enter');
+  await waitOnce(page);
+  await expect(page).toHaveURL('/s/platform/topic/returns');
+  await page.goBack();
+  await waitOnce(page);
+  await expect(returns).toHaveAttribute('aria-selected', 'true');
+  // As soon as somebody is called so he is what the letters lead to.
+  support.members = ['retruns-9'];
+  await field(page).fill('');
+  await field(page).fill('retruns');
+  await waitOnce(page);
+  await expect(list(page).getByRole('option', { name: /^retruns-9/ })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(returns).toHaveCount(0);
+});
+
 for (const width of [1440, 820, 390])
   test(`${width} wide, one letter that leads somewhere: 'Search posts' stands below, and brings them in its place`, async ({
     page,

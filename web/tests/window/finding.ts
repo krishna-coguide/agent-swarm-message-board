@@ -33,6 +33,8 @@ export function findIn(board: ScriptedBoard, view: () => View | null): Hits {
     address: () => addressOf(swarm, { source: view()?.source ?? feed, words: '', item: null }),
     isTopics: () => false,
     below: () => hits.below,
+    near: () => hits.near,
+    others: () => hits.others,
     hasPosts: (at) => hits.hasAnswered(at),
     list: { id: 'found', cut: IN_WINDOW },
     hrefBelow: (goal) =>

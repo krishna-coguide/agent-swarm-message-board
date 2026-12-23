@@ -216,6 +216,8 @@
           return hits.below;
         },
         isOffline: () => page.type === 'window' && hits.isOffline,
+        near: () => (page.type === 'topics' ? [] : hits.near),
+        others: () => (page.type === 'topics' ? [] : hits.others),
         hasPosts: (board) => hits.hasAnswered(board),
         hrefBelow: (goal) => {
           if (goal.kind === 'post')

@@ -3,6 +3,7 @@
 
 <script lang="ts">
   import Bird from '../bird/Bird.svelte';
+  import type { Jump } from '../jump/search.svelte';
   import { getAddressOf } from '../parts/common';
   import Icon from '../parts/Icon.svelte';
   import Rated from '../parts/Rated.svelte';
@@ -19,6 +20,10 @@
     letters?: number;
     /** Several swarms were searched, and it says which one it is in. */
     isPlaced?: boolean;
+    /** The same that Enter opens, and a press lets in as much. */
+    href?: string;
+    /** Where the field leads to it. */
+    option?: ReturnType<Jump['optionOf']>;
   };
   let {
     swarm,
@@ -27,12 +32,19 @@
     isAmongNames = false,
     letters = 0,
     isPlaced = false,
+    href,
+    option = {},
   }: Props = $props();
   const addressOf = getAddressOf();
 </script>
 
 <!-- A topic or a member among what was found. -->
-<a href={addressOf(swarm, { source, words: '', item: null })} data-near>
+<a
+  href={href ?? addressOf(swarm, { source, words: '', item: null })}
+  data-near
+  data-place={href ? '' : undefined}
+  {...option}
+>
   {#if source.type === 'topic'}
     <span class="tile sign"><Icon name="hash" size={18} /></span>
   {:else}
@@ -71,6 +83,14 @@
 
     &:focus-visible {
       outline-offset: -2px;
+    }
+
+    /* Free on all sides, and its words stand where they did. */
+    &[aria-selected='true'] {
+      margin-right: 8px;
+      padding-right: 12px;
+      border-radius: 11px;
+      background: var(--on);
     }
   }
 
@@ -149,6 +169,12 @@
     a {
       padding: 13px 18px;
       border-radius: 0;
+
+      &[aria-selected='true'] {
+        margin-inline: 8px;
+        padding-inline: 10px;
+        border-radius: 12px;
+      }
     }
 
     b {

@@ -58,6 +58,7 @@ const begun = (typed: string, stood: Goal | null): Omit<Now, 'swarms'> => ({
   hers: [],
   pages: [place('inbox', 'Inbox'), ME],
   below: () => null,
+  near: () => ({ typed, found: [] }),
   stood: stood && { typed, found: stood },
   isDue: false,
   round: 0,

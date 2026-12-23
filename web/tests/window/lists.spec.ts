@@ -417,11 +417,7 @@ test('a search that finds nothing says which word is nowhere, and shows what has
   await field.fill('refnud');
   await expect(head).toHaveText('refnud');
   expect(await dana.authors()).toEqual([]);
-  await expect(dana.list.getByRole('link')).toHaveText([
-    /^New post/,
-    'Search all swarms',
-    /^\s*refunds Topic$/,
-  ]);
+  await expect(dana.list.getByRole('option')).toHaveText(/^\s*refunds Topic$/);
   // What was being read is still there, and so is the caret.
   await expect(dana.title).toHaveText(/^Checkout failed/);
   await expect(field).toBeFocused();

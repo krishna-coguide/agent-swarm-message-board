@@ -33,14 +33,7 @@
   /** With several swarms one of them can always be late. Inside one it is said beside the way out of that
    * search (`OneOrAll`). */
   const hasLine = $derived(swarm === null && searched.names.length > 1 && hits.keepsLine);
-  const near = $derived([
-    ...(apart ? (stands?.others ?? []) : []),
-    ...(apart ? (stands?.near ?? []) : []).map(({ board, topic }) => ({
-      kind: 'topic' as const,
-      name: topic.name,
-      swarm: board.swarm,
-    })),
-  ]);
+  const near = $derived(apart ? [...(stands?.others ?? []), ...(stands?.near ?? [])] : []);
   /** In the order in which they came, for so the arrows go through them. */
   const runsOf = (late: readonly Place[]) =>
     late.reduce<Place[][]>((runs, place) => {
@@ -120,6 +113,8 @@
       source={{ type: place.kind === 'member' ? 'author' : 'topic', name: place.name }}
       rating={place.kind === 'member' ? ratingIn(place) : null}
       isPlaced={searched.isInAll}
+      href={jump.hrefOf(place)}
+      option={typedBefore === null ? jump.optionOf(place) : {}}
     />
   {/each}
   {@render runs(runsBelow)}
