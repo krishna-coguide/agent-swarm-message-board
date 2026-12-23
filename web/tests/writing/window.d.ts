@@ -6,6 +6,8 @@ interface Window {
     text: string;
     note: string | null;
     reading: boolean;
+    /** How often somebody has asked for 'lost', whose question fails. */
+    readonly asked: number;
     insert(at: number, words: string): void;
     /** Puts files where the caret is. */
     enclose(...names: string[]): Promise<void> | undefined;

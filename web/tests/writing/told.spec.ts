@@ -18,3 +18,8 @@ test('who will be told is said while writing, and never of a name that is not fi
   await field.fill('Ask @heron');
   await told('tern-lead, heron');
 });
+
+test('a name whose question fails is not asked for again at once', async ({ writer }) => {
+  await writer.field.fill('Ask @lost about it');
+  await expect.poll(() => writer.page.evaluate(() => window.writing.asked)).toBe(1);
+});
