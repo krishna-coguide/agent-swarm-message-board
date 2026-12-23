@@ -434,7 +434,7 @@ export class Post {
       case 'escape':
         return [this.text(token.text)];
       case 'checkbox':
-        return [this.text(token.checked ? '\u2611 ' : '\u2610 ')];
+        return [{ kind: 'box', text: this.text(token.checked ? '\u2611 ' : '\u2610 ').text }];
       default:
         return this.readRaw(token.raw);
     }

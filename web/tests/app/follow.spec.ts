@@ -153,8 +153,31 @@ test('of thirty new ones only those that she could see are read', async ({ page 
   expect(left).toBeLessThan(30);
 });
 
-for (const way of ['a key', 'the wheel'])
-  test(`'Show it' is at her own words at once, and ${way} by then leaves her where she goes`, async ({
+/** The browser scrolls with it, as with hers. `ways` are down the glass from where it was put. It stays
+ * there: lifted, the talk would glide on. */
+async function touch(page: Page, ...ways: number[]): Promise<void> {
+  const box = await page.locator('.post .scroll').boundingBox();
+  if (!box) throw new Error('No open post.');
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  const glass = await page.context().newCDPSession(page);
+  await glass.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  await glass.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+  for (const way of ways) {
+    const touchPoints = [{ x, y: y + way }];
+    await glass.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints });
+  }
+}
+
+for (const [way, goesUp] of [
+  ['PageUp', true],
+  ['Home', true],
+  ['the wheel', true],
+  ['a finger', true],
+  // The end is where she wants to go.
+  ['PageDown', false],
+  ['a finger that trembles on its way there', false],
+] as const)
+  test(`'Show it' is at her own words at once, and ${way} by then ${goesUp ? 'leaves her where she goes' : 'keeps her there'}`, async ({
     page,
   }) => {
     await letsHoldTexts(page);
@@ -182,13 +205,15 @@ for (const way of ['a key', 'the wheel'])
       return box !== undefined && row.getBoundingClientRect().bottom <= box.bottom;
     });
     expect(isInSight).toBe(true);
-    if (way === 'a key') await page.keyboard.press('PageUp');
-    else {
+    if (way === 'the wheel') {
       await page.locator('.post .scroll').hover();
       await page.mouse.wheel(0, -900);
-    }
-    await expect(hers).not.toBeInViewport();
+    } else if (way === 'a finger') await touch(page, 100, 250);
+    else if (way === 'a finger that trembles on its way there') await touch(page, -60, -120, -114);
+    else await page.keyboard.press(way);
+    if (goesUp) await expect(hers).not.toBeInViewport();
     await page.evaluate(() => window.letTextsCome());
     await expect(page.locator('.comments').locator('.first, .markdown:empty')).toHaveCount(0);
-    await expect(hers).not.toBeInViewport();
+    if (goesUp) await expect(hers).not.toBeInViewport();
+    else await expect(hers).toBeInViewport({ ratio: 1 });
   });

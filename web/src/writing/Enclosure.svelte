@@ -11,7 +11,7 @@
 </script>
 
 <script lang="ts">
-  import { flushSync, type Snippet } from 'svelte';
+  import { flushSync, type Snippet, untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import type { Upload, UploadState } from '../board/uploads.svelte';
   import { groundOf, onGround } from '../files/ground';
@@ -77,6 +77,10 @@
     const part = (Number(number) * sent) / size;
     return `${number.includes('.') ? part.toFixed(1) : Math.floor(part)} of ${number} ${unit}`;
   }
+
+  /** The widest that will stand there before it is up, so that 'Take out' does not move under her hand.
+   * It stays until the row is made anew. */
+  const widest = untrack(() => (isOnItsWay ? `, ${sentOf(upload.size, upload.size)}` : undefined));
 
   let input = $state.raw<HTMLInputElement>();
 
@@ -182,7 +186,7 @@
       {@render words()}
       <p>
         <span class={{ facts: true, sized: status === 'too_large' }}>
-          {@render facts()}<span class="size">, {size}</span>
+          {@render facts()}<span class="size" data-widest={widest}>, {size}</span>
         </span>
         {@render actions()}
       </p>
@@ -346,6 +350,17 @@
   .size {
     flex: none;
     font-size: 13px;
+  }
+
+  .size[data-widest] {
+    font-variant-numeric: tabular-nums;
+
+    &::after {
+      display: block;
+      height: 0;
+      visibility: hidden;
+      content: attr(data-widest);
+    }
   }
 
   .actions {
