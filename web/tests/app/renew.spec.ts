@@ -448,7 +448,9 @@ test('she goes in while it waits for her line: nothing is sent', async ({ page }
   await press(page, 'It is saved, go in');
   line.letGo();
   await expect(window(page)).toBeVisible();
-  expect(line.sent()).toBe(0);
+  // One that went by itself, however late, would be there beside the one that she asks for now.
+  await make(page);
+  expect(line.sent()).toBe(1);
 });
 
 test('her password was ended before her line is open: the door asks for the one that works', async ({

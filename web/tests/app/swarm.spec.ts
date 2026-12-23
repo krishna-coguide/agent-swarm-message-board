@@ -984,6 +984,8 @@ test('Ctrl Enter over an open menu does not send what she reads behind it', asyn
   await line.click();
   await page.keyboard.press('Control+Enter');
   await expect(line).toBeVisible();
+  // Sent, her words would be gone from there at once, and the next press would send nothing.
+  await expect(page.locator('.post form')).toContainText('Since noon, and');
   expect(sent()).toEqual([]);
   await page.keyboard.press('Escape');
   await expect(line).toBeHidden();

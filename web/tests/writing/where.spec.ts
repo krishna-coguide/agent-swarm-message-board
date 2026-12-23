@@ -651,6 +651,8 @@ test.describe('by finger', () => {
     await expect(button(page, 'Post to support')).toBeEnabled();
     await page.touchscreen.tap(...topic);
     await later(page);
+    // Posted by the second one, the third would do nothing.
+    await expect(button(page, 'Post to support')).toBeEnabled();
     expect(posts(swarms)).toEqual([]);
     await page.touchscreen.tap(...topic);
     await expect.poll(() => posts(swarms).length).toBe(1);
