@@ -11,11 +11,13 @@ type Begun = {
   wants: Follows;
   /** The name as far as she has typed it. */
   called: string;
+  /** What stood in it before she touched it. */
+  from: Follows;
 };
 
-const NONE: Begun = { wants: NOTHING, called: '' };
+const NONE: Begun = { wants: NOTHING, called: '', from: NOTHING };
 
-const isBegun = object<Begun>({ wants: isFollows, called: isString });
+const isBegun = object<Begun>({ wants: isFollows, called: isString, from: isFollows });
 
 /** The sentence of a feed that has no name yet. This browser keeps it like a draft: what she did last,
  * in whichever tab, stands in all of them. */
@@ -24,7 +26,7 @@ export class BegunSentence {
   private begun = $state.raw<Begun | null>(NONE);
   /** Nothing, or what she follows if she goes on from that. Asked each time, so an untouched sentence never
    * says anything else than the list it stands over. */
-  private from = $state.raw(() => NOTHING);
+  private start = $state.raw(() => NOTHING);
   /** The browser has no room for it, so it would be lost with the page. Reactive. */
   isUnkept = $state.raw(false);
   private readonly key: string;
@@ -37,7 +39,11 @@ export class BegunSentence {
   }
 
   get wants(): Follows {
-    return this.begun?.wants ?? this.from();
+    return this.begun?.wants ?? this.start();
+  }
+
+  get from(): Follows {
+    return this.begun?.from ?? this.start();
   }
 
   get called(): string {
@@ -57,20 +63,20 @@ export class BegunSentence {
   }
 
   /** One that is begun already stays, unless it says the same. */
-  startFrom(from: () => Follows): void {
+  startFrom(start: () => Follows): void {
     this.look();
     const isBegun = this.seen !== null || this.isUnkept;
-    this.from = from;
+    this.start = start;
     if (!isBegun || this.isLikeFrom(this)) this.drop(null);
   }
 
   /** Without any word in it there is none, and the name goes too. Nor is there one that says again what it
    * started from. */
-  change(change: Partial<Begun>): void {
+  change(change: Partial<Omit<Begun, 'from'>>): void {
     this.look();
-    const { wants, called } = this;
-    const begun = { wants, called, ...change };
-    if (isNothing(begun.wants)) return this.drop();
+    const { wants, called, from } = this;
+    const begun = { wants, called, from, ...change };
+    if (isNothing(begun.wants)) return this.drop({ ...NONE, from });
     if (this.isLikeFrom(begun)) return this.drop(null);
     this.begun = begun;
     this.isUnkept = !this.keep(begun);
@@ -78,13 +84,15 @@ export class BegunSentence {
 
   /** This has become a feed. That can take hours without a connection, and what she has made of the
    * sentence since then stays. */
-  became({ wants, called }: Begun): void {
+  became({ wants, called }: Omit<Begun, 'from'>): void {
     this.look();
     if (called === this.called && isSame(wants, this.wants)) this.drop();
   }
 
-  private isLikeFrom({ wants, called }: Begun): boolean {
-    return !called && isSame(wants, this.from());
+  /** Or what it would start from now. If that is nothing, what she has put together again stays. */
+  private isLikeFrom({ wants, called, from }: Begun): boolean {
+    const start = this.start();
+    return !called && (isSame(wants, start) || (isSame(wants, from) && !isNothing(start)));
   }
 
   private drop(leaves: Begun | null = NONE): void {

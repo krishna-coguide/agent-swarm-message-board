@@ -195,6 +195,50 @@ test('what was taken out comes back from the line', async ({ page }) => {
   await expect(page.getByLabel('What you want to hear about')).not.toBeFocused();
 });
 
+const LONG = 'heron-operations';
+for (const { width, authors, first, last } of [
+  { width: 1440, authors: [], first: 'You still follow customers.', last: 1 },
+  { width: 360, authors: [LONG], first: `You still follow customers and ${LONG}.`, last: 1 },
+  // The last one has no room and is cut off as a whole.
+  { width: 280, authors: [LONG], first: '2 taken out. You still follow them.', last: 2 },
+])
+  test(`she still follows it: at ${width} the two rows are whole, and nothing moves`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await open(page, 'made');
+    const before = await listAt(page);
+    await page.evaluate((authors) => {
+      const { opened } = window;
+      const out = { topics: ['customers'], authors, posts: [], everything: false };
+      opened.feeds.set('following', out);
+      opened.from = out;
+    }, authors);
+    const line = lineOf(page).locator('p');
+    await expect(line).toContainText(first);
+    expect(await listAt(page)).toBe(before);
+    const rowsOf = await line.evaluate((p) => {
+      const { top, right } = p.getBoundingClientRect();
+      return [...p.children].map((one) => {
+        const box = one.getBoundingClientRect();
+        const row = Math.round((box.top - top) / 18);
+        const needs = Math.max(
+          0,
+          ...[...one.children].map((bit) => bit.getBoundingClientRect().right),
+        );
+        const isSeen = p.contains(document.elementFromPoint(box.left + 5, box.top + 9));
+        return [row, isSeen && needs <= right + 1, Math.round(box.height / 18)];
+      });
+    });
+    // Each in its row, whole and to be seen, on one line.
+    expect(rowsOf).toEqual([
+      [0, true, 1],
+      [1, true, 1],
+      [last, last === 1, 1],
+    ]);
+    expect((await line.boundingBox())?.height).toBe(36);
+  });
+
 test('from the keyboard the focus goes where the word has gone', async ({ page }) => {
   await open(page, 'morning');
   await page.getByLabel('What you want to hear about').focus();

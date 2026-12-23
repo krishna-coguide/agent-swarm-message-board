@@ -159,6 +159,27 @@ test('a word that is taken out comes back to its old place', async ({ sentence }
   await sentence.shows({ button: 'ends' });
 });
 
+test('out of a new one that began with what she follows, each comes back to its old place', async ({
+  sentence,
+}) => {
+  await sentence.open('ab cde f', null, { following: about('ab cde f') });
+  await sentence.does((shaped) => (shaped.from = shaped.wants));
+  await sentence.does(({ shaping }, part) => shaping.takeOut(part), about('ab f'));
+  await sentence.does(({ shaping }, part) => shaping.take(part), about('new'));
+  await sentence.does(({ shaping }, part) => shaping.takeOut(part), about('new'));
+  const come = '3 in the last 7 days, all of them today. These would have come.';
+  await sentence.shows({ line: `You still follow ab and f. ${come}`, topics: 'cde' });
+  // She stops following one of them, and follows another one.
+  await sentence.does(
+    (shaped, following) => (shaped.feeds = new Map([['following', following]])),
+    about('cde f later'),
+  );
+  await sentence.shows({ line: `You still follow f. ${come}` });
+  await sentence.does(({ shaping }, part) => shaping.take(part), about('new'));
+  await sentence.does(({ shaping }, part) => shaping.putBack(part), about('ab'));
+  await sentence.shows({ topics: 'ab cde new' });
+});
+
 test('it ends and comes back on the same spot', async ({ sentence }) => {
   await sentence.open('ab', 'morning');
   await sentence.does(({ shaping }) => shaping.point({ type: 'ends', name: 'morning' }));

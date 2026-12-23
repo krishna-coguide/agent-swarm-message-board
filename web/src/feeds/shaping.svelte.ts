@@ -36,6 +36,8 @@ export type Around = {
 export type Words = {
   readonly wants: Follows;
   readonly called: string;
+  /** Of a new one: what stood in it before she touched it. */
+  readonly from: Follows;
   change(change: { wants?: Follows; called?: string }): void;
 };
 
@@ -100,9 +102,11 @@ export class Shaping {
     const { best } = this.around;
     return best && { type: 'adds', part: best };
   });
-  private readonly takenOut = $derived.by(() =>
-    this.saw ? without(this.saw, this.wants) : NOTHING,
-  );
+  /** Of a new one only what she follows still: that is what she could take to be over. */
+  private readonly takenOut = $derived.by(() => {
+    const out = without(this.stood, this.wants);
+    return this.saw ? out : shared(out, this.around.feeds.get('following') ?? NOTHING);
+  });
   /** By her, not by somebody else since. Emptied and then ended, it comes back as it was. */
   readonly isChanged = $derived.by(() => {
     if (!this.saw || (this.isEnded && isNothing(this.wants))) return false;
@@ -246,7 +250,11 @@ export class Shaping {
   /** Where it stood before. */
   putBack(part: Follows): void {
     const wants = plus(this.wants, part);
-    this.edit(plus(shared(this.saw ?? NOTHING, wants), wants), { type: 'added', part });
+    this.edit(plus(shared(this.stood, wants), wants), { type: 'added', part });
+  }
+
+  private get stood(): Follows {
+    return this.saw ?? this.words.from;
   }
 
   /** The caret goes into the name, or out of it. */

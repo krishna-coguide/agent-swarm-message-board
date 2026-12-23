@@ -81,6 +81,7 @@ export class Opened {
   running = $state.raw<Pressed | null>(null);
   wants = $state.raw<Follows>({ ...NOTHING, topics: ['releases'], authors: ['heron'] });
   called = $state.raw('');
+  from = $state.raw<Follows>(NOTHING);
   topics = $state.raw(TOPICS);
   /** The feed that was opened last, of those with a number. */
   latest = $state.raw(20);

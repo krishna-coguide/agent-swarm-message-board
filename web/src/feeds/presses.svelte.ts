@@ -169,6 +169,10 @@ export class OpenSentence {
     return this.name === null ? this.begun.called : '';
   }
 
+  get from(): Follows {
+    return this.name === null ? this.begun.from : NOTHING;
+  }
+
   change(change: { wants?: Follows; called?: string }): void {
     if (this.name === null) this.begun.change(change);
     else if (change.wants) this.changed = change.wants;

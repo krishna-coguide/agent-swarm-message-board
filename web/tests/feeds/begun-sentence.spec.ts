@@ -93,7 +93,7 @@ test('it becomes a feed before this tab has heard of the later one: that one sta
   await change(page, feed);
   await page.evaluate(
     ([key, feed, wants]) => {
-      localStorage.setItem(key, JSON.stringify({ ...feed, wants }));
+      localStorage.setItem(key, JSON.stringify({ ...feed, wants, from: wants }));
       window.sentence.became(feed);
     },
     [KEY, feed, about('pricing')] as const,
@@ -104,7 +104,7 @@ test('it becomes a feed before this tab has heard of the later one: that one sta
 test('a tab that comes back without the focus shows what the browser holds', async ({ page }) => {
   await page.evaluate(
     ([key, wants]) => {
-      localStorage.setItem(key, JSON.stringify({ wants, called: '' }));
+      localStorage.setItem(key, JSON.stringify({ wants, called: '', from: wants }));
       document.dispatchEvent(new Event('visibilitychange'));
     },
     [KEY, about('releases')] as const,
@@ -117,7 +117,7 @@ test('a tab that has heard nothing writes nothing over the later one', async ({ 
     ([key, wants]) => {
       window.sentence.change({ wants });
       // Written behind its back: a tab hears nothing of what it writes itself.
-      const later = { wants: { ...wants, topics: ['pricing'] }, called: '' };
+      const later = { wants: { ...wants, topics: ['pricing'] }, called: '', from: wants };
       localStorage.setItem(key, JSON.stringify(later));
       window.sentence.change({ called: 'morning' });
     },
@@ -182,6 +182,36 @@ test('at what she follows it is begun once it says something else, and no longer
   await change(page, { wants: about('pricing', 'releases') });
   expect(await kept(page)).toBe(null);
   // Each in its old place.
+  expect(await seen(page)).toMatchObject({ topics: ['releases', 'pricing'] });
+});
+
+const from = (page: Page) => page.evaluate(() => window.sentence.from.topics);
+
+test('it keeps what it began with, whatever she follows since', async ({ page }) => {
+  await startFrom(page, 'releases', 'pricing');
+  await change(page, { wants: about('releases') });
+  await open(page);
+  await startFrom(page, 'releases', 'pricing', 'refunds');
+  expect(await seen(page)).toMatchObject({ topics: ['releases'] });
+  expect(await from(page)).toEqual(['releases', 'pricing']);
+  // All that she did is undone, so there is none.
+  await change(page, { wants: about('releases', 'pricing') });
+  expect(await kept(page)).toBe(null);
+  expect(await seen(page)).toMatchObject({ topics: ['releases', 'pricing', 'refunds'] });
+});
+
+test('emptied, it still knows what it began with', async ({ page }) => {
+  await startFrom(page, 'releases', 'pricing');
+  await change(page, { wants: NOTHING });
+  await change(page, { wants: about('refunds') });
+  expect(await from(page)).toEqual(['releases', 'pricing']);
+});
+
+test('put together again where a new one would begin with nothing, it stays', async ({ page }) => {
+  await startFrom(page, 'releases', 'pricing');
+  await change(page, { wants: about('releases') });
+  await startFrom(page);
+  await change(page, { wants: about('releases', 'pricing') });
   expect(await seen(page)).toMatchObject({ topics: ['releases', 'pricing'] });
 });
 

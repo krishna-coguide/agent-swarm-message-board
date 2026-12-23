@@ -23,7 +23,7 @@ export class AtFeed {
     private readonly board: Board,
     name: string,
   ) {
-    this.reading = new Reading(board, name);
+    this.reading = new Reading(board, name, () => {});
     const stop = $effect.root(() => {
       $effect(() => {
         const { fresh } = this.reading;

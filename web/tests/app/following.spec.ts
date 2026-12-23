@@ -150,6 +150,89 @@ test('without a line the sentence of many things does not wait, and stays as it 
   await expect(sentence(page)).toHaveAccessibleName(stood);
 });
 
+test('what she has taken out she still follows: the line says so, also when she comes back to it', async ({
+  page,
+  server,
+}) => {
+  const line = place(page).locator('.small p');
+  await open(page, server);
+  await sentence(page).click();
+  await expect(line).not.toContainText('You still follow');
+  await takeOut(page, 'kestrel');
+  await expect(line).toContainText('You still follow kestrel. 2 since yesterday');
+  // Followed since, so she has not taken it out.
+  server.feeds.set('following', about(['releases', 'other'], ['kestrel']));
+  await page.reload();
+  await sentence(page).click();
+  await expect(words(page)).toHaveText([/releases/]);
+  await expect(line).toContainText('You still follow kestrel. 2');
+  await button(page, 'kestrel').click();
+  await expect(words(page)).toHaveText([/releases/, /other/, /kestrel/]);
+  await expect(line).not.toContainText('You still follow');
+  await expect(rows(page).filter({ hasText: 'New one of hers' })).toBeVisible();
+});
+
+test('she stops following it elsewhere: the line says no more of it', async ({ page, server }) => {
+  await open(page, server);
+  await sentence(page).click();
+  await takeOut(page, 'kestrel');
+  const still = place(page).locator('.small p').getByText('You still follow');
+  await expect(still).toBeVisible();
+  server.feeds.set('following', about(['releases']));
+  await hearFeeds(page, server);
+  await expect(still).toHaveCount(0);
+});
+
+test('below her changed sentence nothing moves, whatever comes and whatever she follows by now', async ({
+  page,
+  server,
+}) => {
+  await open(page, server, about(['releases', 'other'], ['kestrel']));
+  await sentence(page).click();
+  await takeOut(page, 'kestrel');
+  await expect(place(page).locator('.small p')).toContainText('These would have come.');
+  // No list of hers is made of just these.
+  const words = JSON.stringify(about(['releases', 'other']));
+  const asked = () =>
+    server.calls.filter((call) => {
+      if (call.type !== 'feed' || call.source.type !== 'choices') return false;
+      const { topics, authors } = call.source;
+      return JSON.stringify(about(topics, authors)) === words;
+    }).length;
+  const before = asked();
+  expect(before).toBeGreaterThan(0);
+  server.store('pip', null, 'Newest release', ['releases']);
+  server.feeds.set('following', about(['releases', 'other', 'pricing']));
+  await hearFeeds(page, server);
+  await expect(place(page).getByText('You still follow')).toHaveCount(0);
+  await expect(rows(page).filter({ hasText: 'Newest release' })).toHaveCount(0);
+  // By then the list behind it is another one.
+  await button(page, 'Following').click();
+  await expect(rows(page).first()).toHaveText(/Newest release/);
+  expect(asked()).toBe(before);
+});
+
+test('what came in while she pointed at a word is there when she takes it out', async ({
+  page,
+  server,
+}) => {
+  await open(page, server);
+  await sentence(page).click();
+  await words(page).filter({ hasText: 'kestrel' }).hover();
+  await button(page, 'Take kestrel out').hover();
+  await expect.poll(() => paleness(page)).toContain('0.4');
+  // The feed becomes another one and then the same again, and its list comes anew each time.
+  server.store('pip', null, 'Newest release', ['releases']);
+  for (const topics of [['releases', 'other'], ['releases']]) {
+    server.feeds.set('following', about(topics, ['kestrel']));
+    await hearFeeds(page, server);
+    await expect(words(page)).toHaveCount(topics.length + 1);
+  }
+  await expect(rows(page)).toHaveText([/Newest release/, /New one of hers/, /New release/]);
+  await takeOut(page, 'kestrel');
+  await expect(rows(page)).toHaveText([/Newest release/, /New release/, /Old release/]);
+});
+
 test('she has opened a post since she pressed Keep: she stays there, and the sentence has closed', async ({
   page,
   server,

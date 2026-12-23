@@ -31,7 +31,7 @@ export type Moment = {
   choosing: { fitsNothing: boolean; lacksNames: boolean } | null;
   /** While the caret is in the name. */
   naming: Said | null;
-  /** What stood in the feed and does not stand in the sentence. */
+  /** What stood in the feed and does not stand in the sentence. Of a new one: in what she follows. */
   takenOut: Follows;
   /** The sentence of a feed with a name says something else than the feed. */
   isChanged: boolean;
@@ -58,7 +58,13 @@ export type Bit = {
 };
 
 /** A sentence goes to the next row as a whole, if it has room there. */
-export type Small = { said: Bit[][]; below: Bit[] | null };
+export type Small = {
+  said: Bit[][];
+  below: Bit[] | null;
+  /** The first sentence has one row to itself, and says this if that is too narrow. The others have the
+   * second one, and whichever has no room there is left out. */
+  short?: Bit[];
+};
 
 const strong = (text: string): Bit => ({ text, tone: 'strong' });
 const plain = (text: string): Bit => ({ text, tone: 'plain' });
@@ -90,14 +96,14 @@ export function smallLineOf(moment: Moment, now: number): Small {
     ? [quiet('If an agent works under your name, this feed wakes it too.')]
     : null;
   if (hand) return { said: counted ? [compared(counted, hand, now)] : [], below };
-  const said = [
-    ...(isNothing(takenOut) ? [] : [noLonger(takenOut, room)]),
-    ...(counted ? [howMany(counted, now)] : []),
-  ];
-  const hasCome = counted !== null && counted.counts[0] !== 0;
-  if (name === null && !choosing && hasCome)
-    said.push([{ ...quiet('These would have come.'), isApart: true }]);
-  return { said, below };
+  const said = counted ? [howMany(counted, now)] : [];
+  const isNew = name === null;
+  const isOut = !isNothing(takenOut);
+  if (isNew && !choosing && counted && counted.counts[0] !== 0)
+    said.push([{ ...quiet('These would have come.'), ...(!isOut && { isApart: true }) }]);
+  if (!isOut) return { said, below };
+  const { names, short } = missing(takenOut, room, isNew);
+  return { said: [names ?? short, ...said], below, ...(isNew && { short }) };
 }
 
 export const spokenLine = ({ said, below }: Small): string =>
@@ -202,21 +208,32 @@ function compared(counted: Counted, hand: Exclude<Hand, { type: 'ends' }>, now: 
 const when = ({ since }: Counted, now: number) =>
   since === null ? 'in the last 7 days' : `since ${dayWord(since, now)}`;
 
-/** No button for what has no room any more. */
-function noLonger(takenOut: Follows, room: number): Bit[] {
+/** What is out of a feed with a name comes no longer. Out of a new one it is only not in there: she follows
+ * it still. No button for what has no room any more. `names` is null where there are too many, or where a
+ * number would be untrue: with three more posts in the sentence she does not follow only these two. */
+function missing(
+  takenOut: Follows,
+  room: number,
+  isNew: boolean,
+): { names: Bit[] | null; short: Bit[] } {
   const button = (text: string, back: Follows): Bit =>
     countOf(back) > room ? strong(text) : { ...strong(text), back };
   const words = wordsOf(takenOut);
   const count = countOf(takenOut) + Number(takenOut.everything);
-  if (words.length > 2) return [button(`${count} taken out`, takenOut), quiet('.')];
-  return [
-    quiet('No longer '),
+  const isPosts = takenOut.posts.length === count;
+  const what = !isPosts || !isNew ? count : count === 1 ? 'One post' : `${count} posts`;
+  const still = isNew ? ` You still follow ${count === 1 ? 'it' : 'them'}.` : '';
+  const short = [button(`${what} taken out`, takenOut), quiet(`.${still}`)];
+  if (words.length > 2 || (isNew && takenOut.posts.length > 0)) return { names: null, short };
+  const names = [
+    quiet(isNew ? 'You still follow ' : 'No longer '),
     ...words.flatMap(({ text, part }, at) => [
       ...(at > 0 ? [quiet(' and ')] : []),
       button(text, part),
     ]),
     quiet('.'),
   ];
+  return { names, short };
 }
 
 /** Each as it stands in the sentence. */

@@ -19,14 +19,20 @@
 
   const line = $derived(`${before} ${spokenLine(small)}`.trim());
   let heard = $state('');
+  let width = $state(0);
+  let needed = $state(0);
+  /** No name is cut off. */
+  const said = $derived(
+    small.short && needed > width ? [small.short, ...small.said.slice(1)] : small.said,
+  );
   // Whoever has just opened it is told by the field, until she does something.
   let known: string | null = null;
   $effect(() => {
-    const said = line;
+    const says = line;
     const isHers = before !== '';
     const clock = setTimeout(() => {
-      if ((isHers || known !== null) && said !== known) heard = said;
-      known = said;
+      if ((isHers || known !== null) && says !== known) heard = says;
+      known = says;
     }, REST_MS);
     return () => clearTimeout(clock);
   });
@@ -44,11 +50,16 @@
   {/each}
 {/snippet}
 
-<div class="small">
-  <p>
-    {#each small.said as said, at (at)}
-      {at > 0 ? ' ' : ''}<span class={['whole', said[0]?.isApart && 'apart']}>
-        {@render bits(said)}
+<div class={['small', small.short && 'two']}>
+  {#if small.short}
+    <span class="ruler" aria-hidden="true" bind:offsetWidth={needed}>
+      {#each small.said[0] as { text, tone }, at (at)}<span class={tone}>{text}</span>{/each}
+    </span>
+  {/if}
+  <p bind:clientWidth={width}>
+    {#each said as one, at (at)}
+      {at > 0 ? ' ' : ''}<span class={['whole', one[0]?.isApart && 'apart']}>
+        {@render bits(one)}
       </span>
     {/each}
   </p>
@@ -71,6 +82,27 @@
 
   .below {
     text-wrap: balance;
+  }
+
+  /* What would begin a third row is cut off with it. Round a button the focus still has its room. */
+  .two {
+    position: relative;
+
+    p {
+      height: 36px;
+      clip-path: inset(-4px -4px 0);
+    }
+
+    .whole:first-child {
+      display: block;
+      white-space: nowrap;
+    }
+  }
+
+  .ruler {
+    position: absolute;
+    visibility: hidden;
+    white-space: nowrap;
   }
 
   .strong {
@@ -97,7 +129,7 @@
   }
 
   :global(:is([data-width='middle'], [data-width='narrow'])) .spare,
-  :global([data-width='phone']) .small:has(.below) .spare {
+  :global([data-width='phone']) :is(.two, .small:has(.below)) .spare {
     display: none;
   }
 

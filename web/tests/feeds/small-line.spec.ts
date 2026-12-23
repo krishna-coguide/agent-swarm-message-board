@@ -31,6 +31,7 @@ const both = (withIt: number, without: number, since: number | null = null) => (
 });
 const heron = { ...NOTHING, authors: ['heron'] };
 const refunds = { ...NOTHING, topics: ['refunds'] };
+const WOULD = '11 in the last 7 days, 8 of them today. These would have come.';
 const AGENT = 'If an agent works under your name, this feed wakes it too.';
 const ENDS = 'april ends. The posts stay. An agent of yours stops waiting for it.';
 const morning = (type: Pressed['type']) => ({ type, name: 'morning' });
@@ -124,6 +125,23 @@ const LINES: [string, Partial<Moment>][] = [
     },
   ],
   [`11 in the last 7 days, 8 of them today. ${AGENT}`, { name: 'morning', isChanged: true }],
+  // A new one that began with all she follows.
+  [`You still follow refunds. ${WOULD}`, { takenOut: refunds }],
+  [
+    `You still follow refunds and heron. ${WOULD}`,
+    { takenOut: { ...refunds, authors: ['heron'] } },
+  ],
+  [`You still follow everything. ${WOULD}`, { takenOut: { ...NOTHING, everything: true } }],
+  [
+    `3 taken out. You still follow them. ${WOULD}`,
+    { takenOut: { ...heron, topics: ['refunds', 'pricing'] } },
+  ],
+  [`One post taken out. You still follow it. ${WOULD}`, { takenOut: { ...NOTHING, posts: [3] } }],
+  [
+    `2 posts taken out. You still follow them. ${WOULD}`,
+    { takenOut: { ...NOTHING, posts: [3, 9] } },
+  ],
+  [`2 taken out. You still follow them. ${WOULD}`, { takenOut: { ...refunds, posts: [3] } }],
   [
     `11 in the last 7 days with heron, 5 without. ${AGENT}`,
     {
@@ -243,8 +261,8 @@ LINES.forEach(([line, moment], at) =>
   }),
 );
 
-const buttonsOf = (takenOut: Moment['takenOut'], count = 2) =>
-  smallLineOf({ ...AT_REST, takenOut, parts: { count, most: 50 } }, NOW)
+const buttonsOf = (takenOut: Moment['takenOut'], count = 2, name: string | null = 'morning') =>
+  smallLineOf({ ...AT_REST, name, takenOut, parts: { count, most: 50 } }, NOW)
     .said.flat()
     .flatMap(({ text, back }) => (back ? [[text, back]] : []));
 
@@ -255,6 +273,15 @@ test('each word that was taken out is a button that brings it back', () => {
   ]);
   const many = { ...heron, topics: ['refunds', 'pricing'] };
   expect(buttonsOf(many)).toEqual([['3 taken out', many]]);
+});
+
+test('out of a new one the posts come back together with all the rest', () => {
+  expect(buttonsOf({ ...refunds, authors: ['heron'] }, 2, null)).toEqual([
+    ['refunds', refunds],
+    ['heron', heron],
+  ]);
+  const two = { ...refunds, posts: [3] };
+  expect(buttonsOf(two, 2, null)).toEqual([['2 taken out', two]]);
 });
 
 test('it is none if there is no room for it any more', () => {

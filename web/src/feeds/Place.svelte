@@ -47,7 +47,7 @@
   let columns = $state<Columns>();
   let listed = $state<PlaceList>();
 
-  const reading = untrack(() => new Reading(board, feed));
+  const reading = untrack(() => new Reading(board, feed, askAnew));
   onDestroy(() => reading.leave());
   // What stood there the last time is another list by now.
   const fromTheTop = () => {
@@ -97,6 +97,11 @@
       !sentence.shaping.needsRoom &&
       isSame(sentence.wants, reading.follows),
   );
+  /** What the untouched sentence was answered before has not got what has just come in. Below one that she has
+   * changed, and beside the names, nothing moves without her. */
+  function askAnew(): void {
+    if (isLiving) sentence?.shaping.askAnew();
+  }
   // Out of her sight it may become what the feed is by now.
   const isCovered = $derived((isOpened && !isLiving) || (isPhone && view.item !== null));
   // What she sees counts as looked at: not behind a post or below an open sentence, and anew when
@@ -230,8 +235,6 @@
   async function letIn(): Promise<void> {
     if ((isOpened && !isLiving) || reading.waiting === 0) return;
     await reading.renew();
-    // What was answered before that has not got what has just come in.
-    sentence?.shaping.askAnew();
     choice.round += 1;
     listed?.toTop();
     const newest = reading.fresh?.find(({ listed }) => listed.author !== board.me);

@@ -36,6 +36,8 @@ export class Reading {
   constructor(
     private readonly board: Board,
     readonly name: string,
+    /** Rows have come in, by whichever way. */
+    private readonly onrenewed: () => void,
   ) {
     this.before = board.lastOpened(name);
     this.stands = $state.raw(this.withBest(this.newest()));
@@ -161,6 +163,7 @@ export class Reading {
     const { signal } = this.renewing;
     if (!this.isChanged) {
       this.list.letIn();
+      this.onrenewed();
       void this.best.again();
       return;
     }
@@ -177,6 +180,7 @@ export class Reading {
     this.stands = next;
     // It can be out of her sight. Whether she sees it says `opened`.
     list.letInUnopened();
+    this.onrenewed();
   }
 
   private get source(): Source {

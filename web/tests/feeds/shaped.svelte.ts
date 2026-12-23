@@ -34,6 +34,7 @@ export class Shaped {
   running = $state.raw<Pressed | null>(null);
   wants = $state.raw<Follows>(NOTHING);
   called = $state.raw('');
+  from = $state.raw<Follows>(NOTHING);
   readonly pressed: Press[] = [];
   readonly asked: string[] = [];
   readonly takenBack: string[] = [];
