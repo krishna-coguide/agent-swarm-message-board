@@ -111,8 +111,7 @@
 
   /** Said at once, also while the list still stands as it was. */
   export function missing(): Where {
-    if (!typed) return 'topic';
-    if (now.some(({ word }) => !word)) return 'swarm';
+    if (now.some(({ word }) => !word)) return typed ? 'swarm' : 'topic';
     return now.every(({ word }) => word === 'no connection') ? 'offline' : 'unreached';
   }
 

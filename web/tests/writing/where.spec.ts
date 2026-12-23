@@ -135,6 +135,28 @@ test('a new topic, and one after the other is out of reach: each says why, and n
   await expect(button(page, 'Post')).toBeDisabled();
 });
 
+test('none can take it from the start: the foot says so, and typing changes nothing in it', async ({
+  page,
+  swarms,
+}) => {
+  fill(swarms);
+  swarms.platform.refusal = { code: 'swarm_closed' };
+  swarms.support.refusal = { code: 'key_changed' };
+  await open(page);
+  const foot = page.locator('footer');
+  const says = foot.locator('p');
+  const both = ['None of your swarms can be reached.', 'Go on writing, it is kept here.'];
+  await expect(says).toHaveText(both);
+  const before = await foot.boundingBox();
+  await page.keyboard.type('promises');
+  await expect(list(page).getByText('closed')).toBeVisible();
+  await expect(says).toHaveText(both);
+  expect(await foot.boundingBox()).toEqual(before);
+  swarms.support.refusal = null;
+  await page.evaluate(() => void window.together.letIn('support'));
+  await expect(says).toHaveText(['Where? Choose a swarm', /^\s*Only you see this so far\./]);
+});
+
 test('a line drops and is back: the foot says so at once, the list with her next letter', async ({
   page,
   swarms,

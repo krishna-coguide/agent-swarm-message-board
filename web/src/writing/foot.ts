@@ -35,7 +35,7 @@ export type Foot =
   /** The same, and nothing is known of it yet. */
   | { says: 'waits' }
   | { says: 'offline' }
-  /** She has typed a topic, and none of her swarms can take it. */
+  /** No place is chosen, and none of her swarms can take it. */
   | { says: 'unreached' }
   | { says: 'problem'; problem: string }
   /** The server takes none. Her words can go without them. */
@@ -48,8 +48,8 @@ export type Foot =
   | { says: 'may miss'; name: string | null }
   | { says: 'told'; names: string[] };
 
-/** What is missing there: a topic, or for the one she has typed a swarm. `offline`: there is no connection
- * to any of them. */
+/** What is missing there: a topic, or for the one she has typed a swarm, or a swarm that takes it at all.
+ * `offline`: there is no connection to any of them. */
 export type Where = 'topic' | 'swarm' | 'unreached' | 'offline';
 
 export type Facts = {
