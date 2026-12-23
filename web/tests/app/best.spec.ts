@@ -514,6 +514,8 @@ for (const at of ['/', '/s/support/'])
     await page.goto(`${at}?in=support&item=2`);
     await readBest(page);
     await expect(row(page, 'Told')).toContainText('you follow promises');
+    // It comes with the next rows.
+    await expect(row(page, 'Old and hers')).toBeVisible();
     const before = await titles(page).allTextContents();
     expect(before[0]).not.toContain('hers');
     await writePost(page, 'New and hers', 'promises');
