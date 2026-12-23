@@ -97,6 +97,32 @@ for (const chosen of ['Best', 'Newest'] as const)
     ]);
   });
 
+test('in one swarm too the reason why a post stands higher comes with its place', async ({
+  page,
+  swarms: { platform },
+}) => {
+  await page.goto('/s/platform/');
+  await readBest(page);
+  await expect(titles(page)).toHaveText(['Lock', 'Refunds', 'Night']);
+  platform.followedTopics = ['talk'];
+  store(platform, 'Later', 6, 6);
+  await expect(page.getByRole('button', { name: '1 new' })).toBeVisible();
+  const before = platform.calls.length;
+  let letGo: (() => void) | undefined;
+  // One call goes out at a time, so by then the page has heard what she follows.
+  platform.onCall = ({ type }) =>
+    type !== 'ranked' ||
+    platform.calls.slice(before).every(({ type }) => type !== 'subscriptions') ||
+    new Promise((resolve) => (letGo = () => resolve(true)));
+  await page.keyboard.press('n');
+  await expect.poll(() => letGo).toBeDefined();
+  await expect(row(page, 'Lock')).not.toContainText('you follow');
+  await expect(titles(page)).toHaveText(['Lock', 'Refunds', 'Night']);
+  letGo?.();
+  await expect(titles(page)).toHaveText(['Lock', 'Later', 'Refunds', 'Night']);
+  await expect(row(page, 'Lock')).toContainText('you follow talk');
+});
+
 /** The order comes only once it is let go. */
 function hold(server: Server): () => void {
   const waiting: (() => void)[] = [];
