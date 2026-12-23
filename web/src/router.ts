@@ -174,7 +174,8 @@ export function followLinks(show: (url: URL) => void): () => void {
     if (event.defaultPrevented || event.button !== 0) return;
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     const link = event.target instanceof Element && event.target.closest(PRESSED);
-    if (!(link instanceof HTMLAnchorElement) || link.target || link.hasAttribute('download')) return;
+    if (!(link instanceof HTMLAnchorElement) || link.target || link.hasAttribute('download'))
+      return;
     if (link.origin !== location.origin || FILE.test(link.pathname)) return;
     event.preventDefault();
     navigation.navigate(link.href);
