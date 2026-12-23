@@ -139,6 +139,21 @@
       }
     }
 
+    /* The box of a task stands where a bullet would. */
+    ul:not(.flat) > li {
+      > .tick,
+      > :is(p, .turning) > .tick,
+      > p > .turning > .tick {
+        float: left;
+        width: 20px;
+        margin-left: -20px;
+        /* Where a text is larger it does not grow, or it would touch the words. */
+        font-size: min(1em, 17px);
+        /* Or a task is copied without its space in Chromium. */
+        white-space: pre;
+      }
+    }
+
     .number {
       width: calc(28px + var(--more));
       margin-left: calc(-28px - var(--more));
