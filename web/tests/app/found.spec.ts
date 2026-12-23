@@ -1124,6 +1124,158 @@ for (const [width, address] of [
     expect(feeds().slice(length)).toEqual([]);
   });
 
+for (const address of ['/', '/s/platform/search'])
+  test(`390 wide at ${address}, whoever stands there stays in his place when no post has the word, also under her finger`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    platform.store('heron', null, 'Night shift', ['release'], T);
+    support.members = ['kestrel'];
+    await page.setViewportSize({ width: 390, height: 700 });
+    const his = list(page).getByRole('option', { name: /^kestrel/ });
+    // Near his upper edge, in the middle and near the lower one.
+    for (const height of [8, 28, 48]) {
+      platform.onCall = () => true;
+      await page.goto(`${address}?words=night`);
+      await expect(rows(page)).toHaveCount(1);
+      await field(page).fill('k');
+      await expect(his).toHaveAttribute('aria-selected', 'true');
+      const { y = NaN } = (await his.boundingBox()) ?? {};
+      const { isAsked, letGo } = holdSearch(platform);
+      await field(page).fill('ke');
+      await expect.poll(isAsked).toBe(true);
+      const tops = await page.evaluateHandle(() => {
+        const tops: (number | undefined)[] = [];
+        const look = () => {
+          const row = document.querySelector('section.list .rows [data-place]');
+          tops.push(row?.getBoundingClientRect().y);
+          requestAnimationFrame(look);
+        };
+        look();
+        return tops;
+      });
+      await page.mouse.move(100, y + height);
+      await page.mouse.down();
+      letGo();
+      await expect(async () => {
+        await rest(page);
+        await expect(said(page)).toHaveText('In no post and no comment', { timeout: 100 });
+      }).toPass();
+      expect(new Set(await tops.jsonValue())).toEqual(new Set([y]));
+      await page.mouse.up();
+      await expect(page).toHaveURL(
+        address === '/' ? '/by/kestrel?in=support' : '/s/support/by/kestrel',
+      );
+    }
+  });
+
+test('390 wide, whoever goes with the next letter is not opened by the finger on him, and only then the word stands above', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  store(platform, 'Night shift', 1);
+  support.members = ['kestrel'];
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.goto('/?words=night');
+  await field(page).fill('ke');
+  const his = list(page).locator('[data-place]');
+  await expect(his).toHaveText(/kestrel/);
+  await rest(page);
+  await expect(said(page)).toHaveText('In no post and no comment');
+  await expect(head(page)).toBeHidden();
+  const { isAsked, letGo } = holdSearch(platform);
+  await field(page).fill('kex');
+  await expect.poll(isAsked).toBe(true);
+  await his.hover();
+  await page.mouse.down();
+  letGo();
+  await expect(his).toHaveCount(0);
+  await expect(async () => {
+    await rest(page);
+    await expect(head(page)).toBeVisible({ timeout: 100 });
+  }).toPass();
+  await page.mouse.up();
+  await expect(head(page)).toHaveText('kex');
+  await expect(said(page)).toHaveText('In no post and no comment');
+  await expect(page).toHaveURL('/?words=kex');
+});
+
+test('390 wide, of two words the one that is nowhere is said below a page that has both in its name', async ({
+  page,
+  swarms: { platform },
+}) => {
+  store(platform, 'All is well', 1);
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.goto('/s/platform/search?words=all%20topics');
+  const place = list(page).getByRole('link', { name: 'All topics' });
+  const word = list(page).getByRole('heading', { level: 2, name: 'topics' });
+  await expect(async () => {
+    await waitOnce(page);
+    await expect(word).toBeVisible({ timeout: 100 });
+  }).toPass();
+  await expect(head(page)).toBeHidden();
+  const [above, below] = [await place.boundingBox(), await word.boundingBox()];
+  expect(below?.y).toBeGreaterThan((above?.y ?? NaN) + (above?.height ?? NaN));
+  await expect(said(page)).toHaveText('In no post and no comment');
+  await expect(rows(page)).toHaveText(/All is well/);
+});
+
+for (const width of [390, 820])
+  test(`${width} wide, below whoever stands there her word stands small and in one line above the sentence`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    // As long as a name can be, of the widest letters.
+    const long = 'w'.repeat(32);
+    for (const topic of ['kiosk', long]) platform.store('heron', null, 'At the corner', [topic], T);
+    support.members = ['kestrel'];
+    await page.setViewportSize({ width, height: 700 });
+    // Not the name with which the field ends it.
+    for (const typed of ['kes', 'kiosk', long]) {
+      await page.goto(`/?words=${typed}`);
+      const word = list(page).getByRole('heading', { level: 2 });
+      await expect(async () => {
+        await waitOnce(page);
+        await expect(word).toHaveText(typed, { timeout: 100 });
+      }).toPass();
+      const [row, own, sentence] = [
+        await list(page).locator('[data-place]').boundingBox(),
+        await word.boundingBox(),
+        await said(page).boundingBox(),
+      ];
+      expect(own?.height).toBe(37);
+      expect(own?.y).toBeGreaterThanOrEqual((row?.y ?? NaN) + (row?.height ?? NaN));
+      expect(sentence?.y).toBe((own?.y ?? NaN) + 37);
+      await expect(said(page)).toHaveText('In no post and no comment');
+      const isCut = await word.evaluate((word) => word.scrollWidth > word.clientWidth);
+      expect(isCut).toBe(width === 820 && typed === long);
+    }
+  });
+
+for (const width of [1440, 390])
+  test(`${width} wide, where one of several swarms is searched, neither the way to all nor whoever stands below it moves when no post has the word`, async ({
+    page,
+    swarms: { platform },
+  }) => {
+    platform.store('heron', null, 'Night shift', ['kestrel-care'], T);
+    await page.setViewportSize({ width, height: 700 });
+    await page.goto('/s/platform/?words=night');
+    await expect(rows(page)).toHaveCount(1);
+    const { isAsked, letGo } = holdSearch(platform);
+    await field(page).fill('kes');
+    await expect.poll(isAsked).toBe(true);
+    const place = list(page).locator('[data-place]');
+    await expect(place).toHaveText(/kestrel-care/);
+    const stand = async () => [await several(page).boundingBox(), await place.boundingBox()];
+    const before = await stand();
+    letGo();
+    await expect(async () => {
+      await rest(page);
+      await expect(said(page)).toHaveText('In no post and no comment', { timeout: 100 });
+    }).toPass();
+    expect(await stand()).toEqual(before);
+  });
+
 test('until the answer comes the members of the letter before are not lit, and each marks what it can', async ({
   page,
   swarms: { platform },

@@ -38,6 +38,7 @@
     kept: string | null;
     /** The reply to it is being written: there the text stands in its field. */
     isTouched: boolean;
+    isPhone: boolean;
     newPost: string;
     search: Search;
     hits: Hits;
@@ -51,6 +52,7 @@
     open,
     kept,
     isTouched,
+    isPhone,
     newPost,
     search,
     hits: found,
@@ -166,7 +168,7 @@
   {beside}
   corner={hasCorner ? fresh : undefined}
   isSearch={words !== ''}
-  isAlone={words !== '' && (Boolean(found.stands?.apart) || found.isOffline)}
+  isAlone={!found.keepsLine}
   places={common.places}
   place={isBest ? BEST_PLACE : placeOf(words)}
   {open}
@@ -221,7 +223,12 @@
 
 {#snippet rows()}
   {#if words}
-    <Found hits={found} swarm={null} isAtHead={search.isAtHead} rows={results} />
+    <Found
+      hits={found}
+      swarm={null}
+      isHeadless={search.isAtHead || (isPhone && found.keepsLine)}
+      rows={results}
+    />
   {:else}
     {#if groups?.calls.length}
       <h2>For you</h2>

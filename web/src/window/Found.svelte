@@ -15,12 +15,12 @@
     hits: Hits;
     /** The open swarm. Null where all of hers are. */
     swarm: string | null;
-    /** The field stands in the place of the head, so the head stands here. */
-    isAtHead: boolean;
+    /** No head above the rows says her word, or the one that is nowhere. */
+    isHeadless: boolean;
     /** `isOld`: for the letters before, and the field does not lead there. */
     rows: Snippet<[some: readonly PlacedRow[], searched: string, isOld: boolean]>;
   };
-  let { hits, swarm, isAtHead, rows }: Props = $props();
+  let { hits, swarm, isHeadless, rows }: Props = $props();
 
   const NUMBERS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
   const countOf = ({ length }: readonly string[]) =>
@@ -103,7 +103,8 @@
   {/if}
   {@render found(places, members)}
   {#if apart}
-    {#if isAtHead && apart.head !== words}<h2>{apart.head}</h2>{/if}
+    <!-- Below a row the sentence alone would be about the row. -->
+    {#if isHeadless && (hasRows || apart.head !== words)}<h2 class="word">{apart.head}</h2>{/if}
     <p role="status">
       {#if missing.length && !hasRows}
         <span>{apart.line},</span> <span>but {missing[0]}</span>
@@ -130,6 +131,12 @@
 {/if}
 
 <style>
+  .word {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   /* The second half stands whole on the next line if it has no room. */
   p > span {
     display: inline-block;

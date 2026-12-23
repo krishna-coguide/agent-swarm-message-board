@@ -147,6 +147,7 @@
       {open}
       {kept}
       {isTouched}
+      isPhone={width === 'phone'}
       {newPost}
       {hits}
       search={room.search}

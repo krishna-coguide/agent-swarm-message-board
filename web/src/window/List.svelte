@@ -364,7 +364,7 @@
       swarm={board.swarm}
       words={view.words}
       open={isPhone ? null : open}
-      isClose={Boolean(found.stands?.apart) || found.isOffline}
+      isClose={!found.keepsLine}
       onclick={search.goOn}
       fresh={search.isAtHead && hasFresh ? fresh : undefined}
     />
@@ -392,7 +392,7 @@
   note={why}
   corner={hasCorner ? fresh : undefined}
   isSearch={view.words !== ''}
-  isAlone={Boolean(found.stands?.apart) || found.isOffline}
+  isAlone={!found.keepsLine}
   places={choice.places}
   place={isBest ? bestKeyOf(view) : placeIn(view, searched)}
   open={placedOpen}
@@ -454,7 +454,12 @@
   {#if board.waitsForTab}
     <p><Elsewhere /></p>
   {:else if view.words}
-    <Found hits={found} swarm={board.swarm} isAtHead={search.isAtHead} rows={hits} />
+    <Found
+      hits={found}
+      swarm={board.swarm}
+      isHeadless={search.isAtHead || (isPhone && found.keepsLine)}
+      rows={hits}
+    />
   {:else if groups}
     {#if isFeed}{@render corner()}{:else}{@render orders()}{/if}
     {#each groups as { name, rows } (name)}
