@@ -141,7 +141,7 @@ export class Shaping {
   /** What her last press has led to. Somebody can have made room meanwhile, or left the name free. */
   private readonly led = $derived.by(() => {
     const { last, noRoom, around } = this;
-    if (last?.outcome.type === 'full' && noRoom === null) return null;
+    if (last?.outcome.type === 'full' && (noRoom ?? 0) < last.outcome.named) return null;
     if (last?.outcome.type === 'taken' && !around.feeds.has(last.pressed.name)) return null;
     return last;
   });

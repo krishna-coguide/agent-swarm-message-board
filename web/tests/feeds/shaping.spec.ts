@@ -382,22 +382,28 @@ test('twenty from the terminal: two have to end before she can keep hers', async
   await sentence.shows({ line: 'feed-2 has ended. The posts stay.', button: 'keeps' });
 });
 
-test('it does not come back for want of room: the line says so until there is some', async ({
-  sentence,
-}) => {
-  await sentence.open('ab', 'morning');
-  await sentence.does((shaped) => (shaped.feeds = new Map()));
-  await sentence.does(({ shaping }) => void shaping.bringBack('morning'));
-  await sentence.does((shaped, x) => {
-    shaped.feeds = new Map(Array.from({ length: 19 }, (_, at) => [`feed-${at}`, x]));
-    shaped.answer({ type: 'full', named: 19 });
-  }, about('x'));
-  await expect.poll(async () => (await sentence.seen()).line).toContain('there is no room');
-  await sentence.does((shaped) => {
-    shaped.feeds = new Map([...shaped.feeds].slice(1));
+for (const named of [19, 20])
+  test(`it does not come back beside ${named}: the line says so until one has ended`, async ({
+    sentence,
+  }) => {
+    await sentence.open('ab', 'morning');
+    await sentence.does((shaped) => (shaped.feeds = new Map()));
+    await sentence.does(({ shaping }) => void shaping.bringBack('morning'));
+    await sentence.does(
+      (shaped, { named, x }) => {
+        shaped.feeds = new Map(Array.from({ length: named }, (_, at) => [`feed-${at}`, x]));
+        shaped.answer({ type: 'full', named });
+      },
+      { named, x: about('x') },
+    );
+    await expect
+      .poll(async () => (await sentence.seen()).line)
+      .toContain(`You have ${named} feeds`);
+    await sentence.does((shaped) => {
+      shaped.feeds = new Map([...shaped.feeds].slice(1));
+    });
+    await sentence.shows({ line: 'morning has ended. The posts stay.', button: 'bringsBack' });
   });
-  await sentence.shows({ line: 'morning has ended. The posts stay.', button: 'bringsBack' });
-});
 
 test('what was said of a press goes when she does the next thing, not when she points', async ({
   sentence,
