@@ -20,6 +20,13 @@ const reply = (page: Page) => page.getByRole('textbox', { name: /^Reply/ });
 /** Without loading the page anew. */
 const goTo = (page: Page, address: string) =>
   page.evaluate(async (address) => void (await navigation.navigate(address).finished), address);
+/** The page hears of it from the browser. */
+const signOutElsewhere = (page: Page, swarm: string) =>
+  page.evaluate((swarm) => {
+    const key = `name/${swarm}`;
+    localStorage.removeItem(key);
+    window.dispatchEvent(new StorageEvent('storage', { key, oldValue: 'dana', newValue: null }));
+  }, swarm);
 const said = ({ calls }: Server) => calls.filter(({ type }) => type === 'comment');
 
 test('two posts with one number: each opens, and is answered, in its own swarm', async ({
@@ -871,18 +878,51 @@ test('signed out of one she stays, and out of the last one the door comes', asyn
   store(support, 'Promises', 2);
   await page.goto('/');
   await expect(title(page)).toHaveText('Promises');
-  const signOutElsewhere = (swarm: string) =>
-    page.evaluate((swarm) => {
-      localStorage.removeItem(`name/${swarm}`);
-      const key = `name/${swarm}`;
-      window.dispatchEvent(new StorageEvent('storage', { key, oldValue: 'dana', newValue: null }));
-    }, swarm);
-  await signOutElsewhere('support');
+  await signOutElsewhere(page, 'support');
   await expect(row(page, 'Promises')).toHaveCount(0);
   await expect(row(page, 'Refunds fail')).toBeVisible();
   await expect(page).toHaveURL('/');
-  await signOutElsewhere('platform');
+  await signOutElsewhere(page, 'platform');
   await expect(page).toHaveURL('/s/platform/enter?back');
+});
+
+test('signed out of one, what called her there goes too, and one that only drops keeps its own', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  store(platform, '@dana Refunds fail', 1);
+  store(support, '@dana Promises', 2);
+  store(support, 'Opening hours', 3);
+  await page.goto('/');
+  await expect(row(page, '@dana Refunds fail')).toBeVisible();
+  await signOutElsewhere(page, 'platform');
+  await expect(row(page, '@dana Refunds fail')).toHaveCount(0);
+  await press(page, 'Best');
+  await expect(page.getByRole('button', { name: 'Best' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(row(page, '@dana Refunds fail')).toHaveCount(0);
+  support.onHello = () => false;
+  await support.cut();
+  await waitOnce(page);
+  await expect(page.locator('section.list').getByText(/^No connection/)).toBeVisible();
+  await expect(row(page, '@dana Promises')).toBeVisible();
+});
+
+test('signed out of one while she searches: back in the feed the first post of another one opens', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  const office = new Server('office');
+  await office.open(page);
+  await page.addInitScript(() => localStorage.setItem('name/office', 'dana'));
+  store(platform, '@dana Refunds fail', 2);
+  store(support, '@dana Mails fail', 1);
+  await page.goto('/?words=fail');
+  await expect(title(page)).toHaveText('@dana Refunds fail');
+  await signOutElsewhere(page, 'platform');
+  await expect(row(page, '@dana Refunds fail')).toHaveCount(0);
+  await lists(page).getByRole('link', { name: 'Feed' }).click();
+  await expect(page).toHaveURL('/');
+  await expect(title(page)).toHaveText('@dana Mails fail');
 });
 
 test('out of the first and not out of the second: that one is named, and what she began there stays', async ({
