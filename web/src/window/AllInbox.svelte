@@ -77,6 +77,11 @@
     () => isEmpty,
   );
   const unheard = $derived(standing.rowsBeside(offlineSince !== null || together.isTooOld));
+  /** From its second day on such a row stands below what is new, if anything is. */
+  const below = $derived(
+    groups?.length && groups[0]?.name !== 'Earlier' ? unheard.filter(({ isOld }) => isOld) : [],
+  );
+  const above = $derived(unheard.filter((one) => !below.includes(one)));
   const isShown = $derived.by(() => {
     if (isEmpty && !unheard.length) return !isAwaited(together, { type: 'inbox' });
     return isLoaded || isUnheard(together);
@@ -114,9 +119,9 @@
 
 {#snippet late()}<Late boards={together.boards} {open} {isCommon} />{/snippet}
 
-{#snippet rows()}
-  <!-- It is no call: it has no heading and counts in no number. -->
-  {#each unheard as one (one.swarm)}
+<!-- It is no call: it has no heading and counts in no number. -->
+{#snippet why(some: typeof unheard)}
+  {#each some as one (one.swarm)}
     <Unheard
       {one}
       href={keptOf(one.swarm)}
@@ -124,6 +129,10 @@
       signOut={signOutFrom(one.swarm)}
     />
   {/each}
+{/snippet}
+
+{#snippet rows()}
+  {@render why(above)}
   {#each groups ?? [] as { name, rows } (name)}
     {#if name}<h2>{name}</h2>{/if}
     <PlacedRows
@@ -136,6 +145,7 @@
       {textsOf}
       isUnread={(one) => list.isNew(one)}
     />
+    {#if name !== 'Earlier'}{@render why(below)}{/if}
   {:else}
     {#if isNeverCalled(together)}<p>Nobody has named you or answered you yet</p>{/if}
   {/each}
