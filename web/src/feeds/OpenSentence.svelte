@@ -3,7 +3,6 @@
 
 <script lang="ts">
   import { type Snippet, untrack } from 'svelte';
-  import { notAtOnce } from '../parts/double';
   import Shelf from '../window/Shelf.svelte';
   import Choosing from './Choosing.svelte';
   import Head from './Head.svelte';
@@ -118,7 +117,6 @@
   {:else if living}
     {@render living()}
   {:else}
-    <!-- The second click of a double one on a name would open the post that has come there. -->
-    <div {@attach shaping.done?.type === 'added' && notAtOnce}>{@render children()}</div>
+    {@render children()}
   {/if}
 </Shelf>
