@@ -3,6 +3,7 @@
 
 import { expect, type Page } from '@playwright/test';
 import { press, test } from '../board/swarms';
+import { expectCopied } from './copied';
 
 const says = (page: Page) => page.getByRole('status').first();
 const kept = (page: Page) =>
@@ -14,8 +15,7 @@ async function open(page: Page): Promise<void> {
   await page.goto('/unheard/?door');
 }
 
-test.beforeEach(async ({ page, context, swarms: { support } }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+test.beforeEach(async ({ page, swarms: { support } }) => {
   await page.route('**/sign-out', (route) => route.fulfill({ status: 204 }));
   support.refusal = { code: 'swarm_closed' };
 });
@@ -47,9 +47,7 @@ test('the last swarm is closed: all she began stands at its door, and one press 
   ]);
   await press(page, 'Copy your words');
   await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-    'Night shift\nWho comes? \n\n\nI can call them',
-  );
+  await expectCopied(page, 'Night shift\nWho comes? \n\n\nI can call them');
   await expect(page.getByText('Signing out clears what you have not posted.')).toHaveCount(1);
   await press(page, 'Sign out of support');
   await expect(page.getByText('Signing out clears what you have not posted.')).toHaveCount(1);

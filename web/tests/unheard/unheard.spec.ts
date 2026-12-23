@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { expect, type Page } from '@playwright/test';
 import type { Server } from '../board/server';
 import { post, press, T, test, waitOnce } from '../board/swarms';
+import { expectCopied } from './copied';
 
 const feed = (page: Page) => page.getByRole('region', { name: 'Feed' });
 const room = (page: Page) => page.getByRole('region', { name: 'Open post' });
@@ -71,16 +72,10 @@ async function refuse(page: Page, support: Server): Promise<void> {
     );
   await expect.poll(isRefused).toBe(true);
 }
-/** What is in the clipboard then. */
-const copied = async (page: Page, act: () => Promise<void>) => {
-  await act();
-  return page.evaluate(() => navigator.clipboard.readText());
-};
 const kept = (page: Page) =>
   page.evaluate(() => Object.keys(localStorage).filter((key) => key.includes('/draft/')));
 
-test.beforeEach(async ({ page, context, swarms: { platform, support } }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+test.beforeEach(async ({ page, swarms: { platform, support } }) => {
   await page.route('**/sign-out', (route) => route.fulfill({ status: 204 }));
   post(platform, 'heron', 'Refunds fail', T);
   post(support, 'mail-desk', 'Promises', T + 10);
@@ -148,7 +143,8 @@ test('closed: her words stand there whole, and are copied letter for letter', as
   const texts = room(page).getByRole('article');
   await expect(texts).toHaveText([/Reply.*I can call the hotel/s, /New post.*Hours.*One . two/s]);
   const button = texts.nth(1).getByRole('button', { name: 'Copy' });
-  expect(await copied(page, () => button.click())).toBe(`Hours\n${TYPED}`);
+  await button.click();
+  await expectCopied(page, `Hours\n${TYPED}`);
   await expect(texts.nth(1).getByRole('button')).toHaveText('Copied');
 });
 
@@ -237,6 +233,7 @@ test('a file of a post without a swarm that only this one has: the question in t
 for (const isSent of [false, true])
   test(`a file of ${isSent ? 'a refused post' : 'a draft'} is saved as it is; once it was changed on the disk that is said, and closing asks no more`, async ({
     page,
+    browserName,
     swarms: { support },
   }) => {
     const path = join(mkdtempSync(join(tmpdir(), 'qualm-')), 'october.html');
@@ -258,10 +255,15 @@ for (const isSent of [false, true])
     expect(readFileSync(await saved.path(), 'utf8')).toBe(BYTES);
     expect(page.context().pages()).toHaveLength(1);
     expect(await page.evaluate(() => window.together.unkept)).toBe('file');
+    // It reads the file as it is now.
+    if (browserName === 'firefox') return;
     writeFileSync(path, `${BYTES}<p>More`);
-    await save.click();
     const says = room(page).getByText('october.html was changed or moved on your computer.');
-    await expect(says).toBeVisible();
+    // WebKit still reads one that was changed within the same second.
+    await expect(async () => {
+      if (await save.isVisible()) await save.click();
+      await expect(says).toBeVisible({ timeout: 500 });
+    }).toPass();
     await expect(save).toHaveCount(0);
     expect(await page.evaluate(() => window.together.unkept)).toBeNull();
     await page.evaluate(() => (location.hash = ''));
