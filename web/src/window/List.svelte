@@ -106,15 +106,16 @@
   // and Best, what is new goes down only if a part of the name would break otherwise, and that line
   // is there also before something new is. On the phone, where New post stands at the bottom, the
   // word of Follow goes before anything else. Each with the gap before it; "Following" also while she
-  // does not follow, or a press on it would move the others.
+  // does not follow, or a press on it would move the others. How many are new changes nothing but the
+  // word of what is new: room is kept for few with it, and without it for the widest, "200+".
+  // With the word it takes 68 and 7.3 for each digit.
   const FOLLOW_PX = 100;
   const BELL_PX = 39;
   const newPostPx = $derived(isPhone ? 0 : 112);
   const signPx = $derived(isPhone ? 0 : 37);
   const morePx = $derived(isPhone ? 8 : 0);
-  const arrowPx = $derived(56 + morePx);
+  const arrowPx = $derived(70 + morePx);
   const newPx = $derived(80 + morePx);
-  const freshPx = $derived(list.waiting === 'many' ? 92 + morePx : newPx);
   let roomWidth = $state(0);
   let nameWidth = $state(0);
   let brokenWidth = $state(0);
@@ -124,7 +125,7 @@
   );
   const canBreak = $derived(view.source.type === 'topic' && hyphensIn(view.source.name).length > 0);
   const isFreshBelow = $derived.by(() => {
-    if (hasOrders) return left < newPostPx + freshPx;
+    if (hasOrders) return left < newPostPx + newPx;
     if (left === Infinity || isPhone) return false;
     const partWidth = canBreak ? brokenWidth : nameWidth;
     return roomWidth - partWidth - BELL_PX < signPx + arrowPx;
@@ -149,7 +150,13 @@
     left === Infinity ? left : roomWidth - (isBroken ? brokenWidth : nameWidth),
   );
   const hasWord = $derived(beyond - FOLLOW_PX >= (isPhone ? newPx : needed));
-  const isFreshShort = $derived(isFreshKept && !hasWord && beyond - BELL_PX < needed);
+  const freshRoom = $derived(
+    beyond - (hasWord ? FOLLOW_PX : BELL_PX) - (isSign ? signPx : newPostPx),
+  );
+  const isFreshShort = $derived.by(() => {
+    const { length } = list.waiting === 'many' ? '200+' : `${list.waiting}`;
+    return !isFreshBelow && freshRoom < 68 + morePx + length * 7.3;
+  });
 
   /** The hyphen nearest to the middle. Only a name without one that is longer than the head breaks in
    * the middle itself, and on the phone it ends in dots. */
@@ -374,7 +381,7 @@
 
 {#snippet fresh()}
   {#if groups && list.waiting && board.offlineSince === null}
-    <Fresh waiting={list.waiting} {letIn} isShort={isFreshShort} />
+    <Fresh waiting={list.waiting} {letIn} isShort={isFreshShort} isRoomy={freshRoom >= newPx} />
   {/if}
 {/snippet}
 

@@ -10,13 +10,21 @@
     letIn: () => void;
     /** Only the arrow and the number. */
     isShort?: boolean;
+    /** There was room for the word with fewer, and without it the button stays about as wide: a hand
+     * may be on its way there. */
+    isRoomy?: boolean;
   };
-  let { waiting, letIn, isShort = false }: Props = $props();
+  let { waiting, letIn, isShort = false, isRoomy = false }: Props = $props();
 
   const count = $derived(waiting === 'many' ? '200+' : waiting);
 </script>
 
-<button class="fresh" data-key="n" aria-label="{count} new" onclick={letIn}>
+<button
+  class={{ fresh: true, wide: isShort && isRoomy }}
+  data-key="n"
+  aria-label="{count} new"
+  onclick={letIn}
+>
   <Icon name="send" size={14} />{count}{isShort ? '' : ' new'}
 </button>
 
@@ -36,6 +44,11 @@
     font-weight: 550;
   }
 
+  .wide {
+    justify-content: center;
+    min-width: 74px;
+  }
+
   .fresh:hover {
     background: var(--edge-strong);
   }
@@ -48,5 +61,9 @@
     height: 34px;
     padding: 0 14px 0 10px;
     border-radius: 17px;
+  }
+
+  :global([data-width='phone']) .wide {
+    min-width: 82px;
   }
 </style>
