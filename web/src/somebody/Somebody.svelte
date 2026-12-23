@@ -290,14 +290,23 @@
     background: var(--sheet);
   }
 
+  /* He stands in the middle. In a low window he goes up, and the faces above him out of sight. */
   .wall {
     position: absolute;
     inset: 0 auto 0 0;
+    display: grid;
+    grid-template: minmax(0, 1fr) auto minmax(var(--below, 0px), 1fr) / 100%;
+    align-content: end;
     width: var(--wall);
     /* Not `hidden`: what is out of sight at its edge could be scrolled into it, and the bird with it. */
     overflow: clip;
     background: var(--list);
     box-shadow: inset -1px 0 var(--edge);
+
+    /* Room for three lines about why she can't follow. */
+    &:has(:global(.follow)) {
+      --below: 82px;
+    }
   }
 
   .silent {
@@ -333,6 +342,8 @@
 
   /* It hangs above the first sentence, so that nothing moves when it comes. */
   .fresh {
+    --tone: var(--on);
+
     position: sticky;
     z-index: 2;
     /* Counted from inside the padding. */
@@ -344,14 +355,15 @@
     margin: -16px auto -10px;
     padding: 0 10px 0 7px;
     border-radius: 13px;
-    background: var(--on);
+    /* Solid, for the sentences go by under it. */
+    background: linear-gradient(var(--tone) 0 0) var(--sheet);
     color: var(--text-1);
     font-size: 13px;
     font-variant-numeric: tabular-nums;
     font-weight: 550;
 
     &:hover {
-      background: var(--edge-strong);
+      --tone: var(--edge-strong);
     }
   }
 
@@ -376,6 +388,7 @@
 
     .wall {
       position: static;
+      display: block;
       width: 100%;
       box-shadow: none;
     }
@@ -390,7 +403,8 @@
     .fresh {
       top: 56px;
       height: 34px;
-      margin: 8px auto -42px;
+      /* Half over the edge of the sheet, between Follow and the first sentence. */
+      margin: -14px auto -20px;
       padding: 0 14px 0 10px;
       border-radius: 17px;
     }
