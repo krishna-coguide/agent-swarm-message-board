@@ -376,6 +376,86 @@ for (const how of ['begun', 'sent, and the swarm is full'])
     await expect.poll(kept).toBe(false);
   });
 
+/** The first one is asked, and answers only when it is let go. Gives back which were asked. */
+async function holdFirst(page: Page) {
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  const outs: string[] = [];
+  await page.route('**/sign-out', async (route) => {
+    outs.push(new URL(route.request().url()).pathname);
+    const status = (await promise) ? 204 : 502;
+    await route.fulfill({ status });
+  });
+  return { outs, answer: resolve };
+}
+const answer = (page: Page) => page.getByRole('button', { name: 'Sign out', exact: true });
+const keeps = (page: Page) =>
+  page.evaluate(() => Object.values(localStorage).join().includes('I can call them'));
+
+async function signOutOfBoth(page: Page, outs: string[]): Promise<void> {
+  await page.goto('/s/support/?item=1');
+  await reply(page).fill('I can call them');
+  await goTo(page, '/');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Sign out of both' }).click();
+  await answer(page).click();
+  await expect.poll(() => outs).toEqual(['/s/platform/sign-out']);
+}
+
+const closes = {
+  Stay: (page: Page) => page.getByRole('button', { name: 'Stay' }).click(),
+  Escape: (page: Page) => page.keyboard.press('Escape'),
+  'the menu closed': (page: Page) => page.getByRole('button', { name: 'Settings' }).click(),
+};
+for (const [how, close] of Object.entries(closes))
+  test(`${how} while the first swarm answers: the second one stays, with what she has begun there`, async ({
+    page,
+  }) => {
+    const first = await holdFirst(page);
+    await signOutOfBoth(page, first.outs);
+    await close(page);
+    await expect(answer(page)).toBeHidden();
+    first.answer(true);
+    await expect(lists(page).getByRole('link', { name: 'platform' })).toHaveCount(0);
+    expect(await keeps(page)).toBe(true);
+    // Whatever had gone on would have asked by now, and this goes last.
+    await page
+      .getByRole('link', { name: /in support/ })
+      .first()
+      .click();
+    await expect(title(page)).toHaveText(/in support$/);
+    expect(first.outs).toHaveLength(1);
+  });
+
+test('Stay, and the first swarm does not answer: nothing opens again', async ({ page }) => {
+  const first = await holdFirst(page);
+  await signOutOfBoth(page, first.outs);
+  await page.getByRole('button', { name: 'Stay' }).click();
+  const response = page.waitForResponse('**/sign-out');
+  first.answer(false);
+  await (await response).finished();
+  // The page has heard it by then.
+  await page.evaluate(() => {});
+  await expect(page.getByRole('button', { name: 'Sign out of both' })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('Stay, and asked anew while the first swarm answers: only her next press signs out', async ({
+  page,
+}) => {
+  const first = await holdFirst(page);
+  await signOutOfBoth(page, first.outs);
+  await page.getByRole('button', { name: 'Stay' }).click();
+  await page.getByRole('button', { name: 'Sign out of both' }).click();
+  await expect(answer(page)).toBeVisible();
+  first.answer(true);
+  await expect(page.getByText('You need your password to return as dana.')).toBeVisible();
+  expect(first.outs).toHaveLength(1);
+  expect(await keeps(page)).toBe(true);
+  await answer(page).click();
+  await expect.poll(() => keeps(page)).toBe(false);
+  expect(first.outs).toEqual(['/s/platform/sign-out', '/s/support/sign-out']);
+});
+
 test('another tab begins something in the second swarm while the first answers: the second stays, and says so', async ({
   page,
   swarms: { platform, support },
@@ -408,6 +488,23 @@ test('another tab begins something in the second swarm while the first answers: 
   expect(await kept()).toBe(true);
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect.poll(kept).toBe(false);
+});
+
+test('Stay, asked anew and pressed while the first swarm answers: her press counts, and only it goes on', async ({
+  page,
+}) => {
+  const first = await holdFirst(page);
+  await signOutOfBoth(page, first.outs);
+  await page.getByRole('button', { name: 'Stay' }).click();
+  await page.getByRole('button', { name: 'Sign out of both' }).click();
+  await answer(page).click();
+  await expect.poll(() => first.outs).toHaveLength(2);
+  first.answer(true);
+  await expect.poll(() => keeps(page)).toBe(false);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  // The press before it would have asked support as well.
+  const [platform, support] = ['/s/platform/sign-out', '/s/support/sign-out'];
+  expect(first.outs).toEqual([platform, platform, support]);
 });
 
 test('in one a post may not have arrived, in the other one is begun: both are said before they go', async ({

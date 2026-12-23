@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import Icon from '../parts/Icon.svelte';
   import { allOf, clearedBy, type SigningOut, without } from '../signOut';
   import Question from './Question.svelte';
@@ -20,9 +20,11 @@
   const inWords = new Intl.ListFormat('en-GB');
 
   let stage = $state<'row' | 'asked' | 'dropped'>('row');
-  /** A sentence each, as they stand there. Empty if nothing would be lost. */
+  /** A sentence each, as they stand there. Empty if nothing would be lost. Another list with each
+   * question. */
   let losses = $state.raw<string[]>([]);
-  let isLeaving = false;
+  /** The question that she has answered with Sign out. */
+  let answered: string[] | null = null;
   let row = $state<HTMLButtonElement>();
 
   const all = $derived(signOut.swarms.length > 1 ? allOf(signOut.swarms.length) : null);
@@ -43,6 +45,7 @@
   }
 
   async function stay(): Promise<void> {
+    answered = null;
     stage = 'row';
     await tick();
     row?.focus();
@@ -56,23 +59,28 @@
     void stay();
   }
 
-  /** One after the other: whatever the server has not answered stays, and is named. */
+  // It is closed with what it stands in, and then nobody can say Stay any more.
+  onDestroy(() => (answered = null));
+
+  /** One after the other: whatever the server has not answered stays, and is named. Once the question
+   * is closed no other one goes. */
   async function leave(): Promise<void> {
-    if (isLeaving) return;
-    isLeaving = true;
+    if (answered === losses) return;
+    const question = (answered = losses);
     for (const swarm of [...signOut.swarms]) {
       // Another tab can have kept something since. Nothing goes that does not stand here.
       const now = losing();
       if (now.some((loss) => !losses.includes(loss))) {
         losses = now;
-        break;
+        return;
       }
-      if (await signOut.out(swarm)) continue;
+      const isOut = await signOut.out(swarm);
+      if (answered !== question) return;
+      if (isOut) continue;
       stage = 'dropped';
       losses = [];
-      break;
+      return;
     }
-    isLeaving = false;
   }
 </script>
 
