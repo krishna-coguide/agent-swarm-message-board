@@ -152,17 +152,16 @@ export class Anywhere implements Shelf, Moving {
     return this.all([...swarms(), left]).filter(goesWith([left]));
   }
 
-  /** The files, in every text of hers that stays, that only the servers of these swarms have. `bare`:
-   * those on view that this page has no bytes of. Of another text it never has any, nor of the
-   * `returning` ones that come here from these swarms. */
+  /** The files, in every text of hers that stays, that only the servers of these swarms have. Not
+   * those that this page `has`. Of the `returning` ones, that come here from these swarms, it has none. */
   onlyIn(
     leaving: readonly string[],
-    bare: readonly string[],
+    has: (id: string, name: string) => boolean,
     returning: readonly Letter[],
   ): string[] {
     const files = this.all().flatMap(({ id, names, text, homes }) =>
       (names.every(({ swarm }) => leaving.includes(swarm)) ? [] : text.files)
-        .filter(({ name }) => id !== this.id || bare.includes(name))
+        .filter(({ name }) => !has(id, name))
         .filter(({ file }) => {
           const known = hereOf(homes, file);
           return known.length > 0 && known.every((home) => leaving.includes(home));
@@ -184,6 +183,10 @@ export class Anywhere implements Shelf, Moving {
   }
 
   // Of its files.
+
+  placeOf(id: string): Remembered | null | undefined {
+    return this.all().find((found) => found.id === id)?.place;
+  }
 
   begin(): () => boolean {
     const names = swarms();
@@ -307,6 +310,8 @@ export class LivePlaceless extends LiveDraft implements Placeless {
   constructor(
     private readonly anywhere: Anywhere,
     arrived: () => void,
+    /** By her own hand, and from then on it is another one. */
+    private readonly emptied: () => void,
   ) {
     super(anywhere, arrived);
   }
@@ -358,6 +363,8 @@ export class LivePlaceless extends LiveDraft implements Placeless {
     const { topics = this.topics, new_topics = this.new_topics } = change;
     const isPlaced = this.place !== null && topics.length + new_topics.length > 0;
     if (!isPlaced) this.anywhere.place = null;
+    const { id } = this;
     super.write(isPlaced ? change : { ...change, topics: [], new_topics: [], about: null });
+    if (id !== this.id) this.emptied();
   }
 }
