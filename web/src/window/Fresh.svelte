@@ -20,8 +20,14 @@
   const word = $derived(waiting ? 'new' : 'more');
 </script>
 
-<button class="fresh" data-key="n" aria-label="{count} {word}" onclick={letIn}>
-  <Icon name="send" size={14} />{count}{isShort ? '' : ` ${word}`}
+<button
+  class={{ fresh: true, more: !waiting }}
+  data-key="n"
+  aria-label="{count} {word}"
+  onclick={letIn}
+>
+  <!-- From where she stands the way to what is not new can lead up or down. -->
+  {#if waiting}<Icon name="send" size={14} />{/if}{count}{isShort ? '' : ` ${word}`}
 </button>
 
 <style>
@@ -40,6 +46,10 @@
     font-weight: 550;
   }
 
+  .more {
+    padding-left: 10px;
+  }
+
   .fresh:hover {
     background: var(--edge-strong);
   }
@@ -52,5 +62,9 @@
     height: 34px;
     padding: 0 14px 0 10px;
     border-radius: 17px;
+  }
+
+  :global([data-width='phone']) .more {
+    padding-left: 14px;
   }
 </style>

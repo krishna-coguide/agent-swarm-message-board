@@ -422,11 +422,17 @@ test('of what a late swarm brings, the unread waits and stands nowhere, and what
   await expect(list(page).getByRole('button', { name: / (new|more)$/ })).toBeHidden();
 });
 
-for (const press of ['the button', 'n'])
-  test(`a late swarm brings only what she has read, and most of it belongs further up: ${press} brings it`, async ({
+// The first of what comes in is out of sight, or it would stand behind the line at the foot, or is seen.
+for (const [press, from, height, leads] of [
+  ['n', 'the top', 720, true],
+  ['the button', 'the far end', 720, true],
+  ['the button', 'the far end', 800, false],
+] as const)
+  test(`a late swarm brings only what she has read, and most of it belongs further up: ${press} brings it, from ${from}, ${height} high`, async ({
     page,
     swarms: { platform, support },
   }) => {
+    await page.setViewportSize({ width: 1280, height });
     for (let at = 1; at < 20; at += 1) call(platform, 'heron', `the plan ${at}`, 2 * at);
     for (let at = 0; at < 33; at += 1) call(support, 'moss', `long read ${at}`, at && at + 6);
     support.store('dana', null, 'Hers', ['talk'], T + 100);
@@ -437,10 +443,18 @@ for (const press of ['the button', 'n'])
     await expect(rows(page)).toHaveCount(20);
     await expect(headings(page)).toHaveText(['New', 'Earlier']);
     await expect(inSide(page)).toHaveAccessibleName('Inbox, 19 new');
+    const box = list(page).locator('.rows');
+    if (from === 'the top') await scrollTo(box, 0);
+    const before = await box.evaluate(({ scrollTop }) => scrollTop);
     if (press === 'n') await page.keyboard.press('n');
     else await more.click();
     await expect(more).toBeHidden();
-    await expect(rows(page).first()).toBeInViewport();
+    await expect(rows(page).filter({ hasText: 'long read 32' })).toBeInViewport({ ratio: 1 });
+    const topOf = (heading: Element) =>
+      heading.getBoundingClientRect().top -
+      (heading.parentElement?.getBoundingClientRect().top ?? 0);
+    if (leads) expect(Math.round(await headings(page).last().evaluate(topOf))).toBe(0);
+    else expect(await box.evaluate(({ scrollTop }) => scrollTop)).toBe(before);
     await rows(page).last().scrollIntoViewIfNeeded();
     await expect(rows(page)).toHaveCount(52);
     await expect(list(page).locator('h2:text("Earlier") ~ a')).toHaveCount(33);
@@ -448,7 +462,25 @@ for (const press of ['the button', 'n'])
     await expect(inSide(page)).toHaveAccessibleName('Inbox, 19 new');
     // Nothing of it is new, and nothing opens by itself.
     await expect(title(page)).toHaveText('@dana the plan 19');
+    await page.keyboard.press('j');
+    await expect(title(page)).toHaveText('@dana long read 32');
   });
+
+test('by the side she comes for what is new: the list stands at its top, and `j` leads to the next new one', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  call(platform, 'heron', 'the plan', 20);
+  call(platform, 'heron', 'the other one', 19);
+  call(support, 'moss', 'long read', 30);
+  support.store('dana', null, 'Hers', ['talk'], T + 100);
+  await openBefore(page, support, [/the plan/, /the other one/]);
+  await expect(list(page).getByRole('button', { name: '1 more' })).toBeVisible();
+  await inSide(page).click();
+  await expect(rows(page)).toHaveText([/the plan/, /the other one/, /long read/]);
+  await page.keyboard.press('j');
+  await expect(title(page)).toHaveText('@dana the other one');
+});
 
 test('what waits has been read in another tab: it waits all the same, and of more than 200 nobody says how many', async ({
   page,
