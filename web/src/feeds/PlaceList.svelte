@@ -99,7 +99,8 @@
   /** With one swarm the page says it everywhere else. */
   const among = $derived(isFollowing && swarms.length > 1 ? { swarm: board.swarm, swarms } : null);
   // Decided once every swarm that is heard has said which feeds she has there: one that is made while she
-  // reads would move the rows under her eyes.
+  // reads would move the rows under her eyes. It remembers that itself, as `first` in Place does: a swarm
+  // she enters meanwhile has not said it yet, and what is told would go and come back.
   let isTold = false;
   let told: string | null = null;
   const twin = $derived.by(() => {
