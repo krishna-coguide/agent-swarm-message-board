@@ -413,8 +413,9 @@
   }
 
   :global([data-width='phone']) {
-    /* Only what is new is left of it. */
-    .finding:not(.alone) header {
+    /* Only what is new is left of it, also while the field above it is empty. */
+    .finding:not(.alone) header,
+    :global(.searched) header {
       display: contents;
 
       > :global(:not(.fresh)) {
@@ -423,7 +424,8 @@
     }
 
     /* In the line of "Qualm" above the field, and it stays there. */
-    .finding header > :global(.fresh) {
+    .finding header > :global(.fresh),
+    :global(.searched) header > :global(.fresh) {
       position: fixed;
       top: 10px;
       right: 10px;
@@ -484,6 +486,11 @@
 
     .rows > :global(h2) {
       padding-inline: 18px;
+    }
+
+    /* Below the field as far as below other rows. */
+    :global(.searched) .rows > :global(:is(h2, .order):is(:first-child, .corner + *)) {
+      padding-top: 8px;
     }
 
     .rows > :global(:is(.corner + :is(h2, .order), .order.low)) {

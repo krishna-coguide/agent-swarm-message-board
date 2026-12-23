@@ -66,6 +66,8 @@
     return stood;
   });
   const lit = $derived(jump?.lit ?? null);
+  /** The cross takes her words, and the field stays. */
+  const empties = $derived(!onleave && (press || isPhone));
 
   export function focus(): void {
     field?.focus();
@@ -129,7 +131,7 @@
   function send(event: SubmitEvent): void {
     // Or the page would be loaded anew.
     event.preventDefault();
-    if (list) jump?.enter();
+    if (list && words) jump?.enter();
     // Or its keyboard may stay over the list. Not tried on a phone.
     else if (isPhone) field?.blur();
   }
@@ -148,10 +150,7 @@
 <search>
   <!-- Round the field alone: a button in a form takes the caret out of a reply. -->
   <form onsubmit={send}>
-    <label
-      class={{ leavable: onleave, empties: !onleave && press, filled: words }}
-      {@attach keepsCaret}
-    >
+    <label class={{ leavable: onleave, empties, filled: words }} {@attach keepsCaret}>
       <Icon name="search" size={17} />
       <Finished typed={words} name={lit && 'name' in lit ? lit.name : null}>
         <input
@@ -174,7 +173,7 @@
       </Finished>
       {#if lit}
         <span class="sign"><Icon name="enter" size={15} /></span>
-      {:else if !(onleave || (press && words))}
+      {:else if !(onleave || (empties && words))}
         <kbd>/</kbd>
       {/if}
     </label>
@@ -183,7 +182,7 @@
     <button type="button" class="leave" aria-label="Stop searching" onclick={onleave}>
       <Icon name="close" size={14} />
     </button>
-  {:else if press && words}
+  {:else if empties && words}
     <button type="button" aria-label="Empty the search" onclick={empty}>
       <Icon name="close" size={14} />
     </button>
@@ -345,9 +344,9 @@
     }
 
     button {
-      inset: auto 8px 4px auto;
-      width: 36px;
-      height: 36px;
+      inset: auto 4px 0 auto;
+      width: 44px;
+      height: 44px;
     }
   }
 </style>
