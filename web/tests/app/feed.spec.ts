@@ -37,6 +37,19 @@ test('nothing new: the line, and at once the earlier ones, the first of them ope
   await expect(place(page).getByRole('button', { name: 'Earlier ones' })).toHaveCount(0);
 });
 
+test('as long as nobody has said what a feed holds, there is no sentence to press', async ({
+  page,
+  server,
+}) => {
+  const held = Promise.withResolvers<boolean>();
+  server.onCall = ({ type }) => (type === 'subscriptions' ? held.promise : true);
+  await page.goto(MORNING);
+  await expect(heading(page)).toBeVisible();
+  await expect(place(page).getByText('Tell me about').first()).toBeHidden();
+  held.resolve(true);
+  await expect(sentence(page)).toHaveAccessibleName('Tell me about releases.');
+});
+
 test('beside the strip the glass opens the field at the head of a list, and "Stop searching" leads back', async ({
   page,
 }) => {

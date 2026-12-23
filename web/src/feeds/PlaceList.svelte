@@ -23,6 +23,7 @@
   import { byLastHeard } from './choices';
   import EndLine from './EndLine.svelte';
   import OpenSentenceShown from './OpenSentence.svelte';
+  import { isNothing } from './parts';
   import PlaceHead, { type Stands } from './PlaceHead.svelte';
   import type { OpenSentence } from './presses.svelte';
   import type { Reading } from './reading.svelte';
@@ -137,6 +138,8 @@
   const said = $derived.by(() => {
     const made = reading.follows;
     void choice.round;
+    // Nobody has said yet what it holds.
+    if (board.feeds === null && isNothing(made)) return null;
     if (!isFollowing || !isMany(made)) return made;
     if (!isThere && board.offlineSince !== null) asTheyCame = made;
     if (asTheyCame === made) return made;
