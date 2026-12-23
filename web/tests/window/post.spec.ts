@@ -823,7 +823,7 @@ for (const [width, count] of [
       let last = 1;
       for (let at = 0; at < data.length; at += 1) {
         last = (last * 48_271) % 2_147_483_647;
-        data[at] = at % 4 === 3 ? 255 : last;
+        data[at] = at % 4 === 3 ? 255 : last % 256;
       }
       const canvas = new OffscreenCanvas(750, 1000);
       canvas.getContext('2d')?.putImageData(new ImageData(data, 750), 0, 0);
@@ -832,6 +832,8 @@ for (const [width, count] of [
         clipboardData.items.add(new File([picture], `IMG_482${one}.PNG`));
       field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true }));
     }, count);
+    const files = dana.post.getByRole('figure', { name: /^IMG_/ });
+    await expect(files.first()).toContainText(/ of \d.* MB/);
     const takeOut = dana.post.getByRole('button', { name: /^Take out/ });
     const places = () =>
       takeOut.evaluateAll((all) => all.map((one) => one.getBoundingClientRect().left));
@@ -844,7 +846,7 @@ for (const [width, count] of [
       expect(await places()).toEqual(before);
     }
     goOn();
-    await expect(dana.post.locator('.way')).toHaveCount(0);
+    await expect(files.locator('.way')).toHaveCount(0);
     expect(await places()).toEqual(before);
   });
 
