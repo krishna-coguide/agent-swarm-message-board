@@ -14,11 +14,15 @@ export type View = {
   lost?: string;
 };
 
+/** Two swarms give out the same numbers. */
+export type OpenIn = { swarm: string; item: number };
+
 export type Page =
   /** Without a swarm at `/enter`. */
   | { type: 'door'; swarm: string | null; isBack?: boolean }
-  /** `file` says which file of the open item is read in its place, from 1. */
-  | { type: 'window'; swarm: string; view: View; file?: number }
+  /** `file` says which file of the open item is read in its place, from 1. The Inbox is that of all
+   * swarms, also beside one of them: `elsewhere` is open there, in another one, or what is `kept`. */
+  | { type: 'window'; swarm: string; view: View; file?: number; elsewhere?: OpenIn; kept?: string }
   /** Every topic of the swarm. */
   | { type: 'topics'; swarm: string }
   /** `about` is the post that was open, for the topics it is on. `topic` is the one she stood in.
@@ -27,9 +31,10 @@ export type Page =
   /** All swarms together. What is open beside the list says its swarm. */
   | {
       type: 'all';
+      list: 'feed' | 'inbox';
       /** Empty if nothing is searched. */
       words: string;
-      open: { swarm: string; item: number } | null;
+      open: OpenIn | null;
       file?: number;
       /** A swarm of which no post is named: her own words in it are, if it is closed. */
       kept: string | null;
@@ -83,9 +88,16 @@ export function wayInto(url: URL, last: string | null, mine: readonly string[]):
       ? sentPostIn(swarm, sent)
       : newPostIn(swarm, open?.swarm === swarm ? open.item : null);
   }
+  const open = openIn(url);
+  const at = open?.swarm ?? keptIn(url);
+  const beside = WINDOW.exec(url.pathname)?.groups;
+  if (beside?.inbox && at !== null) {
+    if (at !== beside.swarm && mine.length > 1 && mine.includes(at)) return null;
+    const list = inboxOf(at, at, open?.item);
+    return open ? withFile(list, url) : list;
+  }
   const bare = BARE.exec(url.pathname);
   if (!bare) return null;
-  const at = openIn(url)?.swarm ?? keptIn(url);
   // One that is not hers has a door.
   if (mine.length > 1 && isAll(url) && (at === null || mine.includes(at))) return null;
   const named = url.searchParams.get('in');
@@ -97,7 +109,10 @@ export function wayInto(url: URL, last: string | null, mine: readonly string[]):
   // Alone it says nothing: each swarm has a number of its own.
   const item = isNamed ? numberIn(url, 'item') : null;
   const list = addressOf(swarm, { source, words, item });
-  if (item === null) return list;
+  return item === null ? list : withFile(list, url);
+}
+
+function withFile(list: string, url: URL): string {
   const file = numberIn(url, 'file');
   return `${list}${file ? `&file=${file}` : ''}${url.hash}`;
 }
@@ -105,9 +120,9 @@ export function wayInto(url: URL, last: string | null, mine: readonly string[]):
 /** The door for whoever has just signed out: it asks who comes back, and not for a new name. */
 export const signInAt = (swarm: string) => `/s/${swarm}/enter?back`;
 
-/** The feed of all swarms or a search through them, also with something open beside it. */
+/** The feed or the Inbox of all swarms or a search through them, also with something open beside it. */
 const isAll = (url: URL) =>
-  url.pathname === '/' && (openIn(url) || keptIn(url) || !url.searchParams.has('in'));
+  BARE.test(url.pathname) && (openIn(url) || keptIn(url) || !url.searchParams.has('in'));
 
 /** Whether that swarm is closed, only the page knows. */
 function keptIn({ searchParams }: URL): string | null {
@@ -116,7 +131,7 @@ function keptIn({ searchParams }: URL): string | null {
   return swarm !== null && IS_NAME.test(swarm) && isAlone ? swarm : null;
 }
 
-function openIn(url: URL): { swarm: string; item: number } | null {
+function openIn(url: URL): OpenIn | null {
   const [swarm, item] = [url.searchParams.get('in'), numberIn(url, 'item')];
   return swarm !== null && IS_NAME.test(swarm) && item ? { swarm, item } : null;
 }
@@ -134,14 +149,28 @@ export function besideAll(
   return `/${query.size ? `?${query}` : ''}`;
 }
 
+/** The Inbox of all swarms, beside this one or beside none. What is open says its swarm if it is not
+ * this one. */
+export function inboxOf(
+  within: string | null,
+  swarm: string | null = null,
+  item: number | null = null,
+): string {
+  const query = new URLSearchParams();
+  if (swarm && swarm !== within) query.set('in', swarm);
+  if (swarm && item) query.set('item', String(item));
+  return `${within === null ? '' : `/s/${within}`}/inbox${query.size ? `?${query}` : ''}`;
+}
+
 export function pageAt(address: URL): Page {
   const url = wholeOf(address);
   const item = numberIn(url, 'item');
   if (isAll(url)) {
     const open = openIn(url);
     const words = url.searchParams.get('words') ?? '';
+    const list = url.pathname === '/' || words ? 'feed' : 'inbox';
     const file = (open && numberIn(url, 'file')) ?? undefined;
-    return { type: 'all', words, open, file, kept: keptIn(url) };
+    return { type: 'all', list, words, open, file, kept: keptIn(url) };
   }
   if (url.pathname === NEW)
     return { type: 'newAmong', open: openIn(url), sent: url.searchParams.get('sent') };
@@ -156,15 +185,19 @@ export function pageAt(address: URL): Page {
   }
   const window = WINDOW.exec(url.pathname)?.groups;
   if (window?.swarm) {
+    const elsewhere = window.inbox ? openIn(url) : null;
+    const kept = window.inbox ? keptIn(url) : null;
     return {
       type: 'window',
       swarm: window.swarm,
       view: {
         source: sourceOf(window),
         words: url.searchParams.get('words') ?? '',
-        item,
+        item: elsewhere ? null : item,
       },
       file: (item && numberIn(url, 'file')) ?? undefined,
+      ...(elsewhere && { elsewhere }),
+      ...(kept && { kept }),
     };
   }
   const door = DOOR.exec(url.pathname);

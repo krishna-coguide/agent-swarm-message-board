@@ -4,7 +4,7 @@
 <script lang="ts">
   import type { Board, PlacedRow } from '../board/board';
   import { begunIn } from '../parts/said';
-  import { isUnread } from './choice.svelte';
+  import { isUnread as isUnreadIn } from './choice.svelte';
   import { isSame, type Placed, placedOf, postOf } from './gathered.svelte';
   import Row from './Row.svelte';
   import type { Texts } from './texts.svelte';
@@ -22,6 +22,7 @@
     round: number;
     isLead?: boolean;
     textsOf: (board: Board) => Texts | undefined;
+    isUnread?: (one: PlacedRow) => boolean;
   };
   let {
     rows,
@@ -33,6 +34,7 @@
     round,
     isLead = false,
     textsOf,
+    isUnread = ({ board, row }) => isUnreadIn(board, row),
   }: Props = $props();
 
   const openPost = $derived(postOf(open));
@@ -53,7 +55,7 @@
     {words}
     draft={isInField ? '' : begunIn(board.draft(item))}
     isOpen={isSame(place, lit)}
-    isUnread={isUnread(board, row)}
+    isUnread={isUnread(one)}
     {round}
     {isLead}
     isAgreed={false}
