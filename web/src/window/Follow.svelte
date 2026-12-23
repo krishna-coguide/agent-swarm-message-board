@@ -4,6 +4,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import type { Board } from '../board/board';
+  import { isRepeated } from '../parts/double';
   import Icon from '../parts/Icon.svelte';
   import type { Follows, Source } from '../wire';
   import FullNote from './FullNote.svelte';
@@ -68,7 +69,9 @@
   aria-label={isNamed ? undefined : `Follow ${whom}`}
   aria-pressed={isFollowed}
   disabled={board.offlineSince !== null || board.following === null}
-  onclick={press}
+  onclick={() => {
+    if (!isRepeated()) void press();
+  }}
 >
   <Icon name={isFollowed ? 'check' : 'bell'} size={look === 'word' ? 15 : 16} />
   <span class="act">

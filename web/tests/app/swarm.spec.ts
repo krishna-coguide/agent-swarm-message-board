@@ -701,7 +701,8 @@ test('signing out says when it would clear something begun, and only then', asyn
   await settings.click();
 
   await reply(page).fill('Since noon, and');
-  await settings.click();
+  // Only a test is back here within half a second, and that would be a double press.
+  await settings.press('Enter');
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(cleared).toBeVisible();
   expect(server.items).toHaveLength(21);
