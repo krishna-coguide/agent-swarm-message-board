@@ -119,7 +119,9 @@
     const { groups, lit } = placesFor(known, typed, isExact, less);
     return { groups: isOfferOutside ? inRow(groups, most) : groups, lit };
   }
-  const inRow = (groups: readonly Group[], most = stood?.most ?? counted()) => rowOf(groups, most);
+  /** What she has typed stands there whole, and the row scrolls: each of them can be the one she means. */
+  const inRow = (groups: readonly Group[], most = stood?.most ?? counted()) =>
+    typed ? groups : rowOf(groups, most);
   const counted = () => (room.of === (stood ?? now) ? room.most : Infinity);
   const lengthOf = (groups: readonly Group[]) =>
     groups.reduce((sum, { topics }) => sum + Math.max(1, topics.length), 0);
@@ -149,7 +151,7 @@
 
   function shorten(): void {
     const most = lengthOf(shown) - 1;
-    if (most > 0 && !stood?.most) room = { of: stood ?? now, most };
+    if (most >= shown.length && !stood?.most) room = { of: stood ?? now, most };
   }
 
   const nameOnly = namesOnly((name, odd) => {
@@ -160,7 +162,8 @@
 
   /** What stands above the keyboard of a phone. Null while she chooses nothing. */
   export function offers(): ComponentProps<typeof WhereRow> | null {
-    return isHere ? { groups: shown, taken, take, focus, shorten } : null;
+    const asked = `${typed} ${isExact}`;
+    return isHere ? { groups: shown, asked, taken, take, focus, shorten } : null;
   }
 
   /** Said at once, also while the list still stands as it was. */

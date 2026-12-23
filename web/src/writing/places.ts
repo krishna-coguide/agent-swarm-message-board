@@ -129,12 +129,13 @@ export function isUnmoved(before: Shown, after: Shown, isRow: boolean): boolean 
 }
 
 /** On a phone they stand side by side and only `most` have room: the first of each swarm, then the second
- * of each. One that is out of reach takes a place like a topic. */
+ * of each. One that is out of reach takes a place like a topic. The first of each always stands there, or
+ * she could not see that a swarm is missing. */
 export function rowOf(groups: readonly Group[], most: number): readonly Group[] {
   const turns = groups.flatMap(({ swarm, topics }) =>
     Array.from({ length: Math.max(1, topics.length) }, (_, turn) => ({ swarm, turn })),
   );
-  const shown = turns.toSorted((a, b) => a.turn - b.turn).slice(0, most);
+  const shown = turns.toSorted((a, b) => a.turn - b.turn).slice(0, Math.max(most, groups.length));
   return groups.flatMap((group) => {
     const { length } = shown.filter(({ swarm }) => swarm === group.swarm);
     return length > 0 ? [{ ...group, topics: group.topics.slice(0, length) }] : [];
