@@ -21,8 +21,17 @@ export type Page =
   /** Without a swarm at `/enter`. */
   | { type: 'door'; swarm: string | null; isBack?: boolean }
   /** `file` says which file of the open item is read in its place, from 1. The Inbox is that of all
-   * swarms, also beside one of them: `elsewhere` is open there, in another one, or what is `kept`. */
-  | { type: 'window'; swarm: string; view: View; file?: number; elsewhere?: OpenIn; kept?: string }
+   * swarms, also beside one of them: `elsewhere` is open there, in another one, or what is `kept`. So is a
+   * search if it `isInAll`. */
+  | {
+      type: 'window';
+      swarm: string;
+      view: View;
+      file?: number;
+      elsewhere?: OpenIn;
+      kept?: string;
+      isInAll?: boolean;
+    }
   /** Every topic of the swarm. */
   | { type: 'topics'; swarm: string }
   /** `about` is the post that was open, for the topics it is on. `topic` is the one she stood in.
@@ -65,7 +74,7 @@ const FILE = new RegExp(`^/s/${NAME}/files/`);
 /** Of hers. Both words of the house have an address without `feed/`. */
 const FEED = `(?<following>following)|feed/(?!(?:following|inbox)$)(?<feed>${NAME})`;
 const WINDOW = new RegExp(
-  `^/s/(?<swarm>${NAME})/(?:(?<inbox>inbox)|topic/(?<topic>${NAME})|by/(?<author>${NAME})|${FEED})?$`,
+  `^/s/(?<swarm>${NAME})/(?:(?<inbox>inbox)|(?<all>search)|topic/(?<topic>${NAME})|by/(?<author>${NAME})|${FEED})?$`,
 );
 
 /** People get the address of a swarm without the last stroke, and type it so. */
@@ -109,6 +118,17 @@ export function wayInto(url: URL, last: string | null, mine: readonly string[]):
     if (at !== beside.swarm && mine.length > 1 && mine.includes(at)) return null;
     const list = inboxOf(at, at, open?.item);
     return open ? withFile(list, url) : list;
+  }
+  if (beside?.all) {
+    const words = url.searchParams.get('words') ?? '';
+    const isHers = open === null || open.swarm === beside.swarm || mine.includes(open.swarm);
+    if (words && mine.length > 1 && isHers) return null;
+    // Without words nothing is searched, and with one swarm that one alone.
+    const [swarm = '', item] = open
+      ? [open.swarm, open.item]
+      : [beside.swarm, numberIn(url, 'item')];
+    const list = addressOf(swarm, { source: { type: 'swarm' }, words, item });
+    return item === null ? list : withFile(list, url);
   }
   const bare = BARE.exec(url.pathname);
   if (!bare) return null;
@@ -192,6 +212,20 @@ export function inboxOf(
   return `${within === null ? '' : `/s/${within}`}/inbox${query.size ? `?${query}` : ''}`;
 }
 
+/** A search through all swarms, while she stays in this one. What is open says its swarm if it is not this
+ * one. */
+export function searchIn(
+  within: string,
+  words: string,
+  swarm: string | null = null,
+  item: number | null = null,
+): string {
+  const query = new URLSearchParams({ words });
+  if (swarm && swarm !== within) query.set('in', swarm);
+  if (swarm && item) query.set('item', String(item));
+  return `/s/${within}/search?${query}`;
+}
+
 export function pageAt(address: URL): Page {
   const url = wholeOf(address);
   const item = numberIn(url, 'item');
@@ -221,7 +255,7 @@ export function pageAt(address: URL): Page {
   }
   const window = WINDOW.exec(url.pathname)?.groups;
   if (window?.swarm) {
-    const elsewhere = window.inbox ? openIn(url) : null;
+    const elsewhere = window.inbox || window.all ? openIn(url) : null;
     const kept = window.inbox ? keptIn(url) : null;
     return {
       type: 'window',
@@ -234,6 +268,7 @@ export function pageAt(address: URL): Page {
       file: (item && numberIn(url, 'file')) ?? undefined,
       ...(elsewhere && { elsewhere }),
       ...(kept && { kept }),
+      ...(window.all && { isInAll: true }),
     };
   }
   const door = DOOR.exec(url.pathname);
@@ -417,17 +452,6 @@ export function returnTo(entry: NavigationHistoryEntry): void {
   const { key, url, sameDocument } = underneath(entry);
   if (sameDocument || !url) navigation.traverseTo(key);
   else goTo(url, 'push');
-}
-
-/** The page of all topics, if what she looks for now was typed there. */
-export function topicsBefore(): NavigationHistoryEntry | null {
-  if (!('navigation' in window)) return null;
-  const pages = navigation
-    .entries()
-    .slice(0, navigation.currentEntry?.index ?? 0)
-    .map((entry) => ({ entry, page: pageAt(new URL(entry.url ?? location.href)) }));
-  const before = pages.findLast(({ page }) => !(page.type === 'all' && page.words));
-  return before?.page.type === 'topics' ? before.entry : null;
 }
 
 /** The page itself: what lay over it has entries of its own behind it, at the same address. */

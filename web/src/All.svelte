@@ -2,13 +2,15 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import type { Board } from './board/board';
   import type { LiveTogether } from './board/together.svelte';
   import Entry from './Entry.svelte';
   import Frame from './frame/Frame.svelte';
   import type { Followed } from './frame/followed';
   import { swarmsOf } from './frame/swarm';
+  import { IN_WINDOW } from './jump/places';
+  import { Jump } from './jump/search.svelte';
   import Leaving from './Leaving.svelte';
   import { setCommon } from './parts/common';
   import { isForInput, isTyping } from './parts/keys';
@@ -28,9 +30,11 @@
   import { offlineSinceIn, outIn, silentBoard } from './silent';
   import Among from './somebody/Among.svelte';
   import type { Saving } from './unheard/saving.svelte';
+  import { aboutIn } from './window/about';
   import AllWindow from './window/AllWindow.svelte';
   import { keyOf } from './window/choice.svelte';
   import { type Common, isNeverCalled } from './window/common.svelte';
+  import { Hits, inAll } from './window/hits.svelte';
   import InboxWindow from './window/InboxWindow.svelte';
   import NeverCalled from './window/NeverCalled.svelte';
   import AllNew from './writing/AllNew.svelte';
@@ -114,13 +118,50 @@
   function enter(address: URL): void {
     const next = pageAt(address);
     if (next.type === 'all') (next.list === 'inbox' ? common.inbox : common).isPressed = true;
-    const board = next.type === 'window' ? boardOf(next.swarm) : null;
-    if (board && next.type === 'window') board.stood.pressed = keyOf(next.view);
+    if (next.type !== 'window' && next.type !== 'person') return;
+    const board = boardOf(next.swarm);
+    if (!board) return;
+    const his = (name: string): View => ({ ...FEED, source: { type: 'author', name } });
+    board.stood.pressed = keyOf(next.type === 'person' ? his(next.name) : next.view);
   }
 
   const signOutFrom = (leaving: string[]): SigningOut =>
     signingOut(together, leaving, remembered.length > 1);
   const signOut = $derived(signOutFrom(remembered.map(({ swarm }) => swarm)));
+
+  const searched = () => (page.type === 'all' ? page.words : '');
+  /** Where two letters lead while she is in none of them. */
+  const jump = untrack(
+    () =>
+      new Jump({
+        together,
+        open: null,
+        at: () => at,
+        words: searched,
+        address: () => (page.type === 'all' ? page.list : page.type),
+        isTopics: () => false,
+        below: () => hits.below,
+        isOffline: () => hits.isOffline,
+        near: () => hits.near,
+        others: () => hits.others,
+        hasPosts: (board) => hits.hasAnswered(board),
+        list: { id: 'found', cut: IN_WINDOW },
+        onenter: (address) => enter(new URL(address, location.href)),
+        hrefBelow: (goal) => {
+          if (goal.kind === 'search') return besideAll(searched());
+          return besideAll(searched(), goal.swarm, goal.item);
+        },
+      }),
+  );
+
+  onDestroy(() => jump.close());
+  const inEach = untrack(() => inAll(together));
+  const hits: Hits = new Hits({
+    searched: () => inEach,
+    words: searched,
+    jump: () => jump,
+    about: (place) => aboutIn(together.boards, calls.news, null, place),
+  });
 
   /** Also while his swarm does not answer: whoever has his name in another one is not him. */
   const person = $derived.by((): Followed | null => {
@@ -219,6 +260,7 @@
     swarms={known}
     {signOut}
     renewing={null}
+    {jump}
   >
     {#snippet children(room)}
       {#if page.type === 'newAmong'}
@@ -228,7 +270,7 @@
         {/key}
       {:else if page.type === 'person'}
         {#if !isShutOut}
-          {#key standing}<Among {page} {together} {room} />{/key}
+          {#key standing}<Among {page} {together} {room} {hits} />{/key}
         {/if}
       {:else if isBeginning}
         <NeverCalled
@@ -254,6 +296,7 @@
         <AllWindow
           {together}
           {common}
+          {hits}
           {room}
           words={page.words}
           open={page.open}

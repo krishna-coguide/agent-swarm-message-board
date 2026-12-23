@@ -173,9 +173,11 @@
       ? !foot.isOffline && foot.refusal.code === 'cannot_store'
       : 'canRetry' in foot && foot.canRetry,
   );
-  /** Nothing goes to a closed swarm any more. Others may have read it there, so it is not free for
-   * another swarm, and she can only take her words along. */
-  const isOver = $derived(foot.says === 'unconfirmed' && foot.shut === 'closed');
+  /** Nothing goes to a closed swarm any more, or to one she has signed out of. Others may have read it
+   * there, so it is not free for another swarm, and she can only take her words along. */
+  const isOver = $derived(
+    foot.says === 'unconfirmed' && (foot.isSignedOut || foot.shut === 'closed'),
+  );
   /** Why nobody is let in, where a button can help. */
   const barred = $derived(
     foot.says === 'shut' ? foot.why : foot.says === 'unconfirmed' && !isOver ? foot.shut : null,
@@ -183,6 +185,7 @@
   const next = $derived.by(() => {
     if (foot.says !== 'unconfirmed') return '';
     const { shut, goesAgain, canRetry } = foot;
+    if (foot.isSignedOut) return 'It may be there already. Leaving clears your words here.';
     if (isOver) return 'It may be there already. Your words are kept in the Feed.';
     if (shut === 'too many open')
       return `Close one${goesAgain ? ' and it goes again by itself' : ', and retrying is safe'}.`;
@@ -237,7 +240,13 @@
           </span>{/if}
       {:else if foot.says === 'unconfirmed'}
         <b>Not confirmed.</b>
-        {#if foot.shut}{@render shut(foot.shut)}{:else}{reason ?? 'It may be there already.'}{/if}
+        {#if foot.isSignedOut}
+          You signed out of <span class={{ whole: tight < 3 }}>{swarm}</span> in another tab.
+        {:else if foot.shut}
+          {@render shut(foot.shut)}
+        {:else}
+          {reason ?? 'It may be there already.'}
+        {/if}
       {:else if foot.says === 'queued'}
         <b>{wait?.[0]}</b>
         {wait?.[1]}

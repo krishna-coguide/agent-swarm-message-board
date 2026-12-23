@@ -20,10 +20,12 @@
     onunfold: () => void;
     /** At the foot of the page it is said that nothing can be reached. No name says it once more. */
     isOffline: boolean;
-    /** Comes and goes by itself, behind them. */
-    news: Snippet;
+    /** In their place meanwhile, as far behind the number as that gets wider. */
+    instead: Snippet;
+    /** Comes and goes by itself, behind them. Missing where they stand behind the empty field. */
+    news?: Snippet | undefined;
   };
-  let { others, made, isAway, isUnfolded, onunfold, isOffline, news }: Props = $props();
+  let { others, made, isAway, isUnfolded, onunfold, isOffline, instead, news }: Props = $props();
 
   /** Before the first of them, and before what comes by itself. */
   const GAP_PX = 8;
@@ -43,7 +45,7 @@
     return untrack(() => new Map(others.map(({ name, word }) => [name, said(word)])));
   });
   /** The widest of what comes by itself always counts, for the same reason. */
-  const free = $derived(roomWidth - newsWidth - 2 * GAP_PX);
+  const free = $derived(roomWidth - GAP_PX - (news ? newsWidth + GAP_PX : 0));
   const upTo = (count: number) =>
     others.slice(0, count).reduce((sum, { name }) => sum + (widths.get(name) ?? 0), 0);
   const fits = $derived.by(() => {
@@ -60,10 +62,22 @@
     isTight && (isUnfolded || moreWidth + shownWidth + 2 * GAP_PX > roomWidth),
   );
 
+  /** The field keeps the caret, or it would go, and they would move under her hand. */
+  const stay = (event: Event) => !news && event.preventDefault();
+
+  let whole = $state<HTMLElement>();
+  /** The observer looks only after the layout. When the field goes this has another width, and on it hangs
+   * how many lines it takes. */
+  $effect(() => {
+    void news;
+    if (whole) roomWidth = whole.clientWidth;
+  });
+
   let row = $state<HTMLElement>();
   async function unfold(): Promise<void> {
     const before = shown.length;
     onunfold();
+    if (!news) return;
     await tick();
     const came = [...(row?.children ?? [])].slice(before);
     came.find((one) => one instanceof HTMLAnchorElement)?.focus();
@@ -78,6 +92,7 @@
   class="others"
   style:min-width="{Math.min(moreWidth, upTo(others.length)) + GAP_PX}px"
   bind:clientWidth={roomWidth}
+  bind:this={whole}
 >
   <div class="ruler" aria-hidden="true">
     {#each others as { name } (name)}
@@ -90,31 +105,41 @@
       <Icon name="send" size={14} />100 spoke
     </span>
   </div>
-  <nav
-    class={{ unfolded: isUnfolded }}
-    style:max-width={isUnfolded && !isTight ? `${free}px` : null}
-    style:visibility={isAway ? 'hidden' : null}
-    aria-label="Topics of other swarms"
-    bind:this={row}
+  <!-- Not by the width last measured, or it would stand on more lines for a moment when the field goes. -->
+  <div
+    class="place"
+    style:max-width={news && isUnfolded && !isTight ? `calc(100% - ${newsWidth + GAP_PX}px)` : null}
   >
-    {#each shown as { name, word } (name)}
-      {#if word}
-        <span class="one unheard" title={words.get(name) ? undefined : word}>
-          {@render said(name, words.get(name))}{#if !words.get(name)}<span class="spoken">
-              , {word}
-            </span>{/if}
-        </span>
-      {:else}
-        <a class="one" href={topicsOf(name)} aria-label="Topics in {name}">
-          {@render said(name, words.get(name))}
-        </a>
+    <nav
+      class={{ unfolded: isUnfolded }}
+      style:visibility={isAway ? 'hidden' : null}
+      aria-label="Topics of other swarms"
+      bind:this={row}
+    >
+      {#each shown as { name, word } (name)}
+        {#if word}
+          <span class="one unheard" title={words.get(name) ? undefined : word}>
+            {@render said(name, words.get(name))}{#if !words.get(name)}<span class="spoken">
+                , {word}
+              </span>{/if}
+          </span>
+        {:else}
+          <a class="one" href={topicsOf(name)} aria-label="Topics in {name}" onpointerdown={stay}>
+            {@render said(name, words.get(name))}
+          </a>
+        {/if}
+      {/each}
+      {#if hasMore}
+        <button class="one" onpointerdown={stay} onclick={unfold}>
+          {others.length - shown.length} more
+        </button>
       {/if}
-    {/each}
-    {#if hasMore}
-      <button class="one" onclick={unfold}>{others.length - shown.length} more</button>
-    {/if}
-  </nav>
-  <div class={{ news: true, over: isOver }} bind:offsetWidth={shownWidth}>{@render news()}</div>
+    </nav>
+    {#if isAway}{@render instead()}{/if}
+  </div>
+  {#if news}
+    <div class={{ news: true, over: isOver }} bind:offsetWidth={shownWidth}>{@render news()}</div>
+  {/if}
 </div>
 
 <style>
@@ -151,6 +176,16 @@
     font-size: 13px;
     font-variant-numeric: tabular-nums;
     font-weight: 550;
+  }
+
+  .place {
+    display: grid;
+    align-items: center;
+    min-width: 0;
+
+    > :global(*) {
+      grid-area: 1 / 1;
+    }
   }
 
   nav {

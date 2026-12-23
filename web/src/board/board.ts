@@ -15,6 +15,8 @@ import type {
   TalksWith,
 } from '../wire';
 import type { Presses } from '../feeds/presses.svelte';
+import type { Met } from '../jump/met';
+import type { Lit } from '../jump/search.svelte';
 import type { Opened } from './kept';
 import type { Look } from './list.svelte';
 import type { Named } from './named';
@@ -66,6 +68,12 @@ export type Together = {
     /** `wordsIn` has something. */
     readonly hasWords: boolean;
   }[];
+  /** Whether an answer can still come from it now, also while it only connects. */
+  hears(swarm: string): boolean;
+  /** In each search that she has left by Enter. Nothing of it outlives a swarm that goes. */
+  readonly lit: Lit;
+  /** Outlives the page, as `lit`: Back leads into another one. */
+  readonly met: Met;
   /** All of them in one list, by time. The same object for the same source and words, until a swarm
    * comes or goes while nobody looks at it. */
   list(source: { type: 'swarm' } | { type: 'inbox' }, words: string): MergedList;
@@ -112,6 +120,8 @@ export type Together = {
   /** Who signs out there: whoever is in here, also if another tab has signed somebody else in since, or
    * if the browser remembers nobody. */
   whoIn(swarm: string): { swarm: string; name: string } | undefined;
+  /** Somebody has just come in there again: its line opens anew. */
+  letIn(swarm: string): void;
   /** She has signed out of it here, and the server knows. */
   forget(who: { swarm: string; name: string }): void;
 };
@@ -292,6 +302,8 @@ export type List = {
   more(): void;
   /** The number beside the list: how many of its first page are new. `many`: all of them. */
   readonly news: number | 'many';
+  /** The same as far as it is here already. Whoever looks at this asks for nothing. */
+  readonly newsHere: number | 'many';
   /** Those that `news` counts, the newest first, also while they wait. */
   readonly newRows: readonly Row[];
   /** Never the reader's own, nor what is read, wherever that was. Elsewhere than in the inbox only
@@ -415,8 +427,9 @@ export type Sent = {
     | { type: 'sending'; waited?: Queued }
     /** No answer came. It is sent once more by itself when there is a connection. */
     | { type: 'waiting' }
-    /** Only `retry` goes on. The refusal is one at sign-in and says nothing about the first try. */
-    | { type: 'unconfirmed'; refusal: Refusal | null }
+    /** Only `retry` goes on. The refusal is one at sign-in and says nothing about the first try.
+     * `isSignedOut`: she has signed out there in another tab, and it never goes out again. */
+    | { type: 'unconfirmed'; refusal: Refusal | null; isSignedOut?: true }
     /** Only here, never in `unsettled`. */
     | { type: 'stored'; answer: Answers['post'] | Answers['comment'] }
     /** Nothing was stored. */
@@ -428,6 +441,9 @@ export type Sent = {
    * that was begun while no swarm was open is on view there, and joins nothing. */
   takeBack(): void;
   throwAway(): void;
+  /** She has left New post, where it stood. One that has nowhere to go since she signed out in another tab
+   * leaves this page too, as was said there. */
+  sheetGone(): void;
   /** Of a refused one: if another tab has sent it, taken it back or thrown it away and this page has
    * not heard of it, it leaves now. */
   look(): void;

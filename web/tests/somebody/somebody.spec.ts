@@ -407,3 +407,31 @@ test('her vote beside a sentence brings no words to it, and takes away those it 
   await disagree.click();
   await expect(words(/^Delete the logs/)).toBeHidden();
 });
+
+test('"Keys" in the menu hangs each key where it acts, and the next key does its work', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, '?name=heron-ops');
+  const hung = page.locator('kbd.hung');
+  const foot = page.locator('.foot kbd');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Keys' }).click();
+  await expect(foot).toHaveText(['c', 'j', 'Space', 'Esc']);
+  await page.keyboard.press('Space');
+  await expect(foot).toHaveCount(0);
+  const words = page.getByRole('region', { name: 'What heron-ops has said' });
+  await expect.poll(() => words.evaluate((box) => box.scrollTop)).toBeGreaterThan(0);
+
+  await page.keyboard.press('j');
+  await page.keyboard.press('Shift+?');
+  // Nothing stands before the first.
+  await expect(hung).toHaveText(['j']);
+  await expect(foot).toHaveText(['c', 'Enter', 'Space', 'Esc']);
+  const spoken = page.getByRole('status').filter({ hasText: 'These keys' });
+  await expect(spoken.locator('dt')).toHaveText(['j', 'c', 'Enter', 'Space', 'Esc', '/', '?']);
+  await expect(spoken).toContainText('Open');
+  await page.keyboard.press('j');
+  await page.keyboard.press('Shift+?');
+  await expect(hung).toHaveText(['j', 'k']);
+});

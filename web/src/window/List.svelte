@@ -44,12 +44,11 @@
 </script>
 
 <script lang="ts">
-  import { getAbortSignal, untrack } from 'svelte';
-  import type { Board } from '../board/board';
+  import { untrack } from 'svelte';
+  import type { Board, PlacedRow } from '../board/board';
   import { newPostIn, topicIn } from '../router';
-  import { apartOf } from './apart';
-  import type { Row as RowOf, Topic } from '../wire';
-  import { bestKeyOf, type Choice, isUnread, keyOf, rowsOf } from './choice.svelte';
+  import type { Row as RowOf } from '../wire';
+  import { bestKeyOf, type Choice, isUnread, keyOf, placeIn, rowsOf } from './choice.svelte';
   import { getAddressOf, isCommon } from '../parts/common';
   import { halvesOf, hyphensIn } from '../parts/name';
   import BackLine from '../parts/BackLine.svelte';
@@ -64,21 +63,20 @@
   import Follow from './Follow.svelte';
   import { fullOf } from './full';
   import FullNote from './FullNote.svelte';
-  import { postOf } from './gathered.svelte';
+  import Found from './Found.svelte';
+  import { litAmong, type Placed, postOf } from './gathered.svelte';
+  import { goalOf, type Hits } from './hits.svelte';
   import Late from './Late.svelte';
   import Fresh from './Fresh.svelte';
-  import Near from './Near.svelte';
   import OfflineFoot from './OfflineFoot.svelte';
+  import OneOrAll from './OneOrAll.svelte';
   import Orders from './Orders.svelte';
   import Queued, { queuedIn } from './Queued.svelte';
-  import { leading, ratingOf } from './members';
+  import PlacedRows from './PlacedRows.svelte';
   import Row from './Row.svelte';
-  import SearchAll from './SearchAll.svelte';
   import SearchHead from './SearchHead.svelte';
-  import { Searching } from './searching.svelte';
   import Shelf from './Shelf.svelte';
-  import { topicsNear } from './slip';
-  import { Texts } from './texts.svelte';
+  import { Texts, textsIn } from './texts.svelte';
 
   type Props = {
     board: Board;
@@ -88,7 +86,10 @@
     choice: Choice;
     view: View;
     /** What is really open. Without an item in the address it is the first of the list. */
-    open: number | null;
+    open: Placed | null;
+    hits: Hits;
+    /** Where the row of something that was found leads. */
+    hrefOf: (swarm: string, item: number) => string;
     /** The reply to it is being written: there the text stands in its field. */
     isTouched: boolean;
     isPhone: boolean;
@@ -105,7 +106,9 @@
     among,
     choice,
     view,
-    open,
+    open: placedOpen,
+    hits: found,
+    hrefOf,
     isTouched,
     isPhone,
     isNarrow = false,
@@ -114,9 +117,11 @@
     letIn,
   }: Props = $props();
 
+  const { jump, searched } = $derived(found);
   const addressOf = getAddressOf();
   const isAmong = isCommon();
   const list = $derived(board.list(view.source, view.words));
+  const open = $derived(placedOpen?.board === board ? placedOpen.item : null);
   const isInbox = $derived(view.source.type === 'inbox' && !view.words);
   const isFeed = $derived(view.source.type === 'swarm' && !view.words);
   const key = $derived(keyOf(view));
@@ -138,7 +143,8 @@
 
   const hasOrders = $derived(best !== null && !best.isRefused && rowsOf(list).length > 1);
 
-  const isLoaded = $derived(list.rows !== null);
+  // Of a search the light says whether it asks for posts at all.
+  const isLoaded = $derived(!view.words && list.rows !== null);
 
   // The name of a topic stands whole, and so does that of a swarm, which has no Follow, and where what is
   // new goes down beside the first heading. When it gets tight, first what is new goes down beside Newest
@@ -215,7 +221,7 @@
     beyond - (hasWord ? followPx : bellPx) - (isSign ? signPx : newPostPx),
   );
   const isFreshShort = $derived.by(() => {
-    const { length } = list.waiting === 'many' ? '200+' : `${list.waiting}`;
+    const { length } = waiting === 'many' ? '200+' : `${waiting}`;
     return isFreshKept && freshRoom < (hasWord ? 64 : 68) + morePx + length * 7.3;
   });
 
@@ -232,45 +238,17 @@
 
   const known = (items: number[]) => items.map((item) => board.row(item)).filter((row) => !!row);
 
-  const searching = new Searching(
-    () => view.words,
-    () => groups !== null,
-  );
-  const { rested, word } = $derived(searching);
-  export const enter = (): void => searching.enter();
-  $effect(() => {
-    const [begun, signal] = [word, getAbortSignal()];
-    if (begun) untrack(() => void choice.findMembers(begun, signal));
-  });
-  const members = $derived(word ? choice.membersOf(word) : []);
-  const placed = $derived((members ?? []).map((name) => ({ board, name })));
-
-  const isNowhere = $derived(view.words !== '' && isLoaded && rowsOf(list).length === 0);
-  const apart = $derived.by(() => {
-    if (!isNowhere) return null;
-    return apartOf(view.words, (words) => {
-      if (rested !== view.words) return null;
-      const other = board.list(view.source, words);
-      return other.rows && rowsOf(other);
-    });
-  });
-
-  /** The only word, if it is nowhere. It can still be the name of somebody or something. */
-  const lone = $derived(apart ? word : '');
-  const topics = $derived(board.topics?.topics ?? []);
-
   /** They stand at the head of the long list. */
   const queued = $derived(queuedIn([board]));
 
   type Group = { name: string; rows: readonly RowOf[] };
+  /** Without what a search has found. */
   const groups = $derived.by((): Group[] | null => {
     if (isFeed && choice.isGathering) {
       const rows = known(choice.leads?.forYou ?? []);
       return rows.length ? [{ name: 'For you', rows }] : null;
     }
-    // Together, or the members would push down what she is about to press.
-    if (!list.rows || !members) return null;
-    if (isNowhere) return apart && apart.groups;
+    if (view.words || !list.rows) return null;
     const rows = isBest ? known(best?.items ?? []) : rowsOf(list);
     if (isInbox) return groupsOfInbox(rows);
     if (!isFeed) return rows.length ? [{ name: '', rows }] : [];
@@ -300,9 +278,21 @@
     }));
   }
 
-  const hasFresh = $derived(Boolean(groups && list.waiting) && board.offlineSince === null);
-  const placedOpen = $derived(open === null ? null : { board, item: open });
-  const openPost = $derived(postOf(placedOpen)?.item ?? null);
+  const openPost = $derived(open === null ? null : (postOf({ board, item: open })?.item ?? null));
+  const litHit = $derived(
+    litAmong(
+      (found.stands?.groups ?? []).flatMap(({ rows }) => rows),
+      placedOpen,
+    ),
+  );
+  const isShown = $derived(
+    view.words ? found.stands !== null || Boolean(jump.list?.places.length) : groups !== null,
+  );
+  const hitList = $derived(view.words && jump.asksPosts ? searched.list(view.words) : null);
+  const waiting = $derived(view.words ? found.waiting : list.waiting);
+  const isUnheard = $derived(hitList ? found.isUnheard : board.offlineSince !== null);
+  const hasFresh = $derived(isShown && Boolean(waiting) && !isUnheard);
+  const textsOf = $derived(textsIn(searched.boards));
   /** One row at most: that of the comment, or else that of its post. */
   const lit = $derived.by(() => {
     const items = groups?.flatMap(({ rows }) => rows.map(({ listed }) => listed.item)) ?? [];
@@ -321,20 +311,13 @@
     if (isLoaded) untrack(() => shown.opened());
   });
 
-  const isWaiting = $derived(view.words !== '' && !groups);
-  const isOffline = $derived(isWaiting && board.offlineSince !== null);
-  /** Into an empty list what is new comes by itself, and what is said there has the whole width. Beside
-   * the way to all swarms it has a place already. */
-  const hasCorner = $derived(
-    view.words !== '' && search.isAtHead && !isSeveral && !isOffline && groups?.length !== 0,
-  );
+  /** The line leads from the search in this one to that in all of them, and back. */
+  const hasWay = $derived(view.words !== '' && isSeveral);
+  /** Beside that way what is new has a place already. */
+  const hasCorner = $derived(view.words !== '' && search.isAtHead && !hasWay && found.keepsCorner);
   /** Whose sentences these are. */
   const author = $derived(view.source.type === 'author' && !view.words ? view.source.name : null);
-  const head = $derived.by(() => {
-    if (apart) return apart.head;
-    if (isOffline) return view.words;
-    return isWaiting && rested === view.words ? 'Searching' : (title ?? nameOf(view));
-  });
+  const head = $derived(view.words ? found.head : (title ?? nameOf(view)));
 
   /** The list stands at its top then. */
   function choose(isChosen: boolean): void {
@@ -346,13 +329,14 @@
   /** Null when nothing older comes. */
   const end = $derived.by(() => {
     if (isBest) return best?.next ?? null;
+    if (hitList) return isShown && hitList.hasMore ? (hitList.rows?.length ?? null) : null;
     return groups && list.hasMore && !(isFeed && choice.isGathering) ? list.rows?.length : null;
   });
 </script>
 
 {#snippet fresh()}
   {#if hasFresh}
-    <Fresh waiting={list.waiting} {letIn} isShort={isFreshShort} isRoomy={freshRoom >= newPx} />
+    <Fresh {waiting} {letIn} isShort={isFreshShort} isRoomy={freshRoom >= newPx} />
   {/if}
 {/snippet}
 
@@ -376,7 +360,7 @@
   {#if !isFreshBelow}{@render fresh()}{/if}
   <NewPostLink
     href={newPostIn(board.swarm, open, topicIn(view))}
-    isPale={!groups && !isWaiting}
+    isPale={!isShown && !view.words}
     {isSign}
   />
   {#if isFeed || isInbox}<Herself />{/if}
@@ -386,12 +370,12 @@
   {#if full}
     <p class={{ why: true, broken: isBroken, sign: isSign }} role="status"><FullNote {full} /></p>
   {/if}
-  {#if view.words && isSeveral}
-    <SearchAll
+  {#if hasWay}
+    <OneOrAll
       swarm={board.swarm}
-      words={view.words}
+      hits={found}
       open={isPhone ? null : open}
-      isClose={apart !== null || isOffline}
+      ongo={search.goOn}
       fresh={search.isAtHead && hasFresh ? fresh : undefined}
     />
   {/if}
@@ -418,13 +402,16 @@
   note={why}
   corner={hasCorner ? fresh : undefined}
   isSearch={view.words !== ''}
-  isAlone={apart !== null || isOffline}
+  isAlone={!found.keepsLine}
   places={choice.places}
-  place={isBest ? bestKeyOf(view) : key}
-  {open}
+  place={isBest ? bestKeyOf(view) : placeIn(view, searched)}
+  open={placedOpen}
   {end}
-  more={() => void (isBest ? best?.more() : list.more())}
-  children={groups || isOffline || board.waitsForTab ? rows : null}
+  more={() => void (isBest ? best : (hitList ?? list))?.more()}
+  jump={view.words ? jump : null}
+  isComing={view.words !== '' && found.stands?.isOld !== false}
+  isAwaited={found.isAwaited}
+  children={isShown || found.isOffline || board.waitsForTab ? rows : null}
   {foot}
 />
 
@@ -433,10 +420,20 @@
   <Late {boards} open={placedOpen} isCommon={isAmong} />
 {/snippet}
 
-{#snippet topicRows(topics: readonly Topic[])}
-  {#each topics as { name } (name)}
-    <Near swarm={board.swarm} source={{ type: 'topic', name }} />
-  {/each}
+{#snippet hits(rows: readonly PlacedRow[], words: string, isOld: boolean)}
+  <PlacedRows
+    {rows}
+    {hrefOf}
+    {words}
+    open={placedOpen}
+    lit={litHit}
+    {isTouched}
+    round={choice.round}
+    isPlaced={searched.isInAll}
+    hasTopic={view.source.type !== 'topic'}
+    {textsOf}
+    optionFor={isOld ? undefined : (one) => jump.optionOf(goalOf(one))}
+  />
 {/snippet}
 
 {#snippet orders()}
@@ -462,32 +459,15 @@
 {#snippet rows()}
   {#if board.waitsForTab}
     <p><Elsewhere /></p>
-  {:else if isOffline}
-    {#if !board.isOutdated}<p>The search starts when the connection is back</p>{/if}
+  {:else if view.words}
+    <Found
+      hits={found}
+      swarm={board.swarm}
+      isHeadless={search.isAtHead || (isPhone && found.keepsLine)}
+      rows={hits}
+    />
   {:else if groups}
     {#if isFeed}{@render corner()}{:else}{@render orders()}{/if}
-    {#if search.isAtHead && apart && apart.head !== view.words}<h2>{apart.head}</h2>{/if}
-    {#if apart && !lone}<p role="status">{apart.line}</p>{/if}
-    {#if members && (!lone || rested === view.words)}
-      <!-- An empty box would take the first heading for a second one. -->
-      {#if members.length}
-        <div class={lone ? 'lone' : 'members'}>
-          {#each lone ? placed : leading(placed, word) as { name } (name)}
-            <Near
-              swarm={board.swarm}
-              source={{ type: 'author', name }}
-              rating={ratingOf(board, name)}
-              letters={lone ? 0 : word.length}
-            />
-          {/each}
-        </div>
-      {/if}
-      {#if lone}
-        {@render topicRows(topics.filter(({ name }) => name.startsWith(lone)))}
-        <p role="status">{apart?.line}</p>
-        {@render topicRows(members.length ? [] : topicsNear(lone, topics))}
-      {/if}
-    {/if}
     {#each groups as { name, rows } (name)}
       {#if isFeed && name === ALL}
         {#if hasOrders}
@@ -523,7 +503,7 @@
             {row}
             href={addressOf(board.swarm, { ...view, item: row.listed.item })}
             me={board.me}
-            words={apart ? name : view.words}
+            words=""
             {draft}
             {isOpen}
             isUnread={isInbox ? list.isNew(row) : isUnread(board, row)}
@@ -538,18 +518,12 @@
         {/if}
       {/each}
     {:else}
-      {#if !apart}
-        <p>{nothingIn(view.source)}</p>
-      {/if}
+      <p>{nothingIn(view.source)}</p>
     {/each}
   {/if}
 {/snippet}
 
 <style>
-  .members {
-    margin-bottom: 20px;
-  }
-
   .way {
     flex: none;
     padding: 0 18px;

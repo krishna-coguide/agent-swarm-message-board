@@ -25,6 +25,7 @@
   let chosen = $state(chosenLook());
   let closings = $state(0);
   let menu = $state<HTMLElement>();
+  let gear = $state<HTMLElement>();
   let ways = $state<Ways>();
 
   function choose(look: Look): void {
@@ -32,8 +33,10 @@
     chosen = look;
   }
 
-  function showKeys(): void {
+  function showKeys({ detail }: MouseEvent): void {
     menu?.hidePopover();
+    // Or it would take Space, which scrolls by what is shown then. With the keyboard she goes on from it.
+    if (detail > 0) gear?.blur();
     onkeys();
   }
 
@@ -44,7 +47,7 @@
   }
 </script>
 
-<button class="open" popovertarget={id} aria-label="Settings" onclick={onlyFirst}>
+<button class="open" popovertarget={id} aria-label="Settings" bind:this={gear} onclick={onlyFirst}>
   <Icon name="gear" size={18} />
 </button>
 <div

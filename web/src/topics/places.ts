@@ -143,36 +143,6 @@ export function lettersOf(topics: readonly Topic[]): { letter: string; topics: T
   return [...letters].map(([letter, topics]) => ({ letter, topics }));
 }
 
-/** The names that fit what is typed, the best one first. */
-export function found(
-  names: readonly string[],
-  typed: string,
-  isTalking: (name: string) => boolean,
-): string[] {
-  const words = typed.trim().toLowerCase();
-  if (!words) return [];
-  const rankOf = (name: string) => {
-    if (name === words) return 0;
-    if (name.startsWith(words)) return 1;
-    return name.includes(`-${words}`) ? 2 : 3;
-  };
-  const all = names.filter((name) => name.includes(words));
-  const begin = all.filter((name) => rankOf(name) < 3);
-  return (words.length < 3 && begin.length ? begin : all).sort(
-    (a, b) => rankOf(a) - rankOf(b) || Number(isTalking(b)) - Number(isTalking(a)) || byText(a, b),
-  );
-}
-
-/** Cut round the letters that were typed. They are marked where a word begins with them, if one does. */
-export function lettersIn(name: string, typed: string): [string, string, string] {
-  const words = typed.trim().toLowerCase();
-  const later = name.indexOf(`-${words}`) + 1;
-  const start = name.startsWith(words) ? 0 : later || name.indexOf(words);
-  if (!words || start < 0) return [name, '', ''];
-  const end = start + words.length;
-  return [name.slice(0, start), name.slice(start, end), name.slice(end)];
-}
-
 const SENTENCES = new Intl.Segmenter('en', { granularity: 'sentence' });
 
 /** How a post begins, in whole sentences: the more voices, the more of it. */

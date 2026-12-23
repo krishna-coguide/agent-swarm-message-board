@@ -795,7 +795,7 @@ export class Visit {
     const kept = this.#keptBy(here, name);
     const isIn = kept === 'yes' || kept === 'old page';
     if (isIn) {
-      remember({ swarm, name });
+      remember({ swarm, name }, true);
       rememberOpen(swarm);
     }
     // With the new key alone nobody has shown a password.

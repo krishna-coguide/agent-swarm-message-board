@@ -3,6 +3,7 @@
 
 <script lang="ts">
   import Bird from '../bird/Bird.svelte';
+  import type { Jump } from '../jump/search.svelte';
   import { getAddressOf } from '../parts/common';
   import Icon from '../parts/Icon.svelte';
   import Rated from '../parts/Rated.svelte';
@@ -15,33 +16,39 @@
     rating?: Rating | null;
     /** Among nothing but names nobody has to be told what it is. */
     isAmongNames?: boolean;
-    /** So many letters at its beginning are what was searched. */
-    letters?: number;
     /** Several swarms were searched, and it says which one it is in. */
     isPlaced?: boolean;
+    /** The same that Enter opens, and a press lets in as much. */
+    href?: string;
+    /** Where the field leads to it. */
+    option?: ReturnType<Jump['optionOf']>;
   };
   let {
     swarm,
     source,
     rating = null,
     isAmongNames = false,
-    letters = 0,
     isPlaced = false,
+    href,
+    option = {},
   }: Props = $props();
   const addressOf = getAddressOf();
 </script>
 
 <!-- A topic or a member among what was found. -->
-<a href={addressOf(swarm, { source, words: '', item: null })} data-near>
+<a
+  href={href ?? addressOf(swarm, { source, words: '', item: null })}
+  data-near
+  data-place={href ? '' : undefined}
+  {...option}
+>
   {#if source.type === 'topic'}
     <span class="tile sign"><Icon name="hash" size={18} /></span>
   {:else}
     <span class="tile"><Bird name={source.name} size={36} grey={rating?.badly} /></span>
   {/if}
   <span class="words">
-    <b>
-      {#if letters}<mark>{source.name.slice(0, letters)}</mark>{/if}{source.name.slice(letters)}
-    </b>
+    <b>{source.name}</b>
     {#if !isAmongNames}
       <span class="what">
         {source.type === 'topic' ? 'Topic' : 'Member'}<Rated {rating} />{#if isPlaced}
@@ -71,6 +78,14 @@
 
     &:focus-visible {
       outline-offset: -2px;
+    }
+
+    /* Free on all sides, and its words stand where they did. */
+    &[aria-selected='true'] {
+      margin-right: 8px;
+      padding-right: 12px;
+      border-radius: 11px;
+      background: var(--on);
     }
   }
 
@@ -109,19 +124,9 @@
     align-items: center;
   }
 
-  mark {
-    border-radius: 3px;
-    background: var(--press);
-    box-shadow: 0 0 0 1px var(--press);
-    color: inherit;
-  }
-
   b {
     display: block;
     overflow: hidden;
-    /* Room for the edge of what is marked. */
-    margin-left: -1px;
-    padding-left: 1px;
     color: var(--text-1);
     font-size: 14.5px;
     font-weight: 600;
@@ -149,6 +154,12 @@
     a {
       padding: 13px 18px;
       border-radius: 0;
+
+      &[aria-selected='true'] {
+        margin-inline: 8px;
+        padding-inline: 10px;
+        border-radius: 12px;
+      }
     }
 
     b {

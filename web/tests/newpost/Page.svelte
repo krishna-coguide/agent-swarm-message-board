@@ -9,6 +9,7 @@
   import { Choice } from '../../src/window/choice.svelte';
   import Window from '../../src/window/Window.svelte';
   import NewPost from '../../src/writing/NewPost.svelte';
+  import { findIn } from '../window/finding';
   import { DATA, type ScriptedBoard } from '../window/scripted.svelte';
 
   let { board }: { board: ScriptedBoard } = $props();
@@ -18,6 +19,7 @@
   let url = $state.raw(new URL(location.href));
   const page = $derived(pageAt(url));
   const choice = untrack(() => new Choice(board));
+  const hits = untrack(() => findIn(board, () => (page.type === 'window' ? page.view : null)));
   $effect(() => followLinks((next) => (url = next)));
 
   const go: Go = (view, history) => goTo(addressOf(DATA.swarm, view), history);
@@ -60,7 +62,16 @@
         onsit={(name, topics) => room.moving.sit(board, name, topics)}
       />
     {:else if page.type === 'window'}
-      <Window {board} boards={[board]} among={[board]} {choice} view={page.view} {go} {room} />
+      <Window
+        {board}
+        boards={[board]}
+        among={[board]}
+        {choice}
+        view={page.view}
+        {go}
+        {room}
+        {hits}
+      />
     {/if}
   {/snippet}
 </Frame>

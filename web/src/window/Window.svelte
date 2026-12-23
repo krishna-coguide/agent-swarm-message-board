@@ -6,9 +6,21 @@
   import type { Board } from '../board/board';
   import type { Room } from '../frame/Frame.svelte';
   import { getAddressOf, isCommon } from '../parts/common';
-  import { type Go, newPostAmong, newPostIn, topicIn, type View } from '../router';
+  import {
+    type Go,
+    newPostAmong,
+    newPostIn,
+    type OpenIn,
+    searchIn,
+    topicIn,
+    type View,
+  } from '../router';
+  import { besideSearch } from './besideSearch';
   import { type Choice, keyOf, rowsOf } from './choice.svelte';
   import Columns from './Columns.svelte';
+  import { othersSince } from './common.svelte';
+  import { isSame, type Placed } from './gathered.svelte';
+  import type { Hits } from './hits.svelte';
   import List, { nameIn } from './List.svelte';
 
   // Not spread: then everything that reads the board would run again with each change of the room.
@@ -26,8 +38,24 @@
     file?: number;
     /** She came for a name that nobody has. */
     nobody?: string;
+    /** What the letters in the field find. */
+    hits: Hits;
+    /** What the address names in another swarm. */
+    elsewhere?: OpenIn | null;
   };
-  let { board, boards, among, choice, view, go, room, file, nobody }: Props = $props();
+  let {
+    board,
+    boards,
+    among,
+    choice,
+    view,
+    go,
+    room,
+    file,
+    nobody,
+    hits,
+    elsewhere = null,
+  }: Props = $props();
   const { width, moving } = $derived(room);
   /** Somebody's sentences, read from among several swarms. */
   const isAmong = isCommon();
@@ -36,6 +64,7 @@
   let listed = $state<List>();
 
   const FEED = { type: 'swarm' } as const;
+  const { jump, searched } = $derived(hits);
   const list = $derived(board.list(view.source, view.words));
   const isFeed = $derived(view.source.type === 'swarm' && !view.words);
   const isInbox = $derived(view.source.type === 'inbox' && !view.words);
@@ -62,6 +91,7 @@
   // rows never change what is being read.
   const first = $derived.by(() => {
     const [shown, inFeed] = [list, firstInFeed];
+    if (view.words) return null;
     // Neither does a list that comes while she answers: her next letters would vote on another post.
     if (choice.lastOpen !== null && document.activeElement?.closest('.post form'))
       return choice.lastOpen;
@@ -71,9 +101,6 @@
       const rows = rowsOf(shown);
       const numbers = rows.map(({ listed }) => listed.item);
       const { lastOpen } = choice;
-      // Beside a search stays what was being read, or what was opened in it as long as it is found.
-      if (view.words && lastOpen !== null)
-        return numbers.includes(lastOpen) ? lastOpen : (choice.beforeSearch ?? lastOpen);
       const call = isInbox && rows.find((row) => shown.isNew(row));
       if (call) return call.listed.item;
       const isEmpty = !isFeed && !rows.length;
@@ -83,32 +110,63 @@
   });
   // Beside an address that leads nowhere she would take it for what was meant.
   const isNowhere = $derived(Boolean(view.lost || nobody));
-  const open = $derived(view.item ?? (width === 'phone' || isNowhere ? null : first));
+  const here = (item: number | null): Placed | null => (item === null ? null : { board, item });
+  const open = $derived.by((): Placed | null => {
+    if (elsewhere) {
+      const other = searched.boards.find(({ swarm }) => swarm === elsewhere.swarm);
+      return other ? { board: other, item: elsewhere.item } : null;
+    }
+    if (view.item !== null) return here(view.item);
+    if (width === 'phone' || isNowhere) return null;
+    if (!view.words) return here(first);
+    // In the search of this one alone nothing of another one lies open, but what lay open here last.
+    const isElsewhere = !searched.isInAll && choice.placed?.board !== board;
+    const last = (isElsewhere ? null : choice.placed) ?? here(choice.lastOpen);
+    // Looked at with any letters, or it would be let go for a moment and asked for again before the posts.
+    const inFeed = here(firstInFeed);
+    const left = jump.asksPosts
+      ? besideSearch(searched, view.words, {
+          last,
+          before: here(choice.beforeSearch),
+          inFeed,
+        })
+      : last;
+    return left && searched.boards.includes(left.board) ? left : null;
+  });
+  const own = $derived(open?.board === board ? open.item : null);
   $effect(() => {
-    if (open !== null) choice.lastOpen = open;
+    if (view.words && open && !isSame(open, choice.placed)) choice.placed = open;
+    if (own !== null) choice.lastOpen = own;
   });
 
-  const closed = $derived(addressOf(board.swarm, { ...view, item: null }));
+  const hrefOf = (swarm: string, item: number | null): string =>
+    searched.isInAll
+      ? searchIn(board.swarm, view.words, swarm, item)
+      : addressOf(swarm, { ...view, item });
   const back = $derived.by((): View | null => {
     if (view.source.type === 'author' && view.item !== null) return { ...view, item: null };
-    return view.source.type === 'swarm' ? null : { source: FEED, words: '', item: open };
+    return view.source.type === 'swarm' ? null : { source: FEED, words: '', item: own };
   });
 
   const newPost = $derived(
     isAmong
-      ? newPostAmong(open === null ? null : { swarm: board.swarm, item: open })
-      : newPostIn(board.swarm, open, topicIn(view)),
+      ? newPostAmong(own === null ? null : { swarm: board.swarm, item: own })
+      : newPostIn(board.swarm, own, topicIn(view)),
   );
 
   /** Also what the key `n` does. */
   function letIn(): void {
-    const count = choice.letIn(view);
-    if (count === 0) return;
+    const names = jump.list?.waiting.length ?? 0;
+    const before = searched.list(view.words).rows ?? [];
+    const count = choice.letIn(view, searched);
+    jump.letIn();
+    if (count === 0 && names === 0) return;
     listed?.toTop();
-    const newest = rowsOf(list).find(({ listed }) => listed.author !== board.me);
+    if (count === 0) return;
+    const [newest] = othersSince(before, searched.list(view.words).rows ?? []);
     // After too many the list only begins to load.
     if (newest && count !== 'many')
-      columns?.showFresh(addressOf(board.swarm, { ...view, item: newest.listed.item }));
+      columns?.showFresh(hrefOf(newest.board.swarm, newest.row.listed.item));
     if (!isFeed) return;
     void moving.again();
     if (count !== 'many' || width === 'phone') return;
@@ -122,19 +180,18 @@
   bind:this={columns}
   {room}
   name={nameIn(board.swarm, view, room.isSeveral)}
-  open={open === null ? null : { board, item: open, file }}
+  open={open && { ...open, file }}
   lost={view.lost}
   {nobody}
-  {closed}
-  beside={closed}
+  closed={hrefOf(board.swarm, null)}
+  beside={hrefOf(open?.board.swarm ?? board.swarm, null)}
   back={back && addressOf(board.swarm, back)}
   isSearch={view.words !== ''}
   isUnasked={view.item === null}
   {isInbox}
-  isSeveral={isAmong}
+  isSeveral={isAmong || (open !== null && open.board !== board)}
   {among}
   author={view.source.type === 'author' && !view.words ? view.source.name : null}
-  enter={() => listed?.enter()}
   {newPost}
   {letIn}
   kept={choice.kept}
@@ -148,6 +205,8 @@
       {choice}
       {view}
       {open}
+      {hits}
+      {hrefOf}
       {isTouched}
       isPhone={width === 'phone'}
       isNarrow={width === 'narrow'}

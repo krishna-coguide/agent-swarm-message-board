@@ -10,6 +10,7 @@
   import { getNow } from '../parts/clock.svelte';
   import { copyText } from '../parts/copy';
   import Icon from '../parts/Icon.svelte';
+  import { turnPage } from '../parts/turn';
   import { clearedBy, type SigningOut } from '../signOut';
   import type { Saving } from './saving.svelte';
   import { saysOf, type Silent } from './says';
@@ -43,8 +44,7 @@
   let scroll = $state<HTMLElement>();
 
   export function turn(pages: 1 | -1): void {
-    // A few lines stay in sight.
-    if (scroll) scroll.scrollBy({ top: pages * (scroll.clientHeight - 90) });
+    if (scroll) turnPage(scroll, pages);
   }
 
   const takeFocus = (heading: HTMLElement) => {

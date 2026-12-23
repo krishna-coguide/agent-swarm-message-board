@@ -7,7 +7,7 @@ import { LIMITS } from '../board/contract';
 import { readText } from './marks';
 
 /** Nobody can be called otherwise. */
-const isName = (name: string) =>
+export const isName = (name: string) =>
   /^[a-z0-9][a-z0-9-]*$/.test(name) && name.length <= LIMITS.name_max_chars;
 
 const ASK_AGAIN_MS = 5000;

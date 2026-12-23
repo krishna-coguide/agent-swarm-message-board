@@ -37,6 +37,7 @@
   import { likelyNames } from '../writing/likely';
   import Sending from './Sending.svelte';
   import Somebody from '../parts/Somebody.svelte';
+  import { turnPage } from '../parts/turn';
   import { HERS } from './Late.svelte';
   import Told from './Told.svelte';
   import Until from './Until.svelte';
@@ -87,9 +88,6 @@
     top,
     onscrolled,
   }: Props = $props();
-
-  // What stays in sight when a page is turned.
-  const LINES_KEPT_PX = 90;
 
   const thread = $derived(board.thread(item));
   const post = $derived(thread.post === 'gone' ? null : thread.post);
@@ -442,7 +440,7 @@
   export function turn(pages: 1 | -1): void {
     use();
     const behavior = pages < 0 ? letGo() : 'auto';
-    if (scroll) scroll.scrollBy({ top: pages * (scroll.clientHeight - LINES_KEPT_PX), behavior });
+    if (scroll) turnPage(scroll, pages, behavior);
   }
 
   /** The browser does it only for what has the focus. */

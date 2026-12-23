@@ -497,6 +497,61 @@ test('a pale row keeps the ground it has while it is open', async ({ page }) => 
   await expect(looks.nth(1).locator('.bird')).toHaveCSS('opacity', '0.4');
 });
 
+test('the lit row lies free, its words stay where they were, and what is open does not show it', async ({
+  page,
+}) => {
+  const row = { ...PORTO, swarm: null, title: `${PORTO.title}, and ${PORTO.title}` };
+  const kinds = [false, true].flatMap((isRead) =>
+    [false, true].map((isOpen) => ({ ...row, isRead, isOpen })),
+  );
+  const lookOf = (page: Page) =>
+    page.locator('.row').evaluateAll((all) =>
+      all.map((one) => {
+        const box = one.getBoundingClientRect();
+        const text = new Range();
+        text.selectNodeContents(one);
+        const words = [...text.getClientRects()].map(({ x, y, width }) => [x, y - box.y, width]);
+        const { backgroundColor, boxShadow, borderRadius } = getComputedStyle(one);
+        const { color, fontWeight } = getComputedStyle(one.querySelector('.title') ?? one);
+        return {
+          ...{ words, height: box.height, left: box.left, right: box.right, fontWeight, color },
+          ground: [backgroundColor, boxShadow, borderRadius].join(),
+          isCurrent: one.ariaCurrent,
+        };
+      }),
+    );
+  for (const [width, list] of [
+    ['full', 472],
+    ['middle', 336],
+    ['narrow', 284],
+    ['phone', 390],
+  ] as const) {
+    await open(page, width, list, ...kinds);
+    const today = await lookOf(page);
+    await open(page, width, list, ...kinds.map((kind) => ({ ...kind, isLit: false })));
+    const others = await lookOf(page);
+    await open(page, width, list, ...kinds.map((kind) => ({ ...kind, isLit: true })));
+    const lit = await lookOf(page);
+    for (const [at, { isOpen, isRead }] of kinds.entries()) {
+      // The one before it is the same, but not open.
+      const closed = today[isOpen ? at - 1 : at];
+      const isCurrent = isOpen ? 'true' : null;
+      expect(others[at], width).toEqual({ ...closed, isCurrent });
+      const strong = { color: today[0]?.color, fontWeight: closed?.fontWeight };
+      const left = (closed?.left ?? 0) + (width === 'phone' ? 8 : 0);
+      const free = { ground: lit[0]?.ground, left, right: (closed?.right ?? 0) - 8 };
+      expect(lit[at], `${width}, read: ${isRead}`).toEqual({
+        ...closed,
+        ...strong,
+        ...free,
+        isCurrent,
+      });
+    }
+    expect(lit[0]?.ground).toMatch(width === 'phone' ? /none,12px$/ : /none,11px$/);
+    expect(lit[0]?.ground).not.toBe(today[0]?.ground);
+  }
+});
+
 test('in every list a name breaks its line rather than be cut, and so does the post above a comment', async ({
   page,
 }) => {

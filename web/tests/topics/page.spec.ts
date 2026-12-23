@@ -98,8 +98,8 @@ test('what was said more than 30 days ago does not stand there as said last', as
 });
 
 test('how many topics are found is said once typing rests', async ({ all }) => {
-  await all.getByRole('textbox', { name: 'Search' }).fill('payments');
+  await all.getByPlaceholder('Search').fill('payments');
   await expect(all.getByRole('status').filter({ hasText: /^1 topic$/ })).toBeAttached();
-  await all.getByRole('textbox', { name: 'Search' }).fill('zzz');
+  await all.getByPlaceholder('Search').fill('zzz');
   await expect(all.getByRole('status').filter({ hasText: /^No topics$/ })).toBeAttached();
 });

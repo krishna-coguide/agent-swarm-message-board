@@ -13,12 +13,12 @@
   import { openedAt } from '../files/opened';
   import Opened from '../files/Opened.svelte';
   import { setPlace } from '../files/shown';
-  import { setCommon } from '../parts/common';
   import Icon from '../parts/Icon.svelte';
   import { keepWriting } from '../parts/double';
   import { isForInput, isInSearch, isTyping } from '../parts/keys';
   import Offline, { onlyOut } from '../parts/Offline.svelte';
   import Outdated from '../parts/Outdated.svelte';
+  import { isForPost, stands } from '../jump/keys';
   import { goBackTo, goTo } from '../router';
   import Nowhere from './Nowhere.svelte';
   import Post from './Post.svelte';
@@ -57,8 +57,6 @@
     /** Whose page the list is. */
     author: string | null;
     newPost: string;
-    /** Opens the first of what is found. */
-    enter?: () => void;
     letIn: () => void;
     /** How the open post was left when another page came in between: what was unfolded, and how far
      * it was scrolled. */
@@ -82,12 +80,10 @@
     among,
     author,
     newPost,
-    enter = () => {},
     letIn,
     kept,
   }: Props = $props();
   const { width, isUnfolded, isBehind, covered } = $derived(room);
-  if (untrack(() => isSeveral)) setCommon();
 
   /** The way back with its arrow, three dots and the gaps, in pixels. */
   const BACK_PX = 80;
@@ -106,6 +102,10 @@
     return kind?.type === 'comment' ? kind.on : item;
   }
   const isGone = $derived(open?.board.thread(itemOf(open, news)).post === 'gone');
+  const standing = $derived(open?.board.thread(itemOf(open, news)).post ? key : null);
+  $effect(() => {
+    if (standing !== null) return stands(standing);
+  });
   let isTouched = $state(false);
   $effect(() => {
     void board;
@@ -185,13 +185,11 @@
     )
       return;
     if (event.key === 'Escape') return goBack(event);
-    // On the phone Enter closes the keyboard, and the list is in sight.
+    // With letters in it the field leads through the rows itself.
     if (isInSearch(event) && width !== 'phone') {
-      if (event.key === 'ArrowDown') step(1, true);
-      else if (event.key === 'Enter' && isSearch) enter();
-      else return;
+      if (event.key !== 'ArrowDown') return;
       event.preventDefault();
-      return;
+      return step(1, true);
     }
     if (isTyping(event)) return;
     const does = actionOf(event);
@@ -207,9 +205,10 @@
   }
 
   /** What is read in the place of the post turns its pages, and the keys of the post rest. */
-  function actionOf({ key, shiftKey, repeat, target }: KeyboardEvent): (() => void) | undefined {
+  function actionOf(event: KeyboardEvent): (() => void) | undefined {
+    const { shiftKey, repeat, target } = event;
     const pressed = target instanceof Element ? target.closest('button, a') : null;
-    switch (key) {
+    switch (event.key) {
       case 'j':
       case 'ArrowDown':
         return () => step(1);
@@ -228,10 +227,13 @@
       case 'End':
         // In the list and in what is opened the browser does it, and with Shift it takes in more words.
         if (!post || opened || shiftKey || pressed?.closest('section.list')) return;
-        return () => post?.turnTo(key === 'Home' ? 'start' : 'end');
+        return () => post?.turnTo(event.key === 'Home' ? 'start' : 'end');
       case 'Enter':
-        if (opened) return;
-        return !pressed || pressed.ariaCurrent === 'true' ? () => post?.unfold() : undefined;
+        if (opened || (pressed && pressed.ariaCurrent !== 'true')) return;
+        // Also one that does nothing, or the browser would follow the link of the open row.
+        return () => {
+          if (key !== null && isForPost(event, key)) post?.unfold();
+        };
       case 'u':
         return repeat || opened ? undefined : () => post?.press('up');
       case 'd':

@@ -93,7 +93,12 @@
     };
 </script>
 
-<article class={{ large: isLarge, held: isHeld }} data-item={listed.item} {@attach seen}>
+<article
+  class={{ large: isLarge, held: isHeld }}
+  data-item={listed.item}
+  data-held={isHeld || undefined}
+  {@attach seen}
+>
   {#if kind.type === 'post'}
     <h2><a {href}><bdi><WholeNames text={kind.title} /></bdi></a></h2>
   {:else}

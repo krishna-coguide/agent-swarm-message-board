@@ -3,7 +3,6 @@
 
 <script lang="ts">
   import { untrack } from 'svelte';
-  import type { Board } from '../board/board';
   import type { LiveTogether } from '../board/together.svelte';
   import type { Room } from '../frame/Frame.svelte';
   import { besideAll, newPostAmong } from '../router';
@@ -12,10 +11,11 @@
   import { KeptWords } from '../unheard/kept.svelte';
   import type { Saving } from '../unheard/saving.svelte';
   import AllList from './AllList.svelte';
-  import { rowsOf } from './choice.svelte';
+  import { besideSearch } from './besideSearch';
   import Columns from './Columns.svelte';
   import { type Common, othersSince } from './common.svelte';
   import type { Placed } from './gathered.svelte';
+  import type { Hits } from './hits.svelte';
 
   type Props = {
     together: LiveTogether;
@@ -31,6 +31,7 @@
     kept: string | null;
     saving: Saving;
     signOutFrom: (swarm: string) => SigningOut;
+    hits: Hits;
   };
   let {
     together,
@@ -42,12 +43,15 @@
     kept,
     saving,
     signOutFrom,
+    hits,
   }: Props = $props();
   const { width, moving } = $derived(room);
   let columns = $state<Columns>();
   let listed = $state<AllList>();
   let hers = $state<HerWords>();
 
+  // Above what uses it: some of that runs at once.
+  const { jump, searched } = $derived(hits);
   const FEED = { type: 'swarm' } as const;
   $effect.pre(() => common.search(words !== ''));
   $effect(() => common.gathered.follow());
@@ -69,33 +73,6 @@
     return row ? { board: row.board, item: row.row.listed.item } : null;
   });
   const isHere = (one: Placed) => together.boards.some((board) => board === one.board);
-  /** Whether a search has found something, and what is open is or is not among it. */
-  const isKnown = $derived.by(() => {
-    const { rows } = together.list(FEED, words);
-    const { last } = common;
-    const hasAnswered = (board: Board) => board.list(FEED, words).rows !== null;
-    if (last) return rows !== null && isHere(last) && hasAnswered(last.board);
-    const isOwed = (board: Board) => board.offlineSince === null && !hasAnswered(board);
-    return Boolean(rows?.length) || !together.boards.some(isOwed);
-  });
-  // As beside the search of one swarm: what was being read stays, or what was opened in it as long as it
-  // is found. If nothing was, its first one opens, or that of the feed beside an empty list.
-  const besideSearch = $derived.by((): Placed | null => {
-    const { last } = common;
-    const inFeed = first;
-    // What is open stays until it is known, and also while she answers: her next letters would vote on
-    // another post.
-    if (!isKnown || (last && document.activeElement?.closest('.post form'))) return last ?? null;
-    return untrack(() => {
-      if (last) {
-        const rows = rowsOf(last.board.list(FEED, words));
-        const isFound = rows.some(({ listed }) => listed.item === last.item);
-        return isFound ? last : (common.beforeSearch ?? last);
-      }
-      const [found] = together.list(FEED, words).rows ?? [];
-      return found ? { board: found.board, item: found.row.listed.item } : inFeed;
-    });
-  });
   const keptWords = new KeptWords(
     untrack(() => together),
     () => kept,
@@ -110,7 +87,13 @@
       return board ? { board, item: asked.item } : null;
     }
     if (width === 'phone') return null;
-    const left = words ? besideSearch : (common.last ?? first);
+    const { last, beforeSearch: before } = common;
+    // Looked at with any letters, or it would be let go for a moment and asked for again before the posts.
+    const inFeed = first;
+    // As long as no posts are asked for, nothing opens beside the letters.
+    const inSearch = () =>
+      jump.asksPosts ? besideSearch(searched, words, { last: last ?? null, before, inFeed }) : last;
+    const left = words ? inSearch() : (last ?? inFeed);
     return left && isHere(left) ? left : null;
   });
   $effect(() => {
@@ -121,10 +104,13 @@
 
   /** Also what the key `n` does. */
   function letIn(words: string): void {
+    const names = jump.list?.waiting.length ?? 0;
     const before = together.list(FEED, words).rows ?? [];
     const count = common.letIn(words);
-    if (count === 0) return;
+    jump.letIn();
+    if (count === 0 && names === 0) return;
     listed?.toTop();
+    if (count === 0) return;
     const [newest] = othersSince(before, together.list(FEED, words).rows ?? []);
     // After too many the list only begins to load.
     if (newest && count !== 'many')
@@ -150,7 +136,6 @@
   author={null}
   {newPost}
   letIn={() => letIn(words)}
-  enter={() => listed?.enter()}
   kept={common.kept}
 >
   {#snippet list(isTouched)}
@@ -162,7 +147,9 @@
       {open}
       {kept}
       {isTouched}
+      isPhone={width === 'phone'}
       {newPost}
+      {hits}
       search={room.search}
       letIn={() => letIn(words)}
       {signOutFrom}

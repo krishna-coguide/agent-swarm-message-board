@@ -4,6 +4,7 @@
 import type { Together } from './board/board';
 import type { Stake } from './board/stake';
 import { partsOf } from './files/shown';
+import { signInOf } from './remembered';
 
 const PATIENCE_MS = 10_000;
 
@@ -88,7 +89,7 @@ const underWay = new Map<string, Promise<boolean>>();
 
 /** Out of these, while she stays where she is. */
 export const signingOut = (
-  together: Pick<Together, 'stake' | 'whoIn' | 'forget'>,
+  together: Pick<Together, 'stake' | 'whoIn' | 'forget' | 'letIn'>,
   leaving: string[],
   isSeveral: boolean,
 ): SigningOut => ({
@@ -99,11 +100,17 @@ export const signingOut = (
     // Another tab may have signed in another name by the time of the answer.
     const who = together.whoIn(swarm);
     const key = `${swarm} ${who?.name}`;
+    const before = who && signInOf(who);
     const answer =
       underWay.get(key) ??
       signOutOf(swarm).then((isOut) => {
         underWay.delete(key);
-        if (isOut && who) together.forget(who);
+        if (!isOut || !who) return isOut;
+        // Signed in again in another tab since, she has begun things that nobody has asked about. They
+        // stay, and only the cookie may have gone with this answer.
+        const now = signInOf(who);
+        if (now && now !== before) together.letIn(swarm);
+        else together.forget(who);
         return isOut;
       });
     underWay.set(key, answer);

@@ -33,7 +33,7 @@
   }: Props = $props();
 
   const isLoud = $derived(voices > 5);
-  const isFound = $derived(typing.hits.includes(name));
+  const isFound = $derived(typing.isHit(name));
 </script>
 
 <article
@@ -48,7 +48,7 @@
   <div class="left">{@render left()}</div>
   <div>
     <h2>
-      <a {href}><Name {name} {typing} /></a>
+      <a {href}><Name {name} {typing} at="above" /></a>
       {#if voices}<span class="voices">{voices}<span class="spoken"> talking</span></span>{/if}
     </h2>
     {@render children()}

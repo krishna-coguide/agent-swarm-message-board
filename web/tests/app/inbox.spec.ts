@@ -656,7 +656,7 @@ for (const [where, inbox, feed] of [
       const words = ['the plan', 'the other call', 'the call', 'long ago', 'before that'];
       const titles = await titlesFromNow(page);
       await page.keyboard.press('/');
-      const field = list(page).getByRole('textbox', { name: 'Search' });
+      const field = list(page).getByRole('combobox', { name: 'Search' });
       await expect(field).toBeFocused();
       await expect(page).toHaveURL(feed);
       // Every letter is one of the search.
@@ -824,7 +824,7 @@ test('while nobody has called her, Escape for an input method leaves her in the 
 }) => {
   await page.goto('/inbox');
   await expect(page.getByRole('heading', { name: 'You are @dana' })).toBeVisible();
-  const search = lists(page).getByRole('textbox', { name: 'Search' });
+  const search = lists(page).getByRole('combobox', { name: 'Search' });
   await search.focus();
   await search.dispatchEvent('keydown', { key: 'Escape', keyCode: 229 });
   await expect(search).toBeFocused();

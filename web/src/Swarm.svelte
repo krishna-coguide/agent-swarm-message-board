@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
-  import { onMount, tick, untrack } from 'svelte';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
   import type { Renewing } from './door/renewal';
   import type { LiveSession } from './board/session.svelte';
   import type { LiveTogether } from './board/together.svelte';
@@ -20,6 +20,8 @@
   import { FOLLOWING } from './frame/leads';
   import { swarmsOf } from './frame/swarm';
   import { followWidth } from './frame/width';
+  import { IN_TOPICS, IN_WINDOW } from './jump/places';
+  import { Jump } from './jump/search.svelte';
   import { isForInput, isTyping } from './parts/keys';
   import Elsewhere from './parts/Elsewhere.svelte';
   import Offline, { onlyOut } from './parts/Offline.svelte';
@@ -32,6 +34,7 @@
     type OpenIn,
     type Page,
     pageAt,
+    searchIn,
     signInAt,
     topicIn,
     type View,
@@ -42,9 +45,11 @@
   import Below from './topics/Below.svelte';
   import { Topics } from './topics/made.svelte';
   import type { Saving } from './unheard/saving.svelte';
+  import { aboutIn } from './window/about';
   import { Choice, keyOf } from './window/choice.svelte';
   import { type Common, isNeverCalled } from './window/common.svelte';
   import EmptyTopic from './window/EmptyTopic.svelte';
+  import { Hits, inAll, inOne } from './window/hits.svelte';
   import InboxWindow from './window/InboxWindow.svelte';
   import NeverCalled from './window/NeverCalled.svelte';
   import Nobody from './window/Nobody.svelte';
@@ -98,7 +103,7 @@
       return made;
     });
   });
-  const topics = $derived(shown && untrack(() => new Topics(shown, board?.stood)));
+  const topics = $derived(shown && untrack(() => new Topics(shown, () => jump, board?.stood)));
   /** A name in the address that nobody has. */
   const nobody = $derived.by(() => {
     if (view?.source.type !== 'author' || view.words) return null;
@@ -189,10 +194,73 @@
     others.find((other) => other.swarm === name)?.list({ type: 'swarm' }, '').news ?? 0;
   const known = $derived(swarmsOf(remembered, together, newsIn));
 
+  const FEED = { type: 'swarm' } as const;
+  const searched = () =>
+    page.type === 'topics' ? (topics?.typing.words ?? '') : (view?.words ?? '');
+  /** Where two letters lead, from whatever page of this swarm. */
+  const jump: Jump = untrack(
+    () =>
+      new Jump({
+        together,
+        open: swarm,
+        isAlone: () => isSeveral && page.type === 'window' && !isInAll && searched() !== '',
+        at: () => shown,
+        words: searched,
+        address: () =>
+          view
+            ? `${isInAll} ${addressOf(swarm, { ...view, words: '', item: null })}`
+            : `${swarm} ${page.type}`,
+        isTopics: () => page.type === 'topics',
+        below: () => {
+          if (page.type === 'topics') return topics?.typing.canSearch ? [{ kind: 'search' }] : [];
+          return hits.below;
+        },
+        isOffline: () => page.type === 'window' && hits.isOffline,
+        near: () => (page.type === 'topics' ? [] : hits.near),
+        others: () => (page.type === 'topics' ? [] : hits.others),
+        hasPosts: (board) => hits.hasAnswered(board),
+        hrefBelow: (goal) => {
+          if (goal.kind === 'post')
+            return isInAll
+              ? searchIn(swarm, searched(), goal.swarm, goal.item)
+              : addressOf(swarm, { source: FEED, words: searched(), item: goal.item });
+          const words = searched().trim();
+          // From Topics. What this swarm does not have another one may, and she stays in this one.
+          return isSeveral
+            ? searchIn(swarm, words)
+            : addressOf(swarm, { source: FEED, words, item: null });
+        },
+        onenter: (address) => enter(new URL(address, location.href)),
+        get list() {
+          return { id: 'found', cut: page.type === 'topics' ? IN_TOPICS : IN_WINDOW };
+        },
+        ways: () => (page.type === 'topics' ? (topics?.typing.ways ?? null) : null),
+      }),
+  );
+
+  onDestroy(() => jump.close());
+  const inThis = inOne(
+    swarm,
+    () => shown,
+    () => view?.source ?? FEED,
+  );
+  const inEach = untrack(() => inAll(together));
+  const hits: Hits = new Hits({
+    searched: () => (isInAll ? inEach : inThis),
+    words: () => view?.words ?? '',
+    jump: () => jump,
+    about: (place) => aboutIn(together.boards, calls.news, swarm, place),
+  });
+
   const go: Go = (next, history) => goTo(addressOf(swarm, next), history);
   // What she reads beside the Inbox stays beside the feed, in which she searches from there. One of
   // another swarm cannot.
+  const isInAll = $derived(page.type === 'window' && page.isInAll === true);
   const goFromFrame: Go = (next, history) => {
+    // Her letters look through all swarms, and she stays in this one. What an address began in it alone goes
+    // on so until the field is empty.
+    if (next.words && isSeveral && (isInAll || !view?.words))
+      return goTo(searchIn(swarm, next.words), history);
     const inbox = isInbox && isSeveral && !next.words ? common().inbox : null;
     if (inbox?.last?.board !== shown) return go(next, history);
     if (choice) Object.assign(choice.kept, inbox?.kept);
@@ -202,7 +270,7 @@
    * it was. */
   function enter(address: URL): void {
     const next = pageAt(address);
-    if (next.type === 'all') common().isPressed = true;
+    if (next.type === 'all' && !next.words) common().isPressed = true;
     if (next.type !== 'window') return;
     if (next.view.source.type === 'inbox' && isSeveral) {
       common().inbox.isPressed = true;
@@ -320,7 +388,12 @@
 {#snippet invite()}<Invite {swarm} />{/snippet}
 {#snippet below()}
   {#if topics}
-    <Below typing={topics.typing} isPhone={width() === 'phone'} within={isSeveral ? swarm : null} />
+    <Below
+      typing={topics.typing}
+      {jump}
+      isPhone={width() === 'phone'}
+      within={isSeveral ? swarm : null}
+    />
   {/if}
 {/snippet}
 
@@ -345,6 +418,7 @@
         {renewing}
         isBehind={isStill}
         {finding}
+        {jump}
         isBare={isRoom || isBeginning || page.type === 'new'}
         isComing={seat !== null}
         invite={isRoom ? invite : undefined}
@@ -400,6 +474,7 @@
                 name={nobody}
                 {go}
                 {room}
+                {hits}
               />{/key}
           {:else if view?.source.type === 'author' && !view.words && view.item === null && choice}
             {#key view.source.name}
@@ -469,6 +544,8 @@
               {go}
               {room}
               file={page.type === 'window' ? page.file : undefined}
+              {hits}
+              elsewhere={isInAll && page.type === 'window' ? page.elsewhere : null}
             />
           {/if}
         {/snippet}
