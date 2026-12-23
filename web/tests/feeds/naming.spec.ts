@@ -295,6 +295,23 @@ test('no room any more with her caret in the name: the line says that, and nothi
   await expect(lineOf(page)).toContainText('These would have come.');
 });
 
+test('a head that Safari draws before its styles are there is no higher once they are', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'webkit', 'The others draw nothing until then.');
+  const styles = Promise.withResolvers<null>();
+  await page.route('**/*.css', async (route) => {
+    await styles.promise;
+    await route.continue();
+  });
+  await page.goto('/naming/?case=nineteen', { waitUntil: 'commit' });
+  const head = page.locator('header');
+  await expect(head).toBeAttached();
+  styles.resolve(null);
+  await expect.poll(() => head.evaluate(({ clientHeight }) => clientHeight)).toBeLessThan(300);
+});
+
 for (const [name, says] of [
   ['feed-3', 'You have 19 feeds with a name'],
   ['morning', 'morning has ended.'],
