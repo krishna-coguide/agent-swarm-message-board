@@ -165,8 +165,8 @@
   const read =
     (answer: Item): Attachment =>
     (element) => {
-      const watcher = new IntersectionObserver(([entry]) => {
-        if (!entry?.isIntersecting) return void inSight.delete(answer.item);
+      const watcher = new IntersectionObserver((entries) => {
+        if (!entries.at(-1)?.isIntersecting) return void inSight.delete(answer.item);
         inSight.add(answer.item);
         board.markRead(answer);
       });

@@ -82,8 +82,8 @@
   const WAY_HEIGHT = 48;
   const watched: Attachment = (element) => {
     const watcher = new IntersectionObserver(
-      ([entry]) => {
-        if (entry) onseen(entry.isIntersecting);
+      (entries) => {
+        onseen(entries.at(-1)?.isIntersecting ?? false);
       },
       { rootMargin: `-${WAY_HEIGHT}px 0px 0px` },
     );

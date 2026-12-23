@@ -131,8 +131,8 @@
 
   const goesOn: Attachment = (end) => {
     const watcher = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.isIntersecting) list.more();
+      (entries) => {
+        if (entries.at(-1)?.isIntersecting) list.more();
       },
       { root: box, rootMargin: '600px' },
     );

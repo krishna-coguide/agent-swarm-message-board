@@ -81,8 +81,9 @@
 
   const goesOn: Attachment = (last) => {
     const watcher = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.isIntersecting) more();
+      // All that has changed since the last call, the oldest first. Only the last still holds.
+      (entries) => {
+        if (entries.at(-1)?.isIntersecting) more();
       },
       { root: box, rootMargin: '600px' },
     );

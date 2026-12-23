@@ -848,8 +848,8 @@
 
   /** A comment counts as read once it has stood on the screen. */
   const readOnceSeen = (comment: Item) => (element: HTMLElement) => {
-    const watcher = new IntersectionObserver(([entry]) => {
-      if (!entry?.isIntersecting) return;
+    const watcher = new IntersectionObserver((entries) => {
+      if (!entries.at(-1)?.isIntersecting) return;
       read(comment);
       watcher.disconnect();
     });
