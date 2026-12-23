@@ -362,7 +362,12 @@
     <p class={{ why: true, broken: isBroken, sign: isSign }} role="status"><FullNote {full} /></p>
   {/if}
   {#if view.words && isSeveral}
-    <SearchAll swarm={board.swarm} words={view.words} isClose={apart !== null || isOffline} />
+    <SearchAll
+      swarm={board.swarm}
+      words={view.words}
+      open={isPhone ? null : open}
+      isClose={apart !== null || isOffline}
+    />
   {/if}
 {/snippet}
 

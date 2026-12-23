@@ -9,10 +9,12 @@
     /** The only one that is searched here. */
     swarm: string;
     words: string;
+    /** What she reads beside it: only the list changes. */
+    open: number | null;
     /** A sentence follows, and no row. */
     isClose: boolean;
   };
-  let { swarm, words, isClose }: Props = $props();
+  let { swarm, words, open, isClose }: Props = $props();
 
   /** She goes on typing there. With one of these keys it opens elsewhere, and she stays here. */
   function goOn({ ctrlKey, metaKey, shiftKey, altKey }: MouseEvent): void {
@@ -23,7 +25,9 @@
 <!-- The same whatever is found, so it stands still while she types. -->
 <p class={{ close: isClose }}>
   <span>Only in {swarm}</span>
-  <a href={besideAll(words)} onclick={goOn}>Search all swarms</a>
+  <a href={besideAll(words, open === null ? null : swarm, open)} onclick={goOn}>
+    Search all swarms
+  </a>
 </p>
 
 <style>

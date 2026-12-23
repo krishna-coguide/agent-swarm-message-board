@@ -107,7 +107,7 @@
   {/if}
   <Offline board={{ offlineSince, isOutdated: together.isTooOld }} />
   <NewPostLink href={newPost} isPale={!isShown && !words} />
-  <Herself />
+  {#if !words}<Herself />{/if}
 {/snippet}
 
 <Shelf
