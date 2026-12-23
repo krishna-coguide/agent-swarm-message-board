@@ -157,6 +157,8 @@ test('what is wider than its line can be scrolled to', async ({ board, page }) =
   });
   await expect(last).toHaveCount(3);
   await page.setViewportSize({ width: 390, height: 844 });
+  // They scroll only once the page has measured them anew.
+  await expect(board.post().getByRole('group', { name: 'Formula' })).toHaveCount(3);
   for (const one of await last.all()) {
     await one.scrollIntoViewIfNeeded();
     await expect(one).toBeInViewport();
