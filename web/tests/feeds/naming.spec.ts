@@ -36,11 +36,7 @@ test('she names it, and Enter keeps it', async ({ page }) => {
   await expect.poll(() => pressed(page)).toEqual(['make']);
 });
 
-test('a letter that does not go falls out, and the line says why', async ({
-  page,
-  browserName,
-}) => {
-  test.fixme(browserName === 'firefox', 'a composed letter is read twice there, by `namesOnly`');
+test('a letter that does not go falls out, and the line says why', async ({ page }) => {
   await open(page, 'made');
   const field = page.getByRole('textbox', { name: 'Call it' });
   await field.click();
@@ -51,6 +47,21 @@ test('a letter that does not go falls out, and the line says why', async ({
   await expect(lineOf(page)).not.toContainText('Letters');
   await expect(button(page, 'Keep')).toHaveAttribute('aria-disabled', 'false');
 });
+
+// What is inserted at once comes in Firefox as from an input method, and the browsers tell of its end
+// in another order.
+for (const [typed, stays, says] of [
+  ['m\u00fc', 'm', 'Letters a to z, digits and hyphens.'],
+  ['ab', 'ab', "You can't rename it later."],
+] as const)
+  test(`of the composed ${typed} there stands ${stays}`, async ({ page }) => {
+    await open(page, 'made');
+    const field = page.getByRole('textbox', { name: 'Call it' });
+    await field.click();
+    await page.keyboard.insertText(typed);
+    await expect(field).toHaveValue(stays);
+    await expect(lineOf(page)).toContainText(says);
+  });
 
 test('a long name goes on in the next line, whole', async ({ page }) => {
   await open(page, 'made');
