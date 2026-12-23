@@ -145,7 +145,6 @@
 
   /** First it lets go of a sentence, then it leads to where she came from. */
   function goBack(): void {
-    if (document.querySelector(':popover-open')) return;
     if (rows.every(({ listed }) => listed.item !== held)) {
       way.go();
       return;

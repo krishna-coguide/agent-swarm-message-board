@@ -896,6 +896,56 @@ test('no answer, and nobody known here: the door says so, and what she types sta
   await expect(name).toHaveValue('dana');
 });
 
+test('while the menu is open no key votes behind it, and Escape closes it on every page', async ({
+  page,
+  server,
+}) => {
+  const settings = page.getByRole('button', { name: 'Settings' });
+  const keys = page.getByRole('button', { name: /^Keys/ });
+  const votes = () => server.calls.filter(({ type }) => type === 'vote');
+  await page.goto('/s/atlas/?item=1');
+  await expect(title(page)).toHaveText('Refunds fail');
+  await settings.click();
+  await expect(keys).toBeVisible();
+  await page.keyboard.press('u');
+  await page.keyboard.press('Escape');
+  await expect(keys).toBeHidden();
+  // Had the first one voted too, this one would take it back.
+  await page.keyboard.press('u');
+  await expect.poll(votes).toHaveLength(1);
+  await expect(page.getByRole('button', { name: /^Agree/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+
+  await page.goto('/s/atlas/by/heron');
+  await settings.click();
+  await expect(keys).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(keys).toBeHidden();
+});
+
+test('Ctrl Enter over an open menu does not send what she reads behind it', async ({
+  page,
+  server,
+}) => {
+  const sent = () => server.calls.filter(({ type }) => type === 'comment');
+  await page.goto('/s/atlas/?item=1');
+  await reply(page).fill('Since noon, and');
+  await page.getByRole('button', { name: 'Read it' }).click();
+  await page.getByRole('button', { name: 'Settings' }).click();
+  // On nothing in it, so that the focus goes back to the page.
+  const line = page.locator('[popover]:popover-open hr').first();
+  await line.click();
+  await page.keyboard.press('Control+Enter');
+  await expect(line).toBeVisible();
+  expect(sent()).toEqual([]);
+  await page.keyboard.press('Escape');
+  await expect(line).toBeHidden();
+  await page.keyboard.press('Control+Enter');
+  await expect.poll(sent).toHaveLength(1);
+});
+
 test('a slow server: the window stands there, still, and fills', async ({ page, server }) => {
   await page.goto('/s/atlas/');
   await expect(title(page)).toHaveText('Night 20');
