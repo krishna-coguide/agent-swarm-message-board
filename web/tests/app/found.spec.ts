@@ -549,6 +549,20 @@ test('820 wide, in the search of one of several swarms the number takes the plac
   await expect(inOne(page)).toBeVisible();
 });
 
+for (const width of [1440, 390])
+  test(`${width} wide, in the search of one of several swarms the number stands at its own place, once, and the name stays`, async ({
+    page,
+    swarms: { platform },
+  }) => {
+    await page.setViewportSize({ width, height: 700 });
+    store(platform, 'Refunds fail', 1);
+    await page.goto('/s/platform/?words=refunds');
+    await expect(rows(page)).toHaveCount(1);
+    store(platform, 'Refunds take nine days', 2);
+    await expect(fresh(page)).toBeInViewport({ ratio: 1 });
+    await expect(inOne(page)).toBeVisible();
+  });
+
 // The longer one takes two lines.
 for (const name of ['support', 'customer-support-north-america-1'])
   test(`820 wide, that ${name} wasn't searched stays in its line with the number while she scrolls, and \`k\` leaves no row behind it`, async ({
