@@ -6,6 +6,7 @@
 //   name/atlas              the name used in atlas
 //   last                    the swarm that was open last
 //   of/atlas/dana/...       what the window keeps for dana in atlas
+//   of/atlas/dana/in        she was let in to atlas and has not signed out there, whoever came since
 //   of/atlas/dana/unsaved   she may have lost the only copy of her password
 //   of/atlas/dana/untried   here she made a new password, and nobody has used it
 //   of/atlas/dana/refused   since when atlas does not let her in, in ms
@@ -15,6 +16,7 @@
 const nameKey = (swarm: string) => `name/${swarm}`;
 const LAST = 'last';
 const REFUSED = 'refused';
+const IN = 'in';
 export const ANYWHERE = 'anywhere/';
 
 /** Everything kept for a name stands under such a key, or signing out would leave it behind. It stays
@@ -30,8 +32,7 @@ export function swarms(): Remembered[] {
     .map((key) => ({
       swarm: key.slice(nameKey('').length),
       name: localStorage.getItem(key) ?? '',
-    }))
-    .filter(({ name }) => name !== '');
+    }));
 }
 
 /** The swarm that was open last, or another one if she has signed out of it. */
@@ -44,12 +45,13 @@ export function remember({ swarm, name }: Remembered): void {
   localStorage.removeItem(keyOf(swarm, name, REFUSED));
   const before = localStorage.getItem(nameKey(swarm));
   try {
+    // First, so that it says so too where there is room for this and not for the name.
+    localStorage.setItem(keyOf(swarm, name, IN), '');
     localStorage.setItem(nameKey(swarm), name);
   } catch {
     // The browser has no room. She is in all the same. Only another name must not stay: the next
-    // welcome would look like somebody else's cookie. Nobody stands there then, and not nothing: that is
-    // signing out, and clears what is kept. It is shorter, so there is room for it.
-    if (before !== null && before !== name) localStorage.setItem(nameKey(swarm), '');
+    // welcome would look like somebody else's cookie. Other tabs hear of it as of signing out.
+    if (before !== name) localStorage.removeItem(nameKey(swarm));
   }
 }
 
@@ -107,15 +109,16 @@ export function dropPointers(id: string): void {
   }
 }
 
-/** She has signed out, and nobody has come in since. */
-export const isLeft = (swarm: string): boolean => localStorage.getItem(nameKey(swarm)) === null;
+/** She has signed out herself, and has not been in since, whoever stands there now. */
+export const hasLeft = ({ swarm, name }: Remembered): boolean =>
+  localStorage.getItem(keyOf(swarm, name, IN)) === null;
 
 /** In every tab that hears of her signing out: something can have been written in that same moment, and of
  * two tabs that leave the last two swarms each still sees the pointer of the other. A tab that has slept
- * hears late, so what is hers stays if anybody is in: it may have been begun since. A pointer to nothing
- * is no reason to drop it: a post is written after its pointers. */
-export function clearLeft({ swarm, name }: Remembered): void {
-  if (isLeft(swarm)) dropAll(keyOf(swarm, name, ''));
+ * hears of it late, and must not take what she has begun since. A pointer to nothing is no reason to drop
+ * it: a post is written after its pointers. */
+export function clearLeft(who: Remembered): void {
+  if (hasLeft(who)) dropAll(keyOf(who.swarm, who.name, ''));
   const pointed = new Set(pointers().map(({ id }) => ANYWHERE + id));
   for (const key of Object.keys(localStorage))
     if (key.startsWith(ANYWHERE) && !pointed.has(key)) localStorage.removeItem(key);
@@ -164,7 +167,7 @@ export const refusedSince = ({ swarm, name }: Remembered): number | null =>
 export function onForgotten(swarm: string, then: () => void): () => void {
   const listen = (event: StorageEvent) => {
     // The key is null when the whole storage was cleared.
-    if (event.key === null || (event.key === nameKey(swarm) && !event.newValue)) then();
+    if (event.key === null || (event.key === nameKey(swarm) && event.newValue === null)) then();
   };
   window.addEventListener('storage', listen);
   return () => window.removeEventListener('storage', listen);
@@ -178,7 +181,7 @@ export function onRemembered(
   const listen = ({ key, newValue, oldValue }: StorageEvent) => {
     if (key === null) then(null, false, null);
     else if (key.startsWith(nameKey('')))
-      then(key.slice(nameKey('').length), Boolean(newValue), oldValue || null);
+      then(key.slice(nameKey('').length), newValue !== null, oldValue);
   };
   window.addEventListener('storage', listen);
   return () => window.removeEventListener('storage', listen);

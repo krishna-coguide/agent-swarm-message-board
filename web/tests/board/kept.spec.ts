@@ -4,7 +4,7 @@
 import { expect, test } from '@playwright/test';
 import { isNewer, Kept } from '../../src/board/kept';
 import { stakeIn } from '../../src/board/stake';
-import { forget, isLeft, losesAnywhere, remember, swarms } from '../../src/remembered';
+import { clearLeft, forget, losesAnywhere, remember, swarms } from '../../src/remembered';
 
 const EMPTY = {
   title: '',
@@ -313,7 +313,7 @@ test('a post that belongs to no swarm goes with the last one, and only hers', ()
   // By the time of the answer somebody else is in.
   remember({ swarm: 'support', name: 'moss' });
   forget(support);
-  expect(Object.keys(localStorage).join()).not.toContain('support');
+  expect(Object.keys(localStorage).join()).not.toContain('support/dana');
   expect(localStorage.getItem('anywhere/a')).not.toBeNull();
   expect(losesAnywhere([atlas])).toBe(true);
   remember({ swarm: 'atlas', name: 'heron' });
@@ -322,22 +322,27 @@ test('a post that belongs to no swarm goes with the last one, and only hers', ()
   expect(left).toEqual(['anywhere/b', 'anywhere/d']);
 });
 
-test('no room for another name: nobody is in then, and she has not signed out', () => {
-  remember({ swarm: 'atlas', name: 'dana' });
-  localStorage.setItem('of/atlas/dana/draft/new', 'hers');
+test('no room for another name: she has not signed out, and nothing of hers goes', () => {
+  const dana = { swarm: 'atlas', name: 'dana' };
+  remember(dana);
+  const draft = 'of/atlas/dana/draft/new';
+  localStorage.setItem(draft, 'hers');
   const { setItem } = localStorage;
-  Object.assign(Object.getPrototypeOf(localStorage), {
-    setItem: (key: string, value: string) => {
-      if (value.length > (localStorage.getItem(key) ?? '').length) throw new Error('full');
-      setItem(key, value);
-    },
-  });
+  const prototype = Object.getPrototypeOf(localStorage);
+  prototype.setItem = () => {
+    throw new Error('full');
+  };
   remember({ swarm: 'atlas', name: 'heron' });
-  remember({ swarm: 'support', name: 'heron' });
   expect(swarms()).toEqual([]);
-  expect(isLeft('atlas')).toBe(false);
-  expect(isLeft('support')).toBe(true);
-  expect(localStorage.getItem('of/atlas/dana/draft/new')).toBe('hers');
+  clearLeft(dana);
+  expect(localStorage.getItem(draft)).toBe('hers');
+  prototype.setItem = setItem;
+  // She signs out, and another tab writes late, when somebody else is in already.
+  forget(dana);
+  remember({ swarm: 'atlas', name: 'heron' });
+  localStorage.setItem('of/atlas/dana/refused', '1');
+  clearLeft(dana);
+  expect(Object.keys(localStorage)).toEqual(['of/atlas/heron/in', 'name/atlas']);
 });
 
 test('signing out says what it would lose, in the browser or only on the page', () => {

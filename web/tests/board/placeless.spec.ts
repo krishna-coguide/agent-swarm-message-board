@@ -962,6 +962,7 @@ test('out of support and in again before this tab hears of it: what she has begu
   await stopped(page, async () => {
     await signOut(other, 'support');
     await other.evaluate(() => {
+      localStorage.setItem('of/support/dana/in', '');
       localStorage.setItem('name/support', 'dana');
       localStorage.setItem('of/support/dana/anywhere/new', '{}');
       localStorage.setItem('anywhere/new', JSON.stringify({ text: { body: 'Begun since' } }));
@@ -972,21 +973,27 @@ test('out of support and in again before this tab hears of it: what she has begu
   expect(await left(page, 'It is out.')).toHaveLength(1);
 });
 
-for (const isNobody of [false, true])
-  test(`${isNobody ? 'the browser had no room for another name' : 'out of support and in again'}, then moss is in, before this tab hears of it: what is only hers there stays`, async ({
+for (const [what, isOut, isMossOut] of [
+  ['out of support and in again, then moss is in', true, false],
+  ['out of support and in again, then moss was in', true, true],
+  ['the browser has had no room for the name of moss', false, true],
+] as const)
+  test(`${what}, before this tab hears of it: what is only hers there stays`, async ({
     page,
     swarms,
   }) => {
     const other = await another(await open(page), swarms);
     await stopped(page, async () => {
-      if (!isNobody) await signOut(other, 'support');
-      await other.evaluate((isNobody) => {
+      if (isOut) await signOut(other, 'support');
+      await other.evaluate((isMossOut) => {
+        // As `remember` does it.
+        localStorage.setItem('of/support/dana/in', '');
         localStorage.setItem('name/support', 'dana');
         localStorage.setItem('of/support/dana/anywhere/new', '{}');
         localStorage.setItem('anywhere/new', JSON.stringify({ text: { body: 'Begun since' } }));
-        if (isNobody) localStorage.setItem('name/support', '');
-        localStorage.setItem('name/support', 'moss');
-      }, isNobody);
+        if (isMossOut) localStorage.removeItem('name/support');
+        else localStorage.setItem('name/support', 'moss');
+      }, isMossOut);
     });
     await hasHeard(other, page);
     expect(await left(page, 'Begun since')).toHaveLength(1);

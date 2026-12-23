@@ -6,7 +6,7 @@ import { createSubscriber, SvelteMap } from 'svelte/reactivity';
 import {
   clearLeft,
   forget,
-  isLeft,
+  hasLeft,
   onRemembered,
   refusedSince,
   type Remembered,
@@ -95,8 +95,9 @@ export class LiveTogether implements Together {
           this.end(gone);
         }
       if (swarm === null || isIn || name === null) return;
-      if (isLeft(swarm)) this.anywhere.leave({ swarm, name });
-      clearLeft({ swarm, name });
+      const left = { swarm, name };
+      if (hasLeft(left)) this.anywhere.leave(left);
+      clearLeft(left);
     });
     const { signal } = this.closed;
     const hear = (event: StorageEvent) => {
