@@ -148,6 +148,7 @@
     (isNarrow || (uploads.list.length > 0 && draft.to !== null)) &&
       (isHere || draft.body !== '' || thrownAway !== null),
   );
+  const isCut = $derived(isOffline && (draft.body !== '' || isOpen));
   let isScrolled = $state(false);
 
   let hint = $state<HTMLElement>();
@@ -397,14 +398,10 @@
       </span>
       {#if isFileRefused}<b>This server takes no files.</b>{/if}
     </p>
-  {:else if (draft.body || isOpen) && board.isOutdated}
-    <!-- Before what is wrong with a file: one on its way would seem to go on by itself. -->
-    <p class="hint"><Outdated unkept={board.unkeptByUpdate} /></p>
-  {:else if problem}
+  {:else if problem && !(isCut && board.isOutdated)}
     {const [what, ...how] = $derived(problem.split(/(?<=\.) /))}
     <p class="hint" role="status"><b>{what}</b> {how.join(' ')}</p>
   {:else if draft.body || isOpen || isFileRefused}
-    {const isCut = $derived(isOffline && (draft.body !== '' || isOpen))}
     <!-- What stands there with a connection and without one. From her first letter on both have the same
       place, or the field above them would jump under her hand when it goes or comes back. -->
     <div class="either">
@@ -424,7 +421,12 @@
         </div>
       {/if}
       {#if draft.body || isCut}
-        <p class="hint" style:visibility={isCut ? null : 'hidden'}>{why}</p>
+        <p class="hint" style:visibility={isCut ? null : 'hidden'}>
+          {#if isCut && board.isOutdated}
+            <!-- Also if something is wrong with a file: one on its way would seem to go on by itself. -->
+            <Outdated unkept={board.unkeptByUpdate} />
+          {:else}{why}{/if}
+        </p>
       {/if}
     </div>
   {/if}
