@@ -596,11 +596,15 @@
     let elsewhere: ScrollBehavior = 'instant';
     const watcher = new ResizeObserver(toEnd);
     watcher.observe(comments);
+    // The offer to follow can come in below them later, and with the next text the page would jump.
+    const others = new MutationObserver(toEnd);
+    others.observe(box, { childList: true });
     // The last text may grow below the edge, and of that nobody tells the watcher. What is folded in
     // it gets its button only now.
     const stop = onceDrawn(comments, () => {
       elsewhere = 'auto';
       watcher.disconnect();
+      others.disconnect();
       flushSync();
       toEnd();
       ledTo = undefined;
@@ -610,6 +614,7 @@
     endWay = () => {
       leaving.abort();
       watcher.disconnect();
+      others.disconnect();
       stop();
       return elsewhere;
     };

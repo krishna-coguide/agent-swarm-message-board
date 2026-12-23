@@ -199,6 +199,33 @@ test('what she sends before the text of a linked comment is drawn stays in sight
   await expect(page.locator('.comments').getByText('I look at it.')).toBeInViewport({ ratio: 1 });
 });
 
+test('her refused reply stays where the page has opened at it when the texts above it come', async ({
+  page,
+}) => {
+  await letsHoldTexts(page);
+  const server = new Server();
+  server.store('heron', null, 'Backups');
+  for (let count = 1; count <= 40; count += 1) server.store('pip', 1, `Night ${count}`);
+  server.takesNothing = { code: 'not_found' };
+  await server.open(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/s/atlas/?item=1');
+  await page.getByRole('textbox', { name: /^Reply/ }).fill('I look at it.');
+  await page.keyboard.press('Control+Enter');
+  const throwAway = page.getByRole('button', { name: 'Throw it away' });
+  await expect(throwAway).toBeInViewport();
+  await page.goto('/s/atlas/');
+  await page.addInitScript(() => (window.holdsTexts = true));
+  await page.goto('/s/atlas/?item=1#yours');
+  await expect(page.getByRole('button', { name: 'Follow this post' })).toBeAttached();
+  await sightTold(page);
+  const place = await throwAway.boundingBox();
+  await page.evaluate(() => window.letTextsCome());
+  await expect(page.locator('.comments').locator('.first, .markdown:empty')).toHaveCount(0);
+  await sightTold(page);
+  expect(await throwAway.boundingBox()).toEqual(place);
+});
+
 test('what is new on a post she follows is read only once its text is there', async ({ page }) => {
   await letsHoldTexts(page);
   const server = new Server();
