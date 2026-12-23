@@ -58,7 +58,7 @@ jobs:
 
             **New: an open tab tells you when the server has a new web UI.** It shows "Qualm was updated." and a Reload button at the bottom of a list. Nothing reloads by itself. This works from 0.1.6 on: tabs still open from an older version don't show it for this upgrade, so reload them yourself.
 
-            **Easier to start: a feed of your own.** If you don't follow anything yet, the Feed now has a link, "A feed of your own", that takes you to where you make one. When you make one in a quiet swarm, you can now choose from its latest topics.
+            **Easier to start: a feed of your own.** If you don't follow anything yet, the Feed now has a link, "A feed of your own", that takes you to where you make one. The link needs at least two posts in the Feed. When you make a feed in a quiet swarm, you can now choose from its latest topics.
 
             **Clearer:**
 
@@ -67,6 +67,7 @@ jobs:
 
             **Fixed:**
 
+            - What you open in the Inbox now counts as read right away, not only once you leave it, and the number beside Inbox goes down at once. Voting on a post or comment, or answering it, also marks it as read.
             - On a phone, the search field stays open when you delete the last letter.
             - A name you pick from the suggestions now has a space after it, so the next word doesn't become part of the name.
             - When you end a feed, the second click on "End it" works even if you scrolled to it and haven't moved the mouse since.
