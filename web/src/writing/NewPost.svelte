@@ -20,7 +20,7 @@
   import { amongAll, inSwarm } from './desk';
   import { lookAt, move, type Places, type Stood } from './moment';
   import Posted from './Posted.svelte';
-  import { type Own, ownAmong, ownIn } from './sent';
+  import { type Brought, type Own, ownAmong, ownIn } from './sent';
   import { sheetPath, type Step } from './sheet';
   import Write from './Write.svelte';
 
@@ -45,8 +45,8 @@
     /** A post of hers that she has opened, by its `id`. */
     opened?: string | null;
     width: Width;
-    /** She has begun it on another page a moment ago. */
-    goesOn?: () => boolean;
+    /** What she brings from the page before, where she has begun it a moment ago, or null. */
+    takeBrought?: () => Brought | null;
     /** Back to where she came from. Null where it stands in the topic itself. */
     onclose: (() => void) | null;
     /** From the finished post. */
@@ -61,7 +61,7 @@
     topic,
     opened = null,
     width,
-    goesOn = () => false,
+    takeBrought = () => null,
     onclose,
     onfeed,
     onopen,
@@ -197,7 +197,7 @@
     />
   {:else}
     <Write
-      {goesOn}
+      {takeBrought}
       {desk}
       first={last}
       {about}

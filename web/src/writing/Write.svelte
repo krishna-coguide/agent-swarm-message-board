@@ -27,7 +27,7 @@
   import { canPost, footOf } from './foot';
   import Foot from './Foot.svelte';
   import { likelyNames } from './likely';
-  import { isPost, type Own, type PostSent, sendWith } from './sent';
+  import { type Brought, isPost, type Own, type PostSent, sendWith } from './sent';
   import Title from './Title.svelte';
   import { followTold, Names } from './told.svelte';
   import Topics from './Topics.svelte';
@@ -47,8 +47,8 @@
     isPhone: boolean;
     /** The outline of the page on a phone. */
     outline: string;
-    /** She has begun it on another page a moment ago. */
-    goesOn: () => boolean;
+    /** What she brings from the page before, where she has begun it a moment ago, or null. */
+    takeBrought: () => Brought | null;
     /** Null if there is nothing to close: it stands in the empty topic itself. */
     onclose: (() => void) | null;
     /** And who had asked. */
@@ -64,7 +64,7 @@
     topic,
     isPhone,
     outline,
-    goesOn,
+    takeBrought,
     onclose,
     onsent,
     ondoor,
@@ -129,10 +129,11 @@
   const isLocked = $derived((sent !== undefined && sent.state.type !== 'refused') || isHeld);
   const chosen = $derived([...text.topics, ...text.new_topics]);
 
+  const brought = untrack(() => takeBrought());
   // As in Reply.svelte: it lies there pale, and the first press only wakes it.
   let stopped = $state.raw(
     untrack(() =>
-      !goesOn() && !sent && draft.changedAt && (draft.title || draft.body)
+      !brought && !sent && draft.changedAt && (draft.title || draft.body)
         ? stoppedAt(draft.changedAt / 1000, now())
         : null,
     ),
@@ -357,11 +358,18 @@
     Object.assign(draft, words);
   }
 
-  function addFiles(chosen: File[], at?: number): void {
+  async function addFiles(chosen: File[], at?: number): Promise<void> {
+    if (isLocked || !chosen.length) return;
     // One that was refused is a draft again.
     flushSync(() => change({}));
-    if (desk.takesFiles) void field?.enclose(chosen, at);
-    else isFileRefused = true;
+    if (!desk.takesFiles) isFileRefused = true;
+    else {
+      if (reading) {
+        reading = false;
+        await tick();
+      }
+      await field?.enclose(chosen, at);
+    }
   }
 
   function add(name: string): void {
@@ -405,6 +413,12 @@
   });
 
   onMount(() => {
+    if (brought?.files.length) {
+      // In that line she was writing the title, and what she has put in does not fetch her from it.
+      title?.focus(brought.line);
+      void addFiles(brought.files);
+      return;
+    }
     // A phone would put its keyboard over a place that she has only opened.
     if (isPhone && (!onclose || isLocked)) return;
     // What has come from the first room is only a title, and there she was writing it.
