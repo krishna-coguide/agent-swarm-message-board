@@ -71,6 +71,8 @@ export default defineConfig({
         // One of these tests starts WebKit by itself, and that refuses the argument above.
         ...devices['Desktop Chrome'],
         baseURL: `http://127.0.0.1:${process.env.QUALM_APP_PORT}`,
+        // Whether something was yesterday is no matter of where the machine stands.
+        timezoneId: 'UTC',
       },
     },
   ],
