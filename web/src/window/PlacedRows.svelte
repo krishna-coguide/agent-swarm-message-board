@@ -8,6 +8,7 @@
   import { isSame, type Placed, placedOf, postOf } from './gathered.svelte';
   import Row from './Row.svelte';
   import type { Texts } from './texts.svelte';
+  import type { Jump } from '../jump/search.svelte';
 
   type Props = {
     rows: readonly PlacedRow[];
@@ -23,6 +24,8 @@
     isLead?: boolean;
     textsOf: (board: Board) => Texts | undefined;
     isUnread?: (one: PlacedRow) => boolean;
+    /** While the field leads through them. */
+    optionFor?: (one: PlacedRow) => ReturnType<Jump['optionOf']>;
     /** Why it stands higher than its votes and its age say. */
     liftOf?: (one: PlacedRow) => ReturnType<MergedBest['reasonFor']>;
   };
@@ -37,6 +40,7 @@
     isLead = false,
     textsOf,
     isUnread = ({ board, row }) => isUnreadIn(board, row),
+    optionFor = () => ({}),
     liftOf = () => null,
   }: Props = $props();
 
@@ -58,6 +62,7 @@
     {words}
     draft={isInField ? '' : begunIn(board.draft(item))}
     isOpen={isSame(place, lit)}
+    option={optionFor(one)}
     isUnread={isUnread(one)}
     {round}
     {isLead}

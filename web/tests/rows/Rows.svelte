@@ -5,6 +5,7 @@
   import { setNow } from '../../src/parts/clock.svelte';
   import type { Rating, Row as RowOf } from '../../src/wire';
   import type { Brought } from '../../src/feeds/brought';
+  import { idOf } from '../../src/jump/option';
   import Row from '../../src/window/Row.svelte';
 
   const NOW = 1_797_336_000;
@@ -30,6 +31,8 @@
     isPale?: boolean;
     isOpen?: boolean;
     isRead?: boolean;
+    /** The field leads through the rows, and this one is lit or not. */
+    isLit?: boolean;
     /** It is a post of hers that is not stored yet. */
     waits?: string;
   };
@@ -39,6 +42,15 @@
   const asked = new URLSearchParams(location.search);
   const all = JSON.parse(asked.get('rows') ?? '[]') as Said[];
   const swarmOf = ({ swarm }: Said) => (asked.has('bare') ? null : swarm);
+
+  const optionFor = ({ isLit }: Said, at: number) =>
+    isLit === undefined
+      ? {}
+      : ({
+          id: idOf('rows', { kind: 'post', item: at + 1, swarm: 'platform' }),
+          role: 'option',
+          'aria-selected': isLit,
+        } as const);
 
   const rowOf = (said: Said, at: number): RowOf => ({
     listed: {
@@ -74,6 +86,7 @@
       words={asked.get('words') ?? ''}
       draft=""
       isOpen={said.isOpen ?? false}
+      option={optionFor(said, at)}
       isUnread={!said.isRead}
       brought={said.brought}
       isPale={said.isPale}

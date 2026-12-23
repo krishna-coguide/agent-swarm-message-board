@@ -13,6 +13,7 @@
   import Rated from '../parts/Rated.svelte';
   import { isDisputed } from '../parts/Votes.svelte';
   import WholeNames from '../parts/WholeNames.svelte';
+  import type { Jump } from '../jump/search.svelte';
   import type { Brought } from '../feeds/brought';
   import type { Row } from '../wire';
   import Begun from './Begun.svelte';
@@ -30,6 +31,9 @@
     /** What the reader began to write on this post. */
     draft: string;
     isOpen: boolean;
+    /** While the field leads through the rows: which one this is, and whether it is lit. That it is open is
+     * not to be seen then. */
+    option?: ReturnType<Jump['optionOf']>;
     isUnread: boolean;
     /** Another one each time the list is made anew. */
     round: number;
@@ -61,6 +65,7 @@
     words,
     draft,
     isOpen,
+    option = {},
     isUnread,
     round,
     isLead,
@@ -208,6 +213,7 @@
 <a
   class={{
     row: true,
+    open: isOpen && !option.role,
     unread: isUnread,
     lead: isLead,
     said: kind.type === 'comment',
@@ -218,6 +224,7 @@
   }}
   {href}
   aria-current={isOpen ? 'true' : undefined}
+  {...option}
   data-item={waits ? undefined : listed.item}
   {@attach needsText}
 >
@@ -341,10 +348,12 @@
 
 <style>
   .row {
+    --right: 20px;
+
     display: grid;
     grid-template-columns: 36px 1fr;
     gap: 0 14px;
-    padding: 12px 20px 12px 14px;
+    padding: 12px var(--right) 12px 14px;
     border-radius: 11px 0 0 11px;
     color: var(--text-2);
     text-decoration: none;
@@ -355,7 +364,7 @@
     background: var(--hover);
   }
 
-  .row[aria-current] {
+  .row.open {
     background: var(--sheet);
     box-shadow:
       inset 1px 0 var(--edge),
@@ -414,7 +423,8 @@
   }
 
   .found.said .title,
-  .row[aria-current] .title {
+  .row.open .title,
+  .row[aria-selected='true'] .title {
     color: var(--text-1);
   }
 
@@ -955,7 +965,7 @@
   }
 
   .unread .most,
-  .row[aria-current] .most {
+  .row.open .most {
     color: var(--text-1);
   }
 
@@ -981,9 +991,11 @@
 
   :global([data-width='middle']) .row,
   :global([data-width='narrow']) .row {
+    --right: 14px;
+
     grid-template-columns: 32px 1fr;
     gap: 0 12px;
-    padding: 12px 14px 12px 12px;
+    padding: 12px var(--right) 12px 12px;
   }
 
   :global([data-width='middle']) .bird :global(svg),
@@ -994,7 +1006,9 @@
 
   :global([data-width='narrow']) {
     .row {
-      padding: 12px 12px 12px 10px;
+      --right: 12px;
+
+      padding: 12px var(--right) 12px 10px;
     }
 
     .facts {
@@ -1009,17 +1023,19 @@
 
   :global([data-width='phone']) {
     .row {
-      padding: 13px 18px;
+      --right: 18px;
+
+      padding: 13px var(--right) 13px 18px;
       border-radius: 0;
     }
 
-    .row[aria-current] {
+    .row.open {
       background: none;
       box-shadow: none;
     }
 
-    .row[aria-current]:not(.unread) .title,
-    .row[aria-current]:not(.unread) .most {
+    .row.open:not(.unread) .title,
+    .row.open:not(.unread) .most {
       color: var(--text-2);
     }
 
@@ -1027,6 +1043,14 @@
       font-size: 15.5px;
       line-height: 21px;
     }
+  }
+
+  /* Free on all sides, and its words stand where they did. */
+  .row[aria-selected='true'] {
+    margin-right: 8px;
+    padding-right: calc(var(--right) - 8px);
+    border-radius: 11px;
+    background: var(--on);
   }
 
   @media (prefers-reduced-motion: reduce) {
