@@ -35,6 +35,8 @@ export class Anywhere implements Shelf, Moving {
   private letGo: (() => void) | null = null;
   /** Who was in when something was written here last, or emptied. Undo can still bring that back. */
   private wrote: Found['names'] = [];
+  /** Goes up when nobody of them is in any more. */
+  sheet = $state(0);
 
   constructor(
     /** Whether the one with this ID was sent, and may still come back. */
@@ -44,12 +46,14 @@ export class Anywhere implements Shelf, Moving {
   ) {}
 
   /** Before anything is written, and whenever somebody may have come in or signed out. What is kept has
-   * names of its own. This is about what only the page still has. */
-  seeWhoIsLeft(): void {
+   * names of its own. This is about what only the page still has. False if nobody is left of them. */
+  seeWhoIsLeft(): boolean {
     if (this.wrote.length === 0) this.wrote = swarms();
-    if (this.wrote.length === 0 || this.wrote.some(isIn)) return;
+    if (this.wrote.length === 0 || this.wrote.some(isIn)) return true;
     this.wrote = swarms();
+    this.sheet += 1;
     this.left();
+    return false;
   }
 
   /** Reactive. */
@@ -337,6 +341,10 @@ export class LivePlaceless extends LiveDraft implements Placeless {
     return this.anywhere.id;
   }
 
+  get sheet(): number {
+    return this.anywhere.sheet;
+  }
+
   get place(): string | null {
     return this.anywhere.place?.swarm ?? null;
   }
@@ -373,9 +381,8 @@ export class LivePlaceless extends LiveDraft implements Placeless {
   }
 
   protected override write(change: Partial<Text>): void {
-    this.anywhere.seeWhoIsLeft();
     // The field hands over all that stands in it, and that must not become a text of whoever is in now.
-    const isLeft = this.anywhere.isLeft;
+    const isLeft = !this.anywhere.seeWhoIsLeft() || this.anywhere.isLeft;
     this.catchUp();
     if (isLeft && !this.written) return;
     const { topics = this.topics, new_topics = this.new_topics } = change;
