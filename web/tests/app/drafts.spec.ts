@@ -1,7 +1,13 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { type BrowserContext, expect, type Page, test as base } from '@playwright/test';
+import {
+  type BrowserContext,
+  expect,
+  type Locator,
+  type Page,
+  test as base,
+} from '@playwright/test';
 import { Server } from '../board/server';
 import { loadAnew } from '../press';
 
@@ -545,6 +551,38 @@ test('a photo stands behind the word that she corrects while it is read', async 
   await read('one.png');
   await expect(page.getByRole('figure')).toBeVisible();
   await expect(text.first()).toHaveValue('Fix it');
+});
+
+test('a file held over the lower half of another lands below it, and the line says so', async ({
+  page,
+}) => {
+  await new Server().open(page);
+  await page.goto('/s/atlas/new');
+  await page.getByRole('textbox', { name: 'Text' }).click();
+  const pdf = (name: string) => ({
+    name,
+    mimeType: 'application/pdf',
+    buffer: Buffer.from('%PDF'),
+  });
+  await page.locator('input[type=file]').setInputFiles([pdf('one.pdf'), pdf('two.pdf')]);
+  const row = (name: string) => page.getByLabel(name, { exact: true });
+  const bottomOf = async (place: Locator) => {
+    const box = await place.boundingBox();
+    return (box?.y ?? NaN) + (box?.height ?? NaN);
+  };
+  const drag = (type: string) =>
+    row('two.pdf').evaluate((row, type) => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File(['%PDF'], 'three.pdf', { type: 'application/pdf' }));
+      const { x: clientX, y, height } = row.getBoundingClientRect();
+      const at = { dataTransfer, clientX, clientY: y + height * 0.75 };
+      row.dispatchEvent(new DragEvent(type, { ...at, bubbles: true, cancelable: true }));
+    }, type);
+  await drag('dragover');
+  const bottom = await bottomOf(row('two.pdf'));
+  expect(await bottomOf(page.locator('.landing'))).toBeGreaterThanOrEqual(bottom);
+  await drag('drop');
+  await expect.poll(() => bottomOf(row('three.pdf'))).toBeGreaterThan(bottom);
 });
 
 test('a photo taken out while the next one is read leaves her sentence whole', async ({ page }) => {
