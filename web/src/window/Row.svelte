@@ -454,7 +454,7 @@
   /* With its swarm that is what takes the second line, and the numbers go along. The topic comes back
    * if there is room for it then. */
   .placed:global([data-broken]) {
-    --below: calc(20px * (1 + var(--record, 0) + var(--words, 0)));
+    --below: calc(20px * (var(--lines, 2) - 1));
 
     height: calc(18px + var(--below));
     padding-bottom: var(--below);
@@ -500,8 +500,6 @@
   /* Where not even the name and the record of its author stand side by side, that has a line of its
    * own. */
   .placed:global([data-broken~='all']):has(:global(.badly)) {
-    --record: 1;
-
     &::before {
       order: 2;
       width: 100%;
@@ -529,8 +527,6 @@
   /* Beside the longest swarm the words and the numbers have a line of their own too. The age comes
    * along if it found no room either. */
   .placed:global([data-broken~='low']) {
-    --words: 1;
-
     align-items: flex-end;
 
     > .most,
@@ -540,6 +536,20 @@
 
     > .counts {
       flex-basis: auto;
+    }
+  }
+
+  /* A swarm that is wider than the whole line breaks, as in the side. */
+  .placed:global([data-broken~='wide']) > .swarm {
+    flex: 0 0 100%;
+    align-items: flex-start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+
+    > :global(svg) {
+      flex: none;
+      margin-top: 3px;
     }
   }
 
