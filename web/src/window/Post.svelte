@@ -500,21 +500,34 @@
     goToEnd(waiting);
   }
 
-  /** She goes elsewhere while the page is on its way to the end. */
-  let letGo = () => {};
+  /** Set while the page is on its way to the end. */
+  let endWay: (() => void) | null = null;
+  /** She goes elsewhere by then. */
+  function letGo(): void {
+    if (!endWay) return;
+    endWay();
+    endWay = null;
+    // It glides, and would go on to where the end was.
+    scroll?.scrollTo({ top: scroll.scrollTop, behavior: 'instant' });
+  }
+
   /** The last comment stands above the field, or hers if those after it are not shown. Of new ones
    * the page shows as many as have room, with hers below them, and does not move if all have. */
   function goToEnd(news: readonly number[] = [], isArriving = false): void {
-    letGo();
+    // For one reply it is asked three times. A glide that began anew each time would still move the talk
+    // when she presses something in it.
+    endWay?.();
     const box = scroll;
     const comments = box?.querySelector<HTMLElement>('.comments');
     if (!box || !comments) return;
-    const from = box.scrollTop;
+    // Read once it is needed: before the watcher asks it would have the whole talk laid out.
+    let from: number | null = null;
     let isAtOnce = isArriving;
     /** The page glides only in a talk she is in already, and a page at most. The whole way counts:
      * while texts come in it is gone in small steps. */
     const goBy = (by: number): ScrollToOptions => {
       const top = box.scrollTop + by;
+      from ??= box.scrollTop;
       isAtOnce ||= Math.abs(top - from) > box.clientHeight;
       return { top, behavior: isAtOnce ? 'instant' : 'auto' };
     };
@@ -548,13 +561,10 @@
     });
     const leaving = new AbortController();
     const { signal } = leaving;
-    letGo = () => {
+    endWay = () => {
       leaving.abort();
-      letGo = () => {};
       watcher.disconnect();
       stop();
-      // It glides, and would go on to where the end was.
-      box.scrollTo({ top: box.scrollTop, behavior: 'instant' });
     };
     for (const type of ['wheel', 'touchmove'])
       box.addEventListener(type, () => letGo(), { passive: true, signal });

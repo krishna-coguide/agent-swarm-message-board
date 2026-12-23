@@ -5,6 +5,7 @@ import { expect, type Page } from '@playwright/test';
 import type { Refusal } from '../../src/wire';
 import { layAnywhere } from '../board/laid';
 import { post, press, T, test } from '../board/swarms';
+import { later } from '../press';
 
 const CLOSED = { code: 'swarm_closed' } as const;
 
@@ -52,6 +53,7 @@ async function remember(page: Page, names: Record<string, string>): Promise<Page
 const way = (page: Page) => page.getByRole('link', { name: 'Feed', exact: true });
 const signOut = async (page: Page) => {
   await press(page, 'Sign out of support');
+  await later(page);
   await press(page, 'Sign out');
 };
 const answer = (page: Page, door: string, refusal: Refusal) =>
@@ -231,8 +233,10 @@ test('it closes while a new password stands at the door: the password stays, and
   await expect(password).toHaveValue(/^qualm_agent_/);
   await expect(texts(page)).toHaveCount(0);
   await expect(way(page)).toHaveCount(0);
+  await later(page);
   await press(page, 'Go in');
   await expect(password).toHaveValue(/^qualm_agent_/);
+  await later(page);
   await press(page, 'It is saved, go in');
   // The bird takes its seat first.
   await page.clock.runFor(2_000);

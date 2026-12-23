@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { expect, type Page } from '@playwright/test';
 import type { Server } from '../board/server';
 import { post, press, T, test, waitOnce } from '../board/swarms';
+import { later } from '../press';
 import { expectCopied } from './copied';
 
 const feed = (page: Page) => page.getByRole('region', { name: 'Feed' });
@@ -202,7 +203,9 @@ test('signing out asks first: Stay and Escape leave everything, a double press t
   await expect(room(page)).toContainText('Signing out clears what you have not posted.');
   await out.dblclick();
   await expect(question).toHaveText(/return to support as dana\.\s*Stay\s*Sign out$/);
+  await later(page);
   await stay.click();
+  await later(page);
   await out.click();
   await expect(stay).toBeFocused();
   await page.keyboard.press('Escape');

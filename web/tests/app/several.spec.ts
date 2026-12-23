@@ -139,7 +139,7 @@ test('somebody else comes in where a line was open under her name: from then on 
   await page.getByLabel('The key you were given').fill(`qualm_key_${'9c'.repeat(32)}`);
   await page.getByRole('button', { name: 'Join', exact: true }).click();
   await page.getByRole('button', { name: 'Come in as moss' }).click();
-  await page.getByRole('button', { name: 'Go in' }).click();
+  await page.getByRole('button', { name: 'Go in' }).press('Enter');
   await page.getByRole('button', { name: 'It is saved, go in' }).click();
   await expect(page).toHaveURL(/\/s\/support\/$/);
   await expect(title(page)).toHaveText('Two in support');
