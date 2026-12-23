@@ -3,7 +3,7 @@
 
 import { expect, type Locator, type Page } from '@playwright/test';
 import type { Refusal } from '../../src/wire';
-import { Server } from '../board/server';
+import { changePassword, Server } from '../board/server';
 import { test } from '../board/swarms';
 
 // She has chosen where it goes, and then nobody is let in there any more, or she has another name there.
@@ -170,6 +170,98 @@ test('open too often: it says what to do, and no button can', async ({
   await expect(page.getByText('support is open ten times as dana.')).toBeVisible();
   await expect(page.getByText('Close one and I let you in.')).toBeVisible();
   await expect(button(page, 'Post to support')).toBeDisabled();
+});
+
+/** The page has lost its line, and tries again only when time goes on. Too much at once, and it goes on
+ * before the server has answered. */
+const comesTo = (page: Page, says: string) =>
+  expect(async () => {
+    await page.clock.runFor(1_000);
+    await expect(page.locator('footer')).toContainText(says, { timeout: 250 });
+  }).toPass();
+const NEVER_TWICE = 'It will never be there twice.';
+const ONCE_IN = `Once you are in, retrying is safe. ${NEVER_TWICE}`;
+const BY_ITSELF = `It goes again by itself. ${NEVER_TWICE}`;
+type Barred = {
+  refusal: Refusal | null;
+  says: string;
+  /** While the page tries it again, and after that. A refusal ends it at once. */
+  next: [soon: string | null, later: string];
+  way?: string;
+};
+const BARRED: Record<string, Barred> = {
+  'new key': {
+    refusal: { code: 'key_changed' },
+    says: 'support has a new key.',
+    next: [null, ONCE_IN],
+    way: 'Go in',
+  },
+  'signed out': {
+    refusal: { code: 'bad_credential' },
+    says: 'support needs your password again.',
+    next: [null, ONCE_IN],
+    way: 'Sign in',
+  },
+  'too many open': {
+    refusal: TEN,
+    says: 'support is open ten times as dana.',
+    next: ['Close one and it goes again by itself.', 'Close one, and retrying is safe.'],
+  },
+  'new password': {
+    refusal: { code: 'bad_credential' },
+    says: 'A new password for support is in another tab.',
+    next: [BY_ITSELF, ONCE_IN],
+  },
+  'no connection': {
+    refusal: null,
+    says: 'It may be there already.',
+    next: [BY_ITSELF, `Once the connection is back, retrying is safe. ${NEVER_TWICE}`],
+  },
+};
+for (const [word, { refusal, says, next, way }] of Object.entries(BARRED))
+  test(`${word} while a post is on its way: only what goes by itself is said to`, async ({
+    page,
+    swarms: { support },
+  }) => {
+    await write(page);
+    if (word === 'new password') await changePassword(page, 'support');
+    support.refusal = refusal;
+    support.onHello = () => refusal !== null;
+    support.onAnswer = ({ type }) => type !== 'post';
+    await button(page, 'Post to support').click();
+    const foot = page.locator('footer');
+    const [soon, later] = next;
+    for (const how of soon ? [soon, later] : [later]) {
+      await comesTo(page, `Not confirmed. ${says}`);
+      await expect(foot).toContainText(how);
+      await expect(button(page, 'Retry')).toBeDisabled();
+      await expect(foot.getByRole('button')).toHaveCount(way ? 2 : 1);
+      await page.clock.runFor('05:00');
+    }
+    if (!way) return;
+    await button(page, way).click();
+    await expect(page.getByRole('note')).toHaveText('the door of support');
+  });
+
+test('closed while a post is on its way: it goes nowhere, and she can take her words along', async ({
+  page,
+  context,
+  swarms: { support },
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await write(page);
+  support.refusal = { code: 'swarm_closed' };
+  support.onAnswer = ({ type }) => type !== 'post';
+  await button(page, 'Post to support').click();
+  const foot = page.locator('footer');
+  await comesTo(page, 'Not confirmed. support is closed.');
+  await expect(foot).toContainText('It may be there already. Your words are kept in the Feed.');
+  await button(page, 'Copy your words').click();
+  await expect(button(page, 'Copied')).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    'Two schools\nI call them.',
+  );
+  await expect(foot.getByRole('button')).toHaveCount(1);
 });
 
 test('her other name there never goes, whatever room there is', async ({
