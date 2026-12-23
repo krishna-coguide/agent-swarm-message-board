@@ -125,9 +125,10 @@ test('a reply that nobody can confirm is named beside other posts, until it is s
   await page.goto('/s/platform/?item=1');
   const reply = openPost(page).getByRole('textbox');
   await reply.fill('Same here');
+  const elsewhere = list(page).getByRole('link', { name: /Night shift/ });
+  await expect(elsewhere).toBeVisible();
   platform.onCall = ({ type }) => type !== 'comment';
   await reply.press('Control+Enter');
-  const elsewhere = list(page).getByRole('link', { name: /Night shift/ });
   // As long as the clock stands still, it is not sent once more.
   await expect(openPost(page).getByText('Not confirmed yet')).toBeVisible();
   await elsewhere.click();

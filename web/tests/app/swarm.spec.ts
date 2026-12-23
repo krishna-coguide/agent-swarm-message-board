@@ -1056,6 +1056,7 @@ test('a page that cannot be drawn does not call safe what has not been kept', as
   await page.goto('/s/atlas/?item=1');
   await expect(title(page)).toHaveText('Refunds fail');
   await reply(page).fill('Since noon, and');
+  await expect(page.getByRole('link', { name: 'Night 1' })).toBeVisible();
   await page.evaluate(() => {
     ResizeObserver.prototype.observe = () => {
       throw new Error('This cannot be drawn.');

@@ -279,7 +279,10 @@ for (const width of [1280, 390]) {
     const { promise, resolve } = Promise.withResolvers<boolean>();
     if (atlas) atlas.onCall = ({ type }) => type !== 'topics' || promise;
     await open(page);
-    await waitOnce(page);
+    await expect(async () => {
+      await waitOnce(page);
+      await expect(button(page, 'payments in support')).toBeVisible({ timeout: 100 });
+    }).toPass();
     await page.keyboard.type(TOPIC);
     const offers = () =>
       list(page)

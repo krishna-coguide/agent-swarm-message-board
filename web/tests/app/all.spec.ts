@@ -1420,6 +1420,7 @@ test('opened while support is out, and platform never answers: only then is ther
   platform.onHello = () => new Promise(() => {});
   const says = page.getByText(/^No connection since \d\d:\d\d$/);
   await page.goto('/');
+  await expect(page.getByRole('status', { name: 'Loading' }).first()).toBeVisible();
   for (let seconds = 0; seconds < 5; seconds += 1) await waitOnce(page);
   await expect(says).toHaveCount(0);
   await expect(async () => {

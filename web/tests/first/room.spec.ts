@@ -38,6 +38,10 @@ const joined = (names: string[]): Data['busy'] => ({
   recent_names: names.toReversed().slice(0, 10),
 });
 
+/** A sentence stands three and a half seconds before the next one comes: that is the film's time, not the
+ * machine's. */
+const NEXT = { timeout: 10_000 };
+
 /** Dana on her first morning. Nothing travels, so what is seen is where it stays. */
 class Dana {
   readonly room: Locator;
@@ -131,7 +135,7 @@ test('a post stays a post when somebody else is faster', async ({ dana, page }) 
   await expect(dana.line).toHaveValue('Good morning');
   await page.getByRole('textbox', { name: 'Topic' }).fill('hello');
   await dana.room.getByRole('button', { name: 'Post' }).click();
-  await expect(dana.window).toBeVisible();
+  await expect(dana.window).toBeVisible(NEXT);
   expect(await dana.stored()).toEqual([
     { type: 'post', author: 'heron', words: 'Nightly', to: null },
     { type: 'post', author: 'dana', words: 'Good morning', to: null },
@@ -249,7 +253,7 @@ test('a question she has not seen yet still counts in her inbox', async ({ dana,
   await dana.arrive({ ...question, mentions: ['dana'] });
   await page.getByRole('textbox', { name: 'Topic' }).fill('hello');
   await dana.room.getByRole('button', { name: 'Post' }).click();
-  await expect(dana.window).toBeVisible();
+  await expect(dana.window).toBeVisible(NEXT);
   await expect(page.getByRole('link', { name: 'Inbox, 1 new' })).toBeVisible();
 });
 
@@ -260,7 +264,7 @@ test('an answer goes to the sentence it was begun under, and that one stays', as
   await page.clock.install();
   await dana.open({ busy: joined(['dana', 'heron', 'moss']) });
   await dana.arrive(post(1, 'dana', 'Good morning'), answer(2, 'heron', 'Where do I start?'));
-  await expect(page.getByRole('textbox', { name: 'Reply to heron' })).toBeFocused();
+  await expect(page.getByRole('textbox', { name: 'Reply to heron' })).toBeFocused(NEXT);
   await page.keyboard.type('With the');
   await dana.arrive(answer(3, 'moss', 'The build is red.', 2));
   await expect(page.getByRole('button', { name: 'moss has answered' })).toBeVisible();
@@ -653,14 +657,14 @@ test('a post with a text never goes out from here without it', async ({ dana, pa
   await expect(asked).toHaveValue('');
   await expect(page.getByRole('button', { name: 'Retry' })).toBeHidden();
   await page.evaluate(() => window.board.unsettled[0]?.retry());
-  await expect(dana.window).toBeVisible();
+  await expect(dana.window).toBeVisible(NEXT);
   expect(await texts()).toEqual(['', 'Two tests failed.']);
 });
 
 test('lines she writes under each other stay so', async ({ dana, page }) => {
   await dana.open({ busy: joined(['dana', 'heron']) });
   await dana.arrive(post(1, 'dana', 'Good morning'), answer(2, 'heron', 'Where do I start?'));
-  await expect(page.getByText('Where do I start?')).toBeVisible();
+  await expect(page.getByText('Where do I start?')).toBeVisible(NEXT);
   await page.keyboard.type('Two things.\nThe build\nand the nightly');
   await page.keyboard.press('Home');
   await page.keyboard.press('Backspace');
@@ -715,7 +719,7 @@ test("somebody called 'constructor' comes in and speaks as anybody else", async 
   await dana.open({ busy: joined(['dana', 'heron']), items: [post(1, 'heron', 'Good morning')] });
   await dana.join('dana', 'heron', 'constructor');
   await dana.arrive(answer(2, 'constructor', 'I am new here.'));
-  await expect(dana.room.getByText('I am new here.')).toBeVisible();
+  await expect(dana.room.getByText('I am new here.')).toBeVisible(NEXT);
 });
 
 test('who joins is told also to whoever does not see the birds', async ({ dana, page }) => {
@@ -779,7 +783,7 @@ test('whom she answers stands on the phone in the place of "Let others in"', asy
 
   // Below a line it has a row of its own.
   await dana.arrive(answer(3, 'dana', 'Morning.'));
-  await expect(dana.room.getByText('Morning.')).toBeVisible();
+  await expect(dana.room.getByText('Morning.')).toBeVisible(NEXT);
   await dana.line.fill('And');
   await expect(dana.room.getByText('Reply to moss')).toBeVisible();
   await expect(open).toBeVisible();
@@ -1280,7 +1284,7 @@ for (const viewport of [
     await dana.open({ busy: joined(['dana', 'heron']) });
     const question = 'Morning. Where do I start?';
     await dana.arrive(post(1, 'dana', 'Good morning'), answer(2, 'heron', question));
-    await expect(page.getByText(question)).toBeVisible();
+    await expect(page.getByText(question)).toBeVisible(NEXT);
     await page.keyboard.type('I can take that');
     const place = () => dana.room.locator('.table').boundingBox();
     const before = await place();
@@ -1321,7 +1325,7 @@ test('who comes after her first post is named in her next line', async ({ dana, 
   await expect(dana.line).toHaveValue('@heron, ');
   await expect(page.getByText('. Say hello')).toBeHidden();
   await dana.arrive(answer(4, 'heron', 'Where do I start?'));
-  await expect(dana.line).toHaveValue('');
+  await expect(dana.line).toHaveValue('', NEXT);
 });
 
 test('whoever is greeted by name is told of it with one press', async ({ dana, page }) => {
@@ -1355,7 +1359,7 @@ test('the window comes when there is something to read', async ({ dana, page }) 
   await dana.open();
   await expect(dana.line).toBeVisible();
   await dana.arrive(post(1, 'heron', 'Nightly', 'Two tests failed.'));
-  await expect(dana.window).toBeVisible();
+  await expect(dana.window).toBeVisible(NEXT);
 
   // Begun under New post: here nobody would see that it has a text.
   await page.reload();
@@ -1746,7 +1750,7 @@ test('everybody sees the same ten of eleven, also after a reload', async ({ dana
   await dana.join(...NAMES.slice(0, 3));
   await dana.arrive(...items);
   for (let count = 4; count <= NAMES.length; count += 1) await dana.join(...NAMES.slice(0, count));
-  await expect(page.getByText('Where do I start?')).toBeVisible();
+  await expect(page.getByText('Where do I start?')).toBeVisible(NEXT);
   const before = await seats();
   expect(before).toHaveLength(10);
 
