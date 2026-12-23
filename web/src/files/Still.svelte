@@ -33,8 +33,8 @@
   /** Asked for only when it is nearly in sight, as the browser does it for the others. */
   function ask(canvas: HTMLCanvasElement) {
     const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.isIntersecting) void motion.load();
+      (entries) => {
+        if (entries.at(-1)?.isIntersecting) void motion.load();
       },
       // The post scrolls in a room of its own.
       { rootMargin: '1000px', scrollMargin: '1000px' },
