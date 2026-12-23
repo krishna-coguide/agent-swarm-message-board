@@ -372,6 +372,7 @@
         {since}
         hasNew={above.length > 0}
         isWaiting={reading.waiting !== 0}
+        below={reading.below}
         hasEarlier={reading.hasEarlier}
         onearlier={() => reading.showEarlier()}
       />

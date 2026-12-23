@@ -11,6 +11,7 @@ import type { Mark, Named } from '../board/named';
 import { once } from '../board/once.svelte';
 import type { Follows, Row, Source } from '../wire';
 import { Best } from '../window/best.svelte';
+import { isUnread } from '../window/choice.svelte';
 import { NOTHING } from './parts';
 
 /** With more than so many the number says only that. */
@@ -22,8 +23,9 @@ const MANY = MAX_NEW_PAGES * LIMITS.feed_max_rows;
 export class Reading {
   /** How far she had read, and when, before she came now. Null: this browser does not know. */
   readonly before: Opened | null;
-  /** The rows by time, and the same ones in the other order. */
-  private stands: { list: List; best: Best };
+  /** The rows by time, and the same ones in the other order. `left`: those below the line that she had
+   * not read when the first of them came. */
+  private stands: { list: List; best: Best; left?: readonly Row[] };
   /** She wants to see the older ones too. */
   private wantsEarlier = $state.raw(false);
   /** How far it went when she first saw it now. */
@@ -94,6 +96,17 @@ export class Reading {
   readonly earlier = $derived.by(() =>
     this.hasLine && this.wantsEarlier ? (this.rows?.filter((row) => !this.isAbove(row)) ?? []) : [],
   );
+
+  /** Where nothing is new, whether she has read by now what was left below the line. Null: nothing
+   * was. */
+  readonly below = $derived.by((): 'unread' | 'read' | null => {
+    const { board, earlier, stands } = this;
+    if (this.fresh?.length !== 0 || earlier.length === 0) return null;
+    const isLeft = (row: Row) => isUnread(board, row);
+    stands.left ??= untrack(() => earlier.filter(isLeft));
+    if (stands.left.length === 0) return null;
+    return stands.left.some(isLeft) ? 'unread' : 'read';
+  });
 
   /** There is an order to choose, also where none of them is new. */
   readonly hasOrders = $derived.by(() => (this.rows?.length ?? 0) > 1 && !this.best.isRefused);
