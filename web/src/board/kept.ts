@@ -21,7 +21,7 @@ import {
   word,
   wordOf,
 } from './checks';
-import type { Letter } from './delivery';
+import { type Letter, LONG_AGO } from './delivery';
 import type { Mark } from './named';
 import type { Remark } from './place';
 
@@ -204,6 +204,12 @@ export class Kept {
     this.keepText(key, letter);
     if (this.unkept.has(key)) this.unkeptFrom.set(letter.id, letter.from);
     else this.unkeptFrom.delete(letter.id);
+  }
+
+  /** The swarm has closed, and no board is there that would know it. */
+  closed(): void {
+    for (const letter of this.letters())
+      if (!letter.refusal) this.keepLetter({ ...letter, at: LONG_AGO });
   }
 
   /** With the last letter of a New post that was begun while no swarm was open nobody has to know any more

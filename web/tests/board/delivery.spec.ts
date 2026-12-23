@@ -6,7 +6,7 @@ import { expect, test } from '@playwright/test';
 import type { Sent } from '../../src/board/board';
 import { Calls } from '../../src/board/calls';
 import type { AnyCall } from '../../src/board/checks';
-import { Delivery } from '../../src/board/delivery';
+import { Delivery, LONG_AGO } from '../../src/board/delivery';
 import type { Attached, Item } from '../../src/wire';
 import examples from '../../../crates/wire/examples.json' with { type: 'json' };
 
@@ -235,6 +235,20 @@ test('a file the server lacks is brought once, and then the person decides', asy
     expect(server.items).toHaveLength(comes ? 2 : 1);
     mock.timers.reset();
   }
+});
+
+test('its swarm closes while a missing file is brought: nothing goes out by itself', async () => {
+  const server = new Server();
+  server.lacks.add(HOURS.file);
+  server.connect();
+  const { delivery, sent, last } = send(server, () => {
+    server.lacks.clear();
+    delivery.letter.at = LONG_AGO;
+    return Promise.resolve(true);
+  });
+  await sent;
+  expect(last()).toMatchObject({ type: 'refused', refusal: { code: 'files_missing' } });
+  expect(server.items).toHaveLength(1);
 });
 
 for (const [what, minutes, isAsleep] of [

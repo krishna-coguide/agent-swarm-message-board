@@ -367,6 +367,49 @@ test('closed while a post waits for its hour, and later open again: it goes only
   await expect.poll(() => posts(support).length).toBe(2);
 });
 
+for (const isReloaded of [false, true])
+  test(`closed while a post is on its way${isReloaded ? ', the page loaded anew' : ''}, and soon open again: it goes only by her own hand`, async ({
+    page,
+    swarms: { support },
+  }) => {
+    await write(page);
+    support.refusal = { code: 'swarm_closed' };
+    support.onAnswer = ({ type }) => type !== 'post';
+    await button(page, 'Post to support').click();
+    await comesTo(page, 'Not confirmed. support is closed.');
+    if (isReloaded) {
+      await page.reload();
+      await expect.poll(() => page.evaluate(() => window.together.silent.length)).toBe(1);
+    }
+    support.onAnswer = () => true;
+    await letIn(page, support);
+    await expect.poll(() => support.visitors).toBe(1);
+    if (isReloaded) await button(page, 'Close').click();
+    await expect(page.locator('footer')).toContainText('Retrying is safe.');
+    await page.clock.runFor(10_000);
+    await expect(button(page, 'Retry')).toBeEnabled();
+    expect(posts(support)).toHaveLength(1);
+    await button(page, 'Retry').click();
+    await expect(page.getByText('Everyone in support can read it now.')).toBeVisible();
+    expect(support.items).toHaveLength(1);
+  });
+
+test('new key while a post is on its way: once she is in soon, it goes by itself', async ({
+  page,
+  swarms: { support },
+}) => {
+  await write(page);
+  support.refusal = { code: 'key_changed' };
+  support.onAnswer = ({ type }) => type !== 'post';
+  await button(page, 'Post to support').click();
+  await comesTo(page, 'Not confirmed. support has a new key.');
+  support.onAnswer = () => true;
+  await letIn(page, support);
+  await expect(page.getByText('Everyone in support can read it now.')).toBeVisible();
+  expect(posts(support)).toHaveLength(2);
+  expect(support.items).toHaveLength(1);
+});
+
 test('her other name there never goes, whatever room there is', async ({
   page,
   swarms: { support },

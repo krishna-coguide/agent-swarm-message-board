@@ -88,6 +88,23 @@ test('after five minutes it waits for her, also in the swarm that is not open', 
   expect(await isLeft(page)).toBe(true);
 });
 
+test('its swarm is closed when the page opens, and soon open again: an answer without a yes waits for her', async ({
+  page,
+  swarms: { support },
+}) => {
+  await leaveLetter(page, 1);
+  support.refusal = { code: 'swarm_closed' };
+  await page.goto('/');
+  await expect(lists(page).getByText('closed')).toBeVisible();
+  support.refusal = null;
+  await page.goto('/s/support/?item=1');
+  await expect(page.getByText('Not confirmed. Retrying is safe.')).toBeVisible();
+  expect(comments(support)).toBe(0);
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect.poll(() => isLeft(page)).toBe(false);
+  expect(comments(support)).toBe(1);
+});
+
 test('something is on its way in another swarm: closing the page asks', async ({
   page,
   swarms: { support },
