@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { untrack } from 'svelte';
-import type { Board, PlacedRow, Together } from '../board/board';
+import type { Board, MergedList, PlacedRow, Together } from '../board/board';
 import { FromEach, PATIENCE_MS } from '../board/fromEach.svelte';
 import { once } from '../board/once.svelte';
 import type { Row } from '../wire';
@@ -55,6 +55,10 @@ export class Gathered {
   /** What lies open has been read by now, and stays where it is. */
   readonly #open: () => Placed | null;
   #round = $state(0);
+  /** What waited in the swarms has been let in with it. */
+  #isLetIn = false;
+  /** Not state. Another one stands there once a swarm has come while nobody looked. */
+  #feed: MergedList | null = null;
   /** All that belongs there has its place, or has taken too long. From then on nothing comes in by
    * itself: it would push down what she is about to press. */
   #isSeen = $state(false);
@@ -100,13 +104,15 @@ export class Gathered {
     if (!calls || !this.#isSeen) return null;
     const each = this.isWhole ? this.#each : this.#each.slice(0, MOST_SWARMS);
     const above = [...calls, ...each];
+    /** Nothing stands twice. */
+    const below = (rows: readonly PlacedRow[]) =>
+      rows.filter((row) => !above.some((one) => isSame(one, placedOf(row))));
     return {
       calls: rowsAt(calls),
       each: rowsAt(each),
       further: this.#each.length - each.length,
-      rest: (rows ?? []).filter(
-        ({ board, row }) => !above.some((one) => isSame(one, { board, item: row.listed.item })),
-      ),
+      rest: below(rows ?? []),
+      below,
     };
   });
 
@@ -115,7 +121,7 @@ export class Gathered {
     this.#open = open;
     this.#offers = new FromEach(
       () => together.boards,
-      (board, signal) => offerOf(board, signal, this.#round > 0),
+      (board, signal) => offerOf(board, signal, this.#isLetIn),
       () => !this.#isSeen,
       () => {},
       () => !this.#isSeen,
@@ -125,6 +131,11 @@ export class Gathered {
 
   /** What waits has been let in. */
   again(): void {
+    this.#isLetIn = true;
+    this.#choose();
+  }
+
+  #choose(): void {
     this.#round += 1;
     this.isWhole = false;
     void this.#offers.again();
@@ -132,6 +143,9 @@ export class Gathered {
 
   /** In an effect: a swarm has come or gone, or has answered. */
   follow(): void {
+    const feed = this.#together.list(FEED, '');
+    if (this.#feed && this.#feed !== feed) untrack(() => this.#begin());
+    this.#feed = feed;
     this.#offers.follow();
     // One whose posts are not among them is late already, and is not waited for once more.
     const isHere = (board: Board) =>
@@ -142,6 +156,15 @@ export class Gathered {
     // On a slow line all of them take long, and none is late before one has answered.
     else if (boards.some((board) => this.#offers.hasAnswered(board)))
       this.#patience ??= setTimeout(() => (this.#isSeen = true), PATIENCE_MS);
+  }
+
+  /** As when it is opened: the whole list is made anew. */
+  #begin(): void {
+    clearTimeout(this.#patience);
+    this.#patience = undefined;
+    this.#isSeen = false;
+    this.#isLetIn = false;
+    this.#choose();
   }
 
   /** The page is left. */

@@ -192,6 +192,278 @@ for (const [where, address] of [
     await expect(page.getByText('Did you save your password?')).toBeVisible();
   });
 
+// One pixel.
+const PHOTO = {
+  name: 'photo.png',
+  mimeType: 'image/png',
+  buffer: Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    'base64',
+  ),
+};
+const photo = (page: Page) => page.getByRole('figure', { name: 'photo.png' });
+const newPost = (page: Page) => page.getByRole('link', { name: 'New post' }).first();
+const kept = (page: Page) => page.evaluate(() => JSON.stringify({ ...localStorage }));
+
+/** She chooses a photo, and the page is not done with it before `read`. As in drafts.spec, but here the
+ * page's clock stands still. */
+async function choosePhoto(page: Page) {
+  const gate = await page.evaluateHandle(() => {
+    const look = window.createImageBitmap;
+    const [begun, asked, done] = [1, 2, 3].map(() => Promise.withResolvers<null>()) as [
+      PromiseWithResolvers<null>,
+      PromiseWithResolvers<null>,
+      PromiseWithResolvers<null>,
+    ];
+    window.createImageBitmap = async (file: ImageBitmapSource) => {
+      begun.resolve(null);
+      await asked.promise;
+      return look(file).finally(() => done.resolve(null));
+    };
+    const read = () => {
+      asked.resolve(null);
+      return done.promise;
+    };
+    return { begun: begun.promise, read };
+  });
+  await page.locator('input[type=file]').setInputFiles(PHOTO);
+  // Without a swarm no word on the page says it.
+  await gate.evaluate(({ begun }) => begun);
+  const read = async () => {
+    await gate.evaluate(({ read }) => read());
+    // Whatever comes of it is written by then.
+    await page.clock.runFor(1_000);
+  };
+  return { read };
+}
+
+test('a photo alone in New post, left while it is still being read: it stands there, and goes where she says', async ({
+  page,
+  swarms: { platform, support },
+}) => {
+  await page.goto('/?in=platform&item=1');
+  await newPost(page).click();
+  await expect(title(page)).toBeVisible();
+  const { read } = await choosePhoto(page);
+  await button(page, 'Close').click();
+  await expect(title(page)).toHaveCount(0);
+  await read();
+  await newPost(page).click();
+  await expect(photo(page)).toBeVisible();
+  await title(page).fill('The wall');
+  await button(page, 'Topic').click();
+  await page.keyboard.type('promises');
+  await button(page, 'promises in support').click();
+  await later(page);
+  await button(page, 'Post to support').click();
+  await expect.poll(() => support.items.at(-1)?.body).toBe('![](<photo.png>)');
+  expect(support.calls.filter(({ type }) => type === 'post')).toMatchObject([
+    { title: 'The wall', files: [{ name: 'photo.png' }] },
+  ]);
+  expect(platform.files.size).toBe(0);
+});
+
+test('signed out everywhere while a photo is still being read, and moss is in: nothing of it is his', async ({
+  page,
+  swarms: { platform, support },
+  context,
+}) => {
+  await page.goto('/?in=platform&item=1');
+  await newPost(page).click();
+  await expect(title(page)).toBeVisible();
+  const { read } = await choosePhoto(page);
+  const other = await context.newPage();
+  await other.route('**/other', (route) => route.fulfill({ contentType: 'text/html', body: '' }));
+  await other.goto('/other');
+  platform.name = support.name = 'moss';
+  await other.evaluate(() => {
+    for (const key of Object.keys(localStorage))
+      if (key.startsWith('of/')) localStorage.removeItem(key);
+    for (const swarm of ['platform', 'support']) localStorage.removeItem(`name/${swarm}`);
+  });
+  await expect(title(page)).toHaveCount(0);
+  await other.evaluate(() => {
+    for (const swarm of ['platform', 'support']) {
+      localStorage.setItem(`of/${swarm}/moss/in`, '');
+      localStorage.setItem(`name/${swarm}`, 'moss');
+    }
+  });
+  await read();
+  expect(await kept(page)).not.toContain('photo.png');
+  await page.goto('/new');
+  await expect(title(page)).toHaveValue('');
+  await expect(photo(page)).toHaveCount(0);
+  expect(await kept(page)).not.toContain('photo.png');
+  expect([platform.files.size, support.files.size]).toEqual([0, 0]);
+});
+
+test('a photo is still being read for a new post, and she begins another one in another tab: they stay two', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/?in=platform&item=1');
+  await newPost(page).click();
+  await expect(title(page)).toBeVisible();
+  const { read } = await choosePhoto(page);
+  await button(page, 'Close').click();
+  const other = await context.newPage();
+  await other.route('**/other', (route) => route.fulfill({ contentType: 'text/html', body: '' }));
+  await other.goto('/other');
+  await other.evaluate(() => {
+    const text = { title: 'Two schools', body: 'I call them.', changedAt: 2 };
+    localStorage.setItem('of/platform/dana/anywhere/one', '{}');
+    localStorage.setItem('anywhere/one', JSON.stringify({ text }));
+  });
+  await newPost(page).click();
+  await expect(title(page)).toHaveValue('');
+  await read();
+  await expect(photo(page)).toBeVisible();
+  await expect(title(page)).toHaveValue('');
+  expect(await page.evaluate(() => localStorage.getItem('anywhere/one'))).not.toContain(
+    'photo.png',
+  );
+});
+
+test('signing out of all says that a photo goes which is still being read', async ({ page }) => {
+  await page.route('**/sign-out', (route) => route.fulfill({ status: 204 }));
+  await page.goto('/?in=platform&item=1');
+  await newPost(page).click();
+  await expect(title(page)).toBeVisible();
+  const { read } = await choosePhoto(page);
+  await button(page, 'Settings').click();
+  await button(page, 'Sign out of both').click();
+  await expect(page.getByText('Signing out clears what you have not posted.')).toBeVisible();
+  await later(page);
+  await button(page, 'Sign out').click();
+  await expect(page).toHaveURL(/enter/);
+  await read();
+  expect(await kept(page)).not.toContain('photo.png');
+});
+
+/** Title and text of what belongs to no swarm yet. */
+const begun = (page: Page) =>
+  page.evaluate(() =>
+    Object.keys(localStorage)
+      .filter((key) => key.startsWith('anywhere/'))
+      .map((key) => JSON.parse(localStorage.getItem(key) ?? '').text)
+      .map(({ title, body }) => `${title}: ${body}`)
+      .sort(),
+  );
+
+test.describe('a photo is still being read for her next post, and one for support stands before it', () => {
+  const NEAR = { name: 'releases', posts: 41, last: 1 };
+  const isHeld = async (page: Page) => {
+    await expect(title(page)).toHaveValue('Day 21');
+    await expect(title(page)).not.toBeEditable();
+  };
+
+  /** 'Day 21' waits for its hour, and she has begun the next one. */
+  async function begin(page: Page, support: Server, next: string) {
+    await page.goto('/new');
+    support.takesNothing = { code: 'over_limit', limit: 'items', seconds: 60 };
+    await write(page, 'Day 21');
+    await choose(page, 'promises', 'support');
+    await button(page, 'Post to support').click();
+    await expect(button(page, 'Take back')).toBeVisible();
+    await button(page, 'Close').click();
+    await page.keyboard.press('c');
+    await expect(title(page)).toHaveValue('');
+    if (next) await title(page).fill(next);
+    const { read } = await choosePhoto(page);
+    await button(page, 'Close').click();
+    return { read };
+  }
+  async function refuse(page: Page, support: Server): Promise<void> {
+    support.takesNothing = { code: 'near_topic', topic: 'promises', near: NEAR };
+    await expect(async () => {
+      await page.clock.runFor(5_000);
+      expect(posts(support)).toHaveLength(2);
+    }).toPass({ intervals: [20] });
+    // Its row goes with the answer.
+    await expect(page.getByRole('link', { name: /Day 21/ })).toHaveCount(0);
+    await page.keyboard.press('c');
+    await expect(page.getByText('Did you mean #releases?')).toBeVisible();
+  }
+  for (const next of ['Restores', ''])
+    test(`not taken: each keeps what is its own, ${next ? 'with a title' : 'the photo alone'}`, async ({
+      page,
+      swarms: { support },
+    }) => {
+      const { read } = await begin(page, support, next);
+      await refuse(page, support);
+      await isHeld(page);
+      await page.keyboard.press('ControlOrMeta+Enter');
+      await read();
+      await title(page).fill('Day 21, at night');
+      expect(await begun(page)).toEqual(
+        ['Day 21, at night: Day 21.', `${next}: ![](<photo.png>)`].sort(),
+      );
+      expect(posts(support)).toHaveLength(2);
+    });
+
+  test('she can leave meanwhile, and one that cannot be read holds nothing up', async ({
+    page,
+    swarms: { support },
+  }) => {
+    await page.addInitScript(() => {
+      window.createImageBitmap = () => Promise.reject(new Error('It is broken.'));
+    });
+    const { read } = await begin(page, support, 'Restores');
+    await refuse(page, support);
+    for (const leave of [() => button(page, 'Close').click(), () => page.goBack()]) {
+      await isHeld(page);
+      await page.clock.runFor(10_000);
+      await isHeld(page);
+      await later(page);
+      await leave();
+      await expect(title(page)).toHaveCount(0);
+      await page.keyboard.press('c');
+    }
+    await isHeld(page);
+    await read().catch(() => {});
+    await title(page).fill('Day 21, at night');
+    expect(await begun(page)).toEqual([
+      'Day 21, at night: Day 21.',
+      'Restores: [photo.png](<photo.png>)',
+    ]);
+  });
+
+  test('it waits for its hour: she takes it back once the photo is read', async ({
+    page,
+    swarms: { support },
+  }) => {
+    const { read } = await begin(page, support, 'Restores');
+    await page
+      .getByRole('link', { name: /Day 21/ })
+      .first()
+      .click();
+    await isHeld(page);
+    await expect(button(page, 'Take back')).toBeDisabled();
+    await read();
+    await later(page);
+    await button(page, 'Take back').click();
+    await expect(title(page)).toBeEditable();
+    expect(await begun(page)).toEqual(['Day 21: Day 21.', 'Restores: ![](<photo.png>)']);
+  });
+
+  test('a photo that she adds to the one that was not taken goes with that one', async ({
+    page,
+    swarms: { support },
+  }) => {
+    const next = await begin(page, support, 'Restores');
+    await next.read();
+    await refuse(page, support);
+    const { read } = await choosePhoto(page);
+    await expect(title(page)).toBeEditable();
+    await read();
+    await expect(page.getByRole('figure')).toHaveCount(1);
+    expect(await begun(page)).toEqual([
+      'Day 21: Day 21.\n\n![](<photo-2.png>)',
+      'Restores: ![](<photo.png>)',
+    ]);
+  });
+});
+
 test.describe('by finger', () => {
   test.use({ viewport: { width: 390, height: 792 }, hasTouch: true });
   test('a double tap on Retry posts it once, and leaves her with what she has posted', async ({

@@ -1,6 +1,12 @@
 <!-- Copyright 2026 Krishna Ayyalasomayajula, see NOTICE -->
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
+<script lang="ts" module>
+  /** `waiting` has answered since, and is heard once her line is empty, or she asks for it. The line
+   * below answers the `addressee`, and somebody else has spoken last. `joined` has just come. */
+  export type Note = { type: 'waiting' | 'addressee' | 'joined'; name: string };
+</script>
+
 <script lang="ts">
   import { untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
@@ -40,13 +46,9 @@
     before: Item | undefined;
     /** Of the title of another post, if it is another one than here. */
     topic: string | null;
-    /** Whom the line below answers, if somebody else has spoken since it was begun. */
-    addressee: string | null;
-    /** Who has answered since. It waits until her line is empty, or she asks for it. */
-    waiting: string | null;
+    /** Of somebody else than who speaks. */
+    note: Note | null;
     onhear: () => void;
-    /** Who has come since. */
-    joined: string | null;
     /** He has not said anything, and neither has she to him. */
     isUngreeted: boolean;
     /** Somebody else stands up with each sentence. */
@@ -69,10 +71,8 @@
     lie,
     before,
     topic,
-    addressee,
-    waiting,
+    note,
     onhear,
-    joined,
     isUngreeted,
     isSeated,
     isBrief,
@@ -179,7 +179,7 @@
             {#if laid.text || isCut}<a href={rest}>Read the rest</a>{/if}
           </span>
         {/if}
-        {#if waiting}
+        {#if note?.type === 'waiting'}
           <button
             type="button"
             class="note"
@@ -187,13 +187,13 @@
             onmousedown={(event) => event.preventDefault()}
             onclick={onhear}
           >
-            <b>{waiting}</b> has answered
+            <b>{note.name}</b> has answered
           </button>
-        {:else if addressee && addressee !== item.author}
-          <span class="note">Reply to <b>{addressee}</b></span>
-        {:else if joined && joined !== item.author}
+        {:else if note?.type === 'addressee'}
+          <span class="note">Reply to <b>{note.name}</b></span>
+        {:else if note}
           <span class="note" in:fade={{ duration: lasts(300) }}>
-            <b>{joined}</b> has joined{isUngreeted ? '. Say hello' : ''}
+            <b>{note.name}</b> has joined{isUngreeted ? '. Say hello' : ''}
           </span>
         {/if}
       </p>

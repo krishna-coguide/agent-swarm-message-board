@@ -89,7 +89,10 @@
   const place = $derived(standing?.board.swarm ?? desk.placeless?.place ?? null);
   /** Nobody hears of that swarm now. */
   const silent = $derived(desk.together?.silent.find(({ swarm }) => swarm === place));
-  const word = $derived(silent ? wordFor(silent.silence) : null);
+  const word = $derived.by(() => {
+    if (silent) return wordFor(silent.silence);
+    return board?.isCrowded ? 'too many open' : null;
+  });
   const shut = $derived(word === 'no connection' ? null : word);
   const me = $derived(board?.me ?? desk.placeless?.me ?? desk.me);
   /** The empty topic in which this stands. */
@@ -115,10 +118,15 @@
     if (topic === null || chosen.includes(topic) || chosen.length >= LIMITS.post_max_topics)
       return null;
     if (draft.awaitsPlace) return null;
-    return draft.title || draft.body ? here : topic;
+    // A file that is still being read is hers too, though nothing says so in the text yet.
+    return isBegun(draft) || desk.uploads.isAdding ? here : topic;
   }
 
-  const isLocked = $derived(sent !== undefined && sent.state.type !== 'refused');
+  /** A refused one that was begun while no swarm was open becomes a text of its own again, in front of
+   * the draft. What is still being read for that would have nowhere to go, so this is only shown until
+   * then. */
+  const isHeld = $derived(sent !== undefined && sent.from !== null && desk.uploads.isAdding);
+  const isLocked = $derived((sent !== undefined && sent.state.type !== 'refused') || isHeld);
   const chosen = $derived([...text.topics, ...text.new_topics]);
 
   // As in Reply.svelte: it lies there pale, and the first press only wakes it.
@@ -271,7 +279,7 @@
       isFileRefused,
       unfinished: (topicRow ?? whereRow)?.unfinished() ?? null,
       topics: chosen.length,
-      isPlaceOpen: desk.together !== null && place === null,
+      where: desk.together !== null && place === null ? (whereRow?.missing() ?? 'topic') : null,
       told: who.told.filter(isOther),
       nobody: who.nobody,
       missed: who.missed.filter(isOther),
@@ -300,6 +308,7 @@
 
   /** Everything she changes goes through here. A refused text becomes the draft again. */
   function change(changed: Partial<Words>): void {
+    if (isHeld) return;
     const { body } = changed;
     if (!isBlank) awaited = draft.awaitsPlace;
     // As in Reply.svelte. A topic she has chosen would be gone if the other words came back.
@@ -518,6 +527,7 @@
     const place = desk.placeless?.place;
     const { topics } = text;
     const after = desk.placeless && nextIn;
+    desk.uploads.drop();
     change(NOTHING);
     isBehind = false;
     comesNext(after);
@@ -560,7 +570,7 @@
 />
 
 <div
-  class={{ write: true, answers: asked, quiet: sent?.state.type === 'queued' }}
+  class={{ write: true, answers: asked, quiet: isHeld || sent?.state.type === 'queued' }}
   data-drop
   data-part="sight"
   onscroll={(event) => (scrolled = event.currentTarget.scrollTop)}
@@ -693,7 +703,7 @@
       <Foot
         {foot}
         reason={reason ?? null}
-        isOdd={topicRow?.hasOdd() ?? false}
+        isOdd={(topicRow ?? whereRow)?.hasOdd() ?? false}
         {offer}
         topics={isPhone ? topicRow?.offers() : null}
         places={isPhone ? whereRow?.offers() : null}
@@ -714,6 +724,7 @@
         ontell={tell}
         onpost={send}
         onretry={() => sent?.retry()}
+        canTakeBack={!isHeld}
         ontakeback={() => change({})}
         onpostin={postIn}
         onthrowaway={throwAway}

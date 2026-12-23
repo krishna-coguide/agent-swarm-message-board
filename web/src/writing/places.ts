@@ -33,11 +33,14 @@ export type Places = {
   /** What Enter takes. A post cannot be taken back, so it is only what she has typed herself, and only
    * if it is there once. */
   readonly lit: Place | null;
-  /** Nobody has spoken in such a topic, in none of her swarms. */
+  /** Nobody has spoken in such a topic, in none of her swarms, and each of them has said so. */
   readonly isNew: boolean;
   /** No topic begins with her word, or she wants none of those: what stands there is her word itself. */
   readonly isHers: boolean;
 };
+
+type Shown = Pick<Places, 'groups' | 'lit'>;
+type PlaceOrSwarm = { swarm: string; topic: string | null };
 
 const MOST_SWARMS = 5;
 const MOST_NEAR = 3;
@@ -73,12 +76,16 @@ export function placesFor(
     const fits = one.topics.filter(isFit).sort((a, b) => Number(b === typed) - Number(a === typed));
     return { ...one, isNamed, fits };
   });
-  const isNothing = found.every(({ isNamed, fits }) => !isNamed && fits.length === 0);
+  // Nothing that fits can take it. What fits and is out of reach says why, as each of them does.
+  const isNothing = found.every(
+    ({ word, isNamed, fits }) => word || (!isNamed && fits.length === 0),
+  );
   if (isExact || isNothing) {
-    const groups = found
-      .filter(({ word }) => !word)
-      .map(({ swarm }) => ({ swarm, word: null, topics: [typed] }));
-    const isNew = found.every(({ isWhole, topics }) => isWhole && !topics.includes(typed));
+    const groups = found.map(({ swarm, word }) => ({ swarm, word, topics: word ? [] : [typed] }));
+    // What is here of one that has dropped is old: somebody may have begun it since.
+    const isNew = found.every(
+      ({ word, isWhole, topics }) => !word && isWhole && !topics.includes(typed),
+    );
     return { groups, lit: null, isNew, isHers: true };
   }
 
@@ -102,6 +109,23 @@ function litIn(found: readonly Found[], typed: string): Place | null {
   const [only, ...others] = typedWhole.length > 0 ? typedWhole : all;
   if (!only || others.length > 0 || only.word) return null;
   return { swarm: only.swarm, topic: only.topic };
+}
+
+/** Whether each topic she can press stands where it stood before, and Enter takes the same one. What comes
+ * after the last one is free to change, and all is if there was none. Both are what is shown: in the row on
+ * a phone a swarm has a place of its own only if it is out of reach. */
+export function isUnmoved(before: Shown, after: Shown, isRow: boolean): boolean {
+  const placesOf = (groups: readonly Group[]) =>
+    groups.flatMap(({ swarm, word, topics }) => [
+      ...(isRow && !word ? [] : [{ swarm, topic: null }]),
+      ...topics.map((topic) => ({ swarm, topic })),
+    ]);
+  const isSame = (one: PlaceOrSwarm | null | undefined, other: PlaceOrSwarm | null | undefined) =>
+    one?.swarm === other?.swarm && one?.topic === other?.topic;
+  const [was, is] = [placesOf(before.groups), placesOf(after.groups)];
+  const pressed = was.slice(0, was.findLastIndex(({ topic }) => topic !== null) + 1);
+  if (pressed.length === 0) return true;
+  return isSame(before.lit, after.lit) && pressed.every((one, at) => isSame(one, is[at]));
 }
 
 /** On a phone they stand side by side and only `most` have room: the first of each swarm, then the second

@@ -11,7 +11,7 @@
   import type { Item } from '../wire';
   import { timeOf } from '../parts/age';
   import Age from '../parts/Age.svelte';
-  import { waitIn } from '../parts/busy';
+  import { isPutOff, waitIn } from '../parts/busy';
   import Body from '../parts/Body.svelte';
   import { getNow } from '../parts/clock.svelte';
   import Elsewhere from '../parts/Elsewhere.svelte';
@@ -56,7 +56,7 @@
     /** Beside the Inbox it still counts as unread as long as it lies open. */
     isInInbox: boolean;
     /** Rows of several swarms stand beside it, so the reply says where it goes. */
-    isSeveral?: boolean;
+    isSeveral: boolean;
     /** Whose page stands beside it, with a button of its own to follow him. */
     besideAuthor: string | null;
     /** It lies over the list, as on the phone. */
@@ -77,7 +77,7 @@
     news,
     isUnasked,
     isInInbox,
-    isSeveral = false,
+    isSeveral,
     besideAuthor,
     isCovering,
     covered,
@@ -1041,6 +1041,7 @@
     came={isComment ? item : null}
     answers={authorOf(board.draft(post.item).to)}
     isPhone={isCovering}
+    isSaid={unsettled.some(({ state }) => isPutOff(state))}
     ontouch={() => {
       use();
       ontouch();

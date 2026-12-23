@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, test } from '@playwright/test';
-import { type Known, type Places, placesFor, rowOf } from '../../src/writing/places';
+import { isUnmoved, type Known, type Places, placesFor, rowOf } from '../../src/writing/places';
 
 const swarm = (name: string, near: string[], others: string[] = []): Known => ({
   ...{ swarm: name, word: null, near, topics: [...near, ...others], isWhole: true, wroteAt: 0 },
@@ -63,7 +63,29 @@ test('a swarm out of reach is named and offers nothing', () => {
     'platform: payments',
     'support: (no connection)',
   ]);
-  expect(said(typing('prom', [PLATFORM, dropped]))).toEqual(['support: (no connection)']);
+});
+
+test('only one that is out of reach fits: the others can take her word, and it says why not', () => {
+  const dropped: Known = { ...SUPPORT, word: 'no connection' };
+  const crowded: Known = { ...SUPPORT, word: 'too many open' };
+  for (const [what, typed, support] of [
+    ['the topic is there', 'languages', dropped],
+    ['she has begun its name', 'lang', dropped],
+    ['her letters begin the name of the swarm', 'supp', crowded],
+  ] as const) {
+    const places = typing(typed, [PLATFORM, support, OFFICE]);
+    expect(said(places), what).toEqual([
+      `platform: ${typed}`,
+      `support: (${support.word})`,
+      `office: ${typed}`,
+    ]);
+    expect(places, what).toMatchObject({ lit: null, isNew: false, isHers: true });
+  }
+  // One in reach fits as well, and then only that is offered.
+  expect(said(typing('pro', [swarm('platform', ['prose']), dropped, OFFICE]))).toEqual([
+    'platform: prose',
+    'support: (no connection)',
+  ]);
 });
 
 test('while not all topics are there nothing is lit', () => {
@@ -75,17 +97,39 @@ test('while not all topics are there nothing is lit', () => {
   expect(said(typing('prom', [SUPPORT, dropped]))).toEqual(['support: promises']);
 });
 
-test('a new topic is offered in each swarm that lets her in, and she says which', () => {
+test('a new topic is offered in each swarm that lets her in, the others say why not', () => {
   const refused: Known = { ...swarm('support', []), word: 'closed' };
-  const places = typing('zebra', [PLATFORM, refused, OFFICE]);
-  expect(said(places)).toEqual(['platform: zebra', 'office: zebra']);
-  expect(places.isNew).toBe(true);
+  expect(said(typing('zebra', [PLATFORM, refused, OFFICE]))).toEqual([
+    'platform: zebra',
+    'support: (closed)',
+    'office: zebra',
+  ]);
+  // One of them has it, and yet nothing can go there.
+  const dropped: Known = { ...PLATFORM, word: 'no connection' };
+  expect(said(typing('releases', [dropped, refused]))).toEqual([
+    'platform: (no connection)',
+    'support: (closed)',
+  ]);
   // It begins like others, so she has to say that she means no longer one.
   expect(said(typing('rel'))).toEqual(['platform: releases*']);
   const exact = typing('rel', ALL, true);
   expect(said(exact)).toEqual(['platform: rel', 'support: rel', 'office: rel']);
   expect(exact.isNew).toBe(true);
   expect(typing('payments', ALL, true).isNew).toBe(false);
+});
+
+test('a topic is new only if each of her swarms has said that it is not there', () => {
+  const nothing = swarm('support', []);
+  for (const [what, support, isNew] of [
+    ['it answers', SUPPORT, true],
+    ['it answers and has none at all', nothing, true],
+    ['it answers and has this one', swarm('support', ['zebra']), false],
+    ['too many open, and it has sent nothing', { ...nothing, word: 'too many open' }, false],
+    ['closed', { ...nothing, word: 'closed' }, false],
+    // The topic may have come since.
+    ['its line has dropped', { ...SUPPORT, word: 'no connection' }, false],
+  ] as const)
+    expect(typing('zebra', [PLATFORM, support], true).isNew, what).toBe(isNew);
 });
 
 test('of more than five swarms those stand there that she wrote in last, in the order of the side', () => {
@@ -116,4 +160,37 @@ test('in the row of a phone each swarm has its first before any has its second',
     'support',
     'office lease',
   ]);
+});
+
+test('one that has come back is shown at once only if nothing she can press moves, nor Enter takes another', () => {
+  const out = (one: Known): Known => ({ ...one, word: 'no connection' });
+  const [platform, support, office] = [out(PLATFORM), out(SUPPORT), out(OFFICE)];
+  const empty = swarm('platform', []);
+  const [late, old] = [swarm('platform', ['refunds-late']), swarm('office', ['refunds-old'])];
+  const refunds = swarm('support', ['refunds']);
+  const refused: Known = { ...swarm('support', []), word: 'new key' };
+  // Before and after, in the list and in a row with room for so many.
+  for (const [what, typed, before, after, inList, most, inRow] of [
+    ['none to press yet', 'zebra', [platform, support], [PLATFORM, support], true, 9, true],
+    ['behind all', 'zebra', [PLATFORM, support], [PLATFORM, SUPPORT], true, 9, true],
+    ['before one', 'zebra', [platform, SUPPORT], [PLATFORM, SUPPORT], false, 9, false],
+    ['between two', '', [PLATFORM, support, OFFICE], ALL, false, 9, false],
+    ['behind all, and another stays out', '', [PLATFORM, SUPPORT, office], ALL, true, 9, true],
+    // "payments" would fall off the end.
+    ['no room for all', '', [PLATFORM, support], [PLATFORM, SUPPORT], true, 4, false],
+    ['room for the first of each', '', [PLATFORM, support], [PLATFORM, SUPPORT], true, 2, true],
+    // Only there does its word take a place of its own.
+    ['with no topic', '', [out(empty), SUPPORT], [empty, SUPPORT], true, 9, false],
+    // Her Enter may be on its way.
+    ['Enter would take another', 'refunds', [late, refused], [late, refunds], false, 9, false],
+    ['two begin so', 'refunds', [late, old, refused], [late, old, refunds], false, 9, false],
+    ['Enter takes the same', 'refunds-l', [late, refused], [late, refunds], true, 9, true],
+    // Then only that one would be offered.
+    ['the only one that has it', 'lang', [PLATFORM, support], [PLATFORM, SUPPORT], false, 9, false],
+  ] as const) {
+    const [was, is] = [typing(typed, [...before]), typing(typed, [...after])];
+    expect(isUnmoved(was, is, false), `${what}, list`).toBe(inList);
+    const row = ({ groups, lit }: Places) => ({ groups: rowOf(groups, most), lit });
+    expect(isUnmoved(row(was), row(is), true), `${what}, row`).toBe(inRow);
+  }
 });

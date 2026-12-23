@@ -4,7 +4,7 @@
 <script lang="ts">
   import type { Board, Sent } from '../board/board';
   import { clockOf } from '../parts/age';
-  import { hasWaited, waitIn, waitOf } from '../parts/busy';
+  import { isPutOff, waitIn, waitOf } from '../parts/busy';
   import { sleeps } from '../parts/sleeps';
 
   type Props = {
@@ -23,7 +23,7 @@
   const first = $derived(waiting[0]);
   /** What stops her now comes before what it waits for. */
   const why = $derived.by(() => {
-    if (board.isCrowded && (first || sents.some(({ state }) => hasWaited(state))))
+    if (board.isCrowded && sents.some(({ state }) => isPutOff(state)))
       return `${board.swarm} is open ten times as ${board.me}.`;
     return first ? waitOf(first.state, { swarm: board.swarm, by: first.by }).join(' ') : null;
   });

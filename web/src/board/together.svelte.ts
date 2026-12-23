@@ -7,6 +7,7 @@ import {
   clearLeft,
   forget,
   hasLeft,
+  isSame,
   onRemembered,
   refusedSince,
   type Remembered,
@@ -197,6 +198,8 @@ export class LiveTogether implements Together {
 
   takeOver(): void {
     this.look();
+    // What is still being read would not come along. It is all there the next time.
+    if (this.uploads.isAdding) return;
     const [only, ...others] = swarms();
     const board = only && others.length === 0 ? this.sessions.get(only.swarm)?.mine : null;
     if (!board || board.me !== only?.name) return;
@@ -210,7 +213,8 @@ export class LiveTogether implements Together {
       .flatMap((swarm) => this.returningFrom(swarm))
       .filter((letter) => this.anywhere.keeps(letter, who));
     const stakes = leaving.map((swarm) => this.stakeOf(swarm, staying));
-    if (this.anywhere.loses(who)) stakes.push('begun');
+    const isLast = swarms().every((one) => who.some((other) => isSame(one, other)));
+    if (this.anywhere.loses(who) || (isLast && this.uploads.isAdding)) stakes.push('begun');
     const stake = (['unconfirmed', 'begun'] as const).find((one) => stakes.includes(one));
     const files = this.anywhere.onlyIn(leaving, this.uploads.bare, staying);
     return { stake: stake ?? 'nothing', files };
@@ -290,6 +294,7 @@ export class LiveTogether implements Together {
   private bringBack(swarm: string, letter: Letter, drop: () => void): boolean {
     const by = { swarm, name: letter.by };
     if (!this.anywhere.bringBack(letter, false, by, drop)) return false;
+    this.uploads.drop();
     this.draft.showCurrent();
     this.bringFiles();
     this.uploads.follow();
@@ -338,6 +343,8 @@ export class LiveTogether implements Together {
 
   /** Another tab may have written it, posted it, or signed out. */
   private look(): void {
+    // Of an empty text nothing says that she has signed out everywhere.
+    if (swarms().length === 0) this.uploads.drop();
     // The lines of files that are still being read may not go into another text of hers.
     if (this.uploads.adding.length > 0) this.draft.catchUp();
     else this.draft.look();
@@ -365,7 +372,7 @@ export class LiveTogether implements Together {
       () =>
         new LiveBest(
           () => this.known,
-          (swarm) => this.feed.isLetIn(swarm),
+          () => this.feed,
         ),
     );
     return this.order;
