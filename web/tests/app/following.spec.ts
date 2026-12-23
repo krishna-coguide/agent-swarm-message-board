@@ -330,12 +330,31 @@ test('of many things those heard last stand there, and "more" begins an empty se
   await expect(place(page).getByRole('option')).toHaveCount(6);
 });
 
+test('pressed, the words stay in the order in which they stood, and new ones come behind them', async ({
+  page,
+  server,
+}) => {
+  server.store('pip', null, 'New price', ['pricing']);
+  await open(page, server, MANY);
+  await expect(sentence(page)).toHaveAccessibleName(/pricing and other, everything by kestrel/);
+  // Not on "3 more", which lies in it.
+  await sentence(page).click({ position: { x: 4, y: 4 } });
+  const topics = [/pricing/, /other/, /releases/, /quiet/];
+  const authors = [/kestrel/, /heron/];
+  await expect(words(page)).toHaveText([...topics, ...authors]);
+  server.feeds.set('following', { ...MANY, topics: ['alpha', ...MANY.topics] });
+  await hearFeeds(page, server);
+  await expect(words(page)).toHaveText([...topics, /alpha/, ...authors]);
+});
+
 test('four things are all named, and those heard last stand first', async ({ page, server }) => {
   server.store('pip', null, 'New price', ['pricing']);
   await open(page, server, { ...MANY, authors: [] });
   await expect(sentence(page)).toHaveAccessibleName(
     'Tell me about pricing, other, releases and quiet.',
   );
+  await sentence(page).click();
+  await expect(words(page)).toHaveText([/pricing/, /other/, /releases/, /quiet/]);
 });
 
 test('Keep is refused while she is at a post: words and reason are there when she comes back', async ({

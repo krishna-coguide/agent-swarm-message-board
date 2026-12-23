@@ -52,7 +52,8 @@
     isLiving: boolean;
     /** Where she came from, for the phone. */
     way: WayBack;
-    onopen: (at: 'sentence' | 'plus' | 'more') => void;
+    /** `shown`: her words as they stand there. */
+    onopen: (at: 'sentence' | 'plus' | 'more', shown: Follows) => void;
     onbringback: () => void;
     letIn: () => void;
   };
@@ -108,8 +109,6 @@
     if (isEnded || leaving.includes(row.listed.item)) return true;
     return !isLiving && !wants.everything && broughtBy(wants, row) === null;
   }
-  // Of the sentence that is open, or else of the list.
-  const follows = $derived(sentence?.shaping.wants ?? reading.follows);
 
   function choose(isBest: boolean): void {
     choice.places[isBest ? bestKeyOf(view) : keyOf(view)] = 0;
@@ -148,6 +147,9 @@
       return { ...made, ...byLastHeard(made, heard, board.topics?.topics ?? []) };
     });
   });
+
+  // Of the sentence that is open, or else of the list.
+  const follows = $derived(sentence?.shaping.wants ?? said ?? reading.follows);
 
   // Behind a post, on the phone: what comes in above it leaves the row she comes back to at its height.
   $effect.pre(() => {
@@ -195,7 +197,7 @@
     takesFocus={wasOpen}
     onopen={(at) => {
       wasOpen = true;
-      onopen(at);
+      onopen(at, said ?? reading.follows);
     }}
     {onbringback}
   />

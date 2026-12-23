@@ -162,6 +162,22 @@ test('Escape closes it also when the focus is nowhere, and the open post stays',
   await expect(page.getByRole('heading', { name: 'New one of hers' })).toBeVisible();
 });
 
+test('pressed, the words stay in the order in which they stood', async ({ page, server }) => {
+  server.feeds.set('morning', about(['ideas', 'pricing', 'releases'], ['heron', 'kestrel']));
+  await page.goto(MORNING);
+  await expect(sentence(page)).toHaveAccessibleName(
+    'Tell me about ideas and pricing, everything by heron, and 2 more.',
+  );
+  await sentence(page).click();
+  await expect(place(page).locator('[data-word]')).toHaveText([
+    /ideas/,
+    /pricing/,
+    /releases/,
+    /heron/,
+    /kestrel/,
+  ]);
+});
+
 test('the way out has the name of the feed', async ({ page, server }) => {
   await open(page, server);
   await button(page, 'morning').click();

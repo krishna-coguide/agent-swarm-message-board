@@ -12,11 +12,12 @@
   import { addressOf, goTo, newPostIn, type View } from '../router';
   import { wayToHers } from '../somebody/wayToHers';
   import { wayBack } from '../somebody/way';
+  import type { Follows } from '../wire';
   import { bestKeyOf, type Choice, keyOf } from '../window/choice.svelte';
   import Columns from '../window/Columns.svelte';
   import { nameOf } from '../window/List.svelte';
   import PlaceList from './PlaceList.svelte';
-  import { isNothing, isSame, NOTHING } from './parts';
+  import { inOrderOf, isNothing, isSame, NOTHING } from './parts';
   import type { Stands } from './PlaceHead.svelte';
   import type { OpenSentence } from './presses.svelte';
   import { Reading } from './reading.svelte';
@@ -162,11 +163,29 @@
     isOpened = false;
   }
 
-  async function openSentence(at: 'sentence' | 'plus' | 'more', takesKeys = true): Promise<void> {
+  /** What she follows now, in the order in which she has just seen it. It is asked each time, and the same
+   * again as long as nothing has changed. */
+  function seenAs(shown: Follows): () => Follows {
+    let [now, words] = [NOTHING, NOTHING];
+    return () => {
+      if (now !== reading.follows) {
+        now = reading.follows;
+        words = inOrderOf(shown, now);
+      }
+      return words;
+    };
+  }
+
+  /** `shown`: her words as they stood there. */
+  async function openSentence(
+    at: 'sentence' | 'plus' | 'more',
+    shown = NOTHING,
+    takesKeys = true,
+  ): Promise<void> {
     if (isFollowing) {
       // It begins with what she follows now, and so does the list.
       reading.catchUp();
-      board.presses.startFrom(() => (at === 'more' ? NOTHING : reading.follows));
+      board.presses.startFrom(at === 'more' ? () => NOTHING : seenAs(shown));
     }
     if (!attend()) return;
     if (at === 'plus') sentence?.shaping.choose();
@@ -210,7 +229,11 @@
   // There is no list to read then: the sentence stands open with the names to choose from. Where no keyboard
   // comes over them she can type at once, unless she does so elsewhere by now.
   void once(() => followsNothing || null, coming.signal).then(() =>
-    openSentence('more', !sleeps.current && !document.activeElement?.matches('input, textarea')),
+    openSentence(
+      'more',
+      NOTHING,
+      !sleeps.current && !document.activeElement?.matches('input, textarea'),
+    ),
   );
 
   /** Where she was when it came back. The line says so until she goes on. */
@@ -299,7 +322,7 @@
       {isLiving}
       {way}
       {out}
-      onopen={(at) => void openSentence(at)}
+      onopen={(at, shown) => void openSentence(at, shown)}
       onbringback={() => void bringBack()}
       letIn={() => void letIn()}
     />
