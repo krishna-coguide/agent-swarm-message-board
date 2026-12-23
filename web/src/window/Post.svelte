@@ -435,8 +435,16 @@
   /** A page further, or back. */
   export function turn(pages: 1 | -1): void {
     use();
+    const behavior = pages < 0 ? letGo() : 'auto';
+    if (scroll) scroll.scrollBy({ top: pages * (scroll.clientHeight - LINES_KEPT_PX), behavior });
+  }
+
+  /** The browser does it only for what has the focus. */
+  export function turnTo(edge: 'start' | 'end'): void {
+    use();
+    if (edge === 'end') return goToEnd([], true);
     letGo();
-    if (scroll) scroll.scrollBy({ top: pages * (scroll.clientHeight - LINES_KEPT_PX) });
+    scroll?.scrollTo({ top: 0, behavior: 'instant' });
   }
 
   async function showPost() {
@@ -498,15 +506,18 @@
     goToEnd(waiting);
   }
 
-  /** Set while the page is on its way to the end. */
-  let endWay: (() => void) | null = null;
-  /** She goes elsewhere by then. */
-  function letGo(): void {
-    if (!endWay) return;
-    endWay();
+  /** Set while the page is on its way to the end. Says how she can go elsewhere by then: at once as
+   * long as texts come in. They stop a glide in WebKit, and during one no browser keeps what she sees
+   * in its place. */
+  let endWay: (() => ScrollBehavior) | null = null;
+  /** She goes back up by then. */
+  function letGo(): ScrollBehavior {
+    if (!endWay) return 'auto';
+    const behavior = endWay();
     endWay = null;
     // It glides, and would go on to where the end was.
     scroll?.scrollTo({ top: scroll.scrollTop, behavior: 'instant' });
+    return behavior;
   }
 
   /** The last comment stands above the field, or hers if those after it are not shown. Of new ones
@@ -540,17 +551,21 @@
         return;
       }
       const hers = isOpenEnded && comments.lastElementChild?.previousElementSibling;
-      if (hers) hers.scrollIntoView({ block: 'nearest', behavior: goBy(below(hers)).behavior });
-      else {
-        const rest = (last?.offsetHeight ?? 0) + (room?.offsetHeight ?? 0);
-        box.scrollTo(goBy(box.scrollHeight - rest - box.clientHeight - box.scrollTop));
-      }
+      const rest = (last?.offsetHeight ?? 0) + (room?.offsetHeight ?? 0);
+      const by = hers ? below(hers) : box.scrollHeight - rest - box.clientHeight - box.scrollTop;
+      // There is more below the end, and she may have gone on to it.
+      if (by <= 0) return;
+      const way = goBy(by);
+      if (hers) hers.scrollIntoView({ block: 'nearest', behavior: way.behavior });
+      else box.scrollTo(way);
     };
+    let elsewhere: ScrollBehavior = 'instant';
     const watcher = new ResizeObserver(toEnd);
     watcher.observe(comments);
     // The last text may grow below the edge, and of that nobody tells the watcher. What is folded in
     // it gets its button only now.
     const stop = onceDrawn(comments, () => {
+      elsewhere = 'auto';
       watcher.disconnect();
       flushSync();
       toEnd();
@@ -561,9 +576,21 @@
       leaving.abort();
       watcher.disconnect();
       stop();
+      return elsewhere;
     };
-    for (const type of ['wheel', 'touchmove'])
-      box.addEventListener(type, () => letGo(), { passive: true, signal });
+    // Whoever goes down wants to the end. That she goes up has to be known before the page moves: with
+    // the next text it is taken back, and `scroll` would tell of nothing.
+    const passive = { passive: true, signal };
+    box.addEventListener('wheel', ({ deltaY }) => deltaY < 0 && letGo(), passive);
+    // The highest place of the finger. It trembles.
+    let highest = 0;
+    const touch = ({ type, touches: [finger] }: TouchEvent) => {
+      const y = finger?.clientY ?? 0;
+      if (type === 'touchmove' && y > highest + 10) letGo();
+      highest = type === 'touchmove' ? Math.min(highest, y) : y;
+    };
+    box.addEventListener('touchstart', touch, passive);
+    box.addEventListener('touchmove', touch, passive);
   }
 
   /** She has asked for the newest, and they are not there yet. */

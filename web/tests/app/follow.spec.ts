@@ -153,8 +153,14 @@ test('of thirty new ones only those that she could see are read', async ({ page 
   expect(left).toBeLessThan(30);
 });
 
-for (const way of ['a key', 'the wheel'])
-  test(`'Show it' is at her own words at once, and ${way} by then leaves her where she goes`, async ({
+for (const [way, goesUp] of [
+  ['PageUp', true],
+  ['Home', true],
+  ['the wheel', true],
+  // The end is where she wants to go.
+  ['PageDown', false],
+] as const)
+  test(`'Show it' is at her own words at once, and ${way} by then ${goesUp ? 'leaves her where she goes' : 'keeps her there'}`, async ({
     page,
   }) => {
     await letsHoldTexts(page);
@@ -182,13 +188,13 @@ for (const way of ['a key', 'the wheel'])
       return box !== undefined && row.getBoundingClientRect().bottom <= box.bottom;
     });
     expect(isInSight).toBe(true);
-    if (way === 'a key') await page.keyboard.press('PageUp');
-    else {
+    if (way === 'the wheel') {
       await page.locator('.post .scroll').hover();
       await page.mouse.wheel(0, -900);
-    }
-    await expect(hers).not.toBeInViewport();
+    } else await page.keyboard.press(way);
+    if (goesUp) await expect(hers).not.toBeInViewport();
     await page.evaluate(() => window.letTextsCome());
     await expect(page.locator('.comments').locator('.first, .markdown:empty')).toHaveCount(0);
-    await expect(hers).not.toBeInViewport();
+    if (goesUp) await expect(hers).not.toBeInViewport();
+    else await expect(hers).toBeInViewport({ ratio: 1 });
   });
