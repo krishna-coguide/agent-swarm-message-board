@@ -3,6 +3,8 @@
 
 <script lang="ts">
   import { type Snippet, tick } from 'svelte';
+  import { FOLLOWING, leadTo } from '../frame/leads';
+  import Icon from '../parts/Icon.svelte';
 
   /** The line between the head of a list and its rows. */
   type Props = {
@@ -13,10 +15,19 @@
     /** What is new has its place here, and below it stay 8 free. */
     isLow?: boolean;
     onchoose?: (isBest: boolean) => void;
+    /** The swarm in which she can make her first feed. Null if she has one or follows something. */
+    firstFeedIn?: string | null;
     /** At its end. */
     children?: Snippet;
   };
-  let { chosen, canBest = false, isLow = false, onchoose, children }: Props = $props();
+  let {
+    chosen,
+    canBest = false,
+    isLow = false,
+    onchoose,
+    firstFeedIn = null,
+    children,
+  }: Props = $props();
 
   /** The list is another one then, and the hand stays on the word it has pressed, unless she is writing. */
   async function choose(isBest: boolean): Promise<void> {
@@ -34,6 +45,9 @@
     <button aria-pressed={chosen === 'best'} disabled={!canBest} onclick={() => void choose(true)}>
       Best
     </button>
+    {#if firstFeedIn}
+      <a href={leadTo(firstFeedIn, FOLLOWING)}>A feed of your own<Icon name="next" size={12} /></a>
+    {/if}
     {@render children?.()}
   </div>
 {:else}
@@ -71,10 +85,22 @@
       }
     }
 
-    button {
+    a {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      margin-left: auto;
+      color: inherit;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+
+    button,
+    a {
       position: relative;
 
       &:enabled:hover,
+      &:any-link:hover,
       &[aria-pressed='true'] {
         color: var(--text-1);
       }
@@ -98,6 +124,11 @@
 
   :global([data-width='phone']) .order {
     padding-inline: 18px;
+
+    /* As far as the rows leave room. */
+    > a::after {
+      inset: -16px -12px -5px;
+    }
 
     > :global(.fresh) {
       position: relative;

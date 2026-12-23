@@ -7,7 +7,7 @@
   import type { LiveTogether } from './board/together.svelte';
   import Entry from './Entry.svelte';
   import Frame from './frame/Frame.svelte';
-  import type { Followed } from './frame/followed';
+  import { type Followed, followsNothing } from './frame/followed';
   import { swarmsOf } from './frame/swarm';
   import { IN_WINDOW } from './jump/places';
   import { Jump } from './jump/search.svelte';
@@ -304,6 +304,7 @@
           kept={page.kept}
           {saving}
           signOutFrom={(swarm) => signOutFrom([swarm])}
+          firstFeedIn={followsNothing(boards, remembered.length) ? at.swarm : null}
         />
       {/if}
     {/snippet}

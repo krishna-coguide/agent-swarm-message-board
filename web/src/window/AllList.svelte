@@ -40,6 +40,8 @@
     isTouched: boolean;
     isPhone: boolean;
     newPost: string;
+    /** As in Orders. */
+    firstFeedIn: string | null;
     search: Search;
     hits: Hits;
     letIn: () => void;
@@ -54,6 +56,7 @@
     isTouched,
     isPhone,
     newPost,
+    firstFeedIn,
     search,
     hits: found,
     letIn,
@@ -260,6 +263,7 @@
           chosen={common.isBest ? 'best' : 'newest'}
           canBest={common.isBest || Boolean(ranked?.length)}
           onchoose={choose}
+          {firstFeedIn}
         />
       {:else if groups?.calls.length || each.length}
         <h2>Newest</h2>

@@ -53,6 +53,7 @@
   import { halvesOf, hyphensIn } from '../parts/name';
   import BackLine from '../parts/BackLine.svelte';
   import NewPostLink from '../parts/NewPostLink.svelte';
+  import { followsNothing } from '../frame/followed';
   import type { Search } from '../frame/Frame.svelte';
   import Herself from '../frame/Herself.svelte';
   import Elsewhere from '../parts/Elsewhere.svelte';
@@ -141,6 +142,9 @@
   const best = $derived(choice.bestOf(view));
   const isBest = $derived(best !== null && best.isChosen && !best.isRefused);
 
+  const firstFeedIn = $derived(
+    isFeed && !isSeveral && followsNothing([board], 1) ? board.swarm : null,
+  );
   const hasOrders = $derived(best !== null && !best.isRefused && rowsOf(list).length > 1);
 
   // Of a search the light says whether it asks for posts at all.
@@ -445,6 +449,7 @@
       canBest={best.items !== null}
       isLow={isFreshBelow && !isFeed}
       onchoose={choose}
+      {firstFeedIn}
     >
       {#if isFreshBelow && !isFeed}{@render fresh()}{/if}
     </Orders>

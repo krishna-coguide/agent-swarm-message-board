@@ -199,3 +199,35 @@ test('a feed that ends while she is there stands pale in its place until she lea
   await lists(page).getByRole('link', { name: 'april' }).click();
   await expect(row).toHaveCount(0);
 });
+
+test('until she follows something in any swarm the Feed leads to a feed of her own', async ({
+  page,
+}) => {
+  const [platform, support] = [new Server('platform'), new Server('support')];
+  for (const server of [platform, support]) await open(page, server);
+  const known = Promise.withResolvers<boolean>();
+  support.onCall = ({ type }) => (type === 'subscriptions' ? known.promise : true);
+  await page.addInitScript(() => {
+    localStorage.setItem('last', 'platform');
+    localStorage.setItem('name/platform', 'dana');
+    localStorage.setItem('name/support', 'dana');
+  });
+  await page.goto('/');
+  const way = page.getByRole('link', { name: 'A feed of your own' });
+  const newest = page.getByRole('button', { name: 'Newest' });
+  await expect(newest).toBeVisible();
+  // What she follows in support nobody knows yet.
+  await expect(way).toHaveCount(0);
+  known.resolve(true);
+  await way.click();
+  await expect(page).toHaveURL('/s/platform/following');
+  await page.getByRole('combobox', { name: 'What you want to hear about' }).fill('rel');
+  await expect(page.getByRole('option', { name: /releases/ })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await page.getByRole('textbox', { name: 'Call it' }).fill('morning');
+  await page.getByRole('button', { name: 'Keep', exact: true }).click();
+  await expect(lists(page).getByRole('link', { name: 'morning' })).toBeVisible();
+  await lists(page).getByRole('link', { name: 'Feed', exact: true }).click();
+  await expect(newest).toBeVisible();
+  await expect(way).toHaveCount(0);
+});

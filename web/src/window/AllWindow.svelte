@@ -31,6 +31,7 @@
     kept: string | null;
     saving: Saving;
     signOutFrom: (swarm: string) => SigningOut;
+    firstFeedIn: string | null;
     hits: Hits;
   };
   let {
@@ -43,6 +44,7 @@
     kept,
     saving,
     signOutFrom,
+    firstFeedIn,
     hits,
   }: Props = $props();
   const { width, moving } = $derived(room);
@@ -149,6 +151,7 @@
       {isTouched}
       isPhone={width === 'phone'}
       {newPost}
+      {firstFeedIn}
       {hits}
       search={room.search}
       letIn={() => letIn(words)}
