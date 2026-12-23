@@ -1,7 +1,7 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { expect, type Page, test } from '@playwright/test';
+import { chromium, expect, firefox, type Page, test, webkit } from '@playwright/test';
 import { Server } from '../board/server';
 
 test('what is said to her comes before what is said on posts she follows', async ({ page }) => {
@@ -107,6 +107,44 @@ const letsHoldTexts = (page: Page) =>
       window.holdsTexts = false;
       for (const ask of held.splice(0)) ask();
     };
+  });
+
+for (const kind of [chromium, firefox, webkit])
+  test(`in ${kind.name()} whoever reads on with 'later' keeps her place while the texts come`, async ({
+    baseURL,
+  }) => {
+    const browser = await kind.launch();
+    const page = await browser.newPage({ baseURL });
+    await letsHoldTexts(page);
+    const server = new Server();
+    server.store('heron', null, 'Backups');
+    // With many short paragraphs WebKit does not go wrong.
+    const text = `${'It holds. '.repeat(130)}\n\n${'Nine days. '.repeat(80)}`;
+    for (let count = 1; count <= 60; count += 1) server.store('pip', 1, text);
+    server.most = 20;
+    await server.open(page);
+    await page.goto('/s/atlas/');
+    await page.evaluate(() => (window.holdsTexts = true));
+    await page.getByRole('link', { name: /Backups/ }).click();
+    const later = page.getByRole('button', { name: '40 later' });
+    await expect(later).toBeAttached();
+    await page.keyboard.press('End');
+    await later.click();
+    const next = page.locator('[data-comment="22"]');
+    await expect(next).toBeInViewport();
+    // In each frame until all are there, and in the one after that.
+    const places = await next.evaluate(async (comment) => {
+      const places = new Set<number>();
+      window.letTextsCome();
+      for (let isLast = false; !isLast;) {
+        isLast = !document.querySelector('.comments :is(.first, .markdown:empty)');
+        await new Promise(requestAnimationFrame);
+        places.add(Math.round(comment.getBoundingClientRect().top));
+      }
+      return [...places];
+    });
+    expect(places).toHaveLength(1);
+    await browser.close();
   });
 
 test('what is new on a post she follows is read only once its text is there', async ({ page }) => {
