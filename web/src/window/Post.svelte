@@ -596,11 +596,15 @@
     let elsewhere: ScrollBehavior = 'instant';
     const watcher = new ResizeObserver(toEnd);
     watcher.observe(comments);
+    // The offer to follow can come in below them later, and with the next text the page would jump.
+    const others = new MutationObserver(toEnd);
+    others.observe(box, { childList: true });
     // The last text may grow below the edge, and of that nobody tells the watcher. What is folded in
     // it gets its button only now.
     const stop = onceDrawn(comments, () => {
       elsewhere = 'auto';
       watcher.disconnect();
+      others.disconnect();
       flushSync();
       toEnd();
       ledTo = undefined;
@@ -610,6 +614,7 @@
     endWay = () => {
       leaving.abort();
       watcher.disconnect();
+      others.disconnect();
       stop();
       return elsewhere;
     };
@@ -744,9 +749,9 @@
   /** From the top of the page, with the margin that it has above the field. */
   function isInSight(): boolean {
     const hers = findHers();
-    scroll?.scrollTo({ top: 0, behavior: 'instant' });
     if (!scroll || !hers) return true;
-    return hers.getBoundingClientRect().bottom + GAP_PX <= scroll.getBoundingClientRect().bottom;
+    const bottom = hers.getBoundingClientRect().bottom + scroll.scrollTop;
+    return bottom + GAP_PX <= scroll.getBoundingClientRect().bottom;
   }
 
   /** Where hers stood on the screen until the conversation came, and how high the head was. */
@@ -807,7 +812,6 @@
       stop();
       settle();
       flushSync();
-      box.scrollTo({ top: 0, behavior: 'instant' });
       isPushedOut = answersPost && !isInSight();
       stop = onceDrawn(box, () => (isComing = false));
     }, PATIENCE_MS);
