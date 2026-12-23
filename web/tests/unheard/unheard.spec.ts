@@ -212,12 +212,14 @@ test('signing out asks first: Stay and Escape leave everything, a double press t
   await expect(out).toBeFocused();
   await out.click();
   // A button that has just come takes no press yet.
-  await stay.click({ trial: true });
+  await expect(stay).toBeFocused();
+  await later(page);
   await stay.press('Enter');
   await expect(row(page)).toHaveAttribute('aria-current', 'true');
   expect(await kept(page)).toHaveLength(2);
   await out.click();
-  await stay.click({ trial: true });
+  await expect(stay).toBeFocused();
+  await later(page);
   await question.getByRole('button', { name: 'Sign out' }).press('Enter');
   await expect(room(page)).toBeEmpty();
   await expect(feed(page)).not.toContainText('support');

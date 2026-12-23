@@ -4,6 +4,7 @@
 import { expect, type Locator, type Page, test as base } from '@playwright/test';
 import type { Item } from '../../src/wire';
 import { changePassword, Server } from '../board/server';
+import { later } from '../press';
 
 const test = base.extend<{ server: Server }>({
   server: async ({ page, context }, use) => {
@@ -1702,6 +1703,7 @@ test('a draft from elsewhere goes to the topic under whose name it stands', asyn
   page,
   server,
 }) => {
+  await page.clock.install();
   const chosen = page.getByRole('button', { name: /^Take #/ });
   const begin = async (words: string, at: string, then: string) => {
     await page.goto(`/s/atlas/topic/${at}`);
@@ -1714,6 +1716,7 @@ test('a draft from elsewhere goes to the topic under whose name it stands', asyn
   // The first press only wakes it. Nothing in it is changed.
   const post = page.getByRole('button', { name: /^Post/ });
   await post.click();
+  await later(page);
   await post.press('Enter');
   await expect(page.getByText('Posted.')).toBeVisible();
   expect(server.items.at(-1)?.topics).toEqual(['rota', 'design']);
