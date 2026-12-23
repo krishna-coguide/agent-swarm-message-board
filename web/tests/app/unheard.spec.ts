@@ -350,7 +350,8 @@ for (const width of [1440, 390])
       expect(await seen()).toHaveLength(1);
 
       post(platform, 'heron', 'Night shift', T + 20);
-      await list(page).getByRole('button', { name: /new$/ }).click();
+      // The other one came with support, and can wait there before it.
+      await list(page).getByRole('button', { name: '2 new' }).click();
       await expect(row(page, /^Night shift/)).toBeVisible();
       await expect(list(page)).not.toContainText('is back');
     });

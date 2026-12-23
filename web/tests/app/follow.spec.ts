@@ -147,6 +147,36 @@ for (const kind of [chromium, firefox, webkit])
     await browser.close();
   });
 
+test('nothing goes on to the end of a post that she has left before its texts are drawn', async ({
+  page,
+}) => {
+  const warnings: string[] = [];
+  page.on('console', (message) => {
+    if (message.text().includes('svelte.dev/e/')) warnings.push(message.text());
+  });
+  await letsHoldTexts(page);
+  const server = new Server();
+  server.store('heron', null, 'Backups');
+  for (let count = 1; count <= 9; count += 1) server.store('pip', 1, 'It holds.\n\n'.repeat(4));
+  server.store('heron', null, 'Refunds');
+  await server.open(page);
+  await page.clock.install();
+  await page.goto('/s/atlas/');
+  await page.evaluate(() => (window.holdsTexts = true));
+  await page.getByRole('link', { name: /Backups/ }).click();
+  await expect(page.locator('[data-comment="10"]')).toBeAttached();
+  await page.getByRole('textbox', { name: /^Reply/ }).fill('I look at it.');
+  await page.keyboard.press('Control+Enter');
+  await expect.poll(() => server.items.length).toBe(12);
+
+  await page.getByRole('link', { name: /Refunds/ }).click();
+  await expect(page.locator('.post h1')).toHaveText('Refunds');
+  // The watcher hears of it at once, and after ten seconds nobody waits for the texts any longer.
+  await sightTold(page);
+  await page.clock.runFor(11_000);
+  expect(warnings).toEqual([]);
+});
+
 test('what is new on a post she follows is read only once its text is there', async ({ page }) => {
   await letsHoldTexts(page);
   const server = new Server();

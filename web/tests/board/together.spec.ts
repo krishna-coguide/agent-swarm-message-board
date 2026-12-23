@@ -107,8 +107,10 @@ test('a slow swarm holds up no other, and its posts wait when they come', async 
   await page.goto('/together/');
   await expect(page.getByText('platform: 1')).toBeVisible();
   await expect(posts(page)).toHaveCount(0);
-  await waitOnce(page);
-  await expect(posts(page)).toHaveText(['Refunds fail in platform']);
+  await expect(async () => {
+    await waitOnce(page);
+    await expect(posts(page)).toHaveText(['Refunds fail in platform'], { timeout: 100 });
+  }).toPass();
   support.onCall = () => true;
   answer();
   await expect(page.getByRole('button', { name: '1 new' })).toBeVisible();

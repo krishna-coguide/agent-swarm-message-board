@@ -525,6 +525,9 @@
     return behavior;
   }
 
+  // Its watchers would go on asking when the post is gone.
+  $effect(() => () => endWay?.());
+
   let ledTo: (() => Element | null | undefined | false) | undefined;
   /** Where she was led stays in its place when a text comes in: the browser holds only the top of the
    * page. Not once she has gone on from there. */

@@ -14,6 +14,9 @@ const store = (server: Server, title: string, at: number, up = 0) => {
 };
 const post = (page: Page) => page.getByRole('region', { name: 'Open post' });
 const title = (page: Page) => post(page).getByRole('heading', { level: 1 });
+/** The title and the first words are there before it, when the post is not read yet and takes no
+ * vote. */
+const text = (page: Page) => post(page).locator('.markdown > :not(.first)');
 const lists = (page: Page) => page.getByRole('navigation', { name: 'Lists' });
 const row = (page: Page, name: string) => page.locator('section.list').getByRole('link', { name });
 const reply = (page: Page) => page.getByRole('textbox', { name: /^Reply/ });
@@ -386,6 +389,7 @@ test('let in at the door of a new swarm: what stands in the pages of all is made
 
   await page.goto('/inbox');
   await expect(title(page)).toHaveText('@dana the refunds');
+  await expect(text(page)).toHaveText('@dana the refunds');
   await lists(page).getByRole('link', { name: 'Feed' }).click();
   await row(page, 'The room is taken').click();
   await expect(title(page)).toHaveText('The room is taken');
@@ -968,6 +972,7 @@ for (const [how, leave] of Object.entries(goes)) {
     await page.keyboard.press('u');
     await lists(page).getByRole('link', { name: 'Feed' }).click();
     await expect(title(page)).toHaveText('Promises');
+    await expect(text(page)).toHaveText('Promises');
     expect(votes(support)).toEqual([]);
     await page.keyboard.press('u');
     await expect.poll(() => votes(support)).toHaveLength(1);
@@ -1415,6 +1420,7 @@ test('opened while support is out, and platform never answers: only then is ther
   platform.onHello = () => new Promise(() => {});
   const says = page.getByText(/^No connection since \d\d:\d\d$/);
   await page.goto('/');
+  await expect(page.getByRole('status', { name: 'Loading' }).first()).toBeVisible();
   for (let seconds = 0; seconds < 5; seconds += 1) await waitOnce(page);
   await expect(says).toHaveCount(0);
   await expect(async () => {

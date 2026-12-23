@@ -128,7 +128,10 @@ test('what is found while she answers takes no post from under her hand', async 
   await page.keyboard.type('Yes, ');
   // It says that what is open is not among them.
   first.letGo();
-  await waitOnce(page);
+  await expect(async () => {
+    await waitOnce(page);
+    await expect(rows(page)).toHaveCount(0, { timeout: 100 });
+  }).toPass();
   late.letGo();
   await expect(rows(page)).toHaveText(/Refunds fail/);
   await page.keyboard.type('nine days');
