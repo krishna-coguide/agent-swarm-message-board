@@ -13,6 +13,7 @@
   import Somebody from '../parts/Somebody.svelte';
   import { balanceOf } from '../parts/Votes.svelte';
   import Branch from './Branch.svelte';
+  import { isShort } from './drawn';
   import Unfold from './Unfold.svelte';
   import { whole } from './whole';
 
@@ -91,6 +92,7 @@
 <article
   class={{
     found: isFound,
+    sent: isJustSent && isShort(comment.body),
     wide: light,
     'goes-up': light?.above,
     'goes-down': light?.below,
