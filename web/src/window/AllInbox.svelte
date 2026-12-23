@@ -8,7 +8,7 @@
   import Herself from '../frame/Herself.svelte';
   import NewPostLink from '../parts/NewPostLink.svelte';
   import type { SigningOut } from '../signOut';
-  import { offlineSinceIn } from '../silent';
+  import { offlineSinceIn, outIn } from '../silent';
   import { isUnheard, Standing } from '../unheard/standing.svelte';
   import Unheard from '../unheard/Unheard.svelte';
   import { type CommonInbox, isAwaited, isNeverCalled } from './common.svelte';
@@ -61,14 +61,16 @@
     if (!list.rows) return null;
     // Not only those that the list goes down to by now, and then they do not come a second time.
     const news = inbox.news.filter(({ board }) => together.boards.some((one) => one === board));
-    const isOld = (one: PlacedRow) => !news.some((other) => isSame(other, placedOf(one)));
+    const isEarlier = (one: PlacedRow) =>
+      !news.some((other) => isSame(other, placedOf(one))) && !inbox.isWaiting(one);
     const found = [
       { name: 'New', rows: rowsAt(news) },
-      { name: 'Earlier', rows: list.rows.filter(isOld) },
+      { name: 'Earlier', rows: list.rows.filter(isEarlier) },
     ].filter(({ rows }) => rows.length);
     // "Earlier" stays also alone: it says that there is nothing new. "New" does not, unless older ones
-    // follow further down: its name would push down what she reads once they are drawn.
-    return found.length === 1 && found[0]?.name === 'New' && !list.brought.some(isOld)
+    // follow further down or may still come: its name would push down what she reads.
+    const isAlone = !inbox.mayGrow && !list.brought.some(isEarlier);
+    return found.length === 1 && found[0]?.name === 'New' && isAlone
       ? [{ name: '', rows: found[0].rows }]
       : found;
   });
@@ -104,8 +106,8 @@
 </script>
 
 {#snippet beside()}
-  {#if groups && inbox.waiting && offlineSince === null}
-    <Fresh waiting={inbox.waiting} {letIn} />
+  {#if groups && (inbox.waiting || inbox.waitingRead) && offlineSince === null}
+    <Fresh waiting={inbox.waiting} waitingRead={inbox.waitingRead} {letIn} />
   {/if}
   <NewPostLink href={newPost} isPale={!isShown} />
   <Herself />
@@ -126,7 +128,10 @@
 />
 
 {#snippet foot()}
-  <OfflineFoot board={{ offlineSince, isOutdated: together.isTooOld }} />
+  <OfflineFoot
+    board={{ offlineSince, isOutdated: together.isTooOld }}
+    out={isShown ? outIn(together, unheard) : []}
+  />
   <Late boards={together.boards} {open} {isCommon} />
 {/snippet}
 

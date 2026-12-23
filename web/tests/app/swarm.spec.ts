@@ -248,6 +248,8 @@ test('while the page tries it again, the lines above the field and the offer to 
   await reply(page).fill('Same here');
   await reply(page).press('Control+Enter');
   const mine = page.getByRole('article').filter({ hasText: 'Same here' });
+  // Each text that is drawn makes the talk longer, and the page follows in the next frame.
+  await expect(page.locator('.comments').locator('.first, .markdown:empty')).toHaveCount(0);
   await expect(mine.getByText('Waits until 14:02')).toBeInViewport();
   await page.evaluate(() => {
     const seen = new Set<string>();
@@ -1336,9 +1338,9 @@ test('a picture lies on the table, and nobody takes it away while she looks at i
   await expect(room.getByText('I look at it.')).toBeVisible();
 });
 
-/** A picture into the first line. One that is slow is read only at the event `read`. */
-async function pasteFirst(line: Locator, name: string, isSlow = false): Promise<void> {
-  await line.evaluate(
+/** A picture into a field. One that is slow is read only at the event `read`. */
+async function pasteInto(field: Locator, name: string, isSlow = false): Promise<void> {
+  await field.evaluate(
     async (field, { name, isSlow }) => {
       const canvas = new OffscreenCanvas(640, 400);
       canvas.getContext('2d');
@@ -1368,7 +1370,7 @@ test('a picture in the very first line goes on in New post, with her words', asy
   await page.goto('/s/atlas/');
   const line = page.getByRole('textbox', { name: /first thing/ });
   await line.fill('The build is red');
-  await pasteFirst(line, 'build.png');
+  await pasteInto(line, 'build.png');
   await expect(page).toHaveURL(/\/s\/atlas\/new$/);
   await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('The build is red');
   await expect(page.getByRole('figure', { name: 'build.png' })).toBeVisible();
@@ -1383,15 +1385,17 @@ test('a slow picture from the first line takes nothing of what she has begun in 
   await server.open(page);
   await page.goto('/s/atlas/');
   const line = page.getByRole('textbox', { name: /first thing/ });
-  await pasteFirst(line, 'large.png', true);
-  await pasteFirst(line, 'small.png');
-  await expect(page.getByRole('figure', { name: 'small.png' })).toBeVisible();
-  const text = page.getByRole('textbox', { name: 'Text' }).last();
+  await pasteInto(line, 'large.png', true);
+  await pasteInto(page.getByRole('textbox', { name: 'Text' }), 'small.png');
+  // In the order in which she chose them, so the small one waits.
+  await expect(page.getByText('2 files are on their way.')).toBeVisible();
+  const text = page.getByRole('textbox', { name: 'Text' });
   await text.fill('Two tests failed.');
 
   await page.evaluate(() => dispatchEvent(new Event('read')));
-  await expect(page.getByRole('figure', { name: 'large.png' })).toBeVisible();
-  await expect(page.getByRole('figure', { name: 'small.png' })).toBeVisible();
+  await expect(page.getByRole('figure')).toHaveCount(2);
+  await expect(page.getByRole('figure').first()).toHaveAccessibleName('large.png');
+  await expect(page.getByRole('figure').last()).toHaveAccessibleName('small.png');
   await page.keyboard.type(' Look.');
   await expect(page.getByText('Two tests failed. Look.')).toBeVisible();
 });

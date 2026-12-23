@@ -607,6 +607,27 @@ test.describe('a post that was begun without a swarm, and that support does not 
     expect(await texts(page)).toHaveLength(2);
   });
 
+  test('signed out of support: what it sent is gone from the page, and her words stay', async ({
+    page,
+    swarms: { support },
+  }) => {
+    support.store('mail-desk', null, 'Promises');
+    await expect(page.getByText('Promises in support')).toBeVisible();
+    await send(page, support);
+    await write(page, { body: 'The next' });
+    // As whoever remembers what was open there.
+    const board = await page.evaluateHandle(() => window.together.session('support').board);
+    const title = () => board.evaluate((board) => board?.row(1)?.listed.kind);
+    expect(await title()).toMatchObject({ title: 'Promises' });
+    await signOut(page, 'support');
+    expect(await title()).toBeUndefined();
+    expect((await shown(page)).body).toBe('The next');
+    expect(await texts(page)).toEqual([
+      ['It is out.', null],
+      ['The next', null],
+    ]);
+  });
+
   test.describe('it waits in the queue', () => {
     test.beforeEach(async ({ page, swarms: { support } }) => {
       support.takesNothing = { code: 'over_limit', limit: 'items', seconds: 600 };

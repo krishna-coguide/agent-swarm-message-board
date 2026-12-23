@@ -10,7 +10,7 @@
   import NewPostLink from '../parts/NewPostLink.svelte';
   import { besideAll } from '../router';
   import type { SigningOut } from '../signOut';
-  import { offlineSinceIn } from '../silent';
+  import { offlineSinceIn, outIn } from '../silent';
   import { isUnheard, Standing } from '../unheard/standing.svelte';
   import Unheard from '../unheard/Unheard.svelte';
   import { woven } from '../unheard/woven';
@@ -114,6 +114,7 @@
     return groups !== null;
   });
   const head = $derived(words ? found.head : 'Feed');
+  const hasCorner = $derived(words !== '' && search.isAtHead && found.keepsCorner);
 
   let isPressed = false;
   function choose(isChosen: boolean): void {
@@ -145,11 +146,15 @@
   }
 </script>
 
-{#snippet beside()}
+{#snippet fresh()}
   {const waiting = $derived(words ? found.waiting : (list?.waiting ?? 0))}
   {#if isShown && waiting && offlineSince === null}
     <Fresh {waiting} {letIn} />
   {/if}
+{/snippet}
+
+{#snippet beside()}
+  {@render fresh()}
   <NewPostLink href={newPost} isPale={!isShown && !words} />
   {#if !words}<Herself />{/if}
 {/snippet}
@@ -159,6 +164,7 @@
   name={head}
   head={search.isAtHead ? field : undefined}
   {beside}
+  corner={hasCorner ? fresh : undefined}
   isSearch={words !== ''}
   isAlone={words !== '' && (Boolean(found.stands?.apart) || found.isOffline)}
   places={common.places}
@@ -174,7 +180,12 @@
 />
 
 {#snippet foot()}
-  <OfflineFoot board={{ offlineSince, isOutdated: together.isTooOld }} />
+  <!-- In a search it stands below the field who was not searched, and with the list comes a row for each
+    that is out by then. -->
+  <OfflineFoot
+    board={{ offlineSince, isOutdated: together.isTooOld }}
+    out={words || !isShown ? [] : outIn(together, standing.rows)}
+  />
   <Late boards={together.boards} {open} isCommon />
 {/snippet}
 

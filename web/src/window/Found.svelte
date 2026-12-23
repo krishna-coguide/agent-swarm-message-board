@@ -36,10 +36,8 @@
   const members = $derived(stands?.members ?? []);
   const typedBefore = $derived(stands?.isOld ? stands.typed : null);
   const hasRows = $derived(places.length + members.length > 0);
-  /** With several swarms one of them can always be late, and places stand there with the letter. So the line
-   * has its place from the first one on, or it would push them down. Where nothing stands below it, the
-   * sentence of `apart` takes that place and says both. */
-  const hasLine = $derived(searched.names.length > 1 && (hasRows || !apart));
+  /** With several swarms one of them can always be late. */
+  const hasLine = $derived(searched.names.length > 1 && hits.keepsLine);
   /** Never why: that stands at the side. */
   const missing = $derived.by(() => {
     const names = stands?.missing ?? hits.missing;

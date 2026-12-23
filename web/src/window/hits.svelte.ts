@@ -266,6 +266,21 @@ export class Hits {
     return isOld && !apart && groups.every(({ rows }) => rows.length === 0);
   });
 
+  /** The line above the rows keeps its place all through a search, or they would move for what comes into it.
+   * Only where nothing stands below does the sentence of `apart` take that place, and has the whole width. */
+  readonly keepsLine = $derived.by(() => {
+    if (this.isOffline) return false;
+    const { list } = this.jump;
+    const hasPlaces = (list?.places.length ?? 0) + (this.stands?.members.length ?? 0) > 0;
+    return hasPlaces || !(this.stands?.isSaid && this.stands.apart);
+  });
+  /** Beside that sentence there is room for what is new, but only above posts can something wait. */
+  readonly keepsCorner = $derived.by(
+    () =>
+      this.keepsLine ||
+      (!this.isOffline && Boolean(this.stands?.groups.some(({ rows }) => rows.length > 0))),
+  );
+
   /** She has stopped typing. */
   readonly #isRested = $derived.by(() => this.#searching.rested === this.words);
   /** Nobody hears her. */

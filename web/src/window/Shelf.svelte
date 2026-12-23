@@ -19,6 +19,9 @@
     head?: Snippet;
     /** Right below the head, and stays there while the rows scroll. */
     note?: Snippet;
+    /** At the right end of a line that stays above the rows. It is there from the start, or they would
+     * move for it. A sentence that comes first stands in the same line. */
+    corner?: Snippet;
     isSearch: boolean;
     /** Nothing was found, and only what was searched stands there. */
     isAlone?: boolean;
@@ -48,6 +51,7 @@
     above,
     head,
     note,
+    corner,
     isSearch,
     isAlone = false,
     children,
@@ -142,6 +146,7 @@
       {@attach children && !isComing && atItsPlace(place)}
       {@attach isSearch && onlyWhatLayThere}
     >
+      {#if corner}<div class="line">{@render corner()}</div>{/if}
       {@render children?.()}
       {#if children && !isAwaited}
         {#if end !== null}
@@ -228,10 +233,17 @@
     scroll-padding-top: 8px;
   }
 
-  /* Below the line that stays in sight, which is so high. */
+  /* So high is the line that stays in sight above the rows. */
   .finding .rows:has(> :global(.measure)) {
     --line: 25px;
+  }
 
+  /* With what is new in it. A row brings 12 of its own: together that is a sentence of two lines. */
+  .finding .rows:has(> .line) {
+    --line: 33px;
+  }
+
+  .finding .rows:is(:has(> .line), :has(> :global(.measure))) {
     scroll-padding-top: var(--line);
   }
 
@@ -273,6 +285,43 @@
 
   .rows > :global(:is(a, .lone) + p) {
     margin-top: 10px;
+  }
+
+  /* It stays there while the rows scroll, also when it is empty: one that comes would cover what she is
+    reading. */
+  .line {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    justify-content: flex-end;
+    height: var(--line);
+    padding-right: 14px;
+    background: var(--list);
+    box-shadow: inset -1px 0 var(--edge);
+  }
+
+  .rows > .line + :global(h2) {
+    padding-top: 2px;
+  }
+
+  /* A sentence about all of them lies over it and stays too. One that is longer brings its ground. */
+  .rows > .line + :global(p) {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    min-height: var(--line);
+    /* The edge of the list goes on beside it. */
+    margin: calc(-1 * var(--line)) 1px 0 0;
+    box-shadow: none;
+    /* As wide as "200+ new", and 12 between. */
+    padding: 4px 117px 5px 14px;
+    background: linear-gradient(#0000 var(--line), var(--list) var(--line));
+    pointer-events: none;
+  }
+
+  .rows > .line + :global(p + .measure + a) {
+    margin-top: 0;
   }
 
   .blanks {
@@ -348,8 +397,20 @@
   }
 
   :global([data-width='phone']) {
+    /* Only what is new is left of it. */
     .finding:not(.alone) header {
-      display: none;
+      display: contents;
+
+      > :global(:not(.fresh)) {
+        display: none;
+      }
+    }
+
+    /* In the line of "Qualm" above the field, and it stays there. */
+    .finding header > :global(.fresh) {
+      position: fixed;
+      top: 10px;
+      right: 10px;
     }
 
     header {

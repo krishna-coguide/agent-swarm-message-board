@@ -21,6 +21,7 @@ type Says = {
 
 /** There is a connection, but no room on it: one of ten has to go. */
 export const openTen = (swarm: string, name: string) => ({
+  short: `${swarm} is open ten times`,
   first: `${swarm} is open ten times as ${name}`,
   second: 'Close one and I let you in',
 });

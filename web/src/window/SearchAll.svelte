@@ -2,6 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { searchIn } from '../router';
 
   type Props = {
@@ -14,8 +15,11 @@
     isClose: boolean;
     /** She goes on typing in the field. */
     onclick: () => void;
+    /** What is new, where the head has no place for it. The way to all of them stays where it is, or she
+     * would press the wrong one. */
+    fresh?: Snippet;
   };
-  let { swarm, words, open, isClose, onclick }: Props = $props();
+  let { swarm, words, open, isClose, onclick, fresh }: Props = $props();
 
   /** With one of these keys it opens elsewhere, and she stays here. */
   function press({ ctrlKey, metaKey, shiftKey, altKey }: MouseEvent): void {
@@ -25,12 +29,14 @@
 
 <!-- The same whatever is found, so it stands still while she types. -->
 <p class={{ close: isClose }}>
-  <span>Only in {swarm}</span>
+  <span class={{ covered: fresh }}>Only in {swarm}</span>
   <a href={searchIn(swarm, words, swarm, open)} onclick={press}>Search all swarms</a>
+  {#if fresh}<span class="fresh">{@render fresh()}</span>{/if}
 </p>
 
 <style>
   p {
+    position: relative;
     display: flex;
     flex: none;
     flex-wrap: wrap;
@@ -61,8 +67,21 @@
     }
   }
 
-  :global([data-width='middle']) p {
-    padding-inline: 20px 14px;
+  .covered {
+    visibility: hidden;
+  }
+
+  .fresh {
+    position: absolute;
+    top: 0;
+  }
+
+  :global(:is([data-width='middle'], [data-width='narrow'])) p {
+    padding: 0 14px 7px 20px;
+
+    > :is(a, span:not(.fresh)) {
+      margin-block: 4px;
+    }
   }
 
   :global([data-width='narrow']) p {

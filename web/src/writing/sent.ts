@@ -6,6 +6,9 @@ import { waitIn } from '../parts/busy';
 import { swarms } from '../remembered';
 import { sentPostAmong, sentPostIn } from '../router';
 
+/** From the first line into New post: her files, and the line itself, whose caret goes on in the title. */
+export type Brought = { files: File[]; line?: HTMLTextAreaElement };
+
 export type PostSent = Sent & { call: Extract<Sent['call'], { type: 'post' }> };
 
 export const isPost = (sent: Sent): sent is PostSent => sent.call.type === 'post';

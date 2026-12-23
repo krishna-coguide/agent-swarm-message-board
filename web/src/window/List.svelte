@@ -273,6 +273,9 @@
     view.words ? found.stands !== null || Boolean(jump.list?.places.length) : groups !== null,
   );
   const hitList = $derived(view.words && jump.asksPosts ? searched.list(view.words) : null);
+  const waiting = $derived(view.words ? found.waiting : list.waiting);
+  const isUnheard = $derived(hitList ? found.isUnheard : board.offlineSince !== null);
+  const hasFresh = $derived(isShown && Boolean(waiting) && !isUnheard);
   const textsOf = $derived(textsIn(searched.boards));
   /** One row at most: that of the comment, or else that of its post. */
   const lit = $derived.by(() => {
@@ -292,6 +295,12 @@
     if (isLoaded) untrack(() => shown.opened());
   });
 
+  /** The line says that only this one is searched, and leads to all of them. */
+  const hasWayToAll = $derived(view.words !== '' && isSeveral && !searched.isInAll);
+  /** Beside that way what is new has a place already. */
+  const hasCorner = $derived(
+    view.words !== '' && search.isAtHead && !hasWayToAll && found.keepsCorner,
+  );
   /** Whose sentences these are. */
   const author = $derived(view.source.type === 'author' && !view.words ? view.source.name : null);
   const head = $derived(view.words ? found.head : (title ?? nameOf(view)));
@@ -312,9 +321,7 @@
 </script>
 
 {#snippet fresh()}
-  {const waiting = $derived(view.words ? found.waiting : list.waiting)}
-  {const isUnheard = $derived(hitList ? found.isUnheard : board.offlineSince !== null)}
-  {#if isShown && waiting && !isUnheard}
+  {#if hasFresh}
     <Fresh {waiting} {letIn} isShort={isFreshShort} />
   {/if}
 {/snippet}
@@ -349,13 +356,14 @@
   {#if full}
     <p class={{ why: true, broken: isBroken, sign: isSign }} role="status"><FullNote {full} /></p>
   {/if}
-  {#if view.words && isSeveral && !searched.isInAll}
+  {#if hasWayToAll}
     <SearchAll
       swarm={board.swarm}
       words={view.words}
       open={isPhone ? null : open}
       isClose={Boolean(found.stands?.apart) || found.isOffline}
       onclick={search.goOn}
+      fresh={search.isAtHead && hasFresh ? fresh : undefined}
     />
   {/if}
 {/snippet}
@@ -379,6 +387,7 @@
   head={search.isAtHead ? field : author ? ofAuthor : undefined}
   {beside}
   note={why}
+  corner={hasCorner ? fresh : undefined}
   isSearch={view.words !== ''}
   isAlone={Boolean(found.stands?.apart) || found.isOffline}
   places={choice.places}

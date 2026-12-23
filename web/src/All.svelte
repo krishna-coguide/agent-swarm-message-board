@@ -24,7 +24,7 @@
     type View,
   } from './router';
   import { signingOut, type SigningOut } from './signOut';
-  import { offlineSinceIn, silentBoard } from './silent';
+  import { offlineSinceIn, outIn, silentBoard } from './silent';
   import type { Saving } from './unheard/saving.svelte';
   import { aboutIn } from './window/about';
   import AllWindow from './window/AllWindow.svelte';
@@ -49,7 +49,8 @@
 
   const remembered = $derived.by(() => {
     // One that lets her in no more goes from the second when another tab signs out of it.
-    void [together.boards, together.silent];
+    // And a new post's sheet begins anew with the bird of whoever is in by then.
+    void [together.boards, together.silent, together.draft.sheet];
     return swarms();
   });
   const { boards } = $derived(together);
@@ -219,6 +220,7 @@
           me={at.me}
           list={calls}
           line={{ offlineSince: offlineSinceIn(together), isOutdated: together.isTooOld }}
+          out={outIn(together)}
           newPost={newPostAmong(null)}
         />
       {:else if isInbox}

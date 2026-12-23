@@ -989,11 +989,12 @@ for (const [count, where] of [
     if (count > 2) {
       await expect(his).toBeInViewport();
       expect((await words.boundingBox())?.x).toBe(line?.x);
-      // A second one waits behind it, and she goes on in her line.
+      // A second one waits behind it, and she goes on in her line, where she was.
+      await page.keyboard.press('ArrowLeft');
       await dana.paste('next.png');
       await expect(dana.room.getByText('1 more')).toBeVisible();
-      await page.keyboard.type(' And more.');
-      await expect(words).toHaveValue('Mine too. And more.');
+      await page.keyboard.type(' and more');
+      await expect(words).toHaveValue('Mine too and more.');
       // It is drawn already, or its frame would be empty once it is in front.
       const waiting = dana.room.locator('figure[aria-label="next.png"] canvas');
       await expect(waiting).toBeHidden();
@@ -1002,7 +1003,7 @@ for (const [count, where] of [
         .toBe(320);
       await dana.room.getByRole('button', { name: 'Take out mine.png' }).click();
       const next = dana.room.getByRole('textbox', { name: 'What next.png shows' });
-      await expect(next).toHaveValue('Mine too. And more.');
+      await expect(next).toHaveValue('Mine too and more.');
       await expect(next).toBeFocused();
       await expect(his).toBeInViewport();
     } else {

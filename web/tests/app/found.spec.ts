@@ -1,9 +1,9 @@
 // Copyright 2026 Krishna Ayyalasomayajula, see NOTICE
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { Server } from '../board/server';
-import { T, test, titlesFromNow, waitOnce } from '../board/swarms';
+import { scrollTo, T, test, titlesFromNow, waitOnce } from '../board/swarms';
 
 const store = (server: Server, title: string, at: number, author = 'heron') =>
   server.store(author, null, title, ['talk'], T + at).item;
@@ -158,12 +158,18 @@ test('she presses what is found while one still owes the names: no row goes away
   await page.goto('/');
   await expect(rows(page)).toHaveCount(2);
   support.onCall = (call) => call.type !== 'names' || new Promise(() => {});
+  const answered = Promise.withResolvers();
+  platform.onCall = ({ type }) => {
+    // Once the answer is on its way.
+    if (type === 'names') setTimeout(answered.resolve);
+    return true;
+  };
   await field(page).fill('refunds');
-  // The names have their time, from when they are asked for.
-  await expect(async () => {
-    await waitOnce(page);
-    await expect(rows(page)).toHaveText(/Refunds fail/, { timeout: 100 });
-  }).toPass();
+  await answered.promise;
+  // What is asked of the page now is behind it. From then on the names of support have their time.
+  await page.evaluate(() => {});
+  await page.clock.runFor(1_500);
+  await expect(rows(page)).toHaveText(/Refunds fail/);
   const counts = await page.evaluateHandle(() => {
     const counts = new Set<number>();
     const look = () => counts.add(document.querySelectorAll('section.list a[data-item]').length);
@@ -1273,6 +1279,180 @@ for (const width of [1440, 820, 390])
     await expect(page).toHaveURL('/s/platform/?words=ref');
     await expect(rows(page)).toHaveCount(1);
     await expect(several(page)).toBeVisible();
+  });
+
+const fresh = (page: Page) => page.getByRole('button', { name: '1 new' });
+const edge = async (one: Locator) => {
+  const box = await one.boundingBox();
+  return box && box.x + box.width;
+};
+/** At the right end of the line below the field, or on the phone of the one above it. */
+async function expectAtItsPlace(page: Page, width: number): Promise<void> {
+  await expect(fresh(page)).toBeInViewport({ ratio: 1 });
+  const isPhone = width === 390;
+  const beside = isPhone
+    ? page.locator('search')
+    : list(page).getByRole('link', { name: 'New post' });
+  expect(await edge(fresh(page))).toBe(await edge(beside));
+  const [own, other] = [await fresh(page).boundingBox(), await field(page).boundingBox()];
+  if (!own || !other) throw new Error('both are there');
+  expect(own.height).toBe(isPhone ? 34 : 26);
+  if (isPhone) expect(own.y + own.height).toBeLessThanOrEqual(other.y);
+  else expect(own.y).toBeGreaterThanOrEqual(other.y + other.height);
+}
+for (const width of [820, 390])
+  for (const isOne of [false, true])
+    test(`${width} wide, ${isOne ? 'one swarm' : 'a late swarm'} has more of what she searches: the number says so, and no row moves before she lets it in`, async ({
+      page,
+      swarms: { platform, support },
+    }) => {
+      await page.setViewportSize({ width, height: 700 });
+      for (let at = 0; at < 20; at += 1) store(platform, `Refunds ${at}`, at);
+      const held = holdSearch(support);
+      if (isOne) await page.addInitScript(() => localStorage.removeItem('name/support'));
+      else store(support, 'Refunds take nine days', 30);
+      await page.goto(isOne ? '/s/platform/?words=refunds' : '/?words=refunds');
+      await expect(async () => {
+        await waitOnce(page);
+        await expect(rows(page)).toHaveCount(20, { timeout: 100 });
+      }).toPass();
+      const before = await top(page);
+      if (isOne) store(platform, 'Refunds take nine days', 30);
+      else held.letGo();
+      await expect(fresh(page)).toBeVisible();
+      await expectAtItsPlace(page, width);
+      expect(await top(page)).toBe(before);
+      await scrollTo(list(page).locator('.rows'), 300);
+      await expectAtItsPlace(page, width);
+      await fresh(page).click();
+      await expect(rows(page).first()).toContainText('Refunds take nine days');
+      await expect(fresh(page)).toHaveCount(0);
+      // On the phone the line goes that was kept for whoever owed.
+      if (width === 820 || isOne) expect(await top(page)).toBe(before);
+    });
+
+test('820 wide, in the search of one of several swarms the number takes the place of its name, and the way to all stays where it is', async ({
+  page,
+  swarms: { platform },
+}) => {
+  await page.setViewportSize({ width: 820, height: 700 });
+  store(platform, 'Refunds fail', 1);
+  await page.goto('/s/platform/?words=refunds');
+  await expect(rows(page)).toHaveCount(1);
+  const [before, way] = [await top(page), await several(page).boundingBox()];
+  const name = await inOne(page).boundingBox();
+  store(platform, 'Refunds take nine days', 2);
+  await expect(fresh(page)).toBeInViewport({ ratio: 1 });
+  await expect(inOne(page)).toBeHidden();
+  expect(await several(page).boundingBox()).toEqual(way);
+  expect((await fresh(page).boundingBox())?.x).toBe(name?.x);
+  expect(await top(page)).toBe(before);
+  await fresh(page).click();
+  await expect(rows(page)).toHaveCount(2);
+  await expect(inOne(page)).toBeVisible();
+});
+
+for (const width of [1440, 390])
+  test(`${width} wide, in the search of one of several swarms the number stands at its own place, once, and the name stays`, async ({
+    page,
+    swarms: { platform },
+  }) => {
+    await page.setViewportSize({ width, height: 700 });
+    store(platform, 'Refunds fail', 1);
+    await page.goto('/s/platform/?words=refunds');
+    await expect(rows(page)).toHaveCount(1);
+    store(platform, 'Refunds take nine days', 2);
+    await expect(fresh(page)).toBeInViewport({ ratio: 1 });
+    await expect(inOne(page)).toBeVisible();
+  });
+
+// The longer one has no room beside the number, and the line is one.
+for (const [name, who] of [
+  ['support', 'support'],
+  ['customer-support-north-america-1', 'One swarm'],
+] as const)
+  test(`820 wide, that ${name} wasn't searched stays in its line with the number while she scrolls, and \`k\` leaves no row behind it`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    await page.setViewportSize({ width: 820, height: 700 });
+    for (let at = 0; at < 20; at += 1) store(platform, `Refunds ${at}`, at);
+    const out = name === 'support' ? support : new Server(name);
+    if (out !== support) await out.open(page);
+    out.onHello = () => false;
+    await page.addInitScript((name) => localStorage.setItem(`name/${name}`, 'dana'), name);
+    await page.goto('/?words=refunds');
+    const sentence = said(page).filter({ hasText: `${who} wasn't searched` });
+    await expect(async () => {
+      await waitOnce(page);
+      await expect(sentence).toBeVisible({ timeout: 100 });
+    }).toPass();
+    const before = await sentence.boundingBox();
+    const end = (before?.y ?? NaN) + (before?.height ?? NaN);
+    await rows(page).nth(12).click();
+    await scrollTo(list(page).locator('.rows'), 700);
+    store(platform, 'Refunds take nine days', 30);
+    await expectAtItsPlace(page, 820);
+    expect(await sentence.boundingBox()).toEqual(before);
+    for (let at = 11; at > 5; at -= 1) {
+      await page.keyboard.press('k');
+      await expect(rows(page).nth(at)).toHaveAttribute('aria-current', 'true');
+      expect((await rows(page).nth(at).boundingBox())?.y).toBeGreaterThanOrEqual(end);
+    }
+  });
+
+test('820 wide, a heading over some of what is found stands below the line of the number, and goes with its rows', async ({
+  page,
+  swarms: { platform },
+}) => {
+  await page.setViewportSize({ width: 820, height: 700 });
+  await page.addInitScript(() => localStorage.removeItem('name/support'));
+  for (let at = 0; at < 20; at += 1) store(platform, `Refunds ${at}`, at);
+  await page.goto('/s/platform/?words=refunds%20zebra');
+  const heading = list(page).getByRole('heading', { level: 2, name: 'zebra' });
+  await expect(async () => {
+    await waitOnce(page);
+    await expect(heading).toBeVisible({ timeout: 100 });
+  }).toPass();
+  const [head, box] = [
+    await heading.boundingBox(),
+    await list(page).locator('.rows').boundingBox(),
+  ];
+  expect(head?.y).toBe((box?.y ?? NaN) + 33);
+  await scrollTo(list(page).locator('.rows'), 100);
+  expect((await heading.boundingBox())?.y).toBe((head?.y ?? NaN) - 100);
+});
+
+for (const isOne of [false, true])
+  test(`820 wide, nothing is found in ${isOne ? 'one swarm' : 'two'}: that is said in one line, and what comes then comes in by itself`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    await page.setViewportSize({ width: 820, height: 700 });
+    if (isOne) await page.addInitScript(() => localStorage.removeItem('name/support'));
+    store(platform, 'Night shift', 1);
+    await page.goto(isOne ? '/s/platform/?words=refunds' : '/?words=refunds');
+    const nowhere = said(page).filter({ hasText: 'In no post and no comment' });
+    await expect(async () => {
+      await waitOnce(page);
+      await expect(nowhere).toBeVisible({ timeout: 100 });
+    }).toPass();
+    expect((await nowhere.boundingBox())?.height).toBeLessThan(30);
+    const counts = await page.evaluateHandle(() => {
+      const counts = new Set<number>();
+      const look = () => counts.add(document.querySelectorAll('section.list .fresh').length);
+      look();
+      new MutationObserver(look).observe(document.body, { childList: true, subtree: true });
+      return counts;
+    });
+    store(isOne ? platform : support, 'Refunds take nine days', 30);
+    await expect(rows(page)).toHaveText(/Refunds take nine days/);
+    expect(await counts.evaluate((counts) => [...counts])).toEqual([0]);
+    // There the next one waits, and has its place.
+    const before = await top(page);
+    store(platform, 'Refunds fail', 31);
+    await expectAtItsPlace(page, 820);
+    expect(await top(page)).toBe(before);
   });
 
 test('with one swarm nothing leads to others', async ({ page, swarms: { platform } }) => {

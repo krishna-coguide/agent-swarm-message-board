@@ -69,7 +69,7 @@
     return first && boardOf(first.board.swarm) === first.board ? first : null;
   });
   $effect(() => {
-    if (open) inbox.last = open;
+    if (open) inbox.opens(open);
   });
 
   const placeOf = (swarm: string, item: number) => inboxOf(within, swarm, item);
@@ -95,7 +95,10 @@
   // Below all that it uses: it runs at once.
   $effect.pre(() => {
     if (!inbox.isPressed) return;
-    untrack(letIn);
+    untrack(() => {
+      inbox.forgetGone();
+      letIn();
+    });
     inbox.isPressed = false;
   });
 </script>
