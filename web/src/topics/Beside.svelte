@@ -52,6 +52,8 @@
   );
   const isAwayLed = $derived(away !== null && typing.isUnsaid(away.says));
 
+  const isShort = $derived(within !== null && !words);
+
   /** Else it is never cut. */
   const isLong = (name: string) => name.length > 9;
   /** So many letters of a long swarm stay in any case: such names mostly differ at the end. */
@@ -92,10 +94,11 @@
   </a>
 {/snippet}
 
-<!-- What stands there stays, or a press on it would be lost. -->
+<!-- What stands there stays, or a press on it would be lost. Short it is as wide as what stands in it, and
+  the line around it is measured. -->
 <div
-  class={{ beside: true, several: within, short: within && !words }}
-  {@attach whole}
+  class={{ beside: true, several: within, short: isShort }}
+  {@attach !isShort && whole}
   {@attach onlyWhatLayThere}
 >
   {#if isAlone}

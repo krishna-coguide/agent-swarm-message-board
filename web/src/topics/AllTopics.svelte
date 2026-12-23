@@ -21,6 +21,7 @@
   import { isCovered } from '../parts/over';
   import { addressOf, newPostIn, pageAt, topicsOf } from '../router';
   import OfflineFoot from '../window/OfflineFoot.svelte';
+  import { whole } from '../window/whole';
   import Beside from './Beside.svelte';
   import { Going } from './going.svelte';
   import type { Said, Topics } from './made.svelte';
@@ -354,7 +355,15 @@
         jump={room.search.jump}
         hasRows={false}
       />
-      {#if room.search.jump}
+    {/if}
+    <p role="status">{found}</p>
+    <!-- Her other swarms take the room of what `whole` hides. This one is as wide as before then, and the
+         observers have nothing to look at twice. -->
+    <div
+      class={{ behind: true, line: room.search.isAtHead }}
+      {@attach hasOthers && room.search.isAtHead && whole}
+    >
+      {#if room.search.isAtHead && room.search.jump}
         <Beside
           {typing}
           jump={room.search.jump}
@@ -362,23 +371,22 @@
           within={isSeveral ? board.swarm : null}
         />
       {/if}
-    {/if}
-    <p role="status">{found}</p>
-    {#if hasOthers}
-      <Others
-        others={swarms.filter(({ name }) => name !== board.swarm)}
-        made={page}
-        isAway={isTyped}
-        isUnfolded={room.search.isAtHead ? unfolded.isAtField : isUnfolded}
-        onunfold={() => (unfolded = { isAtRest: true, isAtField: room.search.isAtHead })}
-        isOffline={board.offlineSince !== null && !onlyOut(board, among)}
-        news={room.search.isAtHead ? undefined : news}
-        {instead}
-      />
-    {:else}
-      {#if !room.search.isAtHead}{@render away()}{/if}
-      {@render news()}
-    {/if}
+      {#if hasOthers}
+        <Others
+          others={swarms.filter(({ name }) => name !== board.swarm)}
+          made={page}
+          isAway={isTyped}
+          isUnfolded={room.search.isAtHead ? unfolded.isAtField : isUnfolded}
+          onunfold={() => (unfolded = { isAtRest: true, isAtField: room.search.isAtHead })}
+          isOffline={board.offlineSince !== null && !onlyOut(board, among)}
+          news={room.search.isAtHead ? undefined : news}
+          {instead}
+        />
+      {:else}
+        {#if !room.search.isAtHead}{@render away()}{/if}
+        {@render news()}
+      {/if}
+    </div>
     <NewPostLink href={newPostIn(board.swarm, null)} isPale={!page} isSign={room.search.isAtHead} />
     {#if !isQuiet}<Herself />{/if}
   </header>
@@ -541,6 +549,18 @@
       display: inline-block;
       margin: 0 0 0 8px;
     }
+  }
+
+  .behind {
+    display: contents;
+  }
+
+  .line {
+    display: flex;
+    flex: 1;
+    align-items: inherit;
+    gap: 8px;
+    min-width: 0;
   }
 
   .tall {

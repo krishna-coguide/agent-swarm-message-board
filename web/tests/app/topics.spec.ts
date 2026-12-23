@@ -1350,7 +1350,8 @@ test('on the phone the row above the field is soft at its edge only where a pill
     /lit/,
   );
   await expect(row).not.toHaveClass(/right|left/);
-  await page.setViewportSize({ width: 380, height: 700 });
+  // Narrow enough for the letters of every browser.
+  await page.setViewportSize({ width: 360, height: 700 });
   await expect(row).toHaveClass(/right/);
 });
 
