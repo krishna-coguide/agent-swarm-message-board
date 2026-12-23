@@ -288,6 +288,7 @@
         onmousedown={keepFocus}
         type="button"
         class="tell"
+        data-leads={barred === 'closed' ? undefined : ''}
         onclick={barred === 'closed' ? onelsewhere : ondoor}
       >
         {WAYS[barred]}
