@@ -60,6 +60,7 @@ export const inLine = (inlines: Inline[], asDrawn = false): string =>
 function inPhrase(inline: Inline, asDrawn: boolean): string {
   switch (inline.kind) {
     case 'text':
+    case 'box':
     case 'code':
     case 'unbroken':
       return inline.text;
