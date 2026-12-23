@@ -318,41 +318,44 @@ test('what stands above changes, and both words stay', async ({
   await expect(word(page, 'Best')).toBeVisible();
 });
 
-test('only Best says why a post is lifted, and when it gets tight "you follow" goes before the topic', async ({
+test('only Best says why a post is lifted, and it stands there whole at every width and beside every name', async ({
   page,
   swarms: { platform, support },
 }) => {
   platform.followedTopics = ['releases'];
   support.elsewhere = { topics: [], authors: ['moss'] };
   const names = [
-    'wren',
-    'heron-of-the-lake',
-    'heron-of-the-lake-and-moor',
-    'tern-lead-of-all-the-harbours',
+    ...['wren', 'heron-of-the-lake', 'heron-of-the-lake-and-moor'],
+    'tern-lead-of-all-the-harbours-x',
   ];
   for (const [at, name] of names.entries()) {
-    const { item } = platform.store(name, null, `Lifted ${at}`, ['releases'], T + 10 + at);
-    platform.ranks.set(item, 20);
+    const post = platform.store(name, null, `Lifted ${at}`, ['releases'], T + 10 + at);
+    post.votes = { up: 12, down: 0, mine: 'none' };
+    platform.ranks.set(post.item, 20);
   }
   support.store('moss', null, 'By moss', ['accounts'], T + 20);
   await page.goto('/?in=platform&item=1');
   await expect(row(page, 'Lifted 0')).not.toContainText('you follow');
   await readBest(page);
-  await expect(row(page, 'Lifted 0')).toContainText('you follow releases');
   await expect(row(page, 'By moss')).toContainText('you follow');
   await expect(row(page, 'Lock')).not.toContainText('you follow');
-  const seen = new Set<string>();
-  for (const width of [1440, 1200, 1024, 820, 390, 360]) {
+  const reasons = box(page).locator('[data-sinks]');
+  for (const width of [1440, 1024, 820, 761, 390, 360]) {
     await page.setViewportSize({ width, height: 900 });
-    await page.clock.runFor(100);
-    for (const line of await page.locator('a.row .facts:has(.whom)').all())
-      seen.add(
-        await line.evaluate((line) =>
-          [...line.querySelectorAll<HTMLElement>('.topic')].map(({ hidden }) => !hidden).join(),
-        ),
-      );
+    await expect(reasons).toHaveText([...names.map(() => 'you follow releases'), 'you follow']);
+    const cut = await reasons.evaluateAll((all) =>
+      all
+        .filter((one) => {
+          const [text, line] = [new Range(), one.closest('.facts')?.getBoundingClientRect()];
+          text.selectNodeContents(one);
+          const { width, right, bottom } = text.getBoundingClientRect();
+          const isWhole = one.getBoundingClientRect().width >= width - 0.02;
+          return !line || !isWhole || right > line.right + 0.02 || bottom > line.bottom + 0.02;
+        })
+        .map((one) => one.closest('a')?.textContent),
+    );
+    expect(cut, String(width)).toEqual([]);
   }
-  expect([...seen].sort()).toEqual(['false,false', 'false,true', 'true,true']);
 });
 
 /** At the address where she is, or beside it. */
