@@ -114,7 +114,7 @@ export class Shaping {
   });
   private readonly isOver = $derived.by(() => countOf(this.wants) > LIMITS.subscription_max_parts);
   /** How many she has, if there is no room for one more with a name. */
-  private readonly noRoom = $derived.by(() => {
+  readonly noRoom = $derived.by(() => {
     const named = [...this.around.feeds.keys()].filter((name) => !UNNAMED.includes(name)).length;
     return named >= LIMITS.agent_max_subscriptions - 1 ? named : null;
   });
@@ -222,6 +222,7 @@ export class Shaping {
           ? { pressed: { type: 'ends', name }, outcome: { type: 'ended', brings: wants } }
           : null),
       full,
+      places: LIMITS.agent_max_subscriptions,
     };
   }
 
@@ -298,7 +299,7 @@ export class Shaping {
   async bringBack(name: string): Promise<void> {
     const wants = this.ended.get(name) ?? (name === this.name ? this.left : null);
     if (!wants || !this.takesPresses) return;
-    await this.press({ type: 'bringsBack', name }, { type: 'make', name, wants });
+    await this.press({ type: 'bringsBack', name }, { type: 'make', name, wants, isBack: true });
   }
 
   /** Of one that has ended elsewhere: her sentence, or what the feed held if she has emptied that. */

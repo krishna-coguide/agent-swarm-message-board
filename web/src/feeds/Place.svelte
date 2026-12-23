@@ -4,6 +4,7 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from 'svelte';
   import type { Board } from '../board/board';
+  import { LIMITS } from '../board/contract';
   import { once } from '../board/once.svelte';
   import type { Room } from '../frame/Frame.svelte';
   import { FOLLOWING } from '../frame/leads';
@@ -90,6 +91,9 @@
   /** Its sentence stands open in the place of the list. */
   let isOpened = $state.raw(false);
   let sentence = $state.raw<OpenSentence | null>(null);
+  /** She follows nothing, has begun nothing and has no room to: then her feeds stand there, until she
+   * leaves. */
+  let isCrowded = $state(false);
   /** The open sentence says what the list of all she follows is made of, so that stays below it, whole. */
   const isLiving = $derived(
     isFollowing &&
@@ -188,11 +192,16 @@
       board.presses.startFrom(at === 'more' ? () => NOTHING : seenAs(shown));
     }
     if (!attend()) return;
+    isCrowded =
+      followsNothing &&
+      sentence !== null &&
+      isNothing(sentence.wants) &&
+      sentence.shaping.noRoom === LIMITS.agent_max_subscriptions;
     if (at === 'plus') sentence?.shaping.choose();
     isOpened = true;
     await tick();
     // A finger would get a keyboard.
-    if (takesKeys && !isTouched) listed?.toSentence();
+    if (takesKeys && !isTouched && !isCrowded) listed?.toSentence();
   }
   let isTouched = false;
 
@@ -319,6 +328,7 @@
       {stands}
       sentence={isOpened ? sentence : null}
       {isFollowing}
+      {isCrowded}
       {isLiving}
       {way}
       {out}

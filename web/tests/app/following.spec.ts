@@ -3,6 +3,7 @@
 
 import { expect, type Page } from '@playwright/test';
 import type { Server } from '../board/server';
+import { laterOpen } from '../press';
 import { about, hearFeeds, test } from './morning';
 
 const FOLLOWING = '/s/atlas/following';
@@ -430,6 +431,100 @@ test('at nineteen her feeds stand below it, and behind them nothing comes in uns
   await page.keyboard.press('Escape');
   await expect(button(page, '1 new')).toBeVisible();
   await expect(rows(page)).toHaveText([/New one of hers/, /New release/]);
+});
+
+test('twenty from the terminal and nothing followed: there are only her feeds, and she can end one', async ({
+  page,
+  server,
+}) => {
+  await page.clock.install();
+  server.speaking = ['heron'];
+  for (let at = 2; at <= 20; at += 1) server.feeds.set(`feed-${at}`, about(['quiet']));
+  await page.goto('/s/atlas/topic/releases');
+  await page.getByRole('link', { name: 'Following', exact: true }).click();
+  const feeds = place(page).getByRole('list', { name: 'Your feeds' });
+  await expect(feeds.getByRole('listitem')).toHaveCount(20);
+  await expect(place(page).getByRole('heading', { name: 'Following' })).toBeVisible();
+  await expect(place(page).locator('.small')).toHaveText(
+    /^\s*You have 20 feeds with a name, and there is no room for more\.\s*End one, and there is room to follow\.\s*$/,
+  );
+  await expect(field(page)).toHaveCount(0);
+  const row = feeds.getByRole('listitem').filter({ hasText: 'feed-7' });
+  const line = place(page).locator('.small');
+  const press = async (name: string) => {
+    await laterOpen(page);
+    await row.hover();
+    await row.getByRole('button', { name }).click();
+  };
+  // The first move on a page counts as none.
+  await page.mouse.move(1, 1);
+  await press('End it');
+  await expect(line).toHaveText(/^\s*feed-7 has ended\. The posts stay\.\s*$/);
+  expect(server.feeds.has('feed-7')).toBe(false);
+  // She can take that back, and nothing else comes until she has gone.
+  await press('Bring it back');
+  await expect(line).toContainText('feed-7 is back, from now on.');
+  expect(server.feeds.has('feed-7')).toBe(true);
+  await page.mouse.move(1, 1);
+  await press('End it');
+  await expect(line).toContainText('feed-7 has ended.');
+  await expect(feeds.getByRole('listitem')).toHaveCount(20);
+  await expect(field(page)).toHaveCount(0);
+  await page.goBack();
+  await page.goForward();
+  await expect(place(page).getByRole('listbox')).toBeVisible();
+});
+
+test('two of the twenty end in the terminal while she looks: her feeds stay, and only the line goes', async ({
+  page,
+  server,
+}) => {
+  for (let at = 2; at <= 20; at += 1) server.feeds.set(`feed-${at}`, about(['quiet']));
+  await page.goto(FOLLOWING);
+  const feeds = place(page).getByRole('list', { name: 'Your feeds' });
+  const line = place(page).locator('.small');
+  await expect(line).toContainText('there is no room for more.');
+  const before = await feeds.boundingBox();
+  for (const [name, left] of [
+    ['feed-20', 19],
+    ['feed-19', 18],
+  ] as const) {
+    server.feeds.delete(name);
+    await hearFeeds(page, server);
+    await expect(feeds.getByRole('listitem')).toHaveCount(left);
+    await expect(line).toHaveText('');
+  }
+  expect((await feeds.boundingBox())?.y).toBe(before?.y);
+  await expect(field(page)).toHaveCount(0);
+});
+
+test('twenty from the terminal after she has begun one: hers stands there, and has its place after two', async ({
+  page,
+  server,
+}) => {
+  await page.clock.install();
+  for (let at = 2; at <= 20; at += 1) server.feeds.set(`feed-${at}`, about(['quiet']));
+  await page.addInitScript(
+    (begun) => {
+      if (!localStorage.getItem('was here')) localStorage.setItem('of/atlas/dana/sentence', begun);
+      localStorage.setItem('was here', 'yes');
+    },
+    JSON.stringify({ wants: about(['releases']), called: 'ships', from: about([]) }),
+  );
+  await page.goto(FOLLOWING);
+  await expect(words(page)).toHaveText([/releases/]);
+  const line = place(page).locator('.small');
+  await expect(line).toContainText('End two, and this one has its place.');
+  await page.mouse.move(1, 1);
+  for (const name of ['feed-7', 'feed-8']) {
+    const row = place(page).getByRole('listitem').filter({ hasText: name });
+    await laterOpen(page);
+    await row.hover();
+    await row.getByRole('button', { name: 'End it' }).click();
+    await expect(line).toContainText(`${name} has ended.`);
+  }
+  await expect(page.getByLabel('Call it')).toHaveValue('ships');
+  await expect(button(page, 'Keep')).toBeVisible();
 });
 
 test('she follows nothing singly: the sentence stands open with the names, and leads out again', async ({

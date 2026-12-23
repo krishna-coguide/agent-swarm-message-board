@@ -20,6 +20,9 @@
     back: { label: string; go: () => void };
     /** In the head: that the connection is gone. */
     beside?: Snippet;
+    /** In the place of the sentence: she had no room for anything when she came, and only her feeds stand
+     * below, also once there is some. */
+    instead?: Snippet;
     /** Stands below the rows while they scroll. */
     foot?: Snippet;
     /** What is open beside it. */
@@ -41,6 +44,7 @@
     name,
     back,
     beside,
+    instead,
     foot,
     open = null,
     openedAt,
@@ -58,6 +62,8 @@
     top.focus();
   }
 
+  const isChoosing = $derived(shaping.choosing !== null && !instead);
+  const hasFeeds = $derived(shaping.needsRoom || instead !== undefined);
   const list = $props.id();
   const places: Record<string, number> = {};
 
@@ -85,16 +91,16 @@
 <Shelf
   {name}
   beside={nothing}
-  {head}
+  head={instead ?? head}
   {foot}
   {open}
   end={living && end}
   {more}
   isSearch={false}
-  places={shaping.choosing ? {} : places}
-  place={shaping.choosing ? 'names' : shaping.needsRoom ? 'feeds' : 'posts'}
+  places={isChoosing ? {} : places}
+  place={isChoosing ? 'names' : hasFeeds ? 'feeds' : 'posts'}
 >
-  {#if shaping.choosing}
+  {#if isChoosing}
     <Choosing
       {list}
       groups={offered.groups}
@@ -103,7 +109,7 @@
       onpoint={(part) => shaping.point(part && { type: 'adds', part })}
       ontake={(part) => shaping.take(part)}
     />
-  {:else if shaping.needsRoom}
+  {:else if hasFeeds}
     <Nineteen
       feeds={others}
       ended={shaping.ended}

@@ -43,6 +43,8 @@
     takesFocus?: boolean;
     /** Which of many things it names is not known yet. Its room stays. */
     isLate?: boolean;
+    /** In the place of the sentence. */
+    instead?: Snippet;
     /** `more`: "12 more", for a sentence without words. */
     onopen: (at: 'sentence' | 'plus' | 'more') => void;
     onbringback: () => void;
@@ -58,6 +60,7 @@
     stands,
     takesFocus = false,
     isLate = false,
+    instead,
     onopen,
     onbringback,
   }: Props = $props();
@@ -144,61 +147,65 @@
       </div>
     </div>
   </div>
-  <!-- Both lie in one place, so its height stays whichever is seen. -->
-  <div class={['said', isLarge && 'large']}>
-    <div class={['sentence', (line || isLate) && 'unseen']}>
-      <!-- A button round the words would not break as they do. A screen reader finds them in its name, and
+  {#if instead}
+    <div class="instead">{@render instead()}</div>
+  {:else}
+    <!-- Both lie in one place, so its height stays whichever is seen. -->
+    <div class={['said', isLarge && 'large']}>
+      <div class={['sentence', (line || isLate) && 'unseen']}>
+        <!-- A button round the words would not break as they do. A screen reader finds them in its name, and
            not once more below. -->
-      <button
-        type="button"
-        class="open"
-        aria-label={spoken(shortSentenceOf(follows))}
-        onclick={() => onopen('sentence')}
-        {@attach keptFocus}
-      ></button>
-      <p>
-        {#each words as word, at (at)}
-          {#each word.parts as text, nth (nth)}
-            {#if at < words.length - 1 || nth < word.parts.length - 1}{@render part(
-                word,
-                text,
-                nth === 0,
-              )}{:else}<span class="last">
-                {@render part(word, text, nth === 0)}{#if canAdd}<span aria-hidden="true">
-                    &nbsp;and&nbsp;
-                  </span><button
-                    type="button"
-                    class="plus"
-                    tabindex="-1"
-                    aria-label="Add a topic or a member"
-                    onclick={() => onopen('plus')}
-                  >
-                    <Icon name="plus" size={isLarge ? 14 : 11} />
-                  </button>{:else}<span aria-hidden="true">.</span>{/if}
-              </span>{/if}
+        <button
+          type="button"
+          class="open"
+          aria-label={spoken(shortSentenceOf(follows))}
+          onclick={() => onopen('sentence')}
+          {@attach keptFocus}
+        ></button>
+        <p>
+          {#each words as word, at (at)}
+            {#each word.parts as text, nth (nth)}
+              {#if at < words.length - 1 || nth < word.parts.length - 1}{@render part(
+                  word,
+                  text,
+                  nth === 0,
+                )}{:else}<span class="last">
+                  {@render part(word, text, nth === 0)}{#if canAdd}<span aria-hidden="true">
+                      &nbsp;and&nbsp;
+                    </span><button
+                      type="button"
+                      class="plus"
+                      tabindex="-1"
+                      aria-label="Add a topic or a member"
+                      onclick={() => onopen('plus')}
+                    >
+                      <Icon name="plus" size={isLarge ? 14 : 11} />
+                    </button>{:else}<span aria-hidden="true">.</span>{/if}
+                </span>{/if}
+            {/each}
           {/each}
-        {/each}
-      </p>
+        </p>
+      </div>
+      {#if line}
+        <p class="line">
+          <strong>{line.strong}</strong>{line.quiet}{#if stands.type === 'ended'}<span class="gap"
+            ></span><span class={['spot', isPointed && 'lit']}>
+              <Spot
+                word="Bring it back"
+                isResting={stands.isResting}
+                onpress={() => {
+                  isPressed = true;
+                  onbringback();
+                }}
+                onpoint={(isHere) => (isPointed = isHere)}
+              />
+            </span>
+          {/if}
+        </p>
+      {/if}
     </div>
-    {#if line}
-      <p class="line">
-        <strong>{line.strong}</strong>{line.quiet}{#if stands.type === 'ended'}<span class="gap"
-          ></span><span class={['spot', isPointed && 'lit']}>
-            <Spot
-              word="Bring it back"
-              isResting={stands.isResting}
-              onpress={() => {
-                isPressed = true;
-                onbringback();
-              }}
-              onpoint={(isHere) => (isPointed = isHere)}
-            />
-          </span>
-        {/if}
-      </p>
-    {/if}
-  </div>
-  <p class="spoken" role="status">{line && `${line.strong}${line.quiet}`}</p>
+    <p class="spoken" role="status">{line && `${line.strong}${line.quiet}`}</p>
+  {/if}
 </header>
 
 <style>
@@ -261,6 +268,10 @@
     > * {
       grid-area: 1 / 1;
     }
+  }
+
+  .instead {
+    margin-top: 5px;
   }
 
   .sentence {

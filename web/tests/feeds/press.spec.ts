@@ -162,6 +162,11 @@ test('nineteen have a name, and following and the inbox are none of them', () =>
   feeds.delete('morning');
   feeds.set('one-more', HERS);
   expect(run(feeds, make(HERS))).toEqual({ calls: [], outcome: { type: 'full', named: 19 } });
+  // What comes back had its place, as long as Following has not taken it.
+  const back: Press = { type: 'make', name: 'morning', wants: HERS, isBack: true };
+  expect(run(feeds, back).outcome).toEqual({ type: 'full', named: 19 });
+  feeds.delete('following');
+  expect(run(feeds, back).outcome).toEqual(done(HERS));
 });
 
 test('it ends right before her word comes in: all of it comes back, and she hears of it', () => {

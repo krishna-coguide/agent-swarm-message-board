@@ -44,6 +44,8 @@ export type Moment = {
   last: { pressed: Pressed; outcome: Outcome | Refused } | null;
   /** How many feeds with a name there are, if a new one has no room. */
   full: number | null;
+  /** How many there can be, Following among them. */
+  places: number;
 };
 
 export type Bit = {
@@ -82,13 +84,13 @@ export function smallLineOf(moment: Moment, now: number): Small {
       STAY,
       quiet('An agent of yours stops waiting for it.'),
     );
-  const led = moment.last && ledTo(moment.last);
+  const led = moment.last && ledTo(moment.last, moment);
   if (led) return led;
   if (naming) return only(...(naming.problem ? [strong(naming.problem)] : []), quiet(naming.rest));
   if (choosing?.lacksNames && moment.isOffline && !hand)
     return only(strong('The names come as soon as the connection is back.'));
   if (choosing?.fitsNothing && !hand) return only(strong('No topic or member has that name.'));
-  if (full !== null) return noRoom(full);
+  if (full !== null) return noRoom(full, moment);
   const room = parts.most - parts.count;
   if (room < 0) return tooMany(name, parts);
 
@@ -136,7 +138,7 @@ function waiting({ type, name }: Pressed): string {
 }
 
 /** Null: the page shows it, and the line has nothing to add. */
-function ledTo({ pressed, outcome }: NonNullable<Moment['last']>): Small | null {
+function ledTo({ pressed, outcome }: NonNullable<Moment['last']>, moment: Moment): Small | null {
   const { type, name } = pressed;
   switch (outcome.type) {
     case 'done':
@@ -144,13 +146,19 @@ function ledTo({ pressed, outcome }: NonNullable<Moment['last']>): Small | null 
         ? only(strong(`${name} is back, from now on.`))
         : null;
     case 'ended':
-      return only(strong(`${name} has ended.`), STAY);
+      return {
+        ...only(strong(`${name} has ended.`), STAY),
+        below:
+          moment.full !== null && moment.parts.count > 0
+            ? [quiet('End one more, and this one has its place.')]
+            : null,
+      };
     case 'taken': {
       const { problem, rest } = saidOf(name, false, new Map([[name, outcome.follows]]));
       return only(strong(problem ?? ''), quiet(rest));
     }
     case 'full':
-      return noRoom(outcome.named);
+      return noRoom(outcome.named, moment);
     case 'other':
       return only(strong(`${name} has changed meanwhile.`), quiet('This is what it is now.'));
     case 'over':
@@ -171,10 +179,20 @@ function stayed({ type, name }: Pressed, isChange: boolean): string {
   }
 }
 
-const noRoom = (named: number): Small => ({
-  said: [[strong(`You have ${named} feeds with a name, and there is no room for more.`)]],
-  below: [quiet('End one, and this one has its place.')],
-});
+/** With a name there can be one less than all, because Following needs a place too. A terminal can take that
+ * one as well. */
+function noRoom(named: number, { parts, places }: Moment): Small {
+  const isEvery = named >= places;
+  const wayOn = isEvery
+    ? parts.count > 0
+      ? 'End two, and this one has its place.'
+      : 'End one, and there is room to follow.'
+    : 'End one, and this one has its place.';
+  return {
+    said: [[strong(`You have ${named} feeds with a name, and there is no room for more.`)]],
+    below: [quiet(wayOn)],
+  };
+}
 
 const tooMany = (name: string | null, { count, most }: Moment['parts']): Small => ({
   said: [

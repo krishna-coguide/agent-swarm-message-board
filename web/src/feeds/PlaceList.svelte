@@ -5,6 +5,7 @@
   import { tick, untrack } from 'svelte';
   import type { Board } from '../board/board';
   import { FOLLOWING } from '../frame/leads';
+  import { getNow } from '../parts/clock.svelte';
   import Offline from '../parts/Offline.svelte';
   import { begunIn } from '../parts/said';
   import { addressOf, type View } from '../router';
@@ -28,6 +29,8 @@
   import type { OpenSentence } from './presses.svelte';
   import type { Reading } from './reading.svelte';
   import { isMany } from './sentence';
+  import { smallLineOf } from './smallLine';
+  import SmallLine from './SmallLine.svelte';
 
   type Props = {
     board: Board;
@@ -49,6 +52,8 @@
     out: WayBack;
     /** All she follows: the sentence is what the place is. */
     isFollowing: boolean;
+    /** Twenty feeds with a name, and nothing followed: only by ending one she has room. */
+    isCrowded: boolean;
     /** The list stays whole below the open sentence. */
     isLiving: boolean;
     /** Where she came from, for the phone. */
@@ -72,6 +77,7 @@
     sentence,
     out,
     isFollowing,
+    isCrowded,
     isLiving,
     way,
     onopen,
@@ -79,6 +85,7 @@
     letIn,
   }: Props = $props();
 
+  const now = getNow();
   const texts = $derived(new Texts(board));
   const { fresh: above, earlier: below } = $derived(reading);
   const looked = $derived(reading.before?.looked ?? null);
@@ -192,6 +199,7 @@
     follows={said ?? reading.follows}
     isLarge={isFollowing}
     isLate={said === null}
+    instead={isCrowded && sentence ? why : undefined}
     back={way}
     {newPost}
     {fresh}
@@ -206,6 +214,19 @@
   />
 {/snippet}
 
+{#snippet why()}
+  {#if sentence}
+    {const moment = $derived(sentence.shaping.momentAt(now()))}
+    <!-- To follow something she needs only one of all places, and nineteen are not too many. -->
+    {const full = $derived(moment.full === moment.places ? moment.full : null)}
+    <SmallLine
+      small={smallLineOf({ ...moment, choosing: null, full }, now())}
+      before=""
+      onback={() => {}}
+    />
+  {/if}
+{/snippet}
+
 {#if sentence}
   <OpenSentenceShown
     bind:this={opened}
@@ -214,6 +235,7 @@
     name={nameOf(view)}
     back={out}
     beside={isLiving ? (isFreshBelow ? undefined : fresh) : offline}
+    instead={isCrowded ? head : undefined}
     living={isLiving && above ? rows : null}
     end={best ? reading.best.next : reading.end}
     more={() => void (best ? reading.best.more() : reading.more())}
