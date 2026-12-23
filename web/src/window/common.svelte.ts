@@ -82,7 +82,7 @@ export class CommonInbox {
     if (!rows?.length) return [];
     if (this.#list !== list) this.#news = null;
     this.#list = list;
-    this.#news ??= untrack(() => rows.filter((one) => list.isNew(one)).map(placedOf));
+    this.#news ??= untrack(() => list.brought.filter((one) => list.isNew(one)).map(placedOf));
     return this.#news;
   }
 
@@ -97,7 +97,7 @@ export class CommonInbox {
       // Her next letters would vote on another post.
       if (last && document.activeElement?.closest('.post form')) return last;
       const places = rows.map(placedOf);
-      const call = rows.find((one) => list.isNew(one));
+      const call = list.brought.find((one) => list.isNew(one));
       if (call) return placedOf(call);
       return places.find((one) => isSame(one, last)) ?? places[0] ?? null;
     });

@@ -14,7 +14,7 @@
   import Unheard from '../unheard/Unheard.svelte';
   import { type CommonInbox, isAwaited, isNeverCalled } from './common.svelte';
   import Fresh from './Fresh.svelte';
-  import { isSame, litAmong, type Placed, placedOf } from './gathered.svelte';
+  import { isSame, litAmong, type Placed, placedOf, rowsAt } from './gathered.svelte';
   import Late from './Late.svelte';
   import PlacedRows from './PlacedRows.svelte';
   import Shelf from './Shelf.svelte';
@@ -59,11 +59,11 @@
 
   const groups = $derived.by((): readonly { name: string; rows: readonly PlacedRow[] }[] | null => {
     if (!list.rows) return null;
-    const { news } = inbox;
-    const isNew = (one: PlacedRow) => news.some((other) => isSame(other, placedOf(one)));
-    const isOld = (one: PlacedRow) => !isNew(one);
+    // Not only those that the list goes down to by now, and then they do not come a second time.
+    const news = inbox.news.filter(({ board }) => together.boards.some((one) => one === board));
+    const isOld = (one: PlacedRow) => !news.some((other) => isSame(other, placedOf(one)));
     const found = [
-      { name: 'New', rows: list.rows.filter(isNew) },
+      { name: 'New', rows: rowsAt(news) },
       { name: 'Earlier', rows: list.rows.filter(isOld) },
     ].filter(({ rows }) => rows.length);
     // "Earlier" stays also alone: it says that there is nothing new.
@@ -86,7 +86,7 @@
     if (isEmpty && !unheard.length) return !isAwaited(together, { type: 'inbox' });
     return isLoaded || isUnheard(together);
   });
-  const lit = $derived(litAmong(list.rows ?? [], open));
+  const lit = $derived(litAmong(groups?.flatMap(({ rows }) => rows) ?? [], open));
 
   let shelf = $state<Shelf>();
   export function toTop(): void {

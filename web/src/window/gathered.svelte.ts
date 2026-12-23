@@ -178,7 +178,7 @@ export class Gathered {
       Number(board.list(INBOX, '').isOnlyFollowed(row));
     const inbox = this.#together.list(INBOX, '');
     return (
-      (inbox.rows ?? [])
+      inbox.brought
         .filter((one) => inbox.isNew(one) || isSame(placedOf(one), this.#open()))
         // What is said to her comes first.
         .toSorted((a, b) => isOnlyFollowed(a) - isOnlyFollowed(b))
@@ -189,7 +189,7 @@ export class Gathered {
 }
 
 /** As the latest answer said it, with her own vote. */
-const rowsAt = (placed: readonly Placed[]): PlacedRow[] =>
+export const rowsAt = (placed: readonly Placed[]): PlacedRow[] =>
   placed.flatMap(({ board, item }) => {
     const row = board.row(item);
     return row ? [{ board, row }] : [];

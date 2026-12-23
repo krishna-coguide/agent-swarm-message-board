@@ -227,6 +227,55 @@ test('after more than can be counted what is new stands under New as well', asyn
   await expect(rows(page).first()).toHaveClass(/unread/);
 });
 
+/** Platform has eight calls, all of them read, and shows three at a time. Support has three new ones, and
+ * they are older than all of these. */
+function drown({ platform, support }: Record<'platform' | 'support', Server>): void {
+  platform.mostRows = 3;
+  support.store('dana', null, 'Hers', ['talk'], T);
+  for (const [at, words] of ['one', 'two', 'three'].entries()) call(support, 'moss', words, 1 + at);
+  for (let at = 10; at < 18; at += 1) call(platform, 'heron', `long read ${at}`, at);
+  platform.store('dana', null, 'Hers', ['talk'], T + 20);
+}
+
+test('a loud swarm has newer ones, and all are read: what is new in the quiet one stands under New, and only there', async ({
+  page,
+  swarms,
+}) => {
+  drown(swarms);
+  await page.goto('/');
+  await expect(inSide(page)).toHaveAccessibleName('Inbox, 3 new');
+  await inSide(page).click();
+  await expect(headings(page)).toHaveText(['New', 'Earlier']);
+  await expect(rows(page)).toContainText(['three', 'two', 'one', 'long read 17']);
+  await expect(title(page)).toHaveText('@dana three');
+  const lit = list(page).locator('a[aria-current]');
+  await expect(lit).toContainText('three');
+  await page.keyboard.press('j');
+  await page.keyboard.press('Enter');
+  await expect(title(page)).toHaveText('@dana two');
+  await expect(lit).toContainText('two');
+  await expect(inSide(page)).toHaveAccessibleName('Inbox, 2 new');
+  // By now the list goes down to where they stand by their time.
+  await expect(rows(page)).toHaveCount(11);
+  await expect(list(page).locator('h2:text("Earlier") ~ a')).toHaveCount(8);
+  await expect(rows(page).filter({ hasText: 'support' })).toHaveText([/three/, /two/, /one/]);
+  await expect(headings(page)).toHaveText(['New', 'Earlier']);
+});
+
+test('a loud swarm has newer ones, and all are read: For you has what is new in the quiet one', async ({
+  page,
+  swarms,
+}) => {
+  drown(swarms);
+  await page.goto('/');
+  await expect(inSide(page)).toHaveAccessibleName('Inbox, 3 new');
+  await expect(headings(page).first()).toHaveText('For you');
+  await expect(rows(page).nth(0)).toContainText('three');
+  await expect(rows(page).nth(1)).toContainText('two');
+  await expect(rows(page).nth(2)).toContainText('one');
+  await expect(title(page)).toHaveText('@dana three');
+});
+
 for (const [where, inbox, feed] of [
   ['of all', '/inbox', '/?in=platform&item=3'],
   ['beside platform', '/s/platform/inbox', '/s/platform/?item=3'],

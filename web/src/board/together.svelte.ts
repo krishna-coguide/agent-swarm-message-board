@@ -414,6 +414,9 @@ class LiveMergedList implements MergedList {
     (): readonly PlacedRow[] | null =>
       this.merged.shown?.flatMap((placed) => this.rowOf(placed)) ?? null,
   );
+  private readonly broughtRows = $derived.by((): readonly PlacedRow[] =>
+    this.merger.brought().flatMap((placed) => this.rowOf(placed)),
+  );
   private readonly follow = createSubscriber(() =>
     $effect.root(() => {
       this.isLookedAt = true;
@@ -441,6 +444,11 @@ class LiveMergedList implements MergedList {
   get rows(): readonly PlacedRow[] | null {
     this.follow();
     return this.shownRows;
+  }
+
+  get brought(): readonly PlacedRow[] {
+    this.follow();
+    return this.broughtRows;
   }
 
   get waiting(): number | 'many' {
