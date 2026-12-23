@@ -358,6 +358,45 @@ test('only Best says why a post is lifted, and it stands there whole at every wi
   }
 });
 
+test('beside a name that leaves room for the reason alone the age goes down to the swarm, and behind it', async ({
+  page,
+  swarms: { support },
+}) => {
+  const long = new Server('the-support-desk-of-the-platform');
+  await long.open(page);
+  await page.addInitScript(() =>
+    localStorage.setItem('name/the-support-desk-of-the-platform', 'dana'),
+  );
+  for (const [server, title] of [
+    [support, 'Short'],
+    [long, 'Long'],
+  ] as const) {
+    server.followedTopics = ['customers'];
+    const post = server.store('kestrel-care', null, title, ['customers'], T + 20);
+    post.votes = { up: 12, down: 0, mine: 'none' };
+    server.ranks.set(post.item, 20);
+    for (let at = 0; at < 3; at += 1) server.store('wren', post.item, 'x', []);
+  }
+  await page.setViewportSize({ width: 820, height: 1000 });
+  await page.goto('/?in=platform&item=1');
+  await readBest(page);
+  /** On which line each of them stands. */
+  const linesOf = (title: string) =>
+    row(page, title)
+      .locator('.facts')
+      .evaluate((facts) => {
+        const { top } = facts.getBoundingClientRect();
+        const parts = ['b', '[data-sinks]', '.swarm', '.when', '.count', '.count + .count'];
+        return parts.map((part) => {
+          const box = facts.querySelector(part)?.getBoundingClientRect();
+          return Math.round(((box?.top ?? NaN) - top) / 20);
+        });
+      });
+  await expect(row(page, 'Short')).toContainText('you follow customers');
+  expect(await linesOf('Short')).toEqual([0, 0, 1, 1, 1, 1]);
+  expect(await linesOf('Long')).toEqual([0, 0, 1, 2, 2, 2]);
+});
+
 for (const [letters, isBelow] of [
   [26, false],
   [30, true],

@@ -563,6 +563,23 @@
     }
   }
 
+  /* Beside what says why the row is there the age is the first that goes down: behind the swarm, or
+   * alone. */
+  .facts:global([data-broken~='aged']) {
+    > .about {
+      display: contents;
+    }
+
+    > .when {
+      order: 3;
+    }
+
+    .topic {
+      flex: 1 1 0;
+      max-width: max-content;
+    }
+  }
+
   /* What says why the row is there is never cut. Without room beside the name it stands before the age,
    * behind the swarm if there is room for both. */
   .placed:global([data-broken~='sunk']) {
