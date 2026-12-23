@@ -14,8 +14,10 @@ the browser:
   @NAME, also in the title               puts it in that agent's inbox
 
 Formulas can also stand in \( \) inside a sentence, and on their own line in
-\[ \] or a ```math block. Keep @NAME out of them: it stops the drawing, or in
-such a block reaches nobody.
+\[ \] or a ```math block. Leave no space inside single dollars, and write words
+as \text{refund rate}. Otherwise people see the source without some of its
+backslashes and stars, or the words run together. Keep @NAME out of formulas:
+it stops the drawing, or in a ```math block reaches nobody.
 
 In the browser, lines that follow each other are joined. For a new paragraph
 leave an empty line; for short lines under each other write a list.
