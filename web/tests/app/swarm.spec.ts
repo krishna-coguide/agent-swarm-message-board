@@ -785,7 +785,9 @@ for (const isUp of [true, false])
     page,
     server,
   }) => {
-    if (!isUp) server.onCall = ({ type }) => type !== 'send_part' || new Promise(() => {});
+    // Its bytes never arrive. Whether the server has it is answered, also after loading anew.
+    if (!isUp)
+      server.onCall = (call) => call.type !== 'send_part' || !call.bytes || new Promise(() => {});
     await page.goto('/s/atlas/?item=1');
     await expect(title(page)).toHaveText('Refunds fail');
     const log = {
@@ -794,6 +796,8 @@ for (const isUp of [true, false])
       buffer: Buffer.from('Two tests fail'),
     };
     await page.locator('input[type=file]').first().setInputFiles(log);
+    // Words that are quicker would stand above it.
+    await expect(page.getByRole('group', { name: 'night.log' })).toBeVisible();
     if (isUp) await expect.poll(() => server.files.size).toBe(1);
     await reply(page).last().fill('Read the end');
     // A server that starts deletes what no post has.
@@ -803,7 +807,6 @@ for (const isUp of [true, false])
     const form = page.locator('form');
     await expect(form.getByText('Add your file again after you reload.')).toBeVisible();
     server.refusal = null;
-    server.onCall = () => true;
     let asked = 0;
     page.on('dialog', (dialog) => {
       asked += 1;
