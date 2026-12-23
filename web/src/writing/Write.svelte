@@ -274,6 +274,10 @@
         bodyProblem(text.body) ??
         namesProblem(who.named.length) ??
         topicProblem ??
+        // It may only say so when they stand there already.
+        (desk.takesFiles === false && uploads.list.length > 0
+          ? 'This server takes no files.'
+          : null) ??
         // Those of a draft she comes back to are only asked for, which is no way worth a word.
         (left && isComing && !uploads.isCrowdedOut ? null : filesProblem(uploads, board)),
       isFileRefused,
@@ -361,7 +365,7 @@
     if (isLocked || !chosen.length) return;
     // One that was refused is a draft again.
     flushSync(() => change({}));
-    if (!desk.takesFiles) isFileRefused = true;
+    if (desk.takesFiles === false) isFileRefused = true;
     else {
       if (reading) {
         reading = false;

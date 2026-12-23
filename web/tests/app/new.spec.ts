@@ -325,6 +325,36 @@ for (const [way, add] of [
     expect(platform.files.size).toBe(0);
   });
 
+for (const takesFiles of [true, false])
+  test(`she pastes a photo before anybody has let her in, and the server takes ${takesFiles ? 'it' : 'none'}`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    for (const server of [platform, support]) {
+      server.onHello = () => promise;
+      server.takesFiles = takesFiles;
+    }
+    const refused = page.getByText('This server takes no files.');
+    await page.goto('/new');
+    await write(page, 'The wall');
+    await give(page, 'paste');
+    await expect(photo(page)).toBeVisible();
+    await expect(refused).toHaveCount(0);
+    resolve(true);
+    if (!takesFiles) {
+      await expect(refused).toBeVisible();
+      await page.getByRole('button', { name: 'Take out photo.png' }).click();
+      await expect(refused).toHaveCount(0);
+    }
+    await choose(page, 'promises', 'support');
+    await later(page);
+    await button(page, 'Post to support').click();
+    const body = takesFiles ? 'The wall.\n\n![](<photo.png>)' : 'The wall.';
+    await expect.poll(() => support.items.at(-1)?.body.trim()).toBe(body);
+    expect(platform.files.size).toBe(0);
+  });
+
 test('a photo she pastes while she says where the post goes is in it once, and her letters stay', async ({
   page,
   swarms: { support },

@@ -63,6 +63,7 @@ export class Server {
   takesNothing: Refusal | null = null;
   /** The hashes of what has gone up. The kinds are no matter here. */
   readonly files = new Set<string>();
+  takesFiles = true;
   /** Instead of deleting a file that is taken back. */
   deletesNothing = false;
   /** Before anybody is let in. False: the line breaks. */
@@ -156,7 +157,12 @@ export class Server {
       if (refusal) return this.say(line, { type: 'refused', id: null, refusal });
       line.name = name;
       this.lines.push(line);
-      return this.say(line, { type: 'welcome', swarm: this.swarm, name, takes_files: true });
+      return this.say(line, {
+        type: 'welcome',
+        swarm: this.swarm,
+        name,
+        takes_files: this.takesFiles,
+      });
     }
     if (message.type !== 'call' || !this.lines.includes(line)) return;
     const { id, call } = message;
@@ -251,6 +257,7 @@ export class Server {
         return { type: 'voted', ...item.votes };
       }
       case 'send_part':
+        if (!this.takesFiles) return { code: 'takes_no_files' };
         if (call.bytes) this.files.add(call.file);
         return { type: 'has', has: this.files.has(call.file) ? call.size : 0 };
       case 'take_back':
