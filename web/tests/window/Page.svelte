@@ -37,7 +37,11 @@
   const signOut = $derived<SigningOut>({
     swarms: window.isAll ? names : ['platform'],
     isSeveral: swarms.length > 1,
-    stake: () => ({ stake: window.stake ?? 'nothing', files: window.lostFiles ?? [] }),
+    stake: () => ({
+      stake: window.stake ?? 'nothing',
+      hasFeed: window.hasFeed ?? false,
+      files: window.lostFiles ?? [],
+    }),
     out: async (swarm) => {
       if (swarm === 'office') return false;
       swarms = swarms.filter(({ name }) => name !== swarm);

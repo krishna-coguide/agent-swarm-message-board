@@ -189,6 +189,8 @@ test('signing out asks first: Stay and Escape leave everything, a double press t
   await page.addInitScript(() => {
     const text = { title: 'Mine', body: '', topics: [], new_topics: [], changedAt: 1 };
     localStorage.setItem('of/platform/dana/draft/new', JSON.stringify(text));
+    // Feeds that were begun. A closed swarm takes none, so nobody names hers.
+    for (const name of ['dana', 'moss']) localStorage.setItem(`of/support/${name}/sentence`, '{}');
   });
   await open(page);
   await begin(page, 'Three customers wrote');
@@ -217,6 +219,9 @@ test('signing out asks first: Stay and Escape leave everything, a double press t
   await expect(room(page)).toBeEmpty();
   await expect(feed(page)).not.toContainText('support');
   expect(await kept(page)).toEqual(['of/platform/dana/draft/new']);
+  const isBegun = (name: string) =>
+    page.evaluate((name) => localStorage.getItem(`of/support/${name}/sentence`) !== null, name);
+  expect([await isBegun('dana'), await isBegun('moss')]).toEqual([false, true]);
 });
 
 test('nothing of hers is left: another tab writes while the row asks, and it leads to her words', async ({

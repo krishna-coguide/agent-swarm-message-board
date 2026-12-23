@@ -79,7 +79,7 @@
   /** Asked anew whenever her words change. */
   const cleared = $derived.by(() => {
     void all;
-    return clearedBy(signOut.stake().stake);
+    return clearedBy(signOut.stake());
   });
   const typed = $derived(allTypedIn(all));
   let copied = $state<string | null>(null);

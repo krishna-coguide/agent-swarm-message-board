@@ -17,6 +17,8 @@ declare global {
     measure: () => void;
     /** What signing out would lose. */
     stake?: Stake;
+    /** She has begun a feed. */
+    hasFeed?: boolean;
     /** Without which a text would stay. */
     lostFiles?: string[];
     /** She looks at all of her swarms. */

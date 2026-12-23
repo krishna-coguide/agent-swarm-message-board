@@ -635,6 +635,94 @@ test('a feed of hers is to end as soon as there is a line', async ({
   expect(support.feeds.size).toBe(0);
 });
 
+test('a feed that is begun or changed is named when she signs out, but not of a closed swarm', async ({
+  page,
+  swarms: { support },
+}) => {
+  const about = (topic: string) => ({ topics: [topic], authors: [], posts: [], everything: false });
+  support.feeds.set('morning', about('mail'));
+  await page.goto('/together/');
+  const isKnown = () =>
+    page.evaluate(() => window.together.session('support').board?.feeds?.has('morning') ?? false);
+  await expect.poll(isKnown).toBe(true);
+  const stake = () => page.evaluate(() => window.together.stake(['support']));
+  const take = (name: string | null) =>
+    page.evaluate(
+      ([name, part]) => {
+        const sentence = window.together.session('support').mine?.presses.of(name);
+        window.leave = sentence?.attend(() => {});
+        sentence?.shaping.take(part);
+      },
+      [name, about('refunds')] as const,
+    );
+  expect(await stake()).toMatchObject({ stake: 'nothing', hasFeed: false });
+  await take('morning');
+  expect(await stake()).toMatchObject({ stake: 'nothing', hasFeed: true });
+  await page.evaluate(() => window.leave?.());
+  expect(await stake()).toMatchObject({ hasFeed: false });
+  // An agent changes it while she looks at it.
+  await page.evaluate(async (add) => {
+    const { mine } = window.together.session('support');
+    window.leave = mine?.presses.of('morning')?.attend(() => {});
+    await mine?.ask({ type: 'subscribe', name: 'morning', add });
+  }, about('payments'));
+  expect(await stake()).toMatchObject({ hasFeed: false });
+  await page.evaluate(() => window.leave?.());
+  await take(null);
+  expect(await stake()).toMatchObject({ stake: 'nothing', hasFeed: true });
+  await page.reload();
+  await expect.poll(isKnown).toBe(true);
+  expect(await stake()).toMatchObject({ stake: 'nothing', hasFeed: true });
+  support.turnOut({ code: 'swarm_closed' });
+  await expect(silent(page)).toHaveText(/swarm_closed/);
+  expect(await stake()).toMatchObject({ hasFeed: false });
+});
+
+test('the feed is that of whoever stands here and not of who signed in elsewhere, and of both only that of the open one', async ({
+  page,
+  swarms: { support },
+}) => {
+  await page.goto('/together/');
+  await expect.poll(() => page.evaluate(() => window.together.boards.length)).toBe(2);
+  const begin = (key: string) =>
+    page.evaluate((key) => localStorage.setItem(`of/${key}/sentence`, '{}'), key);
+  const hasFeed = (...swarms: string[]) =>
+    page.evaluate((swarms) => window.together.stake(swarms).hasFeed, swarms);
+  await page.evaluate(() => localStorage.setItem('name/support', 'moss'));
+  await begin('support/moss');
+  expect(await hasFeed('support')).toBe(false);
+  await begin('support/dana');
+  expect(await hasFeed('support')).toBe(true);
+  support.turnOut({ code: 'swarm_closed' });
+  await expect(silent(page)).toHaveText(/swarm_closed/);
+  expect(await hasFeed('platform', 'support')).toBe(false);
+  await begin('platform/dana');
+  expect(await hasFeed('platform', 'support')).toBe(true);
+});
+
+test('no room for a begun feed: closing the page would lose it, and it is no text', async ({
+  page,
+}) => {
+  await page.goto('/together/');
+  const isKnown = () =>
+    page.evaluate(() => (window.together.session('support').board?.feeds ?? null) !== null);
+  await expect.poll(isKnown).toBe(true);
+  await page.evaluate(() => {
+    const { setItem } = Storage.prototype;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.endsWith('/sentence')) throw new Error('full');
+      setItem.call(this, key, value);
+    };
+    const part = { topics: ['refunds'], authors: [], posts: [], everything: false };
+    window.together.session('support').mine?.presses.of(null)?.shaping.take(part);
+  });
+  expect(await page.evaluate(() => window.together.unkept)).toBe('words');
+  expect(await page.evaluate(() => window.together.stake(['support']))).toMatchObject({
+    stake: 'nothing',
+    hasFeed: true,
+  });
+});
+
 test('the answer is slow once the other tab is done: only a try that fails is no connection', async ({
   page,
   swarms: { support },

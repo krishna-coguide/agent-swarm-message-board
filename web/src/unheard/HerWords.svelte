@@ -33,7 +33,7 @@
   /** Asked anew whenever her words change. */
   const cleared = $derived.by(() => {
     void all;
-    return clearedBy(signOut.stake().stake);
+    return clearedBy(signOut.stake());
   });
 
   /** What was copied last. */

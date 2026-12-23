@@ -197,6 +197,11 @@ export class Kept {
       .some((key) => ids.every((id) => key !== this.key(`sent/${id}`)));
   }
 
+  /** She has begun a feed that has no name yet. Also one that this page cannot read. */
+  hasSentence(): boolean {
+    return localStorage.getItem(sentenceKey(this.swarm, this.name)) !== null;
+  }
+
   /** The oldest first. */
   letters(): Letter[] {
     const start = this.key('sent/');
