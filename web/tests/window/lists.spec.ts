@@ -1150,7 +1150,8 @@ test('at a topic the fifty-first is refused below the name, and it stays while s
         const line = name.getBoundingClientRect().bottom;
         const under = parseFloat(getComputedStyle(name).paddingBottom);
         const rows = document.querySelector('.rows')?.getBoundingClientRect().top ?? 0;
-        const { top, bottom } = note.getBoundingClientRect();
+        // With the link below it.
+        const { top, bottom } = (note.parentElement ?? note).getBoundingClientRect();
         return [top - line + under, rows - bottom].map(Math.round);
       });
     await expect.poll(air).toEqual([below, 14]);
@@ -1164,6 +1165,31 @@ test('at a topic the fifty-first is refused below the name, and it stays while s
     if (following) window.board.following = { ...following, topics: following.topics.slice(1) };
   });
   await expect(dana.list.getByRole('link', { name: 'See them all' })).toHaveCount(0);
+});
+
+test('where the sentence has room and the link beside it has not, the line breaks between them', async ({
+  dana,
+  page,
+}) => {
+  await dana.open();
+  await page.evaluate(async () => {
+    const topics = Array.from({ length: 50 }, (_, index) => `topic-${index}`);
+    window.board.following = { topics, authors: [], posts: [], everything: false };
+    await navigation.navigate('/s/platform/topic/customers').finished;
+  });
+  await page.setViewportSize({ width: 360, height: 780 });
+  await dana.list.getByRole('button', { name: 'Follow customers' }).click();
+  const link = dana.list.getByRole('link', { name: 'See them all' });
+  /** Where each line begins, those of the sentence and that of the link. */
+  const lines = () =>
+    link.evaluate((link) => {
+      const texts = document.createTreeWalker(link.parentElement ?? link, NodeFilter.SHOW_TEXT);
+      const words = new Range();
+      if (texts.nextNode()) words.selectNodeContents(texts.currentNode);
+      const all = [...words.getClientRects(), ...link.getClientRects()];
+      return all.map(({ y }) => Math.round(y - (all[0]?.y ?? 0)));
+    });
+  await expect.poll(lines).toEqual([0, 18]);
 });
 
 test('from there a press leads to all she follows', async ({ dana, page }) => {

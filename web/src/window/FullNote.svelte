@@ -7,12 +7,17 @@
   let { full }: { full: Full } = $props();
 </script>
 
-<span>{full.reason}<i></i><a href={full.href}>See them all</a></span>
+<span><span class="reason">{full.reason}</span><i></i><a href={full.href}>See them all</a></span>
 
 <style>
   span {
     display: block;
     text-wrap: balance;
+  }
+
+  /* The line breaks behind it, and inside it only if it has no room by itself. */
+  .reason {
+    display: inline-block;
   }
 
   /* Nothing of it is left where the link begins a line. */
