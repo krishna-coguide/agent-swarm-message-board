@@ -1086,15 +1086,18 @@ test('a second file dropped in front of the first leaves her line as it is', asy
   await dana.paste('mine.png');
   const words = dana.room.getByRole('textbox', { name: 'What mine.png shows' });
   await expect(words).toHaveValue('Mine.');
-  await words.evaluate((field) => {
-    const dataTransfer = new DataTransfer();
-    dataTransfer.items.add(new File(['a,b'], 'hours.csv'));
-    const { x: clientX, y: clientY } = field.getBoundingClientRect();
-    for (const type of ['dragover', 'drop']) {
+  const drag = (type: string) =>
+    words.evaluate((field, type) => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File(['a,b'], 'hours.csv'));
+      const { x: clientX, y: clientY } = field.getBoundingClientRect();
       const at = { clientX, clientY, dataTransfer, bubbles: true, cancelable: true };
       field.dispatchEvent(new DragEvent(type, at));
-    }
-  });
+    }, type);
+  await drag('dragover');
+  // It goes behind the first, so no line promises another place.
+  await expect(page.locator('.landing')).toHaveCount(0);
+  await drag('drop');
   await expect(dana.room.getByText('1 more')).toBeVisible();
   await page.keyboard.type(' And that.');
   await expect(words).toHaveValue('Mine. And that.');

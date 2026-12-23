@@ -241,6 +241,7 @@
     {isLocked}
     isStuck={board.offlineSince !== null || board.uploads(on).isCrowdedOut}
     isSaidBeside
+    {isApart}
     ontouch={() => {}}
     {onsend}
     {onfiles}
