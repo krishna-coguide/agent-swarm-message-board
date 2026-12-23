@@ -11,9 +11,9 @@
   import { Jump } from '../../src/jump/search.svelte';
   import { besideAll, followLinks, goTo } from '../../src/router';
 
-  /** `open`: the swarm she is in. */
-  type Props = { together: LiveTogether; open: string | null };
-  let { together, open }: Props = $props();
+  /** `open`: the swarm she is in. `hasPosts`: one is found, whatever she types. */
+  type Props = { together: LiveTogether; open: string | null; hasPosts: boolean };
+  let { together, open, hasPosts }: Props = $props();
 
   let url = $state.raw(new URL(location.href));
   $effect(() => followLinks((next) => (url = next)));
@@ -38,7 +38,7 @@
         words: () => typed,
         address: () => url.pathname,
         isTopics: () => false,
-        below: () => [{ kind: 'post', item: 7, swarm: 'platform' }],
+        below: () => (hasPosts ? [{ kind: 'post', item: 7, swarm: 'platform' }] : []),
         hrefBelow: () => besideAll(typed, 'platform', 7),
         onenter: (address) => (document.title = address),
         get list() {
@@ -72,4 +72,8 @@
     hrefOf={(place) => jump.hrefOf(place)}
     optionOf={(goal) => jump.optionOf(goal)}
   />
+  <!-- What is late stands at the very end. -->
+  {#each jump.list.late as place (`${place.kind} ${place.swarm} ${place.name}`)}
+    <a href={jump.hrefOf(place)} {...jump.optionOf(place)}>{place.name}</a>
+  {/each}
 {/if}

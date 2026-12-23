@@ -19,7 +19,6 @@
   import { onDestroy, onMount, tick } from 'svelte';
   import Icon from '../parts/Icon.svelte';
   import Finished from '../jump/Finished.svelte';
-  import { idOf } from '../jump/option';
   import type { Jump } from '../jump/search.svelte';
   import { isForInput } from '../parts/keys';
 
@@ -139,7 +138,7 @@
           aria-label="Search"
           aria-expanded={list && list.rows.length > 0}
           aria-controls={list?.id}
-          aria-activedescendant={list && lit ? idOf(list.id, lit) : undefined}
+          aria-activedescendant={jump?.litId}
           placeholder="Search"
           autocomplete="off"
           spellcheck="false"

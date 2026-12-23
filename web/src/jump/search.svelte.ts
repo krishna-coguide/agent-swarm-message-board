@@ -37,7 +37,9 @@ type Found = {
   readonly members: readonly Place[] | null;
   /** Null until it has come, or is known to be asked for. `unasked`: these letters look for no posts. */
   readonly below: Light['below'];
-  /** All of them. */
+  /** What has come since these stand, at the very end. */
+  readonly late: readonly Place[];
+  /** All of them, in this order. */
   readonly rows: readonly Goal[];
 };
 
@@ -101,7 +103,7 @@ export class Jump {
   #before: Light | null = null;
   /** The others have been asked for their topics, and what they said holds until they say it anew. */
   #isAsked = false;
-  /** The names that whoever is silent has let the others wait for long enough. */
+  /** The letters whose rows wait for nobody any more, as the names that were asked for with them. */
   #due = $state.raw<unknown>(null);
   /** Another one each time somebody looks again after nobody did. */
   #round = $state(0);
@@ -182,7 +184,7 @@ export class Jump {
 
   /** On a slow line all of them take long, and none is late before one has answered. */
   readonly #hasBegun = $derived.by(() =>
-    this.#open.some((board) => this.#names.of(board) !== null),
+    this.#around.together.boards.some((board) => this.#names.of(board) !== null),
   );
   readonly #light = $derived.by(() => {
     void this.#round;
@@ -214,7 +216,9 @@ export class Jump {
   readonly #found = $derived.by(() => {
     const light = this.#light;
     const { shown: places, called: members, below } = light;
-    return { places, members, below, rows: [...places, ...(members ?? []), ...rowsOf(below)] };
+    const late = light.late ?? [];
+    const rows = [...places, ...(members ?? []), ...rowsOf(below), ...late];
+    return { places, members, below, late, rows };
   });
   readonly #others = $derived.by(() =>
     othersIn(this.#light, { typed: this.#around.words(), swarms: this.#swarms }),
@@ -279,6 +283,13 @@ export class Jump {
   /** Where Enter leads. Only while the caret is in the field: elsewhere it is for something else. */
   get lit(): Goal | null {
     return this.list && this.isInField ? litIn(this.#light) : null;
+  }
+
+  /** Of the row that is lit. A late one can have none, and then only the field says where Enter leads. */
+  get litId(): string | undefined {
+    const { list, lit } = this;
+    if (!list || !lit) return;
+    return list.rows.some((row) => isSameGoal(row, lit)) ? idOf(list.id, lit) : undefined;
   }
 
   /** What makes a link a row that the field leads to. Without the caret there it is one like any other. */

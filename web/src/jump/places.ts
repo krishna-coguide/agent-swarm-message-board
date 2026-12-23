@@ -38,6 +38,10 @@ function fitOf(name: string, letters: string): Fit | null {
   return small.includes(`-${letters}`) || small.includes(` ${letters}`) ? 'later' : 'contains';
 }
 
+/** The field finishes it then, so she can read where Enter leads. */
+export const begins = (name: string, typed: string) =>
+  name.toLowerCase().startsWith(lettersOf(typed));
+
 /** Cut round the letters that were typed, at the place by which the name was found. */
 export function lettersIn(name: string, typed: string): [string, string, string] {
   const letters = lettersOf(typed);
