@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, type Page, test } from '@playwright/test';
+import { laterOpen } from '../press';
 
 const partsOf = (page: Page) => ({
   spot: page.getByRole('button', { name: /^(End it|Bring it back)$/ }),
@@ -14,14 +15,11 @@ const partsOf = (page: Page) => ({
     page.getByRole('button', { name: 'Change it from elsewhere' }).dispatchEvent('click'),
 });
 
-/** The half second is over. */
-const later = (page: Page) =>
-  page.evaluate(() => document.getAnimations().forEach((calm) => calm.finish()));
-
 test.beforeEach(async ({ page }) => {
+  await page.clock.install();
   await page.goto('/choosing/');
   await page.mouse.move(700, 20);
-  await later(page);
+  await laterOpen(page);
 });
 
 test('the second press of a double one never meets the next word', async ({ page }) => {
@@ -33,7 +31,7 @@ test('the second press of a double one never meets the next word', async ({ page
   // Her hand is still there, and the button has its ground.
   await expect(pointed).toHaveText('true');
   await expect(spot).toBeFocused();
-  await later(page);
+  await laterOpen(page);
   await expect(pressed).toHaveText('End it');
   await spot.click({ position });
   await expect(pressed).toHaveText('End it, Bring it back');
@@ -49,18 +47,18 @@ test('nor do two single ones right behind each other, after each change', async 
   await spot.hover();
   await press();
   await press();
-  await later(page);
+  await laterOpen(page);
   await expect(pressed).toHaveText('End it');
   await press();
   await press();
-  await later(page);
+  await laterOpen(page);
   await expect(pressed).toHaveText('End it, Bring it back');
 });
 
 test('nor does it with a double click that is slower than that', async ({ page }) => {
   const { spot, pressed } = partsOf(page);
   await spot.click();
-  await later(page);
+  await laterOpen(page);
   await page.mouse.down({ clickCount: 2 });
   await page.mouse.up({ clickCount: 2 });
   await expect(pressed).toHaveText('End it');
@@ -71,7 +69,7 @@ test('a key held down presses once', async ({ page }) => {
   await spot.focus();
   await page.keyboard.down('Enter');
   await expect(pressed).toHaveText('End it');
-  await later(page);
+  await laterOpen(page);
   await page.keyboard.down('Enter');
   await page.keyboard.up('Enter');
   await expect(pressed).toHaveText('End it');
@@ -82,14 +80,14 @@ test('what was held down while the word changed is no press', async ({ page }) =
   await spot.hover();
   await page.mouse.down();
   await change();
-  await later(page);
+  await laterOpen(page);
   await page.mouse.up();
   await expect(spot).toHaveText('Bring it back');
 
   await spot.focus();
   await page.keyboard.down('Space');
   await change();
-  await later(page);
+  await laterOpen(page);
   // As the system repeats it.
   await page.keyboard.down('Space');
   await page.keyboard.up('Space');
@@ -104,18 +102,18 @@ test('a press that came to nothing does not count against the next one', async (
   await page.mouse.move(400, 400);
   await page.mouse.up();
   await change();
-  await later(page);
+  await laterOpen(page);
   // As a screen reader presses, without a pointer and without a key.
   await spot.dispatchEvent('click');
   await expect(pressed).toHaveText('Bring it back');
 
-  await later(page);
+  await laterOpen(page);
   await spot.focus();
   await page.keyboard.down('Space');
   await page.keyboard.press('Tab');
   await page.keyboard.up('Space');
   await change();
-  await later(page);
+  await laterOpen(page);
   await spot.dispatchEvent('click');
   await expect(pressed).toHaveText('Bring it back, Bring it back');
 });
@@ -140,8 +138,9 @@ test('the keyboard points at it as the pointer does, and a finger does not', asy
   await expect(pointed).toHaveText('true false');
 
   const phone = await browser.newPage({ hasTouch: true });
+  await phone.clock.install();
   await phone.goto(page.url());
-  await later(phone);
+  await laterOpen(phone);
   const { spot, pressed, pointed: tapped } = partsOf(phone);
   await spot.tap();
   await expect(pressed).toHaveText('End it');

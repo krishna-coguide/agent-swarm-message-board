@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, type Page, test } from '@playwright/test';
+import { laterOpen } from '../press';
 
 const field = (page: Page) => page.getByLabel('What you want to hear about');
 const line = (page: Page) => page.locator('.small');
@@ -265,14 +266,12 @@ test('a feed may be called what every object has', async ({ page }) => {
 test('at nineteen her feeds stand there, and none moves when one ends or is opened elsewhere', async ({
   page,
 }) => {
+  await page.clock.install();
   await page.goto('/naming/?case=nineteen');
   const feeds = page.getByRole('list', { name: 'Your feeds' }).getByRole('listitem');
   await expect(feeds).toHaveCount(19);
-  /** The half second in which a button that has just come takes no press. A click that waits for its end
-   * scrolls the list meanwhile. */
-  const later = () =>
-    page.evaluate(() => document.getAnimations().forEach((calm) => calm.finish()));
-  await later();
+  // A click that waited for its end would scroll the list meanwhile.
+  await laterOpen(page);
   const order = () => feeds.locator('.name b').allTextContents();
   const places = () =>
     feeds.evaluateAll((all) => all.map((feed) => feed.getBoundingClientRect().top));
@@ -292,7 +291,7 @@ test('at nineteen her feeds stand there, and none moves when one ends or is open
   await expect(page.getByLabel('Call it')).toBeVisible();
   expect(await order()).toEqual(names);
   expect(await places()).toEqual(before);
-  await later();
+  await laterOpen(page);
   await feeds.nth(2).getByRole('button', { name: 'Bring it back' }).click();
   await expect(line(page)).toContainText('feed-3 is back, from now on.');
   await expect(page.getByLabel('Call it')).toBeHidden();

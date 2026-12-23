@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, type Page, test } from '@playwright/test';
+import { laterOpen } from '../press';
 
 const pressed = (page: Page) => page.getByRole('status').last();
 const firstRow = async (page: Page) => (await page.locator('.row').first().boundingBox())?.y;
-/** The half second is over in which a button that has just come takes no press. */
-const later = (page: Page) =>
-  page.evaluate(() => document.getAnimations().forEach((calm) => calm.finish()));
+
+test.beforeEach(({ page }) => page.clock.install());
 
 test('a press anywhere on the sentence opens it, and the two buttons in it do their own', async ({
   page,
@@ -37,7 +37,7 @@ test('it ends elsewhere and comes back: nothing moves, and the focus is not lost
   expect(await firstRow(page)).toBe(before);
 
   await page.getByRole('button', { name: 'Bring it back' }).focus();
-  await later(page);
+  await laterOpen(page);
   await page.keyboard.press('Enter');
   await expect(pressed(page)).toHaveText('bringsBack');
   await expect(page.getByRole('heading', { name: 'morning' })).toBeFocused();

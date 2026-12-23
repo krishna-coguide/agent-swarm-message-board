@@ -2,12 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, type Page, test } from '@playwright/test';
+import { laterOpen } from '../press';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const pressed = (page: Page) => page.evaluate(() => window.opened.pressed.map(({ type }) => type));
-/** The half second is over. */
-const later = (page: Page) =>
-  page.evaluate(() => document.getAnimations().forEach((calm) => calm.finish()));
 
 const twice = async (page: Page, key: string) => {
   await page.keyboard.press(key);
@@ -16,10 +14,12 @@ const twice = async (page: Page, key: string) => {
 /** Beyond the half second. */
 const held = async (page: Page, key: string) => {
   for (let time = 0; time < 4; time += 1) await page.keyboard.down(key);
-  await later(page);
+  await laterOpen(page);
   for (let time = 0; time < 4; time += 1) await page.keyboard.down(key);
   await page.keyboard.up(key);
 };
+
+test.beforeEach(({ page }) => page.clock.install());
 
 for (const key of ['Enter', 'Space'])
   for (const [how, press] of [
@@ -37,7 +37,7 @@ for (const key of ['Enter', 'Space'])
         }),
       );
       await button(page, 'Keep').focus();
-      await later(page);
+      await laterOpen(page);
       await press(page, key);
       await expect(button(page, 'End this feed')).toBeFocused();
       expect(await pressed(page)).toEqual(['change']);
@@ -47,12 +47,12 @@ for (const key of ['Enter', 'Space'])
       await page.goto('/naming/?case=morning');
       await button(page, 'End this feed').focus();
       await expect(page.locator('.small')).toContainText('morning ends.');
-      await later(page);
+      await laterOpen(page);
       await press(page, key);
       await expect(button(page, 'Bring it back')).toBeFocused();
       expect(await pressed(page)).toEqual(['end']);
 
-      await later(page);
+      await laterOpen(page);
       await press(page, key);
       await expect(button(page, 'End this feed')).toBeFocused();
       expect(await pressed(page)).toEqual(['end', 'make']);
@@ -63,10 +63,10 @@ test('Enter twice where it only asks does not end it', async ({ page }) => {
   await page.goto('/naming/?case=morning');
   await page.evaluate(() => void window.opened.shaping.end('morning'));
   await button(page, 'Bring it back').focus();
-  await later(page);
+  await laterOpen(page);
   await page.keyboard.press('Enter');
   await expect(button(page, 'End this feed')).toBeFocused();
-  await later(page);
+  await laterOpen(page);
   await twice(page, 'Enter');
   await expect(page.locator('.small')).toContainText('morning ends.');
   expect(await pressed(page)).toEqual(['end', 'make']);
@@ -75,7 +75,7 @@ test('Enter twice where it only asks does not end it', async ({ page }) => {
 test('two taps of a pen that moves in the first one only ask', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'only Chromium lends a test a pen');
   await page.goto('/naming/?case=morning');
-  await later(page);
+  await laterOpen(page);
   const box = await button(page, 'End this feed').boundingBox();
   if (!box) throw new Error('no button');
   const line = await page.context().newCDPSession(page);
@@ -98,7 +98,7 @@ test.describe('with a finger', () => {
 
   test('two taps where the button comes only say which one ends', async ({ page }) => {
     await page.goto('/naming/?case=nineteen');
-    await later(page);
+    await laterOpen(page);
     const row = page.getByRole('list', { name: 'Your feeds' }).getByRole('listitem').nth(2);
     const box = await row.getByRole('button').boundingBox();
     if (!box) throw new Error('it has a place from the start');

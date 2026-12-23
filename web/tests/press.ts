@@ -12,3 +12,10 @@ export async function atOnce(page: Page): Promise<void> {
  * Where both are meant, this belongs between them, or one of them is Enter. The clock of the test has to
  * be there before the page, or its time begins anew. */
 export const later = (page: Page): Promise<void> => page.clock.fastForward(600);
+
+/** `later` for a button that is closed for that long under her hand: the browser ends that by its own time,
+ * which no test moves. */
+export async function laterOpen(page: Page): Promise<void> {
+  await later(page);
+  await page.evaluate(() => document.getAnimations().forEach((closing) => closing.finish()));
+}

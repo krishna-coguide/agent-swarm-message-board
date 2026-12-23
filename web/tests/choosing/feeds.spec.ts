@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, type Page, test } from '@playwright/test';
+import { laterOpen } from '../press';
 
 const partsOf = (page: Page) => {
   const row = (name: string) =>
@@ -15,18 +16,17 @@ const partsOf = (page: Page) => {
     line: page.getByRole('status').last(),
   };
 };
-/** The half second is over. */
-const later = (page: Page) =>
-  page.evaluate(() => document.getAnimations().forEach((calm) => calm.finish()));
 const topsOf = (page: Page) =>
   page
     .getByRole('listitem')
     .evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().top));
 
+test.beforeEach(({ page }) => page.clock.install());
+
 test('the line changes only at the button, and no row moves', async ({ page }) => {
   await page.goto('/choosing/?list=480&feeds');
   await page.mouse.move(700, 20);
-  await later(page);
+  await laterOpen(page);
   const { row, spot, pressed, line } = partsOf(page);
   const before = await topsOf(page);
   await row('lyon').hover({ position: { x: 100, y: 30 } });
@@ -39,7 +39,7 @@ test('the line changes only at the button, and no row moves', async ({ page }) =
   await spot('lyon').click();
   await expect(spot('lyon')).toHaveText('Bring it back');
   expect(await topsOf(page)).toEqual(before);
-  await later(page);
+  await laterOpen(page);
   await spot('lyon').click();
   await expect(spot('lyon')).toHaveText('End it');
   await expect(pressed).toHaveText('ends lyon, bringsBack lyon');
@@ -92,13 +92,13 @@ for (const { width, list } of [
 
 test('a press ends only what the line has said', async ({ page }) => {
   await page.goto('/choosing/?list=480&feeds');
-  await later(page);
+  await laterOpen(page);
   const { spot, pressed, line } = partsOf(page);
   await spot('april').focus();
   // As a screen reader presses, without a pointer and without a key.
   const press = async () => {
     await spot('april').dispatchEvent('click');
-    await later(page);
+    await laterOpen(page);
   };
   await page.mouse.move(700, 20);
   await press();
@@ -123,7 +123,7 @@ test('a click on the row itself says nothing', async ({ page }) => {
 test('while one press has no answer no other one counts', async ({ page }) => {
   await page.goto('/choosing/?list=480&feeds&holds');
   await page.mouse.move(700, 20);
-  await later(page);
+  await laterOpen(page);
   const { row, spot, pressed } = partsOf(page);
   await row('lyon').hover();
   await spot('lyon').click();
@@ -139,7 +139,7 @@ test.describe('with a finger', () => {
 
   test('the first tap shows what the second one ends', async ({ page }) => {
     await page.goto('/choosing/?width=phone&feeds');
-    await later(page);
+    await laterOpen(page);
     const { row, spot, pressed, line } = partsOf(page);
     // Where the button will be.
     const box = await spot('lyon').boundingBox();
@@ -154,7 +154,7 @@ test.describe('with a finger', () => {
     await expect(line).toBeEmpty();
     await row('tests').tap({ position: { x: 100, y: 30 } });
     await expect(line).toHaveText('tests ends');
-    await later(page);
+    await laterOpen(page);
     await spot('tests').tap();
     await expect(pressed).toHaveText('ends tests');
     await expect(spot('tests')).toHaveText('Bring it back');
