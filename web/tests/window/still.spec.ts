@@ -667,39 +667,39 @@ test('a new comment simply comes if it has room below, and else waits', async ({
   await expect(comments).toHaveCount(before + 3);
 });
 
-// WebKit begins slowly again each time, and while the talk moves a press meets what comes under it: a
-// vote on another comment, or nothing.
-test('whatever becomes of her reply, the talk is not stopped on its way to it', async ({
+// While the talk still moves, a press meets what comes under it: a vote on another comment, or nothing.
+test('what she has just sent is at its place in the first frame that shows it', async ({
   dana,
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
+  await holdTexts(page);
   await dana.open(`?item=${CHECKOUT}`);
+  await letTextsCome(page);
   await expect(dana.post.locator('.markdown:empty')).toHaveCount(0);
-  const asked = await dana.post.locator('.scroll').evaluateHandle((box) => {
-    const asked: ScrollToOptions['behavior'][] = [];
-    const scrollTo = box.scrollTo.bind(box);
-    box.scrollTo = (to?: ScrollToOptions | number) => {
-      if (typeof to !== 'object') return;
-      asked.push(to.behavior);
-      scrollTo(to);
-    };
-    return asked;
-  });
-  await page.evaluate(() => (window.board.fate = 'silence'));
-  await dana.post.getByRole('textbox').fill('I am calling them.');
-  await page.keyboard.press('Control+Enter');
-  const hers = dana.post.getByRole('article', { name: /not posted yet/ });
-  await expect(hers).toBeInViewport({ ratio: 1 });
   await page.evaluate(() => {
-    const until = Date.now() + 840_000;
-    const state = { type: 'queued', limit: 'items', until, isAgain: false } as const;
-    Object.assign(window.board.unsettled[0] ?? {}, { state });
+    window.board.fate = 'silence';
+    window.holdsTexts = true;
   });
-  await expect(hers).toContainText('Waits until');
-  await expect(hers).toBeInViewport({ ratio: 1 });
-  expect(await asked.jsonValue()).toContain('auto');
-  expect(await asked.jsonValue()).not.toContain('instant');
+  await dana.post.getByRole('textbox').fill('I am calling them.');
+  const eye = await dana.post.locator('.scroll').evaluateHandle((talk) => ({
+    // What a frame shows it is told as that is drawn.
+    share: new Promise<number | undefined>((resolve) => {
+      const inSight = new IntersectionObserver(([hers]) =>
+        resolve(
+          hers?.target.textContent.includes('I am calling them.') ? hers.intersectionRatio : -1,
+        ),
+      );
+      new MutationObserver((_, watcher) => {
+        const hers = talk.querySelector('[aria-label$="not posted yet"]');
+        if (!hers) return;
+        watcher.disconnect();
+        inSight.observe(hers);
+      }).observe(talk, { childList: true, subtree: true });
+    }),
+  }));
+  await page.keyboard.press('Control+Enter');
+  expect(await eye.evaluate(({ share }) => share)).toBe(1);
 });
 
 test('new comments she has pressed for are in sight, or the first of them from its beginning', async ({
@@ -946,7 +946,7 @@ test('once she scrolls up, nothing takes her to the end of what she has sent', a
   await dana.open(`?item=${numberOf('@dana the customer')}`);
   await letTextsCome(page);
   await expect(dana.post.getByRole('article')).not.toHaveCount(0);
-  const undrawn = dana.post.locator('.markdown:empty');
+  const undrawn = dana.post.locator('.first, .markdown:empty');
   await expect(undrawn).toHaveCount(0);
   await page.evaluate(() => {
     window.holdsTexts = true;
@@ -1036,7 +1036,7 @@ test.describe('by finger and by mouse', () => {
           await dana.post.getByRole('textbox').press('Control+Enter');
           await expect(sent).toHaveCount(index + 1);
         }
-        await expect(sent.locator('.markdown:empty')).toHaveCount(0);
+        await expect(sent.locator('.first, .markdown:empty')).toHaveCount(0);
         await page.evaluate((isWaiting) => {
           window.board.fate = { code: 'not_found' };
           const until = Date.now() + 840_000;

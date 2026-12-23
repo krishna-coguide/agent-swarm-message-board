@@ -469,7 +469,8 @@
   $effect(() => {
     if (!followed) return;
     if (followed.state.type === 'stored') followed = null;
-    untrack(() => goToEnd());
+    // At once, in the frame it comes in: later, a press meets what has moved under it by then.
+    untrack(() => goToEnd([], true));
     const acting = new AbortController();
     const { signal } = acting;
     const act = (event: Event) => {
@@ -510,18 +511,16 @@
 
   /** The last comment stands above the field, or hers if those after it are not shown. Of new ones
    * the page shows as many as have room, with hers below them, and does not move if all have. */
-  function goToEnd(news: readonly number[] = [], isArriving = false): void {
-    // For one reply it is asked three times. A glide that began anew each time would still move the talk
-    // when she presses something in it.
+  function goToEnd(news: readonly number[] = [], isAtOnce = false): void {
+    // The glide of the way before goes on: stopped and begun anew it would move the talk for longer.
     endWay?.();
     const box = scroll;
     const comments = box?.querySelector<HTMLElement>('.comments');
     if (!box || !comments) return;
     // Read once it is needed: before the watcher asks it would have the whole talk laid out.
     let from: number | null = null;
-    let isAtOnce = isArriving;
-    /** The page glides only in a talk she is in already, and a page at most. The whole way counts:
-     * while texts come in it is gone in small steps. */
+    /** The page glides a page at most. The whole way counts: while texts come in it is gone in small
+     * steps. */
     const goBy = (by: number): ScrollToOptions => {
       const top = box.scrollTop + by;
       from ??= box.scrollTop;
