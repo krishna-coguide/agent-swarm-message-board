@@ -81,6 +81,9 @@ export function keepAnywhere(id: string, text: string): boolean {
 
 export const dropAnywhere = (id: string): void => localStorage.removeItem(ANYWHERE + id);
 
+/** Beside a pointer: the files that the server there has. */
+export const FILES = '/files';
+
 /** Which names point to which post that belongs to no swarm yet. The post itself names nobody, so that
  * nothing of a swarm is left in it after signing out there, and nobody has to write it then: another tab
  * may have sent it by now, and it would lie there again. */
@@ -91,6 +94,15 @@ export function pointers(): { id: string; who: Remembered; key: string }[] {
       ? [{ id, who: { swarm, name }, key }]
       : [];
   });
+}
+
+/** With no post there any more, and none on its way that would come back to it. */
+export function dropPointers(id: string): void {
+  if (localStorage.getItem(ANYWHERE + id) !== null) return;
+  for (const { key } of pointers().filter((one) => one.id === id)) {
+    localStorage.removeItem(key);
+    localStorage.removeItem(key + FILES);
+  }
 }
 
 /** In every tab that hears of her signing out: a pointer can have been written in that same moment, and

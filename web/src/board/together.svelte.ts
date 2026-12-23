@@ -36,7 +36,9 @@ export class LiveTogether implements Together {
   private readonly sessions = new SvelteMap<string, LiveSession>();
   private readonly lists = new Registry<LiveMergedList>();
   private order: LiveBest | null = null;
-  private readonly anywhere = new Anywhere();
+  private readonly anywhere = new Anywhere((id) =>
+    this.known.some(({ mine }) => mine?.unsettled.some(({ from }) => from === id)),
+  );
   readonly draft: LivePlaceless = apart(
     () => new LivePlaceless(this.anywhere, () => this.uploads.follow()),
   );
@@ -201,13 +203,14 @@ export class LiveTogether implements Together {
   }
 
   stake(leaving: readonly string[]): { stake: Stake; files: readonly string[] } {
-    const isAll = isEverySwarm(leaving);
-    const staying = isAll ? [] : leaving.flatMap((swarm) => this.returningFrom(swarm));
-    const stakes = leaving.map((swarm) => this.stakeOf(swarm, staying));
     const who = leaving.flatMap((swarm) => this.whoIn(swarm) ?? []);
+    const staying = leaving
+      .flatMap((swarm) => this.returningFrom(swarm))
+      .filter((letter) => this.anywhere.keeps(letter, who));
+    const stakes = leaving.map((swarm) => this.stakeOf(swarm, staying));
     if (this.anywhere.loses(who)) stakes.push('begun');
     const stake = (['unconfirmed', 'begun'] as const).find((one) => stakes.includes(one));
-    const files = isAll ? [] : this.anywhere.onlyIn(leaving, this.uploads.bare, staying);
+    const files = this.anywhere.onlyIn(leaving, this.uploads.bare, staying);
     return { stake: stake ?? 'nothing', files };
   }
 
@@ -271,7 +274,7 @@ export class LiveTogether implements Together {
     return who ? new Kept(who.swarm, who.name).returning() : [];
   }
 
-  /** She signs out there. They stay hers if she is in another swarm. */
+  /** She signs out there. They stay hers if she was in another one when she began them. */
   private giveBack(who: Remembered): void {
     const bringBack: BringBack = (letter, drop) => this.anywhere.bringBack(letter, true, who, drop);
     const mine = this.sessions.get(who.swarm)?.mine;
@@ -379,9 +382,6 @@ function inFiles(files: readonly { readonly source: Blob | null }[]): Unkept {
   const { length } = files.filter(({ source }) => source);
   return length > 1 ? 'files' : length ? 'file' : null;
 }
-
-const isEverySwarm = (leaving: readonly string[]) =>
-  swarms().every(({ swarm }) => leaving.includes(swarm));
 
 class LiveMerged implements Merged<Held> {
   shown = $state.raw<readonly Placed<Held>[] | null>(null);

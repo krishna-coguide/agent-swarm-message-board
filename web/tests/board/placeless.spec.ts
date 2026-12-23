@@ -741,6 +741,53 @@ test.describe('a post that was begun without a swarm, and that support does not 
     }
   });
 
+  for (const isTaken of [false, true])
+    test(`moss has come in at platform: ${isTaken ? 'taken back' : 'signed out of support'} he does not see it`, async ({
+      page,
+      swarms: { support },
+    }) => {
+      await send(page, support);
+      await page.evaluate(() => localStorage.setItem('name/platform', 'moss'));
+      if (isTaken) await takeBack(page);
+      await signOut(page, 'support');
+      expect(await shown(page)).toEqual(EMPTY);
+      await page.evaluate(() => {
+        localStorage.setItem('name/platform', 'dana');
+        window.together.draft.look();
+      });
+      expect(await shown(page)).toEqual(RELEASE);
+    });
+
+  test('stored or thrown away, nothing says any more whose it was', async ({
+    page,
+    swarms: { support },
+  }) => {
+    const left = () =>
+      page.evaluate(() => Object.keys(localStorage).filter((key) => key.includes('anywhere/')));
+    await write(page, RELEASE_WORDS);
+    await choose(page, 'support', 'release');
+    await post(page);
+    await expect.poll(() => support.items.length).toBe(1);
+    await expect.poll(left).toEqual([]);
+    await send(page, support);
+    expect(await left()).toHaveLength(2);
+    await page.evaluate(() => window.together.session('support').board?.unsettled[0]?.throwAway());
+    expect(await left()).toEqual([]);
+  });
+
+  test('begun in support alone, it goes with that, and she is asked', async ({
+    page,
+    swarms: { support },
+  }) => {
+    const id = await send(page, support);
+    // As if she had come into platform only since.
+    await page.evaluate((id) => localStorage.removeItem(`of/platform/dana/anywhere/${id}`), id);
+    expect((await stake(page, 'support')).stake).toBe('begun');
+    await signOut(page, 'support');
+    expect(await shown(page)).toEqual(EMPTY);
+    expect(await page.evaluate(() => Object.values(localStorage).join())).not.toContain('Release');
+  });
+
   test('support lets nobody in on this page: signing out keeps it all the same', async ({
     page,
     swarms: { support },

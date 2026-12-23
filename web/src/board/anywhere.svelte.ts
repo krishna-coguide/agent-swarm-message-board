@@ -4,7 +4,17 @@
 import { SvelteMap } from 'svelte/reactivity';
 import { addressOf } from '../files/shown';
 import { ANYWHERE, isSame, losesAnywhere, type Remembered, swarms } from '../remembered';
-import { begun, begunAt, dropBegun, type Found, isFoundBy, isIn, keepBegun, placed } from './begun';
+import {
+  begun,
+  begunAt,
+  dropBegun,
+  type Found,
+  isFoundBy,
+  isIn,
+  keepBegun,
+  placed,
+  namesOf,
+} from './begun';
 import type { DraftFile, Placeless } from './board';
 import { hold } from './connection';
 import type { Letter } from './delivery';
@@ -23,6 +33,9 @@ export class Anywhere implements Shelf, Moving {
   /** Those that this browser has no room for. */
   private readonly unkept = new SvelteMap<string, Found>();
   private letGo: (() => void) | null = null;
+
+  /** Whether the one with this ID was sent, and may still come back. */
+  constructor(private readonly isOnItsWay: (id: string) => boolean) {}
 
   /** Reactive. */
   get hasUnkept(): boolean {
@@ -76,18 +89,18 @@ export class Anywhere implements Shelf, Moving {
   }
 
   drop(id: string): void {
-    dropBegun(id);
+    dropBegun(id, this.isOnItsWay(id));
     this.unkept.delete(id);
   }
 
   /** A post that was begun here, and that its swarm did not take. It joins nothing: she may have begun
    * another one there or here. `isLeft`: she signs out of that swarm, which is no word about this text,
    * so it does not come before the one on view. `drop` is called once it is here, so a crash in between
-   * leaves it twice. False if nobody could find it here. */
+   * leaves it twice. False if none of the names is left that it was begun under. */
   bringBack(letter: Letter, isLeft: boolean, by: Remembered, drop: () => void): boolean {
     const { call, from, about, written } = letter;
-    const heir = heirOf(by, isLeft);
-    if (!heir || from === null || call.type !== 'post') return false;
+    const heir = from && heirOf(from, by, isLeft);
+    if (!heir || call.type !== 'post') return false;
     const all = this.all();
     const lies = all.find(({ id }) => id === from);
     const isSame = lies?.text.title.trim() === call.title && lies.text.body === call.body;
@@ -117,6 +130,11 @@ export class Anywhere implements Shelf, Moving {
   /** Whether one goes if these sign out: nobody is left then who was in when she began it. */
   loses(leaving: readonly Remembered[]): boolean {
     return losesAnywhere(leaving) || [...this.unkept.values()].some(goesWith(leaving));
+  }
+
+  /** Whether one that was sent comes back here if these sign out. */
+  keeps({ from }: Letter, leaving: readonly Remembered[]): boolean {
+    return from !== null && !goesWith(leaving)({ names: namesOf(from) });
   }
 
   /** Those that go if she signs out there. */
@@ -231,13 +249,18 @@ export class Anywhere implements Shelf, Moving {
 
 const goesWith =
   (leaving: readonly Remembered[]) =>
-  ({ names }: Found): boolean =>
+  ({ names }: Pick<Found, 'names'>): boolean =>
     names.every((who) => leaving.some((one) => isSame(one, who)));
 
-/** Whose a text is that comes back from a swarm, and where its topics are: it begins here anew. */
-function heirOf(by: Remembered, isLeft: boolean): Pick<Found, 'names' | 'place'> | null {
-  if (!isLeft && isIn(by)) return { names: swarms(), place: by };
-  const names = swarms().filter(({ swarm }) => swarm !== by.swarm);
+/** Whose a text is that comes back from a swarm, and where its topics are. Whoever has come in since at
+ * another one gets nothing of it. */
+function heirOf(
+  from: string,
+  by: Remembered,
+  isLeft: boolean,
+): Pick<Found, 'names' | 'place'> | null {
+  const names = namesOf(from).filter((who) => !isSame(who, by));
+  if (!isLeft && isIn(by)) return { names: [by, ...names], place: by };
   return names.length > 0 ? { names, place: null } : null;
 }
 

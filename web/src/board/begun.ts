@@ -4,6 +4,8 @@
 import {
   ANYWHERE,
   dropAnywhere,
+  dropPointers,
+  FILES,
   isSame,
   keepAnywhere,
   keyOf,
@@ -51,7 +53,6 @@ type Pointed = {
    * another tab chooses another place. */
   files: string[];
 };
-const FILES = '/files';
 
 /** By the ID of the text, the one that has pointed longest first. */
 function pointed(): Map<string, Pointed[]> {
@@ -127,7 +128,13 @@ export function keepBegun({ id, names, place, homes, text }: Found): boolean {
     const key = keyOf(who.swarm, who.name, ANYWHERE + id);
     const there = Object.keys(homes).filter((file) => homes[file]?.includes(who.swarm));
     const files = [...new Set([...(known?.files ?? []), ...there])];
-    const isKept = write(key, { since: known?.to.since ?? now, ...topics });
+    // Taken back it is seen where she has pressed, whoever is in at the others by now.
+    const [first] = from;
+    const isFirst = first && names[0] && isSame(who, names[0]) && !isSame(who, first.who);
+    const since = isFirst
+      ? 0
+      : (known?.to.since ?? now + names.findIndex((one) => isSame(one, who)));
+    const isKept = write(key, { since, ...topics });
     return isKept && (files.length === 0 || write(key + FILES, { files }));
   };
   const { topics, new_topics, about, ...words } = text;
@@ -144,12 +151,16 @@ export function keepBegun({ id, names, place, homes, text }: Found): boolean {
   return localStorage.getItem(ANYWHERE + id) === kept || keepAnywhere(id, kept);
 }
 
-/** The words first: a pointer to nothing is nothing. */
-export function dropBegun(id: string): void {
+/** The words first: a pointer to nothing is nothing. `isOnItsWay`: its swarm may not take it, and then only
+ * the pointers know whose it was. They go with the letter. */
+export function dropBegun(id: string, isOnItsWay: boolean): void {
   dropAnywhere(id);
-  for (const { key } of pointers().filter((one) => one.id === id))
-    for (const what of [key, key + FILES]) localStorage.removeItem(what);
+  if (!isOnItsWay) dropPointers(id);
 }
+
+/** Whose it was, also once only the letter has its words. */
+export const namesOf = (id: string): Remembered[] =>
+  (pointed().get(id) ?? []).map(({ who }) => who);
 
 export const isIn = (who: Remembered) =>
   swarms().some(({ swarm, name }) => swarm === who.swarm && name === who.name);
