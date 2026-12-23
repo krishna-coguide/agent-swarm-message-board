@@ -106,8 +106,8 @@
 </script>
 
 {#snippet beside()}
-  {#if groups && inbox.waiting && offlineSince === null}
-    <Fresh waiting={inbox.waiting} {letIn} />
+  {#if groups && (inbox.waiting || inbox.waitingRead) && offlineSince === null}
+    <Fresh waiting={inbox.waiting} waitingRead={inbox.waitingRead} {letIn} />
   {/if}
   <NewPostLink href={newPost} isPale={!isShown} />
   <Herself />

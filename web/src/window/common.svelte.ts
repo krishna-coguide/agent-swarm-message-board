@@ -135,6 +135,11 @@ export class CommonInbox {
     return list.waiting + list.brought.filter((one) => this.isWaiting(one)).length;
   }
 
+  /** Beside `waiting`, which counts only what is new. */
+  get waitingRead(): number {
+    return this.#together.list(INBOX, '').waitingRead;
+  }
+
   /** Beside those of `news`, which decides what was there before. What she has opened does not wait. */
   isWaiting(one: PlacedRow): boolean {
     const { board, row } = one;
@@ -186,9 +191,9 @@ export class CommonInbox {
   letIn(): { newest: Placed | null } | null {
     const list = this.#together.list(INBOX, '');
     const chosen = this.#list === list ? this.#news : null;
-    const { waiting, news: before } = this;
+    const { waiting, waitingRead, news: before } = this;
     list.letIn();
-    if (waiting === 0) {
+    if (waiting === 0 && waitingRead === 0) {
       // Not chosen yet, it is chosen from what is there now.
       this.#news = chosen;
       return null;
