@@ -930,19 +930,19 @@ test('since when there is no connection: a time, and after a day how many', asyn
   page,
   server,
 }) => {
-  await page.clock.install({ time: new Date(2026, 8, 30, 22, 32) });
+  await page.clock.install({ time: Date.UTC(2026, 8, 30, 22, 32) });
   await page.goto('/s/atlas/');
   await expect(title(page)).toHaveText('Night 20');
   server.onHello = () => false;
   await server.cut();
   const says = page.getByText(/^No connection/);
   for (const [time, words] of [
-    [new Date(2026, 8, 30, 22, 32), 'since 22:32'],
+    [Date.UTC(2026, 8, 30, 22, 32), 'since 22:32'],
     // The clock of the machine was put right.
-    [new Date(2026, 8, 30, 21, 0), 'since 22:32'],
-    [new Date(2026, 9, 1, 22, 31), 'since 22:32'],
-    [new Date(2026, 9, 1, 22, 33), 'for a day'],
-    [new Date(2026, 9, 12, 23, 0), 'for 12 days'],
+    [Date.UTC(2026, 8, 30, 21, 0), 'since 22:32'],
+    [Date.UTC(2026, 9, 1, 22, 31), 'since 22:32'],
+    [Date.UTC(2026, 9, 1, 22, 33), 'for a day'],
+    [Date.UTC(2026, 9, 12, 23, 0), 'for 12 days'],
   ] as const) {
     await page.clock.setSystemTime(time);
     await page.clock.runFor(10_000);
@@ -1850,7 +1850,7 @@ test('a draft from elsewhere goes to the topic under whose name it stands', asyn
   page,
   server,
 }) => {
-  await page.clock.install();
+  await page.clock.install({ time: NOW });
   const chosen = page.getByRole('button', { name: /^Take #/ });
   const begin = async (words: string, at: string, then: string) => {
     await page.goto(`/s/atlas/topic/${at}`);

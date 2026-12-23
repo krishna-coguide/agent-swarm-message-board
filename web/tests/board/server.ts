@@ -93,7 +93,8 @@ export class Server {
   }
 
   async open(page: Page): Promise<void> {
-    // Only the date is another one. Playwright's clock would take the real frames and timers away too.
+    // Only the date is another one. Playwright's clock would take the real frames and timers away too. What a
+    // test puts in by `addInitScript` still has that of the machine.
     await page.addInitScript((ahead) => {
       const shift = () => {
         const { Date, requestAnimationFrame } = window;

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, type Page, test as base } from '@playwright/test';
-import { changePassword, Server } from '../board/server';
+import { changePassword, NOW, Server } from '../board/server';
 
 type Swarms = { platform: Server; support: Server };
 
@@ -49,14 +49,16 @@ const comments = ({ calls }: Server) => calls.filter(({ type }) => type === 'com
 
 /** Sent before the page was closed, and no answer came. */
 const leaveLetter = (page: Page, minutes: number) =>
-  page.addInitScript((minutes) => {
-    if (localStorage.getItem('left')) return;
-    localStorage.setItem('left', 'yes');
-    const at = Date.now() - minutes * 60_000;
-    const call = { type: 'comment', to: 1, body: 'I can call them', files: [] };
-    const letter = { id: 'one', call, on: { item: 1, posted_at: 1 }, by: 'dana', at, after: 1 };
-    localStorage.setItem('of/support/dana/sent/one', JSON.stringify(letter));
-  }, minutes);
+  page.addInitScript(
+    (at) => {
+      if (localStorage.getItem('left')) return;
+      localStorage.setItem('left', 'yes');
+      const call = { type: 'comment', to: 1, body: 'I can call them', files: [] };
+      const letter = { id: 'one', call, on: { item: 1, posted_at: 1 }, by: 'dana', at, after: 1 };
+      localStorage.setItem('of/support/dana/sent/one', JSON.stringify(letter));
+    },
+    NOW - minutes * 60_000,
+  );
 const isLeft = (page: Page) =>
   page.evaluate(() => localStorage.getItem('of/support/dana/sent/one') !== null);
 
@@ -295,7 +297,7 @@ test('the browser keeps nothing, and she is sent away while she is elsewhere: he
   page,
   swarms: { support },
 }) => {
-  await page.clock.install();
+  await page.clock.install({ time: NOW });
   await keepNothing(page);
   await page.goto('/s/support/?item=1');
   await reply(page).fill('Only here');
@@ -407,7 +409,7 @@ test('a post that waits goes out while she is in another swarm, and the page can
   page,
   swarms: { support },
 }) => {
-  await page.clock.install();
+  await page.clock.install({ time: NOW });
   await page.goto('/s/support/new?topic=release');
   await page.getByRole('textbox', { name: 'Title' }).fill('It waits');
   support.takesNothing = { code: 'over_limit', limit: 'items', seconds: 60 };
@@ -423,7 +425,7 @@ test('an answer that waits goes out while she is in another swarm, and the page 
   page,
   swarms: { support },
 }) => {
-  await page.clock.install();
+  await page.clock.install({ time: NOW });
   await page.goto('/s/support/?item=1');
   support.takesNothing = { code: 'over_limit', limit: 'items', seconds: 60 };
   await reply(page).fill('It waits');

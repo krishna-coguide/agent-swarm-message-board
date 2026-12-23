@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, type Locator, type Page } from '@playwright/test';
-import type { Server } from '../board/server';
+import { NOW, type Server } from '../board/server';
 import { laterOpen } from '../press';
 import { about, hearFeeds, test } from './morning';
 
@@ -33,7 +33,7 @@ async function open(page: Page, server: Server, follows = about(['releases'], ['
       JSON.stringify({
         item: 2,
         posted_at: server.items[1]?.posted_at,
-        looked: Date.now() - 24 * 3_600_000,
+        looked: NOW - 24 * 3_600_000,
       }),
     ] as const,
   );
@@ -481,7 +481,7 @@ for (const [what, count, follows] of [
       page,
       server,
     }) => {
-      await page.clock.install();
+      await page.clock.install({ time: NOW });
       for (let at = 2; at <= count; at += 1) server.feeds.set(`feed-${at}`, about(['quiet']));
       if (follows) {
         await open(page, server, follows);
@@ -542,7 +542,7 @@ test('twenty from the terminal and nothing followed: there are only her feeds, a
   page,
   server,
 }) => {
-  await page.clock.install();
+  await page.clock.install({ time: NOW });
   server.speaking = ['heron'];
   for (let at = 2; at <= 20; at += 1) server.feeds.set(`feed-${at}`, about(['quiet']));
   await page.goto('/s/atlas/topic/releases');
@@ -607,7 +607,7 @@ test('twenty from the terminal after she has begun one: hers stands there, and h
   page,
   server,
 }) => {
-  await page.clock.install();
+  await page.clock.install({ time: NOW });
   for (let at = 2; at <= 20; at += 1) server.feeds.set(`feed-${at}`, about(['quiet']));
   await page.addInitScript(
     (begun) => {
@@ -774,7 +774,7 @@ test.describe('on the phone', () => {
       page,
       server,
     }) => {
-      await page.clock.install();
+      await page.clock.install({ time: NOW });
       await page.setViewportSize({ width, height: 844 });
       const names = new Set([
         name,
@@ -817,7 +817,7 @@ test.describe('on the phone', () => {
       page,
       server,
     }) => {
-      await page.clock.install();
+      await page.clock.install({ time: NOW });
       await page.setViewportSize({ width, height: 844 });
       for (let at = 20; at <= 35; at += 1) server.feeds.set(`feed-${at}`, about(['quiet']));
       server.feeds.set(name, about(['quiet']));
@@ -852,7 +852,7 @@ test.describe('on the phone', () => {
       server,
     }) => {
       const called = `a${'m'.repeat(27)}`;
-      await page.clock.install();
+      await page.clock.install({ time: NOW });
       await page.setViewportSize({ width, height: 844 });
       await open(page, server);
       await sentence(page).tap({ position: { x: 5, y: 5 } });
@@ -879,7 +879,7 @@ test.describe('on the phone', () => {
       page,
       server,
     }) => {
-      await page.clock.install();
+      await page.clock.install({ time: NOW });
       await page.setViewportSize({ width, height: 844 });
       for (let at = 20; at <= 37; at += 1) server.feeds.set(`feed-${at}`, about(['quiet']));
       await open(page, server);
