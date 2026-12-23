@@ -162,7 +162,7 @@ git diff --stat "$base"...HEAD
 git diff -U0 "$base"...HEAD -- '*.rs' | rg '^\+[^+]' | rg \
   "trait |<'[a-z]|&'[a-z]|Box<dyn|Pin<Box|Box::pin|impl Future|poll_fn|static |Once(Cell|Lock)|LazyLock|Mutex|Atomic|Semaphore|spawn|timeout|unsafe|#\\[(allow|expect)|map_err\\(\\|_|impl From<|unwrap\\(|let _ =|Option<Option|cfg\\(not\\(test|include_str!|(CREATE|ALTER) TABLE"
 git diff -U0 "$base"...HEAD -- '*.svelte' '*.ts' '*.js' '*.css' | rg '^\+[^+]' | rg \
-  '\{@html|innerHTML|\$effect|: any\b|as any\b|@ts-|eslint-disable|svelte-ignore|localStorage|console\.|waitForTimeout|svelte:(window|document)|addEventListener\(.key|:has\(.*[~+]|DOUBLE_MS|\bdetail\b'
+  '\{@html|innerHTML|\$effect|: any\b|as any\b|@ts-|eslint-disable|svelte-ignore|localStorage|console\.|waitForTimeout|svelte:(window|document)|addEventListener\(.key|:has\(.*[~+]|DOUBLE_MS|\bdetail\b|Record<string|fromEntries'
 ```
 
 Greps prompt inspection, not proof. Trace aliases, trust boundaries, task
@@ -343,6 +343,12 @@ acceptable and lag handled. A channel send is not durable delivery.
   one tap on the button and one 4 px beside it must act as before; then two taps 180 ms
   apart. Tests: `web/tests/twice.spec.ts`. Before you press twice at one place in a test,
   read `later` and `laterOpen` in `web/tests/press.ts`.
+- A name or word that somebody chose, such as a topic, an agent, a swarm, a file name or a
+  search, is the key of a `Map`, never of a plain object. Every object already has a
+  `constructor`, and a topic can be called that too. Example:
+  `web/src/topics/Others.svelte::widths`. Check: at each hit of `Record<string` and
+  `fromEntries`, and at each `{}` that is filled later, ask whether the key is such a name.
+  A longer key with a name in it, such as `page of NAME`, is fine.
 - What the browser keeps for a name stands under `web/src/remembered.ts::keyOf`, because
   signing out clears by that beginning. Only that file keeps anything about a name
   elsewhere, and clears it itself. Before you write words that somebody has begun,
