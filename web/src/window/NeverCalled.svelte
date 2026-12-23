@@ -5,7 +5,7 @@
   import Bird from '../bird/Bird.svelte';
   import type { Board } from '../board/board';
   import NewPostLink from '../parts/NewPostLink.svelte';
-  import Offline from '../parts/Offline.svelte';
+  import OfflineFoot from './OfflineFoot.svelte';
 
   type Props = { board: Board };
   let { board }: Props = $props();
@@ -22,10 +22,9 @@
 <section aria-label="Inbox">
   <header>
     <h1 tabindex="-1">Inbox</h1>
-    <Offline {board} />
     <NewPostLink swarm={board.swarm} />
   </header>
-  <div>
+  <div class="her">
     <span class="bird"><Bird name={board.me} size={148} /></span>
     <div class="words">
       <h2>You are <b>@{board.me}</b></h2>
@@ -35,6 +34,7 @@
       </p>
     </div>
   </div>
+  <OfflineFoot {board} />
 </section>
 
 <style>
@@ -43,7 +43,8 @@
     flex-direction: column;
     min-width: 0;
     min-height: 0;
-    overflow: auto;
+    --foot-ground: var(--ground);
+    --foot-side: transparent;
   }
 
   header {
@@ -63,12 +64,14 @@
     letter-spacing: -0.01em;
   }
 
-  section > div {
+  .her {
     display: flex;
     flex: 1;
-    align-items: center;
+    align-items: safe center;
     justify-content: center;
     gap: 38px;
+    min-height: 0;
+    overflow: auto;
     /* A little above the middle, where one looks first. */
     padding: 0 32px 150px;
   }
@@ -118,10 +121,9 @@
       letter-spacing: -0.02em;
     }
 
-    section > div {
+    .her {
       display: block;
-      flex: none;
-      padding: 38px 18px;
+      padding: 38px 18px 44px;
     }
 
     .bird :global(svg) {

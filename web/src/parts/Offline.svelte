@@ -5,6 +5,10 @@
   import type { Board } from '../board/board';
 
   export type Connection = Pick<Board, 'offlineSince' | 'isOutdated'>;
+
+  /** Once the page is outdated only loading it again helps, and that is said instead. */
+  export const isCut = ({ offlineSince, isOutdated }: Connection) =>
+    offlineSince !== null && !isOutdated;
 </script>
 
 <script lang="ts">
@@ -21,7 +25,7 @@
   const now = getNow();
 
   const DAY_S = 24 * 60 * 60;
-  /** Never a weekday or a date: in the head of Topics there is no room for one. */
+  /** Never a weekday or a date: beside the way back from an open post there is no room for one. */
   function howLong(since: number): string {
     const days = Math.floor((now() - since / 1000) / DAY_S);
     if (days < 1) return `since ${clockOf(since)}`;

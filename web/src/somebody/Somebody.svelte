@@ -10,6 +10,7 @@
   import { isTyping } from '../parts/keys';
   import { addressOf, goTo, newPostIn } from '../router';
   import { type Choice, keyOf, rowsOf } from '../window/choice.svelte';
+  import OfflineFoot from '../window/OfflineFoot.svelte';
   import { type Around, NOBODY, speakingWith } from './company';
   import Portrait from './Portrait.svelte';
   import { Heard } from './heard.svelte';
@@ -180,62 +181,85 @@
 
 <svelte:window onkeydown={press} />
 
-<div class={{ somebody: true, silent: isSilent }} bind:this={page}>
-  {#if isPhone}
-    <Way
-      {way}
-      {name}
-      isBadly={rows[0]?.listed.rating?.badly ?? false}
-      isNamed={!isNameSeen}
-      onup={() => page?.scrollTo(0, 0)}
-    />
-  {/if}
-  <div class="wall">
-    <Portrait {board} {name} {around} {isPhone} onseen={(isSeen) => (isNameSeen = isSeen)} />
+<div class="page">
+  <div class={{ somebody: true, silent: isSilent }} bind:this={page}>
+    {#if isPhone}
+      <Way
+        {way}
+        {name}
+        isBadly={rows[0]?.listed.rating?.badly ?? false}
+        isNamed={!isNameSeen}
+        onup={() => page?.scrollTo(0, 0)}
+      />
+    {/if}
+    <div class="wall">
+      <Portrait {board} {name} {around} {isPhone} onseen={(isSeen) => (isNameSeen = isSeen)} />
+    </div>
+    {#if !isSilent}
+      <section
+        class="words"
+        aria-label="What {name} has said"
+        bind:this={words}
+        onpointermove={({ target, pointerType }) => {
+          // Not when the page alone has moved, under the keys.
+          if (pointerType === 'mouse') held = itemAt(target) ?? held;
+        }}
+        onpointerleave={({ pointerType }) => {
+          if (pointerType === 'mouse') letGo();
+        }}
+        onfocusin={({ target }) => (held = itemAt(target) ?? held)}
+        onfocusout={letGo}
+        {@attach isLoaded && opened}
+        {@attach isLoaded && atItsPlace}
+      >
+        {#if list.waiting && board.offlineSince === null}
+          <button type="button" class="fresh" data-key="n" onclick={letIn}>
+            <Icon name="send" size={14} />{list.waiting === 'many' ? '200+' : list.waiting} new
+          </button>
+        {/if}
+        {#each rows as row (row.listed.item)}
+          <Said
+            {board}
+            {heard}
+            {row}
+            {rows}
+            href={addressOf(board.swarm, { source, words: '', item: row.listed.item })}
+            isHeld={held === row.listed.item}
+            round={opening}
+          />
+        {/each}
+        {#if list.hasMore}{#key rows.length}<div {@attach goesOn}></div>{/key}{/if}
+      </section>
+    {/if}
   </div>
-  {#if !isSilent}
-    <section
-      class="words"
-      aria-label="What {name} has said"
-      bind:this={words}
-      onpointermove={({ target, pointerType }) => {
-        // Not when the page alone has moved, under the keys.
-        if (pointerType === 'mouse') held = itemAt(target) ?? held;
-      }}
-      onpointerleave={({ pointerType }) => {
-        if (pointerType === 'mouse') letGo();
-      }}
-      onfocusin={({ target }) => (held = itemAt(target) ?? held)}
-      onfocusout={letGo}
-      {@attach isLoaded && opened}
-      {@attach isLoaded && atItsPlace}
-    >
-      {#if list.waiting && board.offlineSince === null}
-        <button type="button" class="fresh" data-key="n" onclick={letIn}>
-          <Icon name="send" size={14} />{list.waiting === 'many' ? '200+' : list.waiting} new
-        </button>
-      {/if}
-      {#each rows as row (row.listed.item)}
-        <Said
-          {board}
-          {heard}
-          {row}
-          {rows}
-          href={addressOf(board.swarm, { source, words: '', item: row.listed.item })}
-          isHeld={held === row.listed.item}
-          round={opening}
-        />
-      {/each}
-      {#if list.hasMore}{#key rows.length}<div {@attach goesOn}></div>{/key}{/if}
-    </section>
-  {/if}
+  <div class={{ foot: true, whole: isSilent }}><OfflineFoot {board} /></div>
 </div>
 
 <style>
-  .somebody {
+  .page {
     --wall: clamp(300px, 100% - 700px, 480px);
 
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  /* Below the bird, who stands in the middle of the whole height. */
+  .foot {
+    flex: none;
+    width: var(--wall);
+  }
+
+  .whole {
+    --foot-side: transparent;
+
+    width: auto;
+  }
+
+  .somebody {
     position: relative;
+    flex: 1;
     min-height: 0;
     background: var(--sheet);
   }
@@ -305,8 +329,17 @@
   }
 
   :global([data-width='phone']) {
+    .foot {
+      width: auto;
+
+      &:not(.whole) {
+        --foot-ground: var(--sheet);
+      }
+    }
+
     .somebody {
       overflow: hidden auto;
+      scroll-padding-bottom: 44px;
       scrollbar-width: none;
 
       &::after {
@@ -324,7 +357,7 @@
       position: relative;
       inset: auto;
       overflow: visible;
-      padding: 0 18px 24px;
+      padding: 0 18px 44px;
     }
 
     .fresh {

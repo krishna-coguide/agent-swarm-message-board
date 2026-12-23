@@ -219,6 +219,46 @@ test('on the phone what is found and out of sight is one press away', async ({ p
   await expect(field(at)).toBeFocused();
 });
 
+test('what lies behind the line about the connection counts as out of sight, and the page stays where it is', async ({
+  page: at,
+}) => {
+  await at.emulateMedia({ reducedMotion: 'reduce' });
+  await at.setViewportSize({ width: 390, height: 700 });
+  await open(at, '');
+  const isCut = (is: boolean) =>
+    at.evaluate((is) => {
+      window.board.offlineSince = is ? Date.now() : null;
+    }, is);
+  const line = page(at).getByText(/^No connection since/);
+  const lowest = () =>
+    page(at)
+      .locator('.register mark')
+      .evaluateAll((all) => Math.max(...all.map((one) => one.getBoundingClientRect().bottom)));
+
+  // It rests above the line if that stands there already.
+  await isCut(true);
+  await expect(line).toBeVisible();
+  await field(at).fill('webhooks');
+  await expect(page(at).locator('.register mark')).toHaveText('webhooks');
+  const top = (await line.locator('..').boundingBox())?.y ?? 0;
+  expect(await lowest()).toBeLessThanOrEqual(top);
+  const away = at.getByRole('button', { name: 'webhooks ↓' });
+  await expect(away).toHaveCount(0);
+
+  // Without the line it rests lower. When the line comes, only what is said of it changes.
+  await field(at).fill('');
+  await isCut(false);
+  await field(at).fill('webhooks');
+  await expect.poll(lowest).toBeGreaterThan(top);
+  const place = await lowest();
+  await isCut(true);
+  await expect(away).toBeVisible();
+  expect(await lowest()).toBe(place);
+  await away.click();
+  await expect(away).toHaveCount(0);
+  expect(await lowest()).toBeLessThanOrEqual(top);
+});
+
 test('in the strip an old topic has its name at the field, and the arrows reach it', async ({
   page: at,
 }) => {
