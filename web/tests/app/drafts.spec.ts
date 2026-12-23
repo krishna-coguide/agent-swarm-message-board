@@ -395,6 +395,22 @@ test('a photo for the first post of all opens New post at once, and not in the m
   expect(server.items).toEqual([]);
 });
 
+test('back from New post nobody posts the first line without its photo', async ({ page }) => {
+  const server = new Server();
+  await server.open(page);
+  await page.goto('/s/atlas/');
+  const room = page.getByRole('region', { name: 'First morning' });
+  await room.getByRole('textbox').first().pressSequentially('Good morning');
+  const { read } = await choosePhoto(page, () => paste(page));
+  await page.goBack();
+  await expect(page).toHaveURL('/s/atlas/');
+  await expect(room).toHaveCount(0);
+  await read();
+  await page.goForward();
+  await expect(photo(page)).toHaveCount(1);
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('Good morning');
+});
+
 test('in the first room she writes on at her place while her first photo is read', async ({
   page,
 }) => {
