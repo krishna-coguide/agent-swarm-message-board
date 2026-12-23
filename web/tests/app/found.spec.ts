@@ -757,6 +757,32 @@ test('on Topics the letters ask for no posts', async ({ page, swarms: { platform
   expect(searchedIn(platform)).not.toContain('refunds');
 });
 
+for (const [has, titles, name] of [
+  ['a post with it', ['Fix the x axis'], 'Results'],
+  ['none either', [], 'Searching'],
+] as const)
+  test(`one letter that leads nowhere, support is silent, platform has ${has}: posts are asked for after the wait`, async ({
+    page,
+    swarms: { platform, support },
+  }) => {
+    store(platform, 'Night shift', 1);
+    for (const title of titles) store(platform, title, 2);
+    await page.goto('/s/platform/');
+    await expect(rows(page)).toHaveCount(1 + titles.length);
+    support.onCall = ({ type }) =>
+      type !== 'feed' && type !== 'names' ? true : new Promise(() => {});
+    await field(page).fill('x');
+    await expect.poll(() => searchedIn(platform)).toEqual(['names x']);
+    await expect(async () => {
+      await page.clock.runFor(200);
+      await expect(said(page)).toHaveText('Still searching support', { timeout: 100 });
+    }).toPass({ intervals: [10] });
+    expect(searchedIn(platform)).toEqual(['names x', 'x']);
+    await expect(rows(page)).toHaveText(titles.map((title) => new RegExp(title)));
+    await expect(head(page)).toHaveText(name);
+    await expect(list(page).getByRole('status', { name: 'Loading' })).toHaveCount(0);
+  });
+
 test('Enter pressed twice while support is silent: after one wait it leads once, to the first post', async ({
   page,
   swarms: { platform, support },

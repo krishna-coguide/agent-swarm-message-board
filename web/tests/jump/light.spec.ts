@@ -4,7 +4,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { expect, test } from '@playwright/test';
 import {
-  asksPosts,
   type Below,
   follow,
   type Goal,
@@ -426,7 +425,7 @@ test('Back waits only for a row that can still come', () => {
 
 test('one letter searches no posts as long as it leads anywhere', () => {
   const asks = (typed: string, names: string[] = []) =>
-    run(typed, Object.values(answersTo({ typed, names }))).map(asksPosts);
+    run(typed, Object.values(answersTo({ typed, names }))).map(({ asks }) => asks);
   expect(asks('r')).not.toContain(true);
   expect(asks('k', ['kestrel-care'])).not.toContain(true);
   // Known with the fourth answer. Nobody may say before that there is nothing.
@@ -437,6 +436,25 @@ test('one letter searches no posts as long as it leads anywhere', () => {
   expect(x).toEqual([null, null, null, null, null, POSTS]);
   for (const typed of ['re', '4', '\u4e2d']) expect(asks(typed), typed).not.toContain(false);
   expect(asks(' ')).not.toContain(true);
+});
+
+test('one letter for which nothing has come when the wait is over asks for posts, and goes on asking', () => {
+  const { known, older, names, below, support } = answersTo({
+    ...{ typed: 'x', others: ['x-rays'], strangers: ['xenia'] },
+  });
+  const [due, gone]: [Step, Step] = [{ isDue: true }, { without: ['support'] }];
+  const lights = run('x', [known, older, names, due, below, support, gone]);
+  expect(lights.map(({ asks }) => asks)).toEqual([null, null, null, null, true, true, true, true]);
+  expect(lights.slice(5).map(litIn)).toEqual([post(52), post(52), post(52)]);
+  expect(lights.at(-1)?.below).toEqual(POSTS);
+  expect(namesOf(lights[6]?.waiting)).toEqual(['x-rays', 'xenia']);
+  // If no post has it either, the first that comes has the light.
+  const none: Step = { below: () => ({ typed: 'x', found: [] }) };
+  const late = run('x', [known, older, names, due, none, support]).at(-1);
+  expect(late && litIn(late)).toEqual(place('topic', 'x-rays', 'support'));
+  // One that has led somewhere asks for none, also if that goes.
+  const led = run('x', [known, older, names, support, below, gone, due]);
+  expect(led.slice(4).map((light) => light.below)).toEqual(Array(4).fill('unasked'));
 });
 
 test('what is shown stands from the letter on, and what comes late takes no place away', () => {

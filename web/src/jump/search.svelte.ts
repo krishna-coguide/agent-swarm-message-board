@@ -307,7 +307,7 @@ export class Jump {
    * search before asks for them. */
   get asksPosts(): boolean | null {
     this.#attend();
-    return this.#letters ? asksPosts(this.#light) : false;
+    return this.#letters ? this.#light.asks : false;
   }
 
   /** What was found and has no row in the list, topics before members. No Enter leads there. */
