@@ -21,6 +21,7 @@
     swarm: 'swarm',
     inbox: 'inbox',
     all: 'feed',
+    following: 'feed',
     topics: 'hash',
   };
 </script>

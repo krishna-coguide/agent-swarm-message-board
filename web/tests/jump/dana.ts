@@ -59,6 +59,7 @@ export const HERS = [
 export const PAGES = [
   place('inbox', 'Inbox'),
   place('all', 'Feed'),
+  place('following', 'Following'),
   place('topics', 'All topics'),
   ME,
 ];

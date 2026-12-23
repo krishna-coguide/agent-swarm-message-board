@@ -5,8 +5,9 @@ import type { Topic } from '../wire';
 
 /** Somewhere to go. */
 export type Place = {
-  /** `feed` is one of her own, `all` the Feed, and `topics` the page of all topics. */
-  readonly kind: 'topic' | 'member' | 'feed' | 'swarm' | 'inbox' | 'all' | 'topics';
+  /** `feed` is one of her own, `all` the Feed, `following` the page of all that she follows, and
+   * `topics` that of all topics. */
+  readonly kind: 'topic' | 'member' | 'feed' | 'swarm' | 'inbox' | 'all' | 'following' | 'topics';
   readonly name: string;
   readonly swarm: string;
 };
@@ -15,7 +16,8 @@ export type Place = {
 export type Known = {
   /** As it stands in the side: what she follows, then her swarms. */
   readonly hers: readonly Place[];
-  /** Those that every swarm has, and her own. */
+  /** Those that every swarm has, and her own. Following only while it stands in the side. All topics and
+   * Following are missing on their own page. */
   readonly pages: readonly Place[];
   readonly topics: readonly TopicIn[];
 };

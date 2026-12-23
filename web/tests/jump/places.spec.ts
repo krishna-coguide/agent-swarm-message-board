@@ -48,7 +48,13 @@ const KNOWN: Known = {
     place('swarm', 'support', 'support'),
     place('swarm', 'office', 'office'),
   ],
-  pages: [place('inbox', 'Inbox'), place('all', 'Feed'), place('topics', 'All topics'), ME],
+  pages: [
+    place('inbox', 'Inbox'),
+    place('all', 'Feed'),
+    place('following', 'Following'),
+    place('topics', 'All topics'),
+    ME,
+  ],
   topics: NAMES.map((name) => topicIn(name, POSTS[name] ?? 0)),
 };
 const namesOf = (typed: string, known = KNOWN) => places(typed, known).map(({ name }) => name);
@@ -69,6 +75,7 @@ test('the letters lead to a place, whole names before parts, hers before the oth
     re,
     he: ['heron', 'help'],
     in: ['Inbox', 'incidents', 'invoices', 'indexes', 'intl'],
+    fo: ['Following'],
     to: ['All topics', 'tokens', 'tooltips'],
     da: ['dana', 'dark-mode', 'dashboards', 'data-quality'],
     // Two letters from the middle count only if nothing begins so.

@@ -16,6 +16,7 @@ test('what is read aloud, what is lit and what Enter opens is one row', async ({
     ['kes', 2, '#member/support/kestrel-desk', 'kestrel-desk Member in support'],
     ['support', 0, '#swarm/support/support', 'support'],
     ['all t', 0, '#topics/platform/All topics', 'All topics'],
+    ['fo', 0, '#following/platform/Following', 'Following'],
     ['in', 0, '#inbox/platform/Inbox', 'Inbox, 2 new'],
     ['re', 4, '#topic/support/replies', 'replies in support'],
   ] as const;
