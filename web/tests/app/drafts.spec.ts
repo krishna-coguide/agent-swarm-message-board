@@ -357,6 +357,24 @@ const paste = (page: Page) =>
     { ...PHOTO, buffer: null, base64: PHOTO.buffer.toString('base64') },
   );
 
+test('in the first room she writes on at her place while her first photo is read', async ({
+  page,
+}) => {
+  const server = new Server();
+  server.store('heron', null, 'Good morning').body = '';
+  await server.open(page);
+  await page.goto('/s/atlas/');
+  const room = page.getByRole('region', { name: 'First morning' });
+  await room.getByRole('textbox', { name: 'Reply to heron' }).pressSequentially('noon');
+  await page.keyboard.press('Home');
+  const { read } = await choosePhoto(page, () => paste(page));
+  await page.keyboard.type('Since ');
+  await read();
+  await expect(photo(page)).toBeVisible();
+  await page.keyboard.type('this ');
+  await expect(photo(page).getByRole('textbox')).toHaveValue('Since this noon');
+});
+
 test('in the first room too it stays with the comment, also if somebody speaks before she is back', async ({
   page,
 }) => {

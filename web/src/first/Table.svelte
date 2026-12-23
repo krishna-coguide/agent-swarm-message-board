@@ -397,8 +397,16 @@
       if (button) onnewpost?.();
     } else {
       begin();
-      isAdding = true;
-      await tick();
+      // Another field takes the place of the line at once, or her next letters would fall on nothing.
+      const { selectionStart = 0, selectionEnd = 0 } = field ?? {};
+      const isWriting = field === document.activeElement;
+      flushSync(() => (isAdding = true));
+      if (isWriting) {
+        focus();
+        const next = document.activeElement;
+        if (next instanceof HTMLTextAreaElement)
+          next.setSelectionRange(selectionStart, selectionEnd);
+      }
       await withFiles?.enclose(chosen);
       isAdding = false;
     }
