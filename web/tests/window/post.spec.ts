@@ -477,6 +477,11 @@ test('Home and End take the open talk to its beginning and to its last comment, 
   await expect(last).toBeInViewport({ ratio: 1 });
   await page.keyboard.press('Home');
   await expect(dana.title).toBeInViewport({ ratio: 1 });
+  // From a word she takes in the rest of its line, to copy it.
+  await dana.title.dblclick({ position: { x: 20, y: 12 } });
+  await page.keyboard.press('Shift+End');
+  expect(await page.evaluate(() => String(getSelection()))).toMatch(/^Checkout failed/);
+  await expect(dana.title).toBeInViewport({ ratio: 1 });
   const row = dana.list.locator('.rows').getByRole('link').first();
   await row.focus();
   await page.keyboard.press('End');

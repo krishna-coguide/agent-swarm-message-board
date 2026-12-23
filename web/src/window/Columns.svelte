@@ -207,8 +207,8 @@
         return () => (page ?? post)?.turn(-1);
       case 'Home':
       case 'End':
-        // In the list and in what is opened the browser does it.
-        if (!post || opened || pressed?.closest('section.list')) return;
+        // In the list and in what is opened the browser does it, and with Shift it takes in more words.
+        if (!post || opened || shiftKey || pressed?.closest('section.list')) return;
         return () => post?.turnTo(key === 'Home' ? 'start' : 'end');
       case 'Enter':
         if (opened) return;
